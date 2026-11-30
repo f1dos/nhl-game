@@ -1,6 +1,6 @@
 import BenchDesk from "./BenchDesk";
 import { stamp } from "./CoachBench";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   ChevronDown,
@@ -323,7 +323,10 @@ export default function SpatialMatchCenter({
       </section>}
       <div className="score-stack" hidden={!!clip}>
       <div className="match-strip">
-        <div className="match-strip-main" aria-label={tr("Табло матча", "Match scoreboard")}>
+        <div className="match-strip-main" style={{
+          "--visiting-club": teams[1].color,
+          "--hosting-club": teams[0].color,
+        } as CSSProperties} aria-label={tr("Табло матча", "Match scoreboard")}>
           <div className="strip-time">
             <strong>{match.done ? (result.so ? "SO" : result.ot ? "OT" : tr("Итог","Final")) : clock(match.time)}</strong>
             <span className={match.done ? "is-final" : undefined}>{match.done ? tr("ФИНАЛ","FINAL") : periodMark(match.time)}</span>

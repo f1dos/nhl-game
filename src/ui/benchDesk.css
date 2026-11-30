@@ -1,11 +1,11 @@
 .club-desk,
 .prep-desk {
-  --ink: #eaf3f6;
-  --muted: #9db3c4;
-  --line: #344957;
-  --accent: #8de5d6;
+  --ink: #eeebf2;
+  --muted: #b4a7ca;
+  --line: #454150;
+  --accent: #c8bddd;
   color: var(--ink);
-  background: #101d29;
+  background: #202027;
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
@@ -19,11 +19,11 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  background: linear-gradient(105deg, #183746, #172430 75%);
+  background: linear-gradient(105deg, #2b2933, #24242c 75%);
   padding: 15px 17px;
 }
 .club-desk header > strong {
-  border-right: 1px solid #59747d;
+  border-right: 1px solid #655e75;
   padding-right: 14px;
   font:
     800 25px/1.2 "Barlow Condensed",
@@ -56,7 +56,7 @@
   flex-wrap: wrap;
 }
 .club-desk nav {
-  background: #10232e;
+  background: #212128;
   padding: 6px;
   border-bottom: 1px solid var(--line);
 }
@@ -70,10 +70,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid #384f60;
+  border: 1px solid #4b4756;
   border-radius: 6px;
-  background: #1b2c3a;
-  color: #e7eff3;
+  background: #282730;
+  color: #ebe6f0;
   padding: 7px 10px;
   font-size: 13px;
   font-weight: 600;
@@ -82,9 +82,9 @@
 .club-desk button[aria-pressed="true"],
 .prep-desk button[aria-pressed="true"],
 .room-dialog button[aria-pressed="true"] {
-  background: #184842;
-  color: #b0fff0;
-  border-color: #62bfae;
+  background: #2c2a34;
+  color: #d3c8e3;
+  border-color: #9388a6;
 }
 .club-desk button:disabled,
 .room-dialog button:disabled {
@@ -118,7 +118,7 @@
 .room-dialog p {
   font-size: 13px;
   line-height: 1.5;
-  color: #bdced9;
+  color: #c7bbdc;
   margin: 8px 0;
 }
 .cd-players,
@@ -132,8 +132,8 @@
 .cd-stats > div {
   display: grid;
   gap: 4px;
-  border-left: 2px solid #476574;
-  background: #162834;
+  border-left: 2px solid #595468;
+  background: #25252c;
   padding: 7px 9px;
 }
 .cd-players b {
@@ -170,7 +170,7 @@
 }
 .bench-team {
   padding: 10px 14px;
-  background: #13232f;
+  background: #23222a;
   border-radius: 8px;
 }
 .bench-team summary {
@@ -197,15 +197,15 @@
   height: fit-content;
   max-height: 88vh;
   overflow: auto;
-  color: #eaf3f6;
-  background: #142533;
-  border: 1px solid #4d6978;
+  color: #eeebf2;
+  background: #24242c;
+  border: 1px solid #5e586d;
   border-radius: 14px;
   padding: 24px;
   z-index: 100;
 }
 .room-dialog::backdrop {
-  background: #070e16c9;
+  background: #18191ec9;
 }
 .room-dialog h3 {
   margin: 0 0 12px;
@@ -215,12 +215,12 @@
 }
 .room-dialog footer {
   margin-top: 14px;
-  border-top: 1px solid #415761;
+  border-top: 1px solid #4f4a5b;
   padding-top: 10px;
 }
 .cd-filter select {
-  background: #172d39;
-  color: #ecf3f6;
+  background: #26252e;
+  color: #efedf3;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 6px;
@@ -242,7 +242,7 @@
   flex: none;
 }
 .cd-compare {
-  border-left: 2px solid #548a81;
+  border-left: 2px solid #69627a;
   padding-left: 9px;
 }
 .club-desk article {

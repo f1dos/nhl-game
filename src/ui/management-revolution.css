@@ -1,5 +1,5 @@
 .headquarters .workspace-heading {
-  background: linear-gradient(110deg, #162432, #151c24 65%);
+  background: linear-gradient(110deg, #25242c, #202027 65%);
 }
 .agenda-list {
   display: flex;
@@ -11,7 +11,7 @@
   gap: 14px;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid #2a3541;
+  border-bottom: 1px solid #373441;
 }
 .agenda-row:last-child {
   border-bottom: 0;
@@ -26,8 +26,8 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #213140;
-  color: #8ec9eb;
+  background: #2c2a34;
+  color: #c9bddd;
 }
 .agenda-row.high .agenda-priority,
 .agenda-row.critical .agenda-priority {
@@ -48,7 +48,7 @@
   font-size: 14px;
 }
 .agenda-row p {
-  color: #91a1b2;
+  color: #a599b9;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -73,18 +73,18 @@
   justify-content: center;
   gap: 10px;
   padding: 30px;
-  color: #8495a7;
+  color: #988dac;
 }
 .club-pulse {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  border-top: 1px solid #2b3744;
+  border-top: 1px solid #383643;
 }
 .club-pulse button {
   border: 0;
-  border-right: 1px solid #2b3744;
+  border-right: 1px solid #383643;
   border-radius: 0;
-  background: #111820;
+  background: #1e1e25;
   padding: 15px 18px;
   display: flex;
   align-items: flex-start;
@@ -96,11 +96,11 @@
 .club-pulse strong {
   font-family: "Barlow Condensed", Impact, sans-serif;
   font-size: 22px;
-  color: #dce9f3;
+  color: #e4deed;
 }
 .club-pulse span {
   font-size: 10px;
-  color: #8294a5;
+  color: #968ba9;
   margin-top: 3px;
 }
 .advisor-grid {
@@ -109,8 +109,8 @@
 }
 .advisor-grid > button {
   border: 0;
-  border-right: 1px solid #27323d;
-  border-bottom: 1px solid #27323d;
+  border-right: 1px solid #33313d;
+  border-bottom: 1px solid #33313d;
   border-radius: 0;
   background: transparent;
   text-align: left;
@@ -123,8 +123,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #1d3140;
-  color: #78bae0;
+  background: #2b2932;
+  color: #c5b9db;
 }
 .advisor-grid > button > span.high {
   background: #3c2a22;
@@ -139,7 +139,7 @@
 }
 .advisor-grid p {
   font-size: 11px;
-  color: #8999aa;
+  color: #9c91b0;
   line-height: 1.45;
 }
 .strategy-grid {
@@ -156,11 +156,11 @@
   flex-direction: column;
   text-align: left;
   padding: 20px;
-  background: #131a22;
+  background: #1f1f26;
 }
 .strategy-grid > button.active {
-  border-color: #4aa9dd;
-  background: linear-gradient(145deg, #173247, #131a22);
+  border-color: #c0b3d7;
+  background: linear-gradient(145deg, #2b2933, #1f1f26);
 }
 .strategy-grid > button:disabled {
   cursor: default;
@@ -185,27 +185,27 @@
   z-index: 50;
   display: grid;
   place-items: center;
-  background: rgba(4, 8, 12, 0.82);
+  background: rgba(21, 21, 26, 0.82);
   padding: 20px;
 }
 .strategy-confirm-backdrop > section {
   width: min(620px, 100%);
   padding: 28px;
-  background: #141c24;
-  border: 1px solid #3d5669;
+  background: #202026;
+  border: 1px solid #514c5d;
   box-shadow: 0 25px 80px #000;
 }
 .strategy-confirm-backdrop h2 {
   margin: 9px 0;
 }
 .strategy-confirm-backdrop > section > p {
-  color: #9dadbc;
+  color: #b0a4c6;
 }
 .confirm-policy {
   margin: 20px 0;
   padding: 15px;
-  background: #0f161d;
-  border: 1px solid #293743;
+  background: #1e1e24;
+  border: 1px solid #373541;
 }
 .confirm-policy p {
   font-size: 12px;
@@ -228,7 +228,7 @@
 }
 .strategy-policy > div {
   padding: 18px;
-  border-right: 1px solid #29343f;
+  border-right: 1px solid #35333f;
 }
 .strategy-policy > div:last-child {
   border: 0;
@@ -236,11 +236,11 @@
 .strategy-policy small {
   font-size: 9px;
   letter-spacing: 1px;
-  color: #70b9df;
+  color: #c4b8da;
 }
 .strategy-policy p {
   font-size: 12px;
-  color: #a9b7c4;
+  color: #b8abce;
   margin-top: 8px;
   line-height: 1.5;
 }
@@ -249,8 +249,8 @@
   grid-template-columns: 180px 180px 1fr;
   align-items: center;
   padding: 18px;
-  border-bottom: 1px solid #29343f;
-  background: #10171e;
+  border-bottom: 1px solid #35333f;
+  background: #1e1e25;
 }
 .board-status small {
   display: block;
@@ -267,7 +267,7 @@
 }
 .board-status p {
   font-size: 11px;
-  color: #8e9eae;
+  color: #a195b5;
 }
 .objective-list > div {
   display: grid;
@@ -275,19 +275,19 @@
   align-items: center;
   gap: 16px;
   padding: 16px 18px;
-  border-bottom: 1px solid #29343f;
+  border-bottom: 1px solid #35333f;
 }
 .objective-list > div > span {
   font-size: 9px;
   letter-spacing: 0.8px;
-  color: #8fa0b0;
+  color: #a397b7;
 }
 .objective-list > div > div strong {
   display: block;
 }
 .objective-list > div > div p {
   font-size: 11px;
-  color: #8999a8;
+  color: #9b90af;
   margin-top: 4px;
 }
 .objective-list > div > b {
@@ -300,7 +300,7 @@
   box-shadow: inset 3px 0 #d4a55f;
 }
 .objective-list > div.supporting {
-  box-shadow: inset 3px 0 #5e9cc3;
+  box-shadow: inset 3px 0 #9388a6;
 }
 .objective-list > div.complete {
   background: rgba(69, 155, 113, 0.08);
@@ -309,30 +309,30 @@
   color: #71c89d;
 }
 .strategy-grid > button > span {
-  color: #75bfe8;
+  color: #c6badb;
 }
 .strategy-grid strong {
   font-size: 17px;
 }
 .strategy-grid p {
   font-size: 12px;
-  color: #8fa0b2;
+  color: #a498b8;
 }
 .strategy-grid small {
   margin-top: auto;
   letter-spacing: 1px;
-  color: #69b5df;
+  color: #c4b7da;
 }
 .strategy-metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  border: 1px solid #29333e;
-  background: #121820;
+  border: 1px solid #35333f;
+  background: #1e1f25;
   margin-bottom: 20px;
 }
 .strategy-metrics > div {
   padding: 18px;
-  border-right: 1px solid #29333e;
+  border-right: 1px solid #35333f;
 }
 .strategy-metrics > div:last-child {
   border: 0;
@@ -353,7 +353,7 @@
 }
 .strategy-metrics span {
   font-size: 11px;
-  color: #8797a8;
+  color: #9a8fae;
 }
 .draft-assets {
   display: grid;
@@ -366,11 +366,11 @@
   display: flex;
   flex-direction: column;
   padding: 12px;
-  background: #10161d;
-  border: 1px solid #28333e;
+  background: #1e1e24;
+  border: 1px solid #34323e;
 }
 .draft-assets span {
-  color: #7abde4;
+  color: #c6badb;
   font-size: 10px;
 }
 .draft-assets strong {
@@ -383,26 +383,26 @@
   position: absolute;
   right: 9px;
   top: 9px;
-  color: #617286;
+  color: #6e6780;
   font-size: 10px;
 }
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(120px, 1fr));
-  border: 1px solid #29343f;
-  background: #11171e;
+  border: 1px solid #35333f;
+  background: #1e1e25;
   margin-bottom: 18px;
   overflow-x: auto;
 }
 .calendar-grid > div {
   min-height: 132px;
   padding: 12px;
-  border-right: 1px solid #29343f;
-  border-bottom: 1px solid #29343f;
+  border-right: 1px solid #35333f;
+  border-bottom: 1px solid #35333f;
 }
 .calendar-grid > div.current {
-  background: #173044;
-  box-shadow: inset 0 3px #48a9df;
+  background: #2a2832;
+  box-shadow: inset 0 3px #c0b3d7;
 }
 .calendar-grid > div.past {
   opacity: 0.55;
@@ -416,7 +416,7 @@
 .calendar-grid header span {
   font-size: 10px;
   text-transform: uppercase;
-  color: #728395;
+  color: #837995;
 }
 .calendar-grid header strong {
   font-size: 18px;
@@ -431,15 +431,15 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  background: #203749;
-  color: #a9d8f3;
+  background: #2f2c38;
+  color: #cabede;
 }
 .calendar-rest {
-  color: #6f8091;
+  color: #7e7590;
 }
 .calendar-event {
-  background: #202a34;
-  color: #aebccc;
+  background: #282630;
+  color: #bcafd3;
 }
 .calendar-event.high,
 .calendar-event.critical {
@@ -453,7 +453,7 @@
   gap: 4px;
   padding: 5px 6px;
   margin-top: 4px;
-  background: #152a25;
+  background: #222229;
   color: #8bd5ae;
   border-left: 2px solid #4aa97a;
   font-size: 8px;
@@ -477,8 +477,8 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid #303946;
-  background: #11161d;
+  border: 1px solid #3c3946;
+  background: #1e1e25;
   padding-left: 10px;
 }
 .inbox-toolbar input {
@@ -499,14 +499,14 @@
 .franchise-world-grid > div {
   min-height: 170px;
   padding: 20px;
-  border-right: 1px solid #29343f;
+  border-right: 1px solid #35333f;
 }
 .franchise-world-grid > div:last-child {
   border-right: 0;
 }
 .franchise-world-grid small {
   display: block;
-  color: #79bce3;
+  color: #c6badb;
   font-size: 9px;
   letter-spacing: 0.13em;
   margin-bottom: 10px;
@@ -518,17 +518,17 @@
 }
 .franchise-world-grid p,
 .franchise-world-grid span {
-  color: #9eacba;
+  color: #b0a3c5;
   font-size: 11px;
   line-height: 1.5;
 }
 .franchise-world-grid p b {
-  color: #e4ebf1;
+  color: #e7e2ef;
 }
 .franchise-world-grid progress {
   width: 100%;
   height: 5px;
-  accent-color: #48a9df;
+  accent-color: #c0b3d7;
   margin: 8px 0;
 }
 @media (max-width: 1100px) {
@@ -554,7 +554,7 @@
   }
   .strategy-policy > div {
     border-right: 0;
-    border-bottom: 1px solid #29343f;
+    border-bottom: 1px solid #35333f;
   }
   .board-status {
     grid-template-columns: 1fr 1fr;
@@ -602,7 +602,7 @@
   }
   .franchise-world-grid > div {
     border-right: 0;
-    border-bottom: 1px solid #29343f;
+    border-bottom: 1px solid #35333f;
   }
 }
 
@@ -616,7 +616,7 @@
   padding: 14px 18px;
   border: 1px solid #7a4a2c;
   border-left: 4px solid #f0a56f;
-  background: linear-gradient(90deg, rgba(222, 133, 72, 0.16), #121820 70%);
+  background: linear-gradient(90deg, rgba(222, 133, 72, 0.16), #1e1f25 70%);
   color: #f0a56f;
 }
 .inbox-stop-banner strong {
@@ -645,8 +645,8 @@
   min-width: 16px;
   padding: 1px 5px;
   border-radius: 8px;
-  background: #263342;
-  color: #b6c4d2;
+  background: #2e2c37;
+  color: #c1b4d8;
   font-size: 9px;
   font-style: normal;
   text-align: center;
@@ -664,7 +664,7 @@ nav button em.important-count,
   height: 6px;
   margin-right: 7px;
   border-radius: 50%;
-  background: #48a9df;
+  background: #c0b3d7;
   vertical-align: middle;
 }
 .agenda-row.focused {

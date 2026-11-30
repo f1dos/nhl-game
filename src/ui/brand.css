@@ -1,0 +1,42 @@
+:root {
+  --lavender: #b4a6ca;
+  --graphite: #1b1c21;
+  --cold-white: #f1eff4;
+  --blue: var(--lavender);
+  --ice: var(--lavender);
+  --muted: #bab2c6;
+  --border: #494650;
+  color: var(--cold-white);
+  background: var(--graphite);
+  accent-color: var(--lavender);
+}
+::selection { background: var(--lavender); color: var(--graphite); }
+:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; }
+.game-splash { background: radial-gradient(ellipse at 50% 36%, #3d3845, var(--graphite) 64%); }
+.splash-progress i { background: var(--lavender); }
+.new-career .start-heading {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(20px, 3.6vw, 48px);
+  margin: clamp(14px, 2.5vw, 32px) 0 24px;
+  color: var(--graphite);
+  background: var(--lavender);
+  border-radius: 12px;
+}
+.start-heading::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(circle at 92% 104%, transparent 0 78px, #f1eff4aa 79px 81px, transparent 82px),
+    linear-gradient(124deg, transparent 76%, #1b1c2114 76% 79%, transparent 79% 81%, #1b1c2114 81% 83%, transparent 83%);
+}
+.new-career .start-heading :is(h1,p,.eyebrow) { color: var(--graphite); }
+.new-career .start-heading h1 { font-style: italic; font-weight: 800; letter-spacing: -.035em; }
+.start-heading :focus-visible { outline-color: var(--graphite); }
+.sidebar nav button.active { background: #312c38; border-left-color: var(--lavender); color: var(--cold-white); }
+button.primary, .deadline-clock button:first-of-type { background: var(--lavender); color: var(--graphite); border-color: var(--lavender); }
+button.primary:hover { background: #cbbcd9; color: var(--graphite); }
+.deadline-mast { border-color: var(--lavender); background: linear-gradient(112deg,#373042,var(--graphite) 72%); }
+.deadline-mast small, .deadline-room .deadline-clock time, .deadline-wire strong, .deadline-incoming article strong { color: var(--lavender); }

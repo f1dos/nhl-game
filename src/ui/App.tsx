@@ -25,10 +25,8 @@ import {
   Save,
   Download,
   Upload,
-  Plus,
   ArrowLeft,
   Activity,
-  Snowflake,
   Search,
   Building2,
   Newspaper,
@@ -65,6 +63,9 @@ import {
   SeasonRating,
 } from "./components";
 import MatchdayHub from "./MatchdayHub";
+import SeasonSummit from "./SeasonSummit";
+import TradeDeadline from "./TradeDeadline";
+import { tradeDeadlineDate } from "../engine/trades";
 import TradeCenter from "./TradeCenter";
 import PlayerDirectory from "./PlayerDirectory";
 import ContractCenter from "./ContractCenter";
@@ -303,8 +304,8 @@ const nav = [
   },
   {
     key: "settings",
-    ru: "Сохранения",
-    en: "Save manager",
+    ru: "Настройки",
+    en: "Settings",
     Icon: Settings,
     groupRu: "СИСТЕМА",
     groupEn: "SYSTEM",
@@ -326,7 +327,10 @@ export default function App() {
     [filter, setFilter] = useState("all"),
     [seed, setSeed] = useState(""),
     [language, setLanguage] = useState<Locale>("ru"),
-    [continueMode, setContinueMode] = useState<ContinueMode>("day"),
+    [continueMode, setContinueMode] = useState<ContinueMode>(() => {
+      const value = localStorage.getItem("nhlm27-calendar-mode");
+      return value === "week" || value === "next-event" || value === "next-game" ? value : "day";
+    }),
     [splashDone, setSplashDone] = useState(false),
     [timeAdvance, setTimeAdvance] = useState<{
       from: string;
@@ -337,6 +341,11 @@ export default function App() {
     [inboxFocus, setInboxFocus] = useState<InboxFocus | null>(null),
     [standingsOpen, setStandingsOpen] = useState(false),
     [selectedClub, setSelectedClub] = useState<string>();
+  const [atTitle,setAtTitle] = useState(!g);
+  const [showSaves,setShowSaves] = useState(false);
+  useEffect(() => { localStorage.setItem("nhlm27-calendar-mode",continueMode); }, [continueMode]);
+  const [dismissedDeadline, setDismissedDeadline] = useState("");
+  const deadlineKey = g?.phase === "regular" && g.calendar?.date === tradeDeadlineDate(g.year) ? g.id + ":" + g.year : "";
   const previousStage = useRef<{id:string; year:number; phase:Game["phase"]} | undefined>(undefined);
   const showSeasonResults = useRef(false);
   useEffect(() => {
@@ -371,7 +380,7 @@ export default function App() {
             (localStorage.getItem("nhlm27-last") ??
               localStorage.getItem("nhlm26-last")),
         );
-        if (last) setGame(validateSave(last));
+        if (last && !useGame.getState().game) setGame(validateSave(last));
       })
       .catch((e) => setNotice(e.message))
       .finally(() => setReady(true));
@@ -483,7 +492,7 @@ export default function App() {
     const copy = structuredClone(g);
     try {
       const advancing = () => target === "end" ? copy.phase !== "offseason" :
-        copy.phase === "regular" && (target === "playoffs" || gameDate(copy) < `${copy.year+1}-03-05`);
+        copy.phase === "regular" && (target === "playoffs" || gameDate(copy) < tradeDeadlineDate(copy.year));
       while (advancing()) {
         for (let i = 0; i < 4 && advancing(); i++) advanceDay(copy);
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -505,6 +514,8 @@ export default function App() {
       const imported = validateSave(JSON.parse(await file.text()));
       imported.id = `career-${Date.now()}`;
       setGame(imported);
+      setAtTitle(false);
+      setShowSaves(false);
       setNotice("");
       setCreating(false);
       go("overview");
@@ -524,24 +535,33 @@ export default function App() {
   if (!ready || !splashDone)
     return (
       <div className="loading game-splash">
-        <div className="splash-mark">
-          <Snowflake size={46} />
-        </div>
-        <span className="eyebrow">SEASON 2026/27</span>
-        <h2>
-          NHL MANAGER <b>27</b>
-        </h2>
-        <div className="splash-progress">
-          <i />
-        </div>
-        <small>LOADING HOCKEY WORLD</small>
+        <GameMark size={148}/>
+        <div className="splash-progress" aria-hidden="true"><i /></div>
+        <small role="status">{tr("Загрузка игры…","Loading game…")}</small>
       </div>
     );
+  if (atTitle) {
+    const resume = g ?? saved[0];
+    return <main className="title-lobby"><section className="title-controls" aria-labelledby="lobby-heading">
+      <header className="title-lockup"><h1><GameMark size={80}/></h1>
+        <h2 id="lobby-heading">{tr("Главное меню","Main menu")}</h2></header>
+      {resume && <button className="primary" onClick={() => { if (!g) setGame(validateSave(resume)); setCreating(false); setAtTitle(false); }}>
+        {tr("Продолжить карьеру","Continue career")} <small>{resume.user} · {resume.calendar?.date ?? resume.year}</small></button>}
+      <button className={resume ? "" : "primary"} onClick={() => {setCreating(true); setAtTitle(false);}}>
+        {tr("Новая карьера","New career")} <span aria-hidden="true">＋</span></button>
+      <button aria-expanded={showSaves} onClick={() => setShowSaves(!showSaves)}>{tr("Загрузить карьеру","Load career")} <span>{saved.length}</span></button>
+      {showSaves && <div className="title-saves">{!saved.length && <p>{tr("Сохранённых карьер пока нет.","No saved careers yet.")}</p>}{saved.map((save,index) => <button key={save.id} onClick={() => {setGame(validateSave(save));setCreating(false);setAtTitle(false);go("overview");}}>
+        <span>{index+1}. {save.teams.find(t => t.id === save.user)?.name ?? save.user}</span><span>{save.calendar?.date ?? save.year} · {tr("Тур","Round")} {save.round}</span></button>)}
+        <label className="button title-import"><Upload size={16}/>{tr("Импорт карьеры из JSON","Import career from JSON")}<input type="file" accept=".json" onChange={e => importFile(e.target.files?.[0])}/></label></div>}
+      {notice && <p role="status">{notice}</p>}
+    </section></main>;
+  }
   if (!g || creating) {
     const team = database.teams.find((t) => t.id === selected)!;
     return (
       <div className="new-career">
         <div className="start-top">
+          <button onClick={() => setAtTitle(true)} aria-label={tr("Главное меню","Main menu")}><ArrowLeft size={18}/></button>
           <Brand />
           <SoundControls ru={language === "ru"} />
           <Select
@@ -726,26 +746,12 @@ export default function App() {
             </p>
           </aside>
         </div>
-        {saved.length > 0 && (
-          <div className="continue-row">
-            <span>{tr("Сохранённые карьеры", "Saved careers")}</span>
-            {saved.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => {
-                  setGame(s);
-                  setCreating(false);
-                }}
-              >
-                {s.user} · {s.year}/{String(s.year + 1).slice(2)} · {s.round}/{s.schedule.length/16}
-                <ChevronRight size={15} />
-              </button>
-            ))}
-          </div>
-        )}
+
       </div>
     );
   }
+  if (g.phase === "offseason" && (g.seasonSummit?.year !== g.year || g.seasonSummit.stage !== "done"))
+    return <SeasonSummit game={g} edit={edit} finish={() => go(g.managerEmployment?.status === "fired" ? "strategy" : "draft")}/>;
   ensureManagementState(g);
   ensureFranchiseWorld(g);
   const team = g.teams.find((t) => t.id === g.user)!;
@@ -1592,7 +1598,7 @@ export default function App() {
     content = (
       <>
         <PageTitle
-          title={tr("Сохранения и настройки", "Saves & settings")}
+          title={tr("Настройки игры", "Game settings")}
           sub={tr(
             "Автосохранение после каждого действия",
             "Autosave after every action",
@@ -1600,6 +1606,7 @@ export default function App() {
         />
         <Panel title={tr("ТЕКУЩАЯ КАРЬЕРА", "CURRENT CAREER")}>
           <div className="settings-actions">
+            <button onClick={async () => {await saveGame(g); setSaved(await listGames()); setAtTitle(true);}}>{tr("Главное меню","Main menu")}</button>
             <button onClick={notifySave}>
               <Save size={17} />
               {tr("Сохранить", "Save")}
@@ -1608,25 +1615,11 @@ export default function App() {
               <Download size={17} />
               {tr("Экспорт JSON", "Export JSON")}
             </button>
-            <label className="button">
-              <Upload size={17} />
-              {tr("Импорт JSON", "Import JSON")}
-              <input
-                hidden
-                type="file"
-                accept=".json"
-                onChange={(e) => importFile(e.target.files?.[0])}
-              />
-            </label>
-            <button
-              onClick={() => {
-                setCreating(true);
-                setLanguage(g.language);
-              }}
-            >
-              <Plus size={17} />
-              {tr("Новая карьера", "New career")}
-            </button>
+          </div>
+        </Panel>
+        <Panel title={tr("Параметры игры","Game preferences")}>
+          <div className="preference-list">
+            <div><span>{tr("Язык интерфейса","Interface language")}</span>
             <Select
               aria-label="Language"
               value={g.language}
@@ -1642,6 +1635,11 @@ export default function App() {
                 </option>
               ))}
             </Select>
+            </div>
+            <div><span>{tr("Музыка меню и звуковые эффекты","Menu music and sound effects")}</span><SoundControls ru={ru}/></div>
+            <AudioLevel ru={ru}/>
+            <div><label htmlFor="calendar-pref">{tr("Шаг календаря","Calendar advance")}</label><select id="calendar-pref" value={continueMode} onChange={e => setContinueMode(e.target.value as ContinueMode)}>
+              <option value="day">{tr("Один день","One day")}</option><option value="next-game">{tr("До матча","Next match")}</option><option value="next-event">{tr("До события","Next event")}</option><option value="week">{tr("Неделя","One week")}</option></select></div>
             {(!g.dataSource || g.dataSource.kind === "fictional") && (
               <button
                 onClick={() => {
@@ -1720,58 +1718,17 @@ export default function App() {
               </button>
             )}
           </div>
-          <div className="settings-actions">
-            <button
-              onClick={() =>
-                listGames()
-                  .then(setSaved)
-                  .catch((e) => setNotice(e.message))
-              }
-            >
-              {tr("Показать сохранения", "List saves")}
-            </button>
-            {saved.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => {
-                  setGame(validateSave(s));
-                  go("overview");
-                }}
-              >
-                {s.user} · {s.year} · {s.round}/{s.schedule.length/16}
-              </button>
-            ))}
-          </div>
         </Panel>
-        {window.location.protocol !== "file:" && (
-          <Panel title={tr("СКАЧАТЬ ПРОЕКТ", "DOWNLOAD PROJECT")}>
-            <div className="settings-actions">
-              <a
-                className="button"
-                href="/downloads/NHL-Manager-27.html"
-                download
-              >
-                NHL-Manager-27.html
-              </a>
-              <a
-                className="button"
-                href="/downloads/nhl-manager-27-source.zip"
-                download
-              >
-                {tr("Исходники + тесты ZIP", "Source + tests ZIP")}
-              </a>
-              <a className="button" href="/downloads/README.md" download>
-                README
-              </a>
-            </div>
-          </Panel>
-        )}
+        <Panel title={tr("Конфиденциальность и данные","Privacy and data")}>
+          <div className="about-text"><p>{tr("Карьеры автоматически сохраняются в IndexedDB этого браузера. Настройки звука, шаг календаря и последняя открытая карьера хранятся локально. Очистка данных сайта удаляет сохранения.","Careers are saved automatically in this browser’s IndexedDB. Audio preferences, calendar settings and the last career are stored locally. Clearing site data removes saves.")}</p>
+          <p>{tr("Экспорт JSON сохраняет копию вашей карьеры на устройстве. Чтобы восстановить её, выберите «Загрузить карьеру» в главном меню. При загрузке внешних шрифтов, портретов и эмблем браузер обращается к поставщикам этих ресурсов.","JSON export creates a local backup. Choose Load career in the main menu to restore it. External fonts, portraits and crests are requested from their respective providers.")}</p></div>
+        </Panel>
         <Panel title={tr("ОБ ЭТОЙ ВЕРСИИ", "ABOUT THIS VERSION")}>
           <div className="about-text">
             <p>
               {tr(
-                "v0.5.1-dev · отдельные встречи с игроками, сезонная стратегия, задачи владельца, доверие и риск увольнения.",
-                "v0.5.1-dev · dedicated player meetings, seasonal strategy, board objectives, confidence and dismissal risk.",
+                "NHL Manager 27 — хоккейный менеджер с карьерой за один из 32 клубов, матчами в 3D, драфтом и рынком обменов.",
+                "NHL Manager 27 is a hockey management game with 32 clubs, 3D matches, the draft and a trade market.",
               )}
             </p>
             <p>
@@ -2003,6 +1960,7 @@ export default function App() {
           </div>
         </header>
         <div className="content">
+          {deadlineKey && dismissedDeadline !== deadlineKey && <TradeDeadline game={g} edit={edit} close={() => setDismissedDeadline(deadlineKey)} />}
           {content}
           <footer>
             <span>
@@ -2024,7 +1982,7 @@ export default function App() {
               {tr("Код карьеры (необязательно)", "Career seed (optional)")} {g.seed} · {g.year}/{String(g.year + 1).slice(2)}
             </span>
             {g.phase === "regular" && <>
-              {gameDate(g) < `${g.year+1}-03-05` && <button disabled={busy} onClick={()=>finish("deadline")}>{tr("До дедлайна обменов","Sim to trade deadline")}</button>}
+              {gameDate(g) < tradeDeadlineDate(g.year) && <button disabled={busy} onClick={()=>finish("deadline")}>{tr("До дедлайна обменов","Sim to trade deadline")}</button>}
               <button disabled={busy} onClick={()=>finish("playoffs")}>{tr("До плей-офф","Sim to playoffs")}</button>
             </>}
             {g.phase !== "offseason" && (
@@ -2093,7 +2051,7 @@ export default function App() {
       {timeAdvance && (
         <div className="time-advance-overlay" role="status" aria-live="polite">
           <div className="time-advance-card">
-            <Snowflake size={34} />
+            <GameMark size={48}/>
             <span className="eyebrow">
               {tr("ХОД ИГРОВОГО МИРА", "WORLD PROGRESS")}
             </span>
@@ -2179,16 +2137,20 @@ export default function App() {
     </EntityLinkProvider>
   );
 }
+function GameMark({size}: {size:number}) {
+  return <img className="game-mark" width={size} height={size} src={new URL("../assets/manager-icon.jpg",import.meta.url).href} alt="NHL Manager 27"/>;
+}
+function AudioLevel({ru}: {ru:boolean}) {
+  const [volume,setVolume] = useState(gameAudio.prefs.volume);
+  return <div><label htmlFor="audio-level">{ru ? "Громкость" : "Volume"} · {Math.round(volume*100)}%</label>
+    <input id="audio-level" type="range" min="0" max="100" value={Math.round(volume*100)} onChange={e => {
+      const next=Number(e.target.value)/100; gameAudio.setPrefs({volume:next}); setVolume(next);
+    }}/></div>;
+}
 function Brand() {
   return (
     <div className="brand">
-      <span
-        className="brand-logo brand-logo-mark"
-        aria-label="Hockey mark"
-        role="img"
-      >
-        <Snowflake size={26} strokeWidth={2.4} />
-      </span>
+      <GameMark size={44}/>
       <div className="brand-copy">
         <span>
           NHL MANAGER <b>27</b>

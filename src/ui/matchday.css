@@ -2,8 +2,8 @@
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: #090e13;
-  color: #dce5ed;
+  background: #18181e;
+  color: #e0d9eb;
   overflow: auto;
 }
 .matchday-top {
@@ -12,8 +12,8 @@
   grid-template-columns: 220px 1fr auto;
   align-items: center;
   padding: 0 26px;
-  background: #111820;
-  border-bottom: 1px solid #31404d;
+  background: #1e1e25;
+  border-bottom: 1px solid #3f3c4a;
 }
 .matchday-top > button {
   display: flex;
@@ -29,7 +29,7 @@
 .matchday-top span {
   font-size: 9px;
   letter-spacing: 0.14em;
-  color: #72bce4;
+  color: #c5b9db;
 }
 .matchday-top b {
   font-size: 13px;
@@ -44,8 +44,8 @@
   display: flex;
   justify-content: center;
   gap: 5px;
-  background: #0e151c;
-  border-bottom: 1px solid #293641;
+  background: #1d1e23;
+  border-bottom: 1px solid #363440;
 }
 .matchday-nav button {
   border: 0;
@@ -54,8 +54,8 @@
   padding: 0 24px;
 }
 .matchday-nav button.active {
-  color: #7fc8ef;
-  border-bottom-color: #4aa9df;
+  color: #c8bcdc;
+  border-bottom-color: #c0b3d7;
 }
 .matchday-content {
   max-width: 1480px;
@@ -73,12 +73,12 @@
   align-items: center;
   gap: 22px;
   padding: 0 34px;
-  background: #111820;
-  border-top: 1px solid #33414d;
+  background: #1e1e25;
+  border-top: 1px solid #403d4b;
   z-index: 3;
 }
 .matchday-footer span {
-  color: #7e91a2;
+  color: #9287a5;
   font-size: 10px;
 }
 .matchday-footer button {
@@ -104,24 +104,24 @@
   align-items: center;
   justify-items: center;
   padding: 24px;
-  border: 1px solid #344452;
-  background: #121b23;
+  border: 1px solid #433f4d;
+  background: #1f1f26;
 }
 .matchup-card b {
   font-size: 22px;
 }
 .matchup-card span {
-  color: #687c8e;
+  color: #786f8a;
 }
 .brief-checklist {
-  border: 1px solid #344452;
+  border: 1px solid #433f4d;
   padding: 18px;
 }
 .brief-checklist p {
   display: flex;
   align-items: center;
   gap: 9px;
-  border-bottom: 1px solid #26343f;
+  border-bottom: 1px solid #34323e;
   padding: 11px;
 }
 .brief-checklist svg {
@@ -139,7 +139,7 @@
 }
 .matchday-lineup header p,
 .special-teams-editor header p {
-  color: #8193a4;
+  color: #958aa8;
 }
 .matchday-units {
   display: grid;
@@ -147,8 +147,8 @@
   gap: 16px;
 }
 .matchday-units > div {
-  border: 1px solid #31404d;
-  background: #111820;
+  border: 1px solid #3f3c4a;
+  background: #1e1e25;
   padding: 16px;
 }
 .matchday-units section {
@@ -160,7 +160,7 @@
 }
 .matchday-units section b {
   font-size: 10px;
-  color: #7dbfe3;
+  color: #c6badb;
 }
 .matchday-units select {
   min-width: 0;
@@ -172,8 +172,8 @@
   gap: 12px;
 }
 .special-teams-editor > div > section {
-  border: 1px solid #31404d;
-  background: #111820;
+  border: 1px solid #3f3c4a;
+  background: #1e1e25;
   padding: 14px;
 }
 .special-teams-editor section header {
@@ -198,8 +198,8 @@
 }
 .matchday-tactics {
   max-width: 900px;
-  border: 1px solid #31404d;
-  background: #111820;
+  border: 1px solid #3f3c4a;
+  background: #1e1e25;
   padding: 24px;
   display: grid;
   gap: 22px;
@@ -228,8 +228,8 @@
   font-size: 18px;
   line-height: 1.5;
   padding: 20px;
-  border-left: 3px solid #58aedd;
-  background: #121c24;
+  border-left: 3px solid #c1b4d8;
+  background: #1f1f26;
 }
 .matchday-answer-grid {
   display: grid;
@@ -241,36 +241,36 @@
   gap: 9px;
   text-align: left;
   padding: 16px;
-  background: #131c24;
-  border: 1px solid #2d3b47;
+  background: #1f2026;
+  border: 1px solid #3b3845;
 }
 .matchday-answer-grid button:hover {
-  background: #183044;
-  border-color: #5bb2e2;
+  background: #2a2932;
+  border-color: #c2b5d9;
 }
 .matchday-answer-grid button b {
   font-size: 12px;
 }
 .matchday-answer-grid button span {
   line-height: 1.45;
-  color: #b5c2cc;
+  color: #bfb2d5;
 }
 .matchday-answer-grid button small {
-  color: #7890a3;
+  color: #8f85a2;
 }
 .press-consequence {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 22px;
-  background: #173044;
-  border: 1px solid #3b647d;
+  background: #2a2832;
+  border: 1px solid #585366;
 }
 .press-consequence div {
   flex: 1;
 }
 .press-consequence p {
-  color: #a7b8c5;
+  color: #b8abce;
 }
 .matchday-press-stage {
   padding: 50px 35px;
@@ -284,15 +284,15 @@
 .training-hub .page-intro {
   align-items: center;
   padding: 24px;
-  border: 1px solid #314b5d;
+  border: 1px solid #464351;
   background:
-    radial-gradient(circle at 88% 10%, #204e6738, transparent 35%),
-    linear-gradient(135deg, #131e27, #0e151b);
+    radial-gradient(circle at 88% 10%, #3a384438, transparent 35%),
+    linear-gradient(135deg, #202027, #1d1e23);
 }
 .training-load {
   min-width: 210px;
   padding: 14px 18px;
-  border: 1px solid #33424f;
+  border: 1px solid #413e4c;
   display: grid;
 }
 .training-load small {
@@ -310,8 +310,8 @@
   color: #eda78f;
 }
 .training-load.load-normal {
-  border-color: #39708f;
-  color: #82c9ee;
+  border-color: #5f596e;
+  color: #c8bcdc;
 }
 .training-load.load-low {
   border-color: #4d7764;
@@ -320,8 +320,8 @@
 .training-summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  border: 1px solid #31404d;
-  background: #111820;
+  border: 1px solid #3f3c4a;
+  background: #1e1e25;
   margin-bottom: 16px;
 }
 .training-summary > div,
@@ -329,18 +329,18 @@
   display: grid;
   gap: 5px;
   padding: 16px;
-  border-right: 1px solid #31404d;
+  border-right: 1px solid #3f3c4a;
 }
 .training-summary small {
   font-size: 9px;
-  color: #78bde3;
+  color: #c6b9db;
 }
 .training-summary b {
   font-size: 23px;
 }
 .training-summary span {
   font-size: 10px;
-  color: #7e91a2;
+  color: #9287a5;
 }
 .training-week {
   display: grid;
@@ -349,21 +349,21 @@
 }
 .training-week > section {
   padding: 11px;
-  border-right: 1px solid #2b3844;
+  border-right: 1px solid #383643;
   min-height: 220px;
-  background: linear-gradient(180deg, #15202a, #10171e);
+  background: linear-gradient(180deg, #222229, #1e1e25);
   transition:
     transform 0.15s,
     border-color 0.15s;
 }
 .training-week > section:hover {
   transform: translateY(-2px);
-  border-color: #4c89a9;
+  border-color: #776f89;
 }
 .training-week > section.current-training-day {
-  border-top: 3px solid #58bce9;
-  background: linear-gradient(180deg, #183143, #101920);
-  box-shadow: inset 0 0 25px #3ba9dc12;
+  border-top: 3px solid #c3b6d9;
+  background: linear-gradient(180deg, #2a2832, #1e1e25);
+  box-shadow: inset 0 0 25px #bfb2d612;
 }
 .training-week header {
   display: flex;
@@ -371,7 +371,7 @@
   margin-bottom: 12px;
 }
 .training-week header small {
-  color: #6eb8e0;
+  color: #c4b8da;
   font-size: 8px;
 }
 .training-week label {
@@ -381,26 +381,26 @@
 }
 .training-week label span {
   font-size: 8px;
-  color: #74889a;
+  color: #877d9a;
 }
 .training-week select {
   font-size: 9px;
   padding: 7px;
   width: 100%;
-  background: #0d141b;
-  border-color: #344b5c;
+  background: #1d1d23;
+  border-color: #474352;
 }
 .training-week label {
   padding: 8px;
-  background: #111b23;
-  border: 1px solid #273a48;
+  background: #1f1f25;
+  border: 1px solid #383643;
 }
 .training-summary > div:first-child {
-  background: linear-gradient(135deg, #17344a, #12232f);
+  background: linear-gradient(135deg, #2c2a34, #222229);
 }
 .training-balance > div {
   padding: 5px 8px;
-  background: #111a21;
+  background: #1e1f25;
 }
 .day-load {
   margin-top: 14px;
@@ -413,8 +413,8 @@
   color: #71c99d;
 }
 .day-load.work {
-  background: #233448;
-  color: #79bde5;
+  background: #302d39;
+  color: #c6badb;
 }
 .training-detail-grid {
   display: grid;
@@ -437,7 +437,7 @@
 }
 .training-balance progress {
   width: 100%;
-  accent-color: #57addd;
+  accent-color: #c1b4d8;
 }
 @media (max-width: 1050px) {
   .special-teams-editor > div {

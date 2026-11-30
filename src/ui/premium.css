@@ -1,27 +1,27 @@
 :root {
-  --panel: #141a21;
-  --panel-raised: #18212b;
-  --line: #2a3541;
-  --ice: #62bcea;
+  --panel: #1f1f26;
+  --panel-raised: #23232a;
+  --line: #373441;
+  --ice: #c4b7da;
   --positive: #6fd0a8;
   --danger: #e48383;
 }
 .sidebar {
-  background: #0e1319;
+  background: #1c1d22;
 }
 .sidebar .brand {
-  background: #0b1015;
-  border-bottom: 1px solid #202a34;
+  background: #1a1b20;
+  border-bottom: 1px solid #2e2c37;
 }
 .club-identity {
-  background: #151e27;
+  background: #212128;
   margin: 12px 12px 16px;
   padding: 13px;
-  border: 1px solid #293746;
+  border: 1px solid #383643;
 }
 .nav-label {
   margin: 18px 14px 7px;
-  color: #60758a;
+  color: #706882;
   letter-spacing: 1.5px;
 }
 .sidebar nav {
@@ -33,10 +33,10 @@
 .sidebar nav button.active {
   border-left-color: var(--ice);
   box-shadow: none;
-  background: #173147;
+  background: #2b2933;
 }
 .topbar {
-  background: #0f151c;
+  background: #1d1e24;
   height: 76px;
 }
 .breadcrumb {
@@ -51,7 +51,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  border-left: 1px solid #2a3541;
+  border-left: 1px solid #373441;
   padding-left: 18px;
   font-variant-numeric: tabular-nums;
 }
@@ -63,7 +63,7 @@
   margin-top: 3px;
 }
 .content {
-  background: radial-gradient(circle at 65% -10%, #16253255, transparent 34%);
+  background: radial-gradient(circle at 65% -10%, #25242c55, transparent 34%);
   min-height: calc(100vh - 76px);
 }
 .chemistry {
@@ -71,13 +71,13 @@
   font:
     700 10px Inter,
     sans-serif;
-  color: #b5c5d6;
+  color: #c2b5d9;
   margin-top: 7px;
 }
 .chemistry:before {
   content: "CHEM ";
   font-size: 7px;
-  color: #66798c;
+  color: #756d87;
 }
 .chemistry.elite {
   color: #71d0a9;
@@ -86,7 +86,7 @@
   color: #e59b82;
 }
 .tactic-analysis {
-  border-top: 1px solid #2b3744;
+  border-top: 1px solid #383643;
   margin-top: 22px;
   padding-top: 18px;
   display: grid;
@@ -98,26 +98,26 @@
   align-items: center;
   gap: 9px;
   font-size: 11px;
-  color: #9eb0c1;
+  color: #b4a7c9;
 }
 .tactic-analysis i {
   height: 4px;
-  background: #2d3b48;
+  background: #33313c;
 }
 .tactic-analysis em {
   display: block;
   height: 100%;
-  background: #55b5df;
+  background: #c1b4d8;
 }
 .tactic-analysis b {
   text-align: right;
-  color: #dce6ef;
+  color: #e1daeb;
 }
 .profile-modal {
   max-width: 1050px;
   padding: 0;
-  background: #111820;
-  border-color: #3c4c5d;
+  background: #1e1e25;
+  border-color: #4b4757;
 }
 .profile-hero {
   min-height: 178px;
@@ -125,8 +125,8 @@
   gap: 24px;
   align-items: center;
   padding: 35px 42px;
-  background: linear-gradient(110deg, #1a2d3d, #121b24 58%, #172834);
-  border-bottom: 1px solid #354554;
+  background: linear-gradient(110deg, #292731, #1f1f26 58%, #25252c);
+  border-bottom: 1px solid #44414f;
 }
 .profile-hero > div:nth-child(2) {
   flex: 1;
@@ -138,7 +138,7 @@
   margin: 7px 0;
 }
 .profile-hero p {
-  color: #9cb0c2;
+  color: #b3a6c9;
   font-size: 13px;
 }
 .profile-number {
@@ -148,8 +148,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #d9e7ef;
-  color: #172532;
+  background: #dfd8ea;
+  color: #2a2933;
   clip-path: polygon(18% 0, 82% 0, 100% 24%, 86% 100%, 14% 100%, 0 24%);
 }
 .profile-number span {
@@ -159,7 +159,7 @@
     sans-serif;
 }
 .profile-number small {
-  color: #36536a;
+  color: #4e4a5a;
   font-weight: 800;
 }
 .profile-ratings {
@@ -184,7 +184,7 @@
 .profile-ratings > div {
   width: 66px;
   height: 66px;
-  border: 1px solid #4f6578;
+  border: 1px solid #5e586e;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -211,8 +211,8 @@
 }
 .profile-summary {
   margin: 0;
-  background: #17202a;
-  border-bottom: 1px solid #2d3a47;
+  background: #222229;
+  border-bottom: 1px solid #3b3845;
 }
 .profile-body {
   display: grid;
@@ -229,7 +229,7 @@
 .profile-facts h3 {
   font-size: 10px;
   letter-spacing: 1.2px;
-  color: #7f94a7;
+  color: #958aa9;
   margin-bottom: 15px;
 }
 .attribute-sections .attribute-grid {
@@ -243,8 +243,8 @@
   background: #c87878;
 }
 .profile-facts {
-  border-left: 1px solid #2d3945;
-  background: #141c24;
+  border-left: 1px solid #3a3744;
+  background: #202026;
   padding: 27px 25px;
 }
 .profile-facts dl {
@@ -253,11 +253,11 @@
 .profile-facts dl > div {
   display: flex;
   justify-content: space-between;
-  border-bottom: 1px solid #2c3742;
+  border-bottom: 1px solid #383542;
   padding: 11px 0;
 }
 .profile-facts dt {
-  color: #8498aa;
+  color: #9a8ead;
 }
 .profile-facts dd {
   margin: 0;
@@ -285,8 +285,8 @@
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  background: #0f151b;
-  border: 1px solid #293642;
+  background: #1d1e23;
+  border: 1px solid #373441;
 }
 .development-chart > div {
   flex: 1;
@@ -301,10 +301,10 @@
   display: block;
   width: 14px;
   max-height: 95px;
-  background: #537895;
+  background: #6f6780;
 }
 .development-chart i.current {
-  background: #65c4e8;
+  background: #c4b8da;
 }
 .development-chart span {
   font-size: 10px;
@@ -323,7 +323,7 @@
   }
   .profile-facts {
     border-left: 0;
-    border-top: 1px solid #2d3945;
+    border-top: 1px solid #3a3744;
   }
   .profile-hero {
     padding: 28px 22px;

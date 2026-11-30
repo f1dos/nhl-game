@@ -434,6 +434,7 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
                       ? "ВЫБРАТЬ"
                       : "SELECT"}
               </small>
+              {game.seasonSummit?.year === game.year - 1 && game.seasonSummit.plan === strategy && <em>{ru ? "ПЛАН МЕЖСЕЗОНЬЯ" : "OFFSEASON PLAN"}</em>}
               {recommended === strategy && !active && (
                 <em>
                   {ru ? "РЕКОМЕНДАЦИЯ РУКОВОДСТВА" : "BOARD RECOMMENDATION"}

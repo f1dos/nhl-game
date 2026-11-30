@@ -31,6 +31,7 @@ const { saveGame, listGames, validateSave } =
   await import("../src/engine/saves");
 test("UI flow: club selection, roster, lineup edits, match, replay, league, save/reload", async () => {
   render(React.createElement(App));
+  fireEvent.click(await screen.findByRole("button",{name:"Новая карьера"}));
   await waitFor(() => assert(screen.getByText("Начать карьеру")));
   fireEvent.click(screen.getByText("Начать карьеру"));
   assert.equal(useGame.getState().game?.user, "TOR");
@@ -198,11 +199,11 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
       .players.find((p) => p.id === expiring.id)!.years,
     2,
   );
-  fireEvent.click(screen.getByText("Сохранения"));
+  fireEvent.click(screen.getByText("Настройки"));
   fireEvent.change(screen.getByLabelText("Language"), {
     target: { value: "en" },
   });
-  assert(screen.getByText("Saves & settings"));
+  assert(screen.getByText("Game settings"));
   const g = structuredClone(useGame.getState().game!);
   await saveGame(g);
   const saves = await listGames();
@@ -210,6 +211,7 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   cleanup();
   useGame.setState({ game: null });
   render(React.createElement(App));
+  fireEvent.click(await screen.findByRole("button",{name:/Continue career/}));
   await waitFor(() =>
     assert(screen.getByText("A new day. A new opportunity.")),
   );
@@ -289,5 +291,27 @@ test("English player meeting runs as a multi-turn chat and records history once"
     .players.find((item) => item.id === playerId)!;
   assert.equal(stored.conversationHistory!.length, 2);
   assert.equal(stored.lastConversationRound, game.round);
+  cleanup();
+});
+
+test("season close resumes with the club report and requires a board decision before the draft", async () => {
+  const g = newGame("TOR", 451);
+  const { advance } = await import("../src/engine/season");
+  while (g.phase !== "offseason") advance(g);
+  g.language = "en";
+  useGame.setState({game:g});
+  localStorage.removeItem("nhlm27-last");
+  localStorage.removeItem("nhlm26-last");
+  render(React.createElement(App));
+  fireEvent.click(await screen.findByRole("button",{name:"Club report"}));
+  assert.equal(useGame.getState().game?.seasonSummit?.stage,"club");
+  cleanup();
+  render(React.createElement(App));
+  fireEvent.click(await screen.findByRole("button",{name:"Meet the board"}));
+  const select = screen.getByRole("combobox");
+  fireEvent.change(select,{target:{value:"playoff-breakthrough"}});
+  fireEvent.click(screen.getByRole("button",{name:"Record plan and continue"}));
+  assert.deepEqual(useGame.getState().game?.seasonSummit,{year:g.year,stage:"done",plan:"playoff-breakthrough"});
+  assert.equal(screen.queryByRole("button",{name:"Meet the board"}),null);
   cleanup();
 });
