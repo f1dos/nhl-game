@@ -69,7 +69,16 @@ export function skaterNetRoute(start: Dot, target: Dot): Dot {
   };
 }
 
-const ends = [-1,1].map(side => goalOutline(side));
+const ends = [-1,1].map(side => {
+  const path = goalOutline(side);
+  const rails = path.map((a,i) => {
+    const b = path[i-1];
+    if (!b) return undefined;
+    const ex = b.x-a.x, ez = b.z-a.z, length = Math.hypot(ex,ez);
+    return {ex, ez, nx:-ez/length, nz:ex/length, lengthSquared:length*length};
+  });
+  return {side, path, rails};
+});
 // Sweep the puck disc against the two faces and rounded ends of each rail.
 export function netContact(start: Dot, end: Dot) {
   const dx=end.x-start.x, dz=end.z-start.z, speed2=dx*dx+dz*dz;
@@ -79,7 +88,8 @@ export function netContact(start: Dot, end: Dot) {
   function hit(t:number,nx:number,nz:number) {
     if(t>=0 && t<=1 && dx*nx+dz*nz<0 && (!first || t<first.t)) first={t,nx,nz};
   }
-  for (const path of ends) {
+  for (const {side,path,rails} of ends) {
+    if (Math.max(side*start.x,side*end.x) < RINK.goalLine-radius) continue;
     for (let i=0;i<path.length;i++) {
       const a=path[i], qx=start.x-a.x,qz=start.z-a.z;
       const dot=qx*dx+qz*dz, det=dot*dot-speed2*(qx*qx+qz*qz-radius*radius);
@@ -87,14 +97,14 @@ export function netContact(start: Dot, end: Dot) {
         const t=(-dot-Math.sqrt(det))/speed2;
         hit(t,(qx+t*dx)/radius,(qz+t*dz)/radius);
       }
-      if (!i) continue;
-      const b=path[i-1], ex=b.x-a.x,ez=b.z-a.z,len=Math.hypot(ex,ez);
-      const nx=-ez/len,nz=ex/len, normalSpeed=dx*nx+dz*nz;
+      const rail=rails[i];
+      if (!rail) continue;
+      const {ex,ez,nx,nz,lengthSquared}=rail, normalSpeed=dx*nx+dz*nz;
       if(Math.abs(normalSpeed)<1e-8) continue;
       const sign=normalSpeed>0?-1:1;
       const t=(sign*radius-qx*nx-qz*nz)/normalSpeed;
       const along=(qx+t*dx)*ex+(qz+t*dz)*ez;
-      if(along>=0 && along<=len*len) hit(t,sign*nx,sign*nz);
+      if(along>=0 && along<=lengthSquared) hit(t,sign*nx,sign*nz);
     }
   }
   return first;

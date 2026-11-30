@@ -158,6 +158,13 @@ const shotClips: Partial<Record<RigActionKind, string>> = {
 type JointEnvelope = { bind: THREE.Matrix4; inverses: THREE.Matrix4[]; radii: number[] };
 const envelopes = new WeakMap<THREE.BufferGeometry, JointEnvelope>();
 const soleContacts=new WeakMap<THREE.BufferGeometry,Map<number,THREE.Vector3[]>>();
+// Bone world matrices are affine. Ice contact needs just the vertical coordinate.
+function lowestContact(points: readonly THREE.Vector3[], matrix: THREE.Matrix4) {
+  const e=matrix.elements;
+  let lowest=Infinity;
+  for (const p of points) lowest=Math.min(lowest,e[1]*p.x+e[5]*p.y+e[9]*p.z+e[13]);
+  return lowest;
+}
 type BladeProfile={ forehand:number; sections:THREE.Vector3[][]; sole:THREE.Vector3[] };
 const bladeProfiles=new WeakMap<THREE.BufferGeometry,BladeProfile>();
 function bladeProfile(mesh:THREE.SkinnedMesh,heel:number,toe:number,joint:number){
@@ -468,7 +475,6 @@ class MatchNightPlayer implements RigLike {
   private reboundSide=0;
   private blockTime=0;
   private runners: {bone:THREE.Bone;points:THREE.Vector3[]}[]=[];
-  private solePoint=new THREE.Vector3();
   private gripOffset?:THREE.Vector3;
   private gripRotation?:THREE.Quaternion;
   private shaftRest?:THREE.Vector3;
@@ -1000,8 +1006,7 @@ class MatchNightPlayer implements RigLike {
     this.followShaft();
     if(slider?.parent && this.profile){
       slider.updateWorldMatrix(true,false);
-      let floor=Infinity;
-      for(const v of this.profile.sole)floor=Math.min(floor,this.bladeSample.copy(v).applyMatrix4(slider.matrixWorld).y);
+      const floor=lowestContact(this.profile.sole,slider.matrixWorld);
       if(floor<.001 || (input.hasPuck && lift<.001 && floor>.005)){
         slider.getWorldPosition(this.bladeSample);this.bladeSample.y+=.001-floor;
         slider.position.copy(slider.parent.worldToLocal(this.bladeSample));
@@ -1867,7 +1872,7 @@ class MatchNightPlayer implements RigLike {
       let lowest=Infinity;
       for(const runner of this.runners){
         runner.bone.updateWorldMatrix(true,false);
-        for(const contact of runner.points)lowest=Math.min(lowest,this.solePoint.copy(contact).applyMatrix4(runner.bone.matrixWorld).y);
+        lowest=Math.min(lowest,lowestContact(runner.points,runner.bone.matrixWorld));
       }
       this.visual.position.y+=THREE.MathUtils.clamp(.002-lowest,-.25,.25);
     }
