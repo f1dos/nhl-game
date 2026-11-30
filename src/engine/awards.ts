@@ -1,4 +1,5 @@
 import { averageRating } from "./matchRatings";
+import archive from "../data/pre-career-stats.json";
 import type { Game, Player, Stats, Team } from "./types";
 import { isRussian } from "./text";
 
@@ -8,8 +9,7 @@ import { isRussian } from "./text";
  * Statistical trophies (Art Ross, Rocket Richard) follow the real definitions.
  * Voted trophies (Hart, Vezina, Norris, Calder, Conn Smythe) are modelled from
  * match ratings plus production, the way a football-manager game decides its
- * player-of-the-season awards. Real pre-game NHL experience is not in the data,
- * so Calder eligibility is approximated (see `isRookie`).
+ * player-of-the-season awards.
  */
 export type AwardKey =
   | "hart"
@@ -108,16 +108,14 @@ export function statLine(key: AwardKey, s: Stats, pos: Player["pos"]) {
   return `${pts(s)} PTS (${s.g} G, ${s.a} A) · ${s.gp} GP${rt}`;
 }
 
-/**
- * Rookie approximation. The imported data has no career NHL games, so in a
- * player's first season in this career only players aged 20 or younger count.
- * Once the game has recorded a season for him, a rookie is anyone aged 23 or
- * younger who has never played 25+ games in a season of this career.
- */
+const archivedSeasons: Record<string,(string|number|null)[][]> = archive;
+
 export function isRookie(player: Player, year: number) {
-  const earlier = player.history.filter((h) => h.year < year);
-  if (!earlier.length) return player.age <= 20;
-  return player.age <= 23 && !earlier.some((h) => h.stats.gp >= 25);
+  if (player.nhlDebutYear !== undefined && player.nhlDebutYear < year) return false;
+  if (player.history.some(h => h.year < year && h.stats.gp > 0)) return false;
+  const key = String(player.externalId ?? player.id.replace(/^draft-\d{4}-/, ""));
+  return !archivedSeasons[key]?.some(([season,league,,,gp]) =>
+    league === "NHL" && Number(season) < year && Number(gp) > 0);
 }
 
 /** Value over an ordinary (6.0) performer across the whole season. */
@@ -170,8 +168,10 @@ function eligible(key: AwardKey, e: Entry, minGames: number, year: number) {
 export function awardRace(g: Game, key: AwardKey, limit = 3, statsOf = (p: Player) => p.stats) {
   const season = Math.max(1, ...g.teams.map((t) => t.record.gp));
   const minGames = Math.max(1, Math.ceil(season * 0.5));
+  const pastWinners = key === "calder" ? new Set((g.awards ?? [])
+    .filter(a => a.key === "calder" && a.year < g.year).map(a => a.playerId)) : undefined;
   return entries(g, statsOf)
-    .filter((e) => eligible(key, e, minGames, g.year))
+    .filter((e) => !pastWinners?.has(e.player.id) && eligible(key, e, minGames, g.year))
     .sort((a, b) => score(key, b) - score(key, a) || a.player.id.localeCompare(b.player.id))
     .slice(0, limit)
     .map((e) => ({ ...e, line: statLine(key, e.stats, e.player.pos) }));

@@ -491,11 +491,6 @@ export default function App() {
   };
   async function finish(target: "end" | "deadline" | "playoffs" = "end") {
     if (!g) return;
-    if (needsOpeningCaptain(g)) {
-      go("leadership");
-      setNotice(tr("Сначала назначьте капитана", "Name a captain first"));
-      return;
-    }
     if (g.strategySeason !== g.year) {
       go("strategy");
       setNotice(
@@ -504,6 +499,11 @@ export default function App() {
           "Choose the franchise strategy for this season first",
         ),
       );
+      return;
+    }
+    if (needsOpeningCaptain(g)) {
+      go("leadership");
+      setNotice(tr("Сначала назначьте капитана", "Name a captain first"));
       return;
     }
     setBusy(true);
@@ -937,7 +937,7 @@ export default function App() {
     content = <InjuryCenter game={g} onPlayer={setProfile} />;
   else if (page === "player-search") content = <PlayerDirectory game={g}/>;
   else if (page === "contracts")
-    content = <ContractCenter game={g} edit={edit} />;
+    content = <ContractCenter game={g} edit={edit} onChooseStrategy={()=>go("strategy")} />;
   else if (page === "trades") content = <TradeCenter game={g} edit={edit} />;
   else if (page === "staff") content = <StaffCenter game={g} edit={edit} />;
   else if (page === "clubs")
@@ -1229,6 +1229,8 @@ export default function App() {
         </details>
       </>
     );
+  else if (page === "match" && g.phase === "regular" && g.strategySeason !== g.year && isUserMatchday(g))
+    content = <StrategyCenter game={g} edit={edit} />;
   else if (page === "match")
     content = (
       <MatchdayHub
@@ -1247,7 +1249,7 @@ export default function App() {
   else if (page === "strategy")
     content = <StrategyCenter game={g} edit={edit} />;
   else if (page === "leadership")
-    content = <LeadershipCenter key={g.id + ":" + g.year} game={g} edit={edit} />;
+    content = <LeadershipCenter key={g.id + ":" + g.year} game={g} edit={edit} onChooseStrategy={()=>go("strategy")} />;
   else if (page === "league")
     content = (
       <LeagueStandings key={g.id} game={g} rankings={g.teams.some(club => club.strengthRating) && (

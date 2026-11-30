@@ -125,3 +125,27 @@ test("award race ignores players below the games threshold", () => {
   const hart = awardRace(g, "hart", 10);
   assert(hart.every((e) => e.stats.gp >= 5), "Hart contenders need half the games");
 });
+
+test("Calder eligibility follows NHL debut season and excludes previous winners", () => {
+  const g = newGame("NYI", 812);
+  const islanders = g.teams.find(t => t.id === "NYI")!;
+  const schaefer = islanders.players.find(p => p.externalId === 8485366)!;
+  assert.equal(isRookie(schaefer, 2026), false);
+  const rookie = structuredClone(schaefer);
+  rookie.id = "generated-debut";
+  rookie.externalId = undefined;
+  rookie.age = 25;
+  rookie.stats.gp = 1;
+  islanders.players.push(rookie);
+  const contenders = () => awardRace(g,"calder",2000).map(e => e.player.id);
+  assert(contenders().includes(rookie.id));
+  assert(!contenders().includes(schaefer.id));
+  rookie.history.push({year:g.year-1,ovr:70,stats:{...rookie.stats}});
+  assert(!contenders().includes(rookie.id));
+  rookie.history = [];
+  rookie.nhlDebutYear = g.year-1;
+  assert(!contenders().includes(rookie.id));
+  rookie.nhlDebutYear = g.year;
+  g.awards = [{year:g.year-1,key:"calder",playerId:rookie.id,player:rookie.name,team:"NYI",pos:"D",line:""}];
+  assert(!contenders().includes(rookie.id));
+});

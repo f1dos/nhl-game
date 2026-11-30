@@ -9,7 +9,7 @@ import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 438);
+  assert.equal(Object.keys(openingRatings).length, 439);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -88,11 +88,25 @@ test("the database revision updates an existing opening-season save exactly once
   setPlayerOverall(fowler, 84);
   fowler.potential = 96;
   const imported = validateSave(game);
-  assert.equal(imported.openingRatingsRevision, 10);
+  assert.equal(imported.openingRatingsRevision, 11);
   assert.equal(kulikov.ovr, 76);
   assert.equal(fowler.ovr, 84);
   assert(fowler.potential >= 87 && fowler.potential <= 93);
   setPlayerOverall(kulikov, 79);
   const reloaded = validateSave(JSON.parse(JSON.stringify(imported)));
   assert.equal(allPlayers(reloaded).find(p => p.externalId === 8475179)?.ovr, 79);
+});
+
+test("Larkin starts at 88 and the revision preserves season progress on reload", () => {
+  const game = newGame("MTL", 19);
+  const player = game.teams.find(t=>t.id==="MTL")!.players.find(p=>p.externalId===8477946)!;
+  assert.equal(player.ovr, 88);
+  game.openingRatingsRevision = 10;
+  player.seasonOpeningOverall = 86;
+  setPlayerOverall(player, 87);
+  validateSave(game);
+  assert.equal(player.ovr, 89);
+  assert.equal(player.seasonOpeningOverall, 88);
+  validateSave(game);
+  assert.equal(player.ovr, 89);
 });

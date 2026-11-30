@@ -468,14 +468,10 @@ export function reviewSeasonStrategy(g: Game) {
   );
   employment.seasonsReviewed++;
   employment.lastReview = `${g.year}/${String(g.year + 1).slice(2)}`;
-  employment.status =
-    employment.confidence <= 0 || employment.criticalFailures >= 2
-      ? "fired"
-      : employment.confidence < 25
-        ? "final-warning"
-        : employment.confidence < 50
-          ? "under-pressure"
-          : "secure";
+  const met = g.franchiseObjectives.filter(o => o.completed).length;
+  const total = g.franchiseObjectives.length;
+  const firstSeason = employment.seasonsReviewed === 1 && !g.history.some(h => h.year < g.year);
+  employment.status = met * 2 >= total ? "secure" : firstSeason ? "under-pressure" : "fired";
   g.news.unshift(
     employment.status === "fired"
       ? tx(
@@ -485,8 +481,8 @@ export function reviewSeasonStrategy(g: Game) {
         )
       : tx(
           g,
-          `Оценка генерального менеджера ${g.user}: ${employment.status}, доверие ${employment.confidence}%.`,
-          `${g.user} general manager review: ${employment.status.replace("-", " ")}, confidence ${employment.confidence}%.`,
+          `${g.user}: выполнено задач — ${met} из ${total}. ${employment.status === "secure" ? "Совет принимает итоги сезона." : "Совет недоволен результатом первого сезона."}`,
+          `${g.user} met ${met} of ${total} objectives. The board ${employment.status === "secure" ? "accepts the season results." : "is dissatisfied with the first season."}`,
         ),
   );
 }

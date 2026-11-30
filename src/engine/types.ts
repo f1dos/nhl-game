@@ -116,6 +116,7 @@ export interface Player {
   injury: number;
   stats: Stats;
   history: { year: number; ovr: number; stats: Stats; stage?: "playoffs" }[];
+  nhlDebutYear?: number;
   /** National-team appearances (absent on older saves). */
   international?: import("./tournaments").InternationalCareerLine[];
 }
@@ -634,7 +635,7 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
-  seasonSummit?: {year: number; stage: "league" | "club" | "board" | "done"; plan?: FranchiseStrategy};
+  seasonSummit?: {year: number; stage: "league" | "awards" | "club" | "board" | "done"; plan?: FranchiseStrategy};
   deadlineMarket?: { year: number; hour: number; offers: DeadlineOffer[] };
   mediaArchive?: import("./media").MediaStory[];
   gmDiscussions?: {club:string;date:string;offered:string[];requested:string[];accepted:boolean}[];
