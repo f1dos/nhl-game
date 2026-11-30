@@ -668,3 +668,11 @@ for (const [key, change] of Object.entries(revisionTenRatings)) {
   }
   openingRatings[id] = { ...openingRatings[id], ...change };
 }
+
+export const revisionTwelveOveralls: Partial<Record<number, number>> = {
+  8484860: 75, // Matvei Gridin
+  8481692: 80, // Dustin Wolf
+};
+for (const [id, overall] of Object.entries(revisionTwelveOveralls)) {
+  openingRatings[Number(id)] = { ...openingRatings[Number(id)], overall };
+}

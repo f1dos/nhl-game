@@ -9,7 +9,7 @@ import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 439);
+  assert.equal(Object.keys(openingRatings).length, 440);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -88,7 +88,7 @@ test("the database revision updates an existing opening-season save exactly once
   setPlayerOverall(fowler, 84);
   fowler.potential = 96;
   const imported = validateSave(game);
-  assert.equal(imported.openingRatingsRevision, 11);
+  assert.equal(imported.openingRatingsRevision, 12);
   assert.equal(kulikov.ovr, 76);
   assert.equal(fowler.ovr, 84);
   assert(fowler.potential >= 87 && fowler.potential <= 93);
@@ -109,4 +109,22 @@ test("Larkin starts at 88 and the revision preserves season progress on reload",
   assert.equal(player.seasonOpeningOverall, 88);
   validateSave(game);
   assert.equal(player.ovr, 89);
+});
+
+test("Gridin and Wolf gain one overall and preserve progress in an existing save", () => {
+  const game = newGame("CGY", 19);
+  const players = allPlayers(game);
+  const gridin = players.find(p => p.externalId === 8484860)!;
+  const wolf = players.find(p => p.externalId === 8481692)!;
+  assert.deepEqual([gridin.ovr, wolf.ovr], [75, 80]);
+  game.openingRatingsRevision = 11;
+  gridin.seasonOpeningOverall = 74;
+  wolf.seasonOpeningOverall = 79;
+  setPlayerOverall(gridin, 76);
+  setPlayerOverall(wolf, 78);
+  validateSave(game);
+  assert.deepEqual([gridin.ovr, wolf.ovr], [77, 79]);
+  assert.deepEqual([gridin.seasonOpeningOverall, wolf.seasonOpeningOverall], [75, 80]);
+  validateSave(game);
+  assert.deepEqual([gridin.ovr, wolf.ovr], [77, 79]);
 });

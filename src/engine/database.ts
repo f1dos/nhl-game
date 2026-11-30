@@ -4,6 +4,7 @@ import { applyAnnualContract } from "./annualContract";
 import { addedTradePlayers, seasonTrades } from "../data/season-trades";
 import { regenPortraitIndex } from "./regenPortraitIndex";
 import { barzal, floridaRatings, openingRatings, revisionThreeRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionEightSnapshot, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
+import { revisionTwelveOveralls } from "../data/opening-ratings";
 import { registerRoster } from "./contracts";
 import type { Locale } from "../i18n/locales";
 import { tx } from "./text";
@@ -490,7 +491,7 @@ export function advanceOpeningAgeing(g: Game) {
 
 export function applyOpeningRatings(g: Game, seed: number) {
   if (g.year !== 2026) return;
-  g.openingRatingsRevision = 11;
+  g.openingRatingsRevision = 12;
   g.openingRatingsSeed = seed;
   for (const player of allPlayers(g)) applyOpeningRating(player, seed, g.round);
   rankTeams(g);
@@ -505,7 +506,7 @@ export function restoreOpeningPotentials(g: Game) {
 }
 
 export function migrateOpeningRatings(g: Game) {
-  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 11) return;
+  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 12) return;
   if (g.openingRatingsSeed !== undefined) {
     const revision = g.openingRatingsRevision ?? 0;
     for (const player of allPlayers(g)) {
@@ -533,9 +534,12 @@ export function migrateOpeningRatings(g: Game) {
         player.potential = Math.max(player.ovr, low + roll % (high - low + 1));
       } else player.potential = clamp(player.potential + delta, player.ovr, 99);
       }
-      if (player.externalId === 8477946) {
+      const id = player.externalId ?? 0;
+      const target = revision < 11 && id === 8477946
+        ? openingRatings[id].overall
+        : revisionTwelveOveralls[id];
+      if (target !== undefined) {
         const base = player.seasonOpeningOverall ?? player.trainingStartOverall ?? player.ovr - (player.formAdjustment ?? 0);
-        const target = openingRatings[player.externalId].overall!;
         const delta = target - base;
         setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
         player.seasonOpeningOverall = target;
@@ -543,7 +547,7 @@ export function migrateOpeningRatings(g: Game) {
       }
     }
     rankTeams(g);
-    g.openingRatingsRevision = 11;
+    g.openingRatingsRevision = 12;
     return;
   }
   const islanders = g.teams.find(t => t.id === "NYI");
