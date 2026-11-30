@@ -13,9 +13,51 @@ test("spatial scoring stays in hockey-scale ranges across thirty seeded games", 
     assert(total<20,`runaway score in seed ${seed}: ${total}`);
     goals+=total;shots+=m.result.shots.reduce((a,b)=>a+b,0);
   }
-  assert(goals/30>=3&&goals/30<=9,`goals/game ${goals/30}`);
+  assert(goals/30>=4.9&&goals/30<=7.4,`goals/game ${goals/30}`);
   assert(shots/30>=35&&shots/30<=85,`shots/game ${shots/30}`);
   console.log("SPATIAL BALANCE",{games:30,goals:goals/30,shots:shots/30});
+});
+
+test("a keeper holds depth on a release and has time to set only on a longer flight", () => {
+  const game = newGame();
+  const match = new SpatialMatch(game.teams[0], game.teams[1], 81);
+  for (const keeper of match.frame.bodies.filter(b => b.goalie)) {
+    const end = Math.sign(keeper.x);
+    type Point = { x: number; z: number };
+    const state = match as unknown as {
+      flight: { shot: boolean; side: number; vx: number; vz: number };
+      goalieSpot(body: typeof keeper, puck: Point): Point;
+    };
+    Object.assign(keeper, {x:end*25, z:0});
+    state.flight = {shot:true, side:1-keeper.side, vx:end*20, vz:0};
+    const early = state.goalieSpot(keeper, {x:end*15, z:.7});
+    assert.equal(early.x, keeper.x);
+    assert(early.z > .4 && early.z <= .7);
+    const late = state.goalieSpot(keeper, {x:end*24, z:.7});
+    assert.deepEqual(late, {x:keeper.x, z:keeper.z});
+  }
+});
+
+test("a keeper behind the goal passes to the open side only without forecheck pressure", () => {
+  const game = newGame();
+  for (const pressured of [false, true]) {
+    const match = new SpatialMatch(game.teams[0], game.teams[1], 53007);
+    const state = match as unknown as { owner?: string; flight?: unknown };
+    state.owner = undefined;
+    state.flight = undefined;
+    const keeper = match.frame.bodies.find(b => b.goalie && b.side === 0)!;
+    const receiver = match.frame.bodies.find(b => !b.goalie && b.side === 0)!;
+    const forechecker = match.frame.bodies.find(b => !b.goalie && b.side === 1)!;
+    for (const b of match.frame.bodies) Object.assign(b, {x: 1, z: 8, vx: 0, vz: 0});
+    Object.assign(keeper, {x: -28.4, z: 2.4});
+    Object.assign(receiver, {x: -24, z: 6});
+    if (pressured) Object.assign(forechecker, {x: -27, z: 4});
+    Object.assign(match.frame.puck, {x: -28.6, z: 2.4, y: .018});
+    match.step();
+    const pass = match.frame.cues.find(c => c.kind === "pass" && c.id === keeper.id);
+    assert.equal(Boolean(pass), !pressured);
+    if (pass) assert.equal(match.frame.passTarget, receiver.id);
+  }
 });
 
 test("opening draw can travel to support or break loose between the centres", () => {
@@ -288,10 +330,17 @@ test("a tired line stays on under pressure and changes one skater at the gate", 
   assert.deepEqual(start.map(b => b.id), original);
   m.frame.puck.x = start[0].x = 15;
   const outgoing = start[1];
+  outgoing.x = -8.5; outgoing.z = -9.8;
+  m.step();
+  const called=m.frame.nextOverBoards?.[0];
+  assert(called && !original.includes(called));
+  assert.deepEqual(start.map(b=>b.id),original);
   outgoing.x = -8.5; outgoing.z = -11.4;
   m.step();
   assert.equal(start[0].id, original[0]);
   assert.equal(start.filter(b => !original.includes(b.id)).length, 1);
+  assert.equal(outgoing.id,called);
+  assert(!m.frame.nextOverBoards?.includes(called));
   assert(Math.abs(outgoing.z + 11.4) < .3);
   assert.equal(new Set(m.frame.bodies.map(b => b.id)).size, m.frame.bodies.length);
 });
@@ -436,3 +485,18 @@ for(const [label,x,z] of [["side boards",18,10.4],["end corner",-24,-8.5]] as co
     assert(m.time<=14);
   });
 }
+
+test("a fast pass into a skater's legs rebounds from the impact point in live play",()=>{
+  const g=newGame(), m=new SpatialMatch(g.teams[0],g.teams[1],5);
+  const receiver=m.frame.bodies.find(b=>b.side===0 && !b.goalie)!;
+  const passer=m.frame.bodies.find(b=>b.side===0 && !b.goalie && b!==receiver)!;
+  const state=m as unknown as {owner:string; flight:{kind:string;shot:boolean;target?:string;side:number;vx:number;vz:number;remaining:number;shooter:string}; lastRelease?:unknown};
+  state.owner=""; state.lastRelease=undefined;
+  state.flight={kind:"pass",shot:false,target:receiver.id,side:0,vx:20,vz:0,remaining:1,shooter:passer.id};
+  Object.assign(receiver,{x:12,z:7,vx:0,vz:0});
+  Object.assign(m.frame.puck,{x:11,y:.42,z:7});
+  m.step();
+  assert.equal(state.flight.kind,"loose");
+  assert(state.flight.vx<0 && m.frame.puck.x<12);
+  assert(m.frame.cues.some(c=>c.kind==="receive" && c.id===receiver.id));
+});

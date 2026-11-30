@@ -1,5 +1,6 @@
 import { strFromU8, unzlibSync } from "fflate";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BENCH, RINK } from "../engine/rink";
 import bowlData from "../assets/match-night.json";
 import fanData from "../assets/match-night/fans.json";
@@ -28,9 +29,10 @@ export function buildMatchNight(
   const shell = (batch: Batch, name: string, units = 100, layer = 1) => {
     const group = new THREE.Group();
     group.name = name;
+    const opaque: THREE.BufferGeometry[]=[];
     for (const [rgb, [position, index]] of Object.entries(batch)) {
       const values = rgb.split(",").map(Number);
-      const geometry = own(new THREE.BufferGeometry());
+      const geometry = new THREE.BufferGeometry();
       geometry.setAttribute(
         "position",
         new THREE.Float32BufferAttribute(
@@ -40,6 +42,18 @@ export function buildMatchNight(
       );
       geometry.setIndex(index);
       geometry.computeVertexNormals();
+      // The opaque shell uses one finish. Retain the original normals and
+      // linear colours at each vertex, including both sides of every panel.
+      if((values[3]??255)===255){
+        const colors=new Float32Array(position.length);
+        for(let i=0;i<colors.length;i+=3){
+          colors[i]=values[0]/255;colors[i+1]=values[1]/255;colors[i+2]=values[2]/255;
+        }
+        geometry.setAttribute("color",new THREE.BufferAttribute(colors,3));
+        opaque.push(geometry);
+        continue;
+      }
+      own(geometry);
       const material = own(
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(
@@ -57,6 +71,12 @@ export function buildMatchNight(
       const mesh = new THREE.Mesh(geometry, material);
       mesh.layers.set(layer);
       group.add(mesh);
+    }
+    if(opaque.length){
+      const surface=own(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78,side:THREE.DoubleSide}));
+      const mesh=new THREE.Mesh(own(mergeGeometries(opaque)),surface);
+      mesh.layers.set(layer);group.add(mesh);
+      for(const geometry of opaque)geometry.dispose();
     }
     return group;
   };
@@ -210,6 +230,23 @@ export function buildMatchNight(
   const nearMat = own(
     new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xb4adb4, roughness: 0.85 }),
   );
+  const attention={value:new THREE.Vector2()};
+  nearMat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{crowdRise:reaction,crowdFocus:attention});
+    shader.vertexShader="uniform float crowdRise; uniform vec2 crowdFocus;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      vec2 seat=instanceMatrix[3].xz;
+      float delay=fract(dot(seat,vec2(.317,.659)))*.45;
+      float stand=smoothstep(delay+.03,delay+.46,crowdRise);
+      float upper=smoothstep(.38,1.16,position.y);
+      float nearPlay=1.-smoothstep(6.,32.,length(crowdFocus-seat));
+      vec2 across=instanceMatrix[0].xz;
+      float turn=clamp(dot(crowdFocus-seat,across)*.045,-1.,1.);
+      transformed.x+=upper*turn*(.044+.075*nearPlay);
+      transformed.z+=upper*(.065*nearPlay-.16*stand);
+      transformed.y+=stand*smoothstep(.12,.95,position.y)*.34;
+    `);
+  };
   unpack<[number[], number[], number[]][]>(fanData).forEach(
     ([positions, colors, indices], i) => {
       const geometry = own(new THREE.BufferGeometry());
@@ -364,7 +401,8 @@ export function buildMatchNight(
     bowl,
     ceiling,
     rink,
-    react(clock: number, goal: boolean, danger: boolean, playing: boolean) {
+    react(clock: number, goal: boolean, danger: boolean, playing: boolean, puckX:number, puckZ:number) {
+      attention.value.set(puckX,puckZ);
       phase.value = clock;
       reaction.value = THREE.MathUtils.damp(reaction.value, goal ? 1 : danger ? .48 : 0,goal ? 2.2 : 3.3,Math.max(0,clock-lastClock));
       lastClock=clock;

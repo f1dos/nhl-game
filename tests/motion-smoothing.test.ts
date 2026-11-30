@@ -37,6 +37,25 @@ test("positions stay continuous when the target changes direction", () => {
   assert(Math.max(...steps) < 0.8 / 6 * 1.3, "no frame may jump further than the segment speed allows");
 });
 
+test("a shot leaves the rendered blade along its launch vector even after skating backwards", () => {
+  const track = new TrackSmoother();
+  track.push(0, 4, 1, 0);
+  track.push(1, 3, 0, 100);
+  track.launch(2, 1, 20, 5, 100, 1);
+  assert.deepEqual([track.x, track.z], [2, 1]);
+  for (const time of [116, 133, 150, 166, 183, 200]) {
+    const x = track.x, z = track.z;
+    track.sample(time);
+    assert(track.x > x);
+    assert(Math.abs((track.z - z) / (track.x - x) - .25) < 1e-8);
+  }
+  const x = track.x, z = track.z;
+  track.push(2, 4, 1.5, 200);
+  assert.deepEqual([track.x, track.z], [x, z]);
+  track.sample(216);
+  assert(track.x > x && track.z > z);
+});
+
 test("large jumps snap instead of sliding across the ice", () => {
   const track = new TrackSmoother();
   track.push(0, 0, 0, 0);

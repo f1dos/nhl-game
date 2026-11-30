@@ -432,10 +432,10 @@ export default function ModelLab() {
         });
       }
       const shooter=actors[0],age=elapsed-launchedAt;
-      practicePuck.visible=action==="wrist" && (view==="front" || view==="side");
+      practicePuck.visible=(action==="wrist" || action==="skate") && (view==="front" || view==="side");
       if(practicePuck.visible && shooter){
         if(!Number.isFinite(age) || age<WRIST_RELEASE){
-          if(shooter.rig.bladePoint?.(contact))practicePuck.position.set(contact.x,.016,contact.z);
+          if(shooter.rig.puckContact?.(contact))practicePuck.position.set(contact.x,.018,contact.z);
         }else{
           const flight=age-WRIST_RELEASE;
           if(flight>.22)practicePuck.visible=false;

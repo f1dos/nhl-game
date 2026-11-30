@@ -41,8 +41,8 @@ export class TrackSmoother {
     // Segments last a little longer than the interval: an update that lands a
     // frame late then finds the track still moving instead of waiting (a hold of
     // even one frame reads as a stutter), and an on-time one simply cuts in.
-    this.dur = this.gap * 1.25;
     this.sample(now);
+    this.dur = this.gap * 1.25;
     if (Math.hypot(x - this.x, z - this.z) > this.jump) {
       this.fromX = this.x = x;
       this.fromZ = this.z = z;
@@ -53,6 +53,18 @@ export class TrackSmoother {
     this.toX = x;
     this.toZ = z;
     this.t0 = now;
+  }
+  /** Start the first flight segment at the rendered blade, discarding the carry track. */
+  launch(x:number,z:number,vx:number,vz:number,now:number,speed:number) {
+    this.x=this.fromX=x;
+    this.z=this.fromZ=z;
+    this.dur=this.gap*1.25;
+    // The surrounding tracks trail the simulation. Lead only half a tick so the
+    // next published sample can take over continuously, including on a rebound.
+    this.toX=x+vx*.05;
+    this.toZ=z+vz*.05;
+    this.t0=now;
+    this.dur=Math.min(this.dur,100/Math.max(1,speed));
   }
   sample(now: number) {
     const u = Math.max(0, Math.min(1, (now - this.t0) / this.dur));

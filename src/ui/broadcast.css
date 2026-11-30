@@ -1,4 +1,9 @@
 /* Full-screen match broadcast window: 3D arena with TV-style overlays. */
+.match-arena{position:relative}
+.arena-quality{position:absolute;z-index:4;right:12px;top:48px;display:flex;align-items:center;gap:7px;padding:5px 9px;background:#101925e8;color:#ecf1f6;border:1px solid #6d7e905e;border-radius:9px;font:600 12px/1.4 system-ui,sans-serif;pointer-events:auto}
+.broadcast-window .arena-quality{top:70px;right:18px}
+@media(max-width:860px){.broadcast-window .arena-quality{top:14px;right:10px}}
+.arena-quality select{font:inherit;color:inherit;background:#1d2939;border:0;border-radius:4px;cursor:pointer}
 .broadcast-window {
   --bw-panel: rgba(9, 15, 24, 0.84);
   --bw-panel-strong: rgba(8, 13, 21, 0.94);

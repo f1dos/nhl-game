@@ -16,6 +16,18 @@ function lowestPoint(root: Object3D) {
   return new THREE.Box3().setFromObject(root).min.y;
 }
 
+test("a linesman faces the dot throughout a drop after a hard stop",()=>{
+  const factory=new RigFactory(),rig=factory.official("linesman");
+  rig.place(0,-3,Math.PI);
+  for(let i=0;i<25;i++)rig.update(1/60,1/60,{x:0,z:-3+i*.06,vx:0,vz:3.6,puckX:0,puckZ:0,hasPuck:false});
+  rig.setState("official-drop");
+  for(let i=0;i<60;i++){
+    rig.update(1/60,1/60,{x:0,z:-.78,vx:0,vz:0,puckX:.1*Math.sin(i),puckZ:-1,hasPuck:false,face:0});
+    assert(Math.abs(rig.root.rotation.y)<1e-6);
+  }
+  rig.dispose();factory.dispose();
+});
+
 test("rig pose is finite and skates stay on the ice through every motion", () => {
   const factory = new RigFactory();
   for (const goalie of [false, true]) {

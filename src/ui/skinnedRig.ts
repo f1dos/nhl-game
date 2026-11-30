@@ -972,12 +972,15 @@ const luminance = (hex: string) => {
 
 export interface RigLike {
   signalLine?():void;
+  prepareForShot?():void;
+  turnBladeOver?():void;
   finishSave?(direction?: {x:number;z:number},height?:number):void;
   updateRenderBounds?(): void;
   releaseWrist?():void;
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;
   bladePoint?(target: THREE.Vector3): boolean;
+  puckContact?(target: THREE.Vector3, normal?: THREE.Vector3): boolean;
   readonly root: THREE.Group;
   readonly currentState: RigState;
   setIdentity(id: RigIdentity, pos: string): void;

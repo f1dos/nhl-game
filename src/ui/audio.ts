@@ -559,7 +559,7 @@ class GameAudio {
    * React to something on the ice. `homeSide` tells whether the home team
    * (the arena's own crowd) is the one acting.
    */
-  react(kind: string, opts: { home?: boolean; danger?: number } = {}) {
+  react(kind: string, opts: { home?: boolean; danger?: number; rebound?:boolean } = {}) {
     if (!this.ctx || !this.crowd || !this.prefs.sound) return;
     const home = opts.home ?? true;
     switch (kind) {
@@ -568,7 +568,11 @@ class GameAudio {
         if (home) this.swell(0.45 + (opts.danger ?? 0.3), 0.25, 0.25, 1.1, 350);
         break;
       case "save":
+        this.thud(opts.rebound ? .23 : .14);
         this.swell(home ? 0.25 : 0.55, 0.15, 0.3, 1.3, 200);
+        break;
+      case "receive":
+        this.stick(.065);
         break;
       case "pass":
         this.stick(0.12);

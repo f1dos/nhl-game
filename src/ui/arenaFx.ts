@@ -43,7 +43,7 @@ export function arenaPreset(team: Team): LightPreset {
 }
 
 /** Soft shadows from the main overhead light onto the ice. */
-export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, resolution=2048) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Shadows are refreshed every other frame by the caller (see tickShadows).
@@ -55,7 +55,7 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene)
   });
   if (key) {
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(resolution, resolution);
     const cam = key.shadow.camera;
     cam.left = -34;
     cam.right = 34;
@@ -73,8 +73,9 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene)
 }
 
 export interface IceFx {
+  setReflectionScale(scale:number):void;
   /** Record skates on the ice (scratch marks) for this frame. */
-  skate(points: { x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
+  skate(points: { id: number; x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
   /** Fresh sheet: called at intermission. */
   resurface(): void;
   dispose(): void;
@@ -88,13 +89,13 @@ const HALF_X = 30.5, HALF_Z = 13.2;
  * blurred reflections of players, boards and lights. A scratch layer on top
  * accumulates skate marks.
  */
-export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, quality: "high" | "low"): IceFx {
+export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, reflectionScale:number): IceFx {
   const disposables: { dispose(): void }[] = [];
   let reflector: Reflector | undefined;
-  if (ice && quality === "high") {
+  if (ice && reflectionScale>0) {
     const size = new THREE.Vector2();
-    const w = Math.max(256, Math.round(window.innerWidth * 0.3));
-    const h = Math.max(144, Math.round(window.innerHeight * 0.3));
+    const w = Math.max(256, Math.round(window.innerWidth * reflectionScale));
+    const h = Math.max(144, Math.round(window.innerHeight * reflectionScale));
     size.set(w, h);
     reflector = new Reflector(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2), {
       textureWidth: size.x,
@@ -141,29 +142,42 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, qual
   disposables.push(layer.geometry, layer.material as THREE.Material);
   const last = new Map<number, [number, number]>();
   let dirty = 0;
+  let marked=false;
   const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * canvas.width, ((z + HALF_Z) / (HALF_Z * 2)) * canvas.height];
   return {
+    setReflectionScale(scale){
+      reflector?.getRenderTarget().setSize(Math.max(256,Math.round(window.innerWidth*scale)),Math.max(144,Math.round(window.innerHeight*scale)));
+    },
     skate(points, dt) {
       if (!ctx) return;
-      points.forEach((p, i) => {
+      points.forEach((p) => {
         const at = toCanvas(p.x, p.z);
-        const prev = last.get(i);
-        last.set(i, at);
+        const prev = last.get(p.id);
+        last.set(p.id, at);
         if (!prev || p.speed < 1.2) return;
         const jump = Math.hypot(at[0] - prev[0], at[1] - prev[1]);
         if (jump > 60) return;
-        // Faint white grooves; hard stops leave wide, snowy marks.
-        ctx.strokeStyle = p.stopping ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.07)";
-        ctx.lineWidth = p.stopping ? 7 : 1.4;
+        if(jump<.15)return;
+        // Two runner edges follow the line of travel. A hard stop produces
+        // a broad transverse scrape on the loaded skate.
+        const nx=-(at[1]-prev[1])/jump,ny=(at[0]-prev[0])/jump;
+        const width=p.stopping?4.3:2.8;
+        ctx.strokeStyle=p.stopping ? "rgba(255,255,255,.40)" : "rgba(117,153,172,.14)";
+        ctx.lineWidth=p.stopping?3.1:.85;
         ctx.beginPath();
-        ctx.moveTo(prev[0], prev[1]);
-        ctx.lineTo(at[0], at[1]);
+        for(const side of [-1,1]){
+          const dx=nx*width*side,dy=ny*width*side;
+          ctx.moveTo(prev[0]+dx,prev[1]+dy);
+          ctx.lineTo(at[0]+dx,at[1]+dy);
+        }
         ctx.stroke();
+        marked=true;
       });
       dirty += dt;
       // Uploading a 2K canvas is costly: refresh a few times per second.
-      if (dirty > 0.25) {
+      if (marked && dirty > 0.25) {
         dirty = 0;
+        marked=false;
         tex.needsUpdate = true;
       }
     },
@@ -196,10 +210,16 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   // board glow — never the (bright, white) ice itself.
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * 0.7, 0.45, 2.2);
   composer.addPass(bloomPass);
-  const bokeh = new BokehPass(scene, camera, { focus: 12, aperture: 0.0006, maxblur: 0.005 });
-  bokeh.enabled = false;
-  composer.addPass(bokeh);
-  composer.addPass(new OutputPass());
+  let bokeh:BokehPass|undefined;
+  const output=new OutputPass();
+  output.material.fragmentShader=output.material.fragmentShader.replace(
+    "gl_FragColor.rgb = AgXToneMapping( gl_FragColor.rgb );",`
+      vec3 film=AgXToneMapping(gl_FragColor.rgb);
+      float luminance=dot(film,vec3(.2126,.7152,.0722));
+      film=mix(vec3(luminance),film,1.28);
+      gl_FragColor.rgb=clamp((film-.18)*1.17+.18,0.,1.);
+    `);
+  composer.addPass(output);
   let focus = 12;
   return {
     render() {
@@ -210,14 +230,21 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       bloomPass.resolution.set(w / 2, h / 2);
     },
     setCinematic(on, f) {
+      if(!on && !bokeh)return;
+      if(!bokeh){
+        bokeh=new BokehPass(scene,camera,{focus:12,aperture:.0006,maxblur:.005});
+        composer.insertPass(bokeh,2);
+      }
       bokeh.enabled = on;
+      (bokeh.uniforms as { aperture: { value: number } }).aperture.value = renderer.toneMapping === THREE.AgXToneMapping ? .00022 : .0006;
       if (f !== undefined) focus += (f - focus) * 0.2;
       (bokeh.uniforms as unknown as { focus: { value: number } }).focus.value = focus;
     },
     dispose() {
       composer.dispose();
       bloomPass.dispose();
-      bokeh.dispose();
+      bokeh?.dispose();
+      output.dispose();
     },
   };
 }

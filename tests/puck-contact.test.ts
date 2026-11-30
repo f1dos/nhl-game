@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {GOAL_HEIGHT,crossbarContact,GOAL_HALF_WIDTH, netContact, closestOnPath, clearSkaterNet, skaterNetRoute} from "../src/engine/goalGeometry";
 import {RINK} from "../src/engine/rink";
-import { bladeContact, bounceAtBoards, PUCK_ICE_Y, stepPuck } from "../src/engine/puckPhysics";
+import { padRebound, kickPlateRelease, receptionContact, sweptTouch, bladeContact, bounceAtBoards, PUCK_ICE_Y, stepPuck } from "../src/engine/puckPhysics";
 
 for(const side of [-1,1]){
   const x=RINK.goalLine*side;
@@ -104,4 +104,34 @@ test("a skater rounds both corners to get from behind the goal to the far bench"
     }
     assert(Math.hypot(at.x-target.x,at.z-target.z)<.1);
   }
+});
+
+test("a pass through moving skates contacts the player before passing the blade",()=>{
+  const start={x:-1,y:.018,z:0}, end={x:1,y:.018,z:0};
+  const contact=receptionContact(start,end,{x:0,z:-.15},{x:.12,z:.15},{x:.43,z:-.85},{x:.55,z:-.55},true);
+  assert(contact?.bodyHit && contact.t>0 && contact.t<.5);
+});
+
+test("a descending puck enters reach during a tick, while a high or wide puck clears",()=>{
+  const origin={x:0,z:0};
+  assert.equal(sweptTouch({...origin,y:.4},{...origin,y:.1},origin,origin,.3,.25)?.t,.5);
+  assert.equal(sweptTouch({x:-1,y:.83,z:0},{x:1,y:.82,z:0},origin,origin,.38,.77),undefined);
+  assert.equal(sweptTouch({x:-1,y:.018,z:.52},{x:1,y:.018,z:.52},origin,origin,.38,.77),undefined);
+});
+
+test("pad impact inherits the incoming lane and lateral motion of the keeper",()=>{
+  for(const end of [-1,1]){
+    const goalie={x:end*25,z:-.1,vx:0,vz:.6},v={vx:end*25,vz:0,vy:.3};
+    const centre=padRebound(goalie,{x:end*26,z:-.1,y:.14},v,78);
+    const edge=padRebound(goalie,{x:end*26,z:.64,y:.14},v,78);
+    assert(edge.vx*end<0 && edge.vz>centre.vz);
+    assert(Math.hypot(edge.vx,edge.vz)>Math.hypot(centre.vx,centre.vz));
+    assert(edge.point.x*end<25 && Math.abs(edge.point.z-.64)<.01);
+  }
+});
+test("a puck freed in a corner follows the curved kick plate",()=>{
+  const release=kickPlateRelease({x:28,z:11},{vx:5,vz:-4},{vx:1,vz:-1});
+  const x=28-(RINK.boardsX-RINK.cornerRadius), z=11-(RINK.boardsZ-RINK.cornerRadius);
+  assert(Math.abs((release.vx*x+release.vz*z)/Math.hypot(x,z)+.48)<1e-6);
+  assert(release.vx>0 && release.vz<0);
 });

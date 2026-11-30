@@ -301,10 +301,12 @@ export class BroadcastDirector {
         const leadX=receiver ? THREE.MathUtils.clamp((receiver.x-px)*.32,-3.4,3.4)
           : THREE.MathUtils.clamp((owner?.vx??0)*.46,-3,3);
         const zone=THREE.MathUtils.smoothstep(Math.abs(px),11,24);
-        const focusX=THREE.MathUtils.clamp(px+leadX,-24,24);
-        want.set(focusX*.68,12.6+1.4*(1-zone),27.8);
-        lookAt.set(focusX*.94,.35,pz*.44);
-        fov=44-zone*4;
+        const rush=THREE.MathUtils.smoothstep(Math.abs(owner?.vx??0),3.5,7)*(1-zone);
+        const finish=side*24;
+        const focusX=THREE.MathUtils.clamp(px+leadX+zone*(finish-px)*.19,-24.5,24.5);
+        want.set(focusX*.65,13.6+1.9*(1-zone)+rush,28.3+1.8*rush);
+        lookAt.set(focusX*.97,.40,pz*(.46-.17*zone));
+        fov=43.5-zone*3+3*rush;
         smooth = 0.7;
         lookSmooth = 0.45;
       }

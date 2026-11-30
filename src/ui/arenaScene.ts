@@ -1,4 +1,6 @@
-import {goalOutline, GOAL_HALF_WIDTH, GOAL_HEIGHT, POST_RADIUS} from "../engine/goalGeometry";
+import clubCrests from "../assets/scoreboard-crests.json";
+import { installClubBoards } from "./clubBoards";
+import { installGoals } from "./goalCage";
 import * as THREE from "three";
 import { buildMatchNight } from "./matchArt";
 import { arenaPreset } from "./arenaFx";
@@ -15,6 +17,8 @@ import { RINK, insideRink } from "../engine/rink";
 export interface ArenaReactions {
   /** Play is live (waves only happen during play). */
   playing?: boolean;
+  puckX?: number;
+  puckZ?: number;
   /** A dangerous chance: the crowd rises. */
   danger?: boolean;
   /** +1 / -1: goal light of that end is on; 0: off. */
@@ -99,9 +103,9 @@ function drawContained(c: CanvasRenderingContext2D, img: HTMLImageElement, cx: n
 }
 
 /** Painted ice: lines, circles, dots, creases, trapezoids and the centre logo. */
-function iceTexture(home: Team) {
-  const W = 2440,
-    H = 1056;
+function iceTexture(home: Team, scale:number) {
+  const W = Math.round(2440*scale),
+    H = Math.round(1056*scale);
   const sx = W / (HALF_X * 2),
     sz = H / (HALF_Z * 2);
   const X = (x: number) => (x + HALF_X) * sx,
@@ -147,12 +151,49 @@ function iceTexture(home: Team) {
       c.fill();
     };
     ring(0, 0, 4.57, "#1f5fbf");
+    // Club lettering painted under the ice, outside the emblem footprint.
+    c.save();
+    c.translate(X(0), Z(0));
+    c.fillStyle=home.color;
+    c.globalAlpha=.76;
+    c.beginPath();
+    c.arc(0,0,4.43*sx,0,2*Math.PI);
+    c.arc(0,0,3.32*sx,0,2*Math.PI,true);
+    c.fill();
+    c.globalAlpha=1;
+    c.fillStyle="#f5f8fa";
+    c.font=`bold ${Math.round(.65*sx)}px Arial,sans-serif`;
+    c.textAlign="center";
+    c.textBaseline="middle";
+    for(const [word,bottom] of [[home.city,false],[home.name,true]] as const){
+      const letters=Array.from(word.toUpperCase());
+      const step=Math.min(.20,2.58/Math.max(letters.length,1));
+      letters.forEach((letter,index)=>{
+        const angle=(index-(letters.length-1)/2)*step*(bottom?-1:1);
+        c.save();
+        c.rotate(angle+(bottom?Math.PI:0));
+        c.translate(0,-3.88*sx);
+        if(bottom)c.rotate(Math.PI);
+        c.fillText(letter,0,0);
+        c.restore();
+      });
+    }
+    c.restore();
     dot(0, 0, 0.16, "#1f5fbf");
     for (const x of [-20.5, 20.5])
       for (const z of [-6.7, 6.7]) {
         ring(x, z, 4.57, "#c8102e");
         dot(x, z, 0.3, "#c8102e");
         c.fillStyle = "#c8102e";
+        // The four faceoff restraining marks frame the two centres.
+        for(const end of [-1,1]) for(const flank of [-1,1]){
+          c.beginPath();
+          c.moveTo(X(x+end*1.81),Z(z+flank*.46));
+          c.lineTo(X(x+end*.61),Z(z+flank*.46));
+          c.lineTo(X(x+end*.61),Z(z+flank*1.36));
+          c.lineWidth=.055*sx;
+          c.stroke();
+        }
         for (const side of [-1, 1])
           for (const dx of [-0.85, 0.85]) c.fillRect(X(x + dx) - 2, Z(z + side * 4.57) - (side > 0 ? 0 : 0.6 * sz), 4, 0.6 * sz);
       }
@@ -205,11 +246,12 @@ function iceTexture(home: Team) {
   });
 }
 
-export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
+export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureScale=1) {
   const preset = arenaPreset(home);
   const disposables: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
   const group = new THREE.Group();
+  group.matrixAutoUpdate=false; // Fixed venue origin; doors and lights still update independently.
   scene.add(group);
   scene.background = new THREE.Color("#0a1019");
   scene.fog = new THREE.Fog("#0a1019", 75, 150);
@@ -235,10 +277,10 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
     uv[i * 2 + 1] = (pos.getY(i) + HALF_Z) / (HALF_Z * 2);
   }
   iceGeo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  const icePaint = iceTexture(home);
-  const iceTex = own(icePaint.tex);
+  let icePaint = iceTexture(home,textureScale);
+  const iceTex = icePaint.tex;
   let disposed = false;
-  const logo = loadLogo(home.logoUrl);
+  const logo = loadLogo(clubCrests[home.id as keyof typeof clubCrests] ?? home.logoUrl);
   const ice = new THREE.Mesh(iceGeo, own(new THREE.MeshStandardMaterial({ map: iceTex, color: "#dce3e8", roughness: .84, metalness: 0 })));
   ice.rotation.x = -Math.PI / 2;
   group.add(ice);
@@ -248,41 +290,11 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
   floor.position.y = -0.02;
   group.add(floor);
 
+  const paintBoards = installClubBoards(group, home, away, own);
+  paintBoards(false, false);
+  const goals = installGoals(group, own);
   const lights: THREE.MeshStandardMaterial[] = [];
   for (const side of [-1, 1]) {
-    const frame = mat("#ae1725",.38,.45);
-    const white = mat("#eceae3",.74);
-    const lower=goalOutline(side), upper=goalOutline(side,.56);
-    const vec=(p:{x:number;z:number},h:number)=>new THREE.Vector3(p.x,h,p.z);
-    function tube(points:THREE.Vector3[],radius:number,material:THREE.Material) {
-      const curve=new THREE.CurvePath<THREE.Vector3>();
-      points.slice(1).forEach((pt,i)=>curve.add(new THREE.LineCurve3(points[i],pt)));
-      group.add(new THREE.Mesh(own(new THREE.TubeGeometry(curve,Math.max(1,points.length*2),radius,10,false)),material));
-    }
-    const lineX=side*RINK.goalLine;
-    tube([new THREE.Vector3(lineX,.026,-GOAL_HALF_WIDTH),new THREE.Vector3(lineX,GOAL_HEIGHT,-GOAL_HALF_WIDTH)],POST_RADIUS,frame);
-    tube([new THREE.Vector3(lineX,.026,GOAL_HALF_WIDTH),new THREE.Vector3(lineX,GOAL_HEIGHT,GOAL_HALF_WIDTH)],POST_RADIUS,frame);
-    tube([new THREE.Vector3(lineX,GOAL_HEIGHT,-GOAL_HALF_WIDTH),new THREE.Vector3(lineX,GOAL_HEIGHT,GOAL_HALF_WIDTH)],POST_RADIUS,frame);
-    tube(lower.map(p=>vec(p,.045)),.045,white);
-    tube(upper.map(p=>vec(p,GOAL_HEIGHT-.035)),.018,white);
-    const twine:number[]=[];
-    function strand(a:THREE.Vector3,b:THREE.Vector3){twine.push(...a.toArray(),...b.toArray());}
-    const surface=(i:number,t:number)=>vec(lower[i],.055).lerp(vec(upper[i],GOAL_HEIGHT-.045),t);
-    for(let i=1;i<lower.length;i++) {
-      for(let j=0;j<18;j++){
-        strand(surface(i-1,j/18),surface(i,(j+1)/18));
-        strand(surface(i,j/18),surface(i-1,(j+1)/18));
-      }
-      const u=vec(upper[i],GOAL_HEIGHT-.045);
-      strand(u,new THREE.Vector3(lineX,u.y,u.z));
-      for(let j=1;j<10;j++){
-        const a=vec(upper[i-1],u.y), b=u.clone();
-        a.x=lineX+(a.x-lineX)*j/10;b.x=lineX+(b.x-lineX)*j/10;strand(a,b);
-      }
-    }
-    const mesh=own(new THREE.BufferGeometry());
-    mesh.setAttribute("position",new THREE.Float32BufferAttribute(twine,3));
-    group.add(new THREE.LineSegments(mesh,own(new THREE.LineBasicMaterial({color:0xf5f3e9,transparent:true,opacity:.55}))));
     // Goal light behind the glass.
     const housing = new THREE.Mesh(own(new THREE.CylinderGeometry(0.16, 0.2, 0.18, 14)), mat("#1d1f24", 0.5));
     housing.position.set(side * (HALF_X + 0.5), 3.62, 0);
@@ -295,6 +307,9 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
 
   const venue = buildMatchNight(own);
   group.add(venue.rink, venue.bowl, venue.ceiling, venue.gallery, venue.overhead);
+  for(const fixed of [venue.bowl,venue.ceiling,venue.gallery,venue.overhead]){
+    fixed.traverse(node=>{node.updateMatrix();node.matrixAutoUpdate=false;});
+  }
   // --- rafters, catwalk lights, banners
   const ceiling: THREE.Object3D[] = [venue.ceiling,venue.overhead];
   for (let i = 0; i < 4; i++) {
@@ -422,35 +437,46 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
   };
   drawScore({ home: 0, away: 0, clock: "20:00", period: "1ST" }, false, 0);
   for (const t of [home, away])
-    void loadLogo(t.logoUrl).then((img) => {
+    void loadLogo(clubCrests[t.id as keyof typeof clubCrests] ?? t.logoUrl).then((img) => {
       if (img && !disposed) {
         logos.set(t.id, img);
         lastText = "";
       }
     });
   // The real home emblem at centre ice, replacing the painted fallback.
-  void logo.then((img) => {
+  const paintCrest = (img:HTMLImageElement|null) => {
     const c = icePaint.ctx;
     if (!img || disposed || !c) return;
     const W = icePaint.canvas.width,
       H = icePaint.canvas.height;
     const r = 3.0 * (W / (HALF_X * 2));
-    c.fillStyle = "#eef6f8";
+    c.fillStyle = home.color;
     c.beginPath();
     c.arc(W / 2, H / 2, r * 1.06, 0, Math.PI * 2);
     c.fill();
     drawContained(c, img, W / 2, H / 2, r * 2, r * 2);
-    iceTex.needsUpdate = true;
-  });
+    icePaint.tex.needsUpdate = true;
+  };
+  void logo.then(paintCrest);
 
   let clock = 0;
   return {
     group,
     ice,
+    setIceScale(scale:number){
+      if(scale===textureScale)return;
+      textureScale=scale;
+      const previous=icePaint.tex;
+      icePaint=iceTexture(home,scale);ice.material.map=icePaint.tex;
+      previous.dispose();
+      void logo.then(paintCrest);
+    },
     preset,
     doors: venue.doors,
+    goals,
     update(dt: number, r: ArenaReactions) {
       clock += dt;
+      paintBoards(r.goalSide!==0, r.homeScored);
       lights.forEach((m, i) => {
         const on = r.goalSide !== 0 && (i === 0 ? -1 : 1) === r.goalSide;
         m.emissive.set(on ? "#ff2a1f" : "#000000");
@@ -458,7 +484,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
         m.color.set(on ? "#ff4a3a" : "#5a1414");
       });
       if (r.score) drawScore(r.score, r.goalSide !== 0, clock);
-      venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing);
+      venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing, r.puckX??0, r.puckZ??0);
     },
     /** Hide the rafters and scoreboard for cameras that look down from above them. */
     setCeilingVisible(visible: boolean) {
@@ -466,6 +492,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team) {
     },
     dispose() {
       disposed = true;
+      icePaint.tex.dispose();
       disposables.forEach((d) => d.dispose());
       scene.remove(group);
     },

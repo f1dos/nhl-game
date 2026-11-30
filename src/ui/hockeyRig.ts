@@ -67,6 +67,7 @@ export type RigState =
   | "goalie-hold"
   | "goalie-beaten"
   | "seated"
+  | "bench-ready"
   | "bench-stand"
   | "bench-cheer"
   | "bench-reach"
@@ -94,9 +95,20 @@ export interface RigInput {
   hasPuck: boolean;
   /** Desired body yaw (radians, 0 = +z). Overrides the automatic facing. */
   face?: number;
+  /** Net bearing while loading and releasing a forehand shot. */
+  shotFacing?: number;
   /** Distance to the nearest opponent (puck carrier context). */
   pressure?: number;
   pressureBearing?: number;
+  stickObstacles?:readonly {x:number;z:number;goalie?:boolean}[];
+  /** Projected separation from the puck carrier a quarter-second ahead. */
+  challengeGap?: number;
+  expectingPass?: boolean;
+  creaseDuel?: boolean;
+  screened?: boolean;
+  leavingDot?: boolean;
+  holdingPuck?:boolean;
+  challengeBearing?: number;
   /** Carrier is along the boards. */
   nearBoards?: boolean;
   /** Where the head looks (defaults to the puck). */
@@ -777,11 +789,13 @@ export class HockeyRig {
   private svx = 0;
   private svz = 0;
   private yaw = 0;
+  private turningRate = 0;
   private spPrev = 0;
   private phase = 0.37;
   private amp = 0;
   private bank = 0;
   private stopT = 0;
+  private shotOpen = 0;
   private stopDir = 1;
   private clock = 3.7;
   // Pose layers
@@ -1007,7 +1021,9 @@ export class HockeyRig {
     this.playingClip?.stop();
     this.interrupted = undefined;
     this.stopT = 0;
+    this.shotOpen = 0;
     this.spPrev = 0;
+    this.turningRate=0;
     this.amp = 0;
     this.variety = hash01(id.id, 13);
     // Deterministic per player: stride phase and idle clock from the id.
@@ -1127,6 +1143,7 @@ export class HockeyRig {
     this.pz = z;
     this.svx = this.svz = 0;
     this.yaw = yaw;
+    this.turningRate=0;
     this.placed = true;
   }
   get x() {
@@ -1201,6 +1218,7 @@ export class HockeyRig {
           headPitch: state === "box" ? 0.35 : -0.05,
         });
         break;
+      case "bench-ready":
       case "bench-stand":
         Object.assign(out, { legW: 1, sHip: 0.12, sKnee: 0.2, sAbd: 0.08, oHip: 0.12, oKnee: 0.2, oAbd: 0.08, lean: 0.3, bx: -0.3, by: 0.02, bz: 0.15, gx: -0.2, gy: 0.05, gz: 0.25, stickW: 0, fx: 0.2, fy: 0.05, fz: 0.45 });
         break;
@@ -1290,10 +1308,21 @@ export class HockeyRig {
     else if (sp < 1.2) want = toLook;
     else if (lookDist < 15 && Math.abs(wrap(heading - toLook)) > 1.75) want = toLook;
     else want = heading;
-    if (this.stopT > 0) want = this.yaw;
+    const plantedOfficial=this.state==="official-drop";
+    if (this.stopT > 0 && !plantedOfficial) want = this.yaw;
+    if(inp.shotFacing!==undefined)want=inp.shotFacing;
     const before = this.yaw;
     const diff = wrap(want - this.yaw);
-    this.yaw = wrap(this.yaw + clamp(diff, -7 * dt, 7 * dt) * (this.goalie ? 0.8 : 1));
+    if(plantedOfficial && inp.face!==undefined){
+      this.yaw=inp.face;
+      this.turningRate=0;
+    }else{
+      const limit=inp.shotFacing!==undefined?10:this.goalie?5.6:7;
+      const desired=clamp(diff*9,-limit,limit);
+      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*15));
+      const step=this.turningRate*dt;
+      this.yaw=wrap(this.yaw+(step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));
+    }
     const yawRate = dt > 0 ? wrap(this.yaw - before) / dt : 0;
     const fx = Math.sin(this.yaw),
       fz = Math.cos(this.yaw);
@@ -1389,8 +1418,9 @@ export class HockeyRig {
     }
 
     // --- root placement
-    const stopYaw = stop * this.stopDir * 1.2;
-    this.root.rotation.y = this.yaw + stopYaw + P.yawOff;
+    this.shotOpen=THREE.MathUtils.damp(this.shotOpen,inp.shotFacing===undefined?0:1,13,animDt);
+    const stopYaw = stop * this.stopDir * 1.2 * (1-this.shotOpen);
+    this.root.rotation.y = plantedOfficial ? this.yaw : this.yaw + stopYaw + P.yawOff;
     this.root.position.set(this.px + fx * P.offF, this.root.position.y, this.pz + fz * P.offF);
     // --- ragdoll-style tilt from a hit (spring back with damping)
     const tl = this.tilt;
