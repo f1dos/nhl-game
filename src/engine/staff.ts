@@ -147,6 +147,30 @@ function openingStaff(team: Team, seed: number) {
   return staff;
 }
 
+export function alumniStaffId(playerId: string) {
+  return "alumni-" + playerId;
+}
+
+function alumniCandidates(g: Game): StaffMember[] {
+  const employed = new Set(g.teams.flatMap(t => Object.values(t.staff ?? {}).map(s => s?.id)));
+  const cohorts = new Map<number, NonNullable<Game["retired"]>>();
+  for (const entry of g.retired ?? []) {
+    if (!cohorts.has(entry.year)) cohorts.set(entry.year, []);
+    cohorts.get(entry.year)!.push(entry);
+  }
+  const candidates = [...cohorts.values()].flatMap(group =>
+    group.sort((a,b) => seeded(a.player.id) - seeded(b.player.id)).slice(0, Math.ceil(group.length / 4)));
+  return candidates.flatMap(({ player, year }) => {
+    const id = alumniStaffId(player.id);
+    const age = player.age + g.year - year;
+    if (age >= 66 || employed.has(id)) return [];
+    const role: StaffRole = player.pos === "G" ? "goalie-coach" : player.pos === "D" ? "defense-coach" :
+      seeded(id + ":role") % 3 === 0 ? "head-scout" : "offense-coach";
+    const member = generated(role, id, [54, 76]);
+    return [{ ...member, id, name: player.name, nation: player.nation, age }];
+  });
+}
+
 function marketFor(g: Game) {
   return STAFF_ROLES.flatMap((role) =>
     [0, 1, 2, 3].map((i) =>
@@ -158,7 +182,15 @@ function marketFor(g: Game) {
 /** Creates staff for all clubs and refreshes the market once per season. */
 export function ensureStaff(g: Game) {
   for (const team of g.teams) team.staff ??= openingStaff(team, g.seed);
-  if (g.staffYear === g.year && g.staffMarket) return;
+  const retiredCount = g.retired?.length ?? 0;
+  if (g.staffYear === g.year && g.staffMarket) {
+    if (g.alumniProcessedCount !== retiredCount) {
+      const listed = new Set(g.staffMarket.map(m => m.id));
+      g.staffMarket.push(...alumniCandidates(g).filter(m => !listed.has(m.id)));
+      g.alumniProcessedCount = retiredCount;
+    }
+    return;
+  }
   const firstSeason = g.staffYear === undefined;
   g.staffYear = g.year;
   if (!firstSeason) {
@@ -184,7 +216,8 @@ export function ensureStaff(g: Game) {
       }
     }
   }
-  g.staffMarket = marketFor(g);
+  g.staffMarket = [...alumniCandidates(g), ...marketFor(g)];
+  g.alumniProcessedCount = retiredCount;
 }
 
 export function staffPayroll(team: Team) {

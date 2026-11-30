@@ -1,3 +1,4 @@
+import { pledgedDraftPick } from "./pledgedDraftPick";
 import { rosterCharge as payroll } from "./cap";
 import { tx } from "./text";
 import type { Game, Player, Team } from "./types";
@@ -66,8 +67,8 @@ export function evaluateTrade(
   if (
     givePicks.length !== (assets.givePicks?.length ?? 0) ||
     takePicks.length !== (assets.takePicks?.length ?? 0) ||
-    givePicks.some((pick) => pick.currentTeam !== g.user) ||
-    takePicks.some((pick) => pick.currentTeam !== other)
+    givePicks.some((pick) => pick.currentTeam !== g.user || pledgedDraftPick(g, pick.id)) ||
+    takePicks.some((pick) => pick.currentTeam !== other || pledgedDraftPick(g, pick.id))
   )
     return reject(
       tx(g, "Права на драфт-пик изменились", "Draft-pick ownership changed"),
@@ -100,7 +101,7 @@ export function evaluateTrade(
     return reject(
       tx(g, "Недостаточно игроков по позициям", "Invalid roster balance"),
     );
-  if (payroll(nextA) > g.rules.cap || payroll(nextB) > g.rules.cap)
+  if (payroll(nextA) + (a.retainedSalary ?? 0) > g.rules.cap || payroll(nextB) + (b.retainedSalary ?? 0) > g.rules.cap)
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
   const value = (ps: Player[], t: Team) =>
     ps.reduce(

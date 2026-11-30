@@ -53,7 +53,9 @@ export interface Player {
   /** Overall pick number when drafted in this career. */
   draftOverall?: number;
   ratingSource?: "nhl-stats-model" | "generated";
-  contractSource?: "puckpedia" | "generated";
+  contractSource?: "puckpedia" | "capwages" | "generated";
+  annualContractKey?: string;
+  contractSalaryYear?: number;
   contractExpiryYear?: number;
   contractStatus?: "UFA" | "RFA";
   contractRemainingValue?: number;
@@ -68,7 +70,7 @@ export interface Player {
   motivation?: number;
   relationship?: number;
   /** Set when the player has asked to be traded. */
-  tradeRequest?: { year: number; reason: "captaincy" | "meeting" };
+  tradeRequest?: { year: number; reason: "captaincy" | "meeting" | "salary" };
   lastConversationRound?: number;
   conversationHistory?: {
     year: number;
@@ -113,7 +115,7 @@ export interface Player {
   moraleOvrBonus?: number;
   injury: number;
   stats: Stats;
-  history: { year: number; ovr: number; stats: Stats }[];
+  history: { year: number; ovr: number; stats: Stats; stage?: "playoffs" }[];
   /** National-team appearances (absent on older saves). */
   international?: import("./tournaments").InternationalCareerLine[];
 }
@@ -200,6 +202,7 @@ export interface Team {
   prospects?: Player[];
   farm?: Player[];
   logoUrl?: string;
+  retainedSalary?: number;
   strengthRating?: number;
   strengthRank?: number;
   realWorldForm?: {
@@ -671,13 +674,15 @@ export interface Game {
     years: number;
     salary: number;
   }[];
-  transactions?: { year: number; date?: string; kind?: "trade"; playerIds?: string[]; round: number; message: string }[];
+  realTradeSnapshot?: boolean;
+  transactions?: { historical?: boolean; year: number; date?: string; kind?: "trade"; playerIds?: string[]; round: number; message: string }[];
   draft?: DraftState;
   draftHistory?: DraftHistory[];
   /** Specialists available for hire this season. */
   staffMarket?: import("./staff").StaffMember[];
   /** Season the staff market was last refreshed. */
   staffYear?: number;
+  alumniProcessedCount?: number;
   dataSource?: {
     kind:
       | "official-identities-modeled-ratings"

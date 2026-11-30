@@ -1,5 +1,6 @@
+import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
-import {autoLines, setPlayerOverall, migrateOpeningRatings, restoreOpeningPotentials} from "./database";
+import {autoLines, setPlayerOverall, migrateOpeningRatings, migrateAnnualContracts, restoreOpeningPotentials} from "./database";
 import { isIceTimePlan } from "./iceTime";
 import type { Game } from "./types";
 import { isLocale } from "../i18n/locales";
@@ -766,6 +767,8 @@ export function validateSave(value: unknown): Game {
     restoreOpeningPotentials(g);
   }
   migrateOpeningRatings(g);
+  migrateAnnualContracts(g);
+  reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));

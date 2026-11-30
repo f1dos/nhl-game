@@ -1,6 +1,6 @@
 import {recordContract} from "./contractLedger";
 import { autoLines } from "./database";
-import { salaryTotal } from "./contracts";
+import { askingSalary, salaryTotal } from "./contracts";
 import { clamp } from "./random";
 import type { Game, InternationalOffer, InternationalRole } from "./types";
 import { tx } from "./text";
@@ -200,7 +200,7 @@ export function resolveInternationalOffers(g: Game) {
     );
     const team = g.teams.find((x) => x.id === offer.team);
     if (!candidate || !team) continue;
-    if (offer.score >= 65) {
+    if (offer.score >= 65 && (candidate.player.ovr < 80 || offer.salary >= askingSalary(candidate.player,g,team.id))) {
       offer.status = "accepted";
       offer.message = tx(
         g,

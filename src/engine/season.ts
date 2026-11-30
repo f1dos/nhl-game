@@ -1,10 +1,13 @@
+import { openingPickOwners } from "../data/annual-contracts";
 import { processRoundTrades, pushEvent } from "./management";
 import { registerRoster, salaryTotal } from "./contracts";
-import { autoLines, advanceOpeningAgeing } from "./database";
+import { autoLines, advanceOpeningAgeing, rankTeams } from "./database";
 import { tx } from "./text";
-import { RNG, clamp } from "./random";
+import { RNG } from "./random";
 import { overall } from "./ratings";
 import { expireContracts } from "./contracts";
+import { belowScoringRole, reconcileFinishedSeason } from "./seasonReview";
+import { setPlayerOverall } from "./ratings";
 import { ageWorld } from "./lifecycle";
 import { trainTeam } from "./training";
 import {
@@ -158,7 +161,7 @@ export function advance(
   const previousResult = g.last;
   const r = new RNG(g.seed);
   g.teams.forEach((t) => {
-    trainTeam(t);
+    trainTeam(t,g.phase === "playoffs" ? g.year : undefined);
     if (salaryTotal(t) > g.rules.cap) {
       registerRoster(t, g.rules.cap);
       autoLines(t);
@@ -209,6 +212,11 @@ export function advance(
       decideRegularSeasonAwards(g);
       g.teams.forEach((t) =>
         t.players.forEach((p) => {
+          if (belowScoringRole(p,p.stats) && !g.awards?.some(a => a.year === g.year && a.playerId === p.id)) {
+            const opening = p.seasonOpeningOverall ?? p.ovr;
+            if (p.ovr - (p.formAdjustment ?? 0) > opening)
+              setPlayerOverall(p, opening + (p.formAdjustment ?? 0));
+          }
           p.history.push({ year: g.year, ovr: p.ovr, stats: { ...p.stats } });
           p.stats = emptyStats();
         }),
@@ -250,6 +258,7 @@ export function advance(
           series[0].winner!,
           series[0].winner === series[0].a ? series[0].b : series[0].a,
         );
+        reconcileFinishedSeason(g);
         prepareLottery(g, r);
         pushEvent(g,{
           date:g.calendar?.date ?? `${g.year+1}-06-20`, category:"scouting", priority:"high", action:"draft",
@@ -294,9 +303,6 @@ function rollover(g: Game) {
   if (g.phase !== "offseason") throw Error("Finish playoffs first");
   finishInternationalSeason(g);
   const r = new RNG(g.seed);
-  const completedRecords = new Map(
-    g.teams.map((team) => [team.id, { ...team.record }]),
-  );
   autoCompleteDraft(g);
   g.year++;
   g.franchiseStrategy = undefined;
@@ -329,7 +335,7 @@ function rollover(g: Game) {
             year: newYear,
             round,
             originalTeam: team.id,
-            currentTeam: team.id,
+            currentTeam: g.realTradeSnapshot ? openingPickOwners[id] ?? team.id : team.id,
             projectedOverall: 16,
             value: Math.round(100 / round),
             history: [],
@@ -339,7 +345,8 @@ function rollover(g: Game) {
   ageWorld(g, r);
   refreshInternationalMarket(g, r);
   expireContracts(g);
-  updateCareerStrengthRatings(g, completedRecords);
+  for (const team of g.teams) team.realWorldForm = undefined;
+  rankTeams(g);
   g.teams.forEach((t) => {
     t.record = emptyRecord();
   });
@@ -354,32 +361,6 @@ function rollover(g: Game) {
   );
 }
 
-function updateCareerStrengthRatings(
-  g: Game,
-  records: Map<string, ReturnType<typeof emptyRecord>>,
-) {
-  for (const team of g.teams) {
-    const record = records.get(team.id)!;
-    const core = [...team.players].sort((a, b) => b.ovr - a.ovr).slice(0, 20);
-    const rosterRating =
-      core.reduce((sum, player) => sum + player.ovr, 0) /
-      Math.max(1, core.length);
-    const performanceRating = record.gp
-      ? 70 + (record.pts / (record.gp * 2)) * 22
-      : rosterRating;
-    team.strengthRating = Math.round(
-      clamp(rosterRating * 0.72 + performanceRating * 0.28, 65, 95),
-    );
-    team.realWorldForm = undefined;
-  }
-  [...g.teams]
-    .sort(
-      (a, b) =>
-        (b.strengthRating ?? 0) - (a.strengthRating ?? 0) ||
-        a.id.localeCompare(b.id),
-    )
-    .forEach((team, index) => (team.strengthRank = index + 1));
-}
 export function dateForRound(g: Game, round = g.round) {
   const d = new Date(Date.UTC(g.year, 9, 7));
   d.setUTCDate(d.getUTCDate() + round * 2);

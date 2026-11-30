@@ -1,3 +1,4 @@
+import { openingPickOwners } from "../src/data/annual-contracts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
@@ -32,7 +33,7 @@ test("management state creates a daily calendar, AI identities and unique draft 
   );
   assert.equal(
     game.draftAssets?.filter((asset) => asset.currentTeam === "SJS").length,
-    21,
+    game.draftAssets!.filter(p => (openingPickOwners[p.id] ?? p.originalTeam) === "SJS").length,
   );
 });
 

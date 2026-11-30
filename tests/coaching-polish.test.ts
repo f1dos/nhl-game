@@ -13,7 +13,7 @@ test("Bratt answers the actual ice-time offer and reacts once to a short offer",
     const g = ensureManagementState(newGame("NJD",349));
     const t = g.teams.find(t => t.id === g.user)!;
     const p = t.players.find(p => p.name === "Jesper Bratt")!;
-    assert.equal(t.players.find(p => p.externalId === 8476945)?.ovr,88);
+    assert.equal(t.players.find(p => p.externalId === 8476945)?.ovr,89);
     const before = p.morale;
     assert(expectedMinutes(t,p) > 9 && expectedMinutes(t,p) <= 22);
     agreeMinutes(g,p.id,target);

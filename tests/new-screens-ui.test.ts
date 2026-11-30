@@ -103,3 +103,62 @@ test("league center shows flags, stats and draft badges", () => {
   assert(screen.getAllByText(/GP ·/).length > 0);
   cleanup();
 });
+
+test("market picker lists unsigned players and negotiates with the selected identity", async () => {
+  const {default: Directory} = await import("../src/ui/PlayerDirectory");
+  const g = career();
+  const [one,two] = g.teams[0].players.splice(0,2);
+  g.freeAgents = [one,two];
+  let picked = "";
+  const view = render(React.createElement(Directory,{game:g,onNegotiate:p=>{picked=p.id}}));
+  fireEvent.change(view.container.querySelector("select")!,{target:{value:two.id}});
+  assert.equal(view.container.querySelectorAll(".agent-profile").length,1);
+  fireEvent.click(screen.getByText(/Negotiate/));
+  assert.equal(picked,two.id);
+  cleanup();
+});
+
+test("retired player stays searchable, keeps the pre-save archive and can be hired on staff", async () => {
+  const {default: Directory} = await import("../src/ui/PlayerDirectory");
+  const {default: Card} = await import("../src/ui/PlayerCard");
+  const {ensureStaff,hireStaff,alumniStaffId} = await import("../src/engine/staff");
+  const {nextSeason} = await import("../src/engine/season");
+  const {validateSave} = await import("../src/engine/saves");
+  const g = career();
+  g.phase = "offseason";
+  nextSeason(g);
+  ensureStaff(g);
+  const p = g.retired!.find(({player}) => player.externalId && g.staffMarket?.some(m => m.id === alumniStaffId(player.id)))!.player;
+  hireStaff(g,alumniStaffId(p.id));
+  const saved = validateSave(JSON.parse(JSON.stringify(g)));
+  render(React.createElement(Directory,{game:saved}));
+  fireEvent.change(screen.getByText("Worldwide").closest("select")!,{target:{value:"RET"}});
+  fireEvent.change(screen.getByRole("searchbox"),{target:{value:p.name}});
+  assert(screen.getByText(p.name));
+  cleanup();
+  render(React.createElement(Card,{game:saved,player:saved.retired!.find(r=>r.player.id===p.id)!.player,tr,onClose:()=>{},onConversation:()=>{}}));
+  assert(screen.getByText("Career before this save"));
+  assert(screen.getByText(/Retired · 2027/));
+  assert.equal(screen.queryByText("Start private meeting"),null);
+  fireEvent.click(screen.getByText("Playoffs",{selector:"button"}));
+  cleanup();
+});
+
+test("profile heading compares the displayed OVR and distinguishes playoff games", async () => {
+  const { default: Card } = await import("../src/ui/PlayerCard");
+  const g=career();
+  const p=g.teams.flatMap(t=>t.players).find(p=>p.name==="David Pastrnak")!;
+  p.seasonOpeningOverall=91;
+  p.ovr=92;
+  p.formAdjustment=1;
+  p.moraleOvrBonus=1;
+  p.history.push({year:g.year,ovr:91,stats:{...p.stats,gp:84}});
+  g.phase="playoffs";
+  g.round=84;
+  const view=render(React.createElement(Card,{game:g,player:p,tr,onClose:()=>{},onConversation:()=>{}}));
+  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/\+2 this season/);
+  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/91 → 93/);
+  const table=view.container.querySelector(".pc-table .current")!;
+  assert.match(table.textContent!,/Playoffs/);
+  cleanup();
+});

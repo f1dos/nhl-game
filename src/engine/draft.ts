@@ -701,6 +701,29 @@ export function openDraft(g: Game, r = new RNG(g.seed)) {
   const clubs = new Map(g.teams.map(t=>[t.id,t]));
   const reverse = lottery.seeds.map(id=>clubs.get(id)!);
   const firstRound = lottery.order.map(id=>clubs.get(id)!);
+  if (g.realTradeSnapshot && g.draftAssets) {
+    const protectedTeam = draft.year === 2030 ? "NYR" : [2027, 2029].includes(draft.year) ? "MTL" : undefined;
+    if (protectedTeam && lottery.order.slice(0, 10).includes(protectedTeam)) {
+      const current = g.draftAssets.find(p => p.id === draft.year + "-1-" + protectedTeam);
+      const deferred = g.draftAssets.find(p => p.id === (draft.year + 1) + "-1-" + protectedTeam);
+      if (current && deferred) {
+        deferred.currentTeam = current.currentTeam;
+        current.currentTeam = protectedTeam;
+      }
+    }
+    if (draft.year === 2027 || draft.year === 2028) {
+      const boston = g.teams.find(t => t.id === "BOS")!;
+      const reachedFinal = g.bracket[2]?.some(s => s.a === "BOS" || s.b === "BOS");
+      const games = g.bracket.flat().filter(s => s.a === "BOS" || s.b === "BOS").reduce((n,s) => n+s.games.length,0);
+      const borgen = boston.players.find(p => p.name === "Will Borgen");
+      const third = g.draftAssets.find(p => p.id === "2028-3-BOS");
+      const second = g.draftAssets.find(p => p.id === "2028-2-BOS");
+      if (reachedFinal && games && (borgen?.stats.gp ?? 0) * 2 >= games && third && second && third.currentTeam !== "BOS") {
+        second.currentTeam = third.currentTeam;
+        third.currentTeam = "BOS";
+      }
+    }
+  }
   draft.picks = Array.from({ length: 7 }, (_, round) =>
     (round === 0 ? firstRound : reverse).map((team, index) => ({
       year: draft.year,

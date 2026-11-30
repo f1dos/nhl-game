@@ -1,3 +1,4 @@
+import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
 import type { Game, ManagementEvent, Player, Result, Team } from "./types";
 import { addDays, pushEvent } from "./management";
@@ -311,7 +312,7 @@ export function counterOffer(
   if (path === "player") return;
   const picks = (g.draftAssets ?? [])
     .filter(
-      (p) => p.currentTeam === g.user && !assets.givePicks?.includes(p.id),
+      (p) => p.currentTeam === g.user && !pledgedDraftPick(g, p.id) && !assets.givePicks?.includes(p.id),
     )
     .sort((a, b) => a.value - b.value);
   for (const p of picks)

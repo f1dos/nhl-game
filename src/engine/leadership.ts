@@ -23,7 +23,6 @@ export const REAL_WORLD_CAPTAINS: Record<string, string> = {
   COL: "Gabriel Landeskog",
   CBJ: "Boone Jenner",
   DAL: "Jamie Benn",
-  DET: "Dylan Larkin",
   EDM: "Connor McDavid",
   FLA: "Aleksander Barkov",
   LAK: "Anze Kopitar",

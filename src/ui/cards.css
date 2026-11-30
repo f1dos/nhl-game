@@ -2244,3 +2244,7 @@ b.down {
 .tc-grid .pot-legend {
   padding: 0 16px 14px;
 }
+
+.pc-trend { flex-wrap:wrap;justify-content:center;gap:4px 7px; }
+.pc-trend small:last-child {flex-basis:100%;text-align:center;}
+.pc-trend.flat {color:#b4c4cd;}

@@ -1,3 +1,4 @@
+import { pledgedDraftPick } from "../engine/pledgedDraftPick";
 import { portraitUrl } from "./portrait";
 import { counterOffer, marketBrief } from "../engine/careerDesk";
 import clubMarks from "../assets/scoreboard-crests.json";
@@ -84,7 +85,7 @@ export default function TradeCenter({
   ) => {
     const players: Player[] = tab === "ahl" ? (team.farm ?? []) : team.players;
     const picks = (game.draftAssets ?? []).filter(
-      (pick) => pick.currentTeam === team.id,
+      (pick) => pick.currentTeam === team.id && !pledgedDraftPick(game, pick.id),
     );
     return (
       <section className="trade-assets-column">

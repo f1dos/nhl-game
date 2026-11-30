@@ -1,3 +1,4 @@
+import { PlayerLink } from "./links";
 import { useState } from "react";
 import { BadgeCheck, HeartPulse, Search, Stethoscope, Target, UserMinus, Dumbbell, Shield, Crosshair, Sparkles, Users } from "lucide-react";
 import type { Game } from "../engine/types";
@@ -65,7 +66,7 @@ function StaffCard({ member, ru, action }: { member: StaffMember; ru: boolean; a
       </div>
       <div className="staff-main">
         <b>
-          {member.name}
+          {member.id.startsWith("alumni-") ? <PlayerLink id={member.id.slice(7)} name={member.name}/> : member.name}
           {member.real && (
             <BadgeCheck size={14} className="staff-real" aria-label={ru ? "Реальный специалист" : "Real person"} />
           )}
