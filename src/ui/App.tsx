@@ -311,6 +311,17 @@ const nav = [
     groupEn: "SYSTEM",
   },
 ] as const;
+function preferredLanguage() {
+  const stored = localStorage.getItem("nhlm27-language");
+  return LOCALES.find(locale => locale === stored);
+}
+
+function loadCareer(data: Game) {
+  const career = validateSave(data);
+  career.language = preferredLanguage() ?? career.language;
+  return career;
+}
+
 export default function App() {
   const { game: g, edit, setGame, error, clearError } = useGame();
   const [page, setPage] = useState("overview"),
@@ -326,7 +337,7 @@ export default function App() {
     [notice, setNotice] = useState(""),
     [filter, setFilter] = useState("all"),
     [seed, setSeed] = useState(""),
-    [language, setLanguage] = useState<Locale>("ru"),
+    [language, setLanguage] = useState<Locale>(() => preferredLanguage() ?? g?.language ?? "en"),
     [continueMode, setContinueMode] = useState<ContinueMode>(() => {
       const value = localStorage.getItem("nhlm27-calendar-mode");
       return value === "week" || value === "next-event" || value === "next-game" ? value : "day";
@@ -342,6 +353,7 @@ export default function App() {
     [standingsOpen, setStandingsOpen] = useState(false),
     [selectedClub, setSelectedClub] = useState<string>();
   const [atTitle,setAtTitle] = useState(!g);
+  const [showSettings,setShowSettings] = useState(false);
   const [showSaves,setShowSaves] = useState(false);
   useEffect(() => { localStorage.setItem("nhlm27-calendar-mode",continueMode); }, [continueMode]);
   const [dismissedDeadline, setDismissedDeadline] = useState("");
@@ -359,7 +371,13 @@ export default function App() {
     previousStage.current = {id:g.id,year:g.year,phase:g.phase};
   }, [g?.id,g?.year,g?.phase,page]);
   const [database] = useState(() => newGame());
-  const ru = (g?.language || language) === "ru";
+  const activeLanguage = creating ? language : g?.language ?? language;
+  const ru = activeLanguage === "ru";
+  function changeLanguage(locale: Locale) {
+    setLanguage(locale);
+    localStorage.setItem("nhlm27-language", locale);
+    if (g && !creating) edit(career => { career.language = locale; });
+  }
   const tr = (a: string, b: string) => (ru ? a : b);
   useEffect(() => {
     const splashDelay = navigator.userAgent.includes("HappyDOM") ? 0 : 1400;
@@ -368,8 +386,8 @@ export default function App() {
   }, []);
   useEffect(() => gameAudio.installUnlock(), []);
   useEffect(() => {
-    void setDocumentLocale(g?.language ?? language);
-  }, [g?.language, language]);
+    void setDocumentLocale(activeLanguage);
+  }, [activeLanguage]);
   useEffect(() => {
     listGames()
       .then((xs) => {
@@ -380,7 +398,7 @@ export default function App() {
             (localStorage.getItem("nhlm27-last") ??
               localStorage.getItem("nhlm26-last")),
         );
-        if (last && !useGame.getState().game) setGame(validateSave(last));
+        if (last && !useGame.getState().game) setGame(loadCareer(last));
       })
       .catch((e) => setNotice(e.message))
       .finally(() => setReady(true));
@@ -532,6 +550,25 @@ export default function App() {
       setNotice((e as Error).message);
     }
   };
+  const preferences = (<>
+            <div><span>{tr("Язык интерфейса","Interface language")}</span>
+            <Select
+              aria-label="Language"
+              value={activeLanguage}
+              onChange={e => changeLanguage(e.target.value as Locale)}
+            >
+              {LOCALES.map((locale) => (
+                <option key={locale} value={locale}>
+                  {LOCALE_NAMES[locale]}
+                </option>
+              ))}
+            </Select>
+            </div>
+            <div><span>{tr("Музыка меню и звуковые эффекты","Menu music and sound effects")}</span><SoundControls ru={ru}/></div>
+            <AudioLevel ru={ru}/>
+            <div><label htmlFor="calendar-pref">{tr("Шаг календаря","Calendar advance")}</label><select id="calendar-pref" value={continueMode} onChange={e => setContinueMode(e.target.value as ContinueMode)}>
+              <option value="day">{tr("Один день","One day")}</option><option value="next-game">{tr("До матча","Next match")}</option><option value="next-event">{tr("До события","Next event")}</option><option value="week">{tr("Неделя","One week")}</option></select></div>
+  </>);
   if (!ready || !splashDone)
     return (
       <div className="loading game-splash">
@@ -542,36 +579,31 @@ export default function App() {
     );
   if (atTitle) {
     const resume = g ?? saved[0];
-    const club = resume?.teams.find(team => team.id === resume.user)
-      ?? database.teams.find(team => team.id === selected)!;
+    const club = resume?.teams.find(team => team.id === resume.user);
     return <main className="title-lobby"><section className="title-controls" aria-labelledby="lobby-heading">
       <header className="title-lockup">
         <h1 id="lobby-heading"><GameMark size={352}/></h1>
       </header>
-      <div className="lobby-club" style={{ "--club": club.color } as React.CSSProperties}>
+      {club && <div className="lobby-club" style={{ "--club": club.color } as React.CSSProperties}>
         <div className="lobby-crest"><Crest team={club} size={56}/></div>
         <div className="lobby-club-info">
-          <small>{resume ? tr("Текущая карьера", "Current career") : tr("Выберите свой клуб", "Choose your club")}</small>
+          <small>{tr("Текущая карьера", "Current career")}</small>
           <strong>{club.city} {club.name}</strong>
-          <span>{resume
-            ? tr(`${club.record.gp} матч. · ${club.record.pts} очк.`, `${club.record.gp} GP · ${club.record.pts} PTS`)
-            : tr(`Сила состава · ${teamOverall(club)} OVR`, `Roster strength · ${teamOverall(club)} OVR`)}</span>
+          <span>{tr(`${club.record.gp} матч. · ${club.record.pts} очк.`, `${club.record.gp} GP · ${club.record.pts} PTS`)}</span>
         </div>
-        {!resume && <>
-          <span className="lobby-picker-cue" aria-hidden="true">⌄</span>
-          <select aria-label={tr("Выберите свой клуб", "Choose your club")} value={selected} onChange={event => setSelected(event.target.value)}>
-            {database.teams.map(team => <option key={team.id} value={team.id}>{team.city} {team.name}</option>)}
-          </select>
-        </>}
-      </div>
-      {resume && <button className="primary" onClick={() => { if (!g) setGame(validateSave(resume)); setCreating(false); setAtTitle(false); }}>
+      </div>}
+      {resume && <button className="primary" onClick={() => { if (!g) setGame(loadCareer(resume)); setCreating(false); setAtTitle(false); }}>
         {tr("Продолжить карьеру","Continue career")} <small>{resume.calendar?.date ?? resume.year}</small></button>}
       <button className={resume ? "" : "primary"} onClick={() => {setCreating(true); setAtTitle(false);}}>
         {tr("Новая карьера","New career")} <span aria-hidden="true">＋</span></button>
-      <button aria-expanded={showSaves} onClick={() => setShowSaves(!showSaves)}>{tr("Загрузить карьеру","Load career")} <span>{saved.length}</span></button>
-      {showSaves && <div className="title-saves">{!saved.length && <p>{tr("Сохранённых карьер пока нет.","No saved careers yet.")}</p>}{saved.map((save,index) => <button key={save.id} onClick={() => {setGame(validateSave(save));setCreating(false);setAtTitle(false);go("overview");}}>
+      <button aria-expanded={showSaves} onClick={() => { setShowSaves(!showSaves); setShowSettings(false); }}>{tr("Загрузить карьеру","Load career")} <span>{saved.length}</span></button>
+      {showSaves && <div className="title-saves">{!saved.length && <p>{tr("Сохранённых карьер пока нет.","No saved careers yet.")}</p>}{saved.map((save,index) => <button key={save.id} onClick={() => {setGame(loadCareer(save));setCreating(false);setAtTitle(false);go("overview");}}>
         <span>{index+1}. {save.teams.find(t => t.id === save.user)?.name ?? save.user}</span><span>{save.calendar?.date ?? save.year} · {tr("Тур","Round")} {save.round}</span></button>)}
         <label className="button title-import"><Upload size={16}/>{tr("Импорт карьеры из JSON","Import career from JSON")}<input type="file" accept=".json" onChange={e => importFile(e.target.files?.[0])}/></label></div>}
+      <button type="button" aria-expanded={showSettings} aria-controls="lobby-settings" onClick={() => { setShowSettings(!showSettings); setShowSaves(false); }}>
+        {tr("Настройки", "Settings")} <Settings size={17} aria-hidden="true"/>
+      </button>
+      {showSettings && <section id="lobby-settings" className="lobby-settings preference-list" aria-label={tr("Настройки игры","Game settings")}>{preferences}</section>}
       {notice && <p role="status">{notice}</p>}
     </section></main>;
   }
@@ -586,7 +618,7 @@ export default function App() {
           <Select
             aria-label="Language"
             value={language}
-            onChange={(e) => setLanguage(e.target.value as Locale)}
+            onChange={(e) => changeLanguage(e.target.value as Locale)}
           >
             {LOCALES.map((locale) => (
               <option key={locale} value={locale}>
@@ -1638,27 +1670,7 @@ export default function App() {
         </Panel>
         <Panel title={tr("Параметры игры","Game preferences")}>
           <div className="preference-list">
-            <div><span>{tr("Язык интерфейса","Interface language")}</span>
-            <Select
-              aria-label="Language"
-              value={g.language}
-              onChange={(e) =>
-                edit((x) => {
-                  x.language = e.target.value as Locale;
-                })
-              }
-            >
-              {LOCALES.map((locale) => (
-                <option key={locale} value={locale}>
-                  {LOCALE_NAMES[locale]}
-                </option>
-              ))}
-            </Select>
-            </div>
-            <div><span>{tr("Музыка меню и звуковые эффекты","Menu music and sound effects")}</span><SoundControls ru={ru}/></div>
-            <AudioLevel ru={ru}/>
-            <div><label htmlFor="calendar-pref">{tr("Шаг календаря","Calendar advance")}</label><select id="calendar-pref" value={continueMode} onChange={e => setContinueMode(e.target.value as ContinueMode)}>
-              <option value="day">{tr("Один день","One day")}</option><option value="next-game">{tr("До матча","Next match")}</option><option value="next-event">{tr("До события","Next event")}</option><option value="week">{tr("Неделя","One week")}</option></select></div>
+            {preferences}
             {(!g.dataSource || g.dataSource.kind === "fictional") && (
               <button
                 onClick={() => {
