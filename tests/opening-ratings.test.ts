@@ -9,7 +9,7 @@ import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 439);
+  assert.equal(Object.keys(openingRatings).length, 442);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -88,7 +88,7 @@ test("the database revision updates an existing opening-season save exactly once
   setPlayerOverall(fowler, 84);
   fowler.potential = 96;
   const imported = validateSave(game);
-  assert.equal(imported.openingRatingsRevision, 11);
+  assert.equal(imported.openingRatingsRevision, 12);
   assert.equal(kulikov.ovr, 76);
   assert.equal(fowler.ovr, 84);
   assert(fowler.potential >= 87 && fowler.potential <= 93);
@@ -109,4 +109,31 @@ test("Larkin starts at 88 and the revision preserves season progress on reload",
   assert.equal(player.seasonOpeningOverall, 88);
   validateSave(game);
   assert.equal(player.ovr, 89);
+});
+
+test("Calgary rating corrections preserve progress and apply only once", () => {
+  const game = newGame("CGY", 19);
+  const players = allPlayers(game);
+  const changes = [
+    [8484860, 74, 75, 2],
+    [8483495, 77, 78, -1],
+    [8481068, 69, 71, 0],
+    [8480860, 71, 73, 0],
+    [8481692, 79, 79, 0],
+  ];
+  game.openingRatingsRevision = 11;
+  for (const [id, oldRating, newRating, progress] of changes) {
+    const player = players.find(p => p.externalId === id)!;
+    assert.equal(player.ovr, newRating);
+    player.seasonOpeningOverall = oldRating;
+    setPlayerOverall(player, oldRating + progress);
+  }
+  for (let load = 0; load < 2; load++) {
+    validateSave(game);
+    for (const [id, , newRating, progress] of changes) {
+      const player = players.find(p => p.externalId === id)!;
+      assert.equal(player.seasonOpeningOverall, newRating);
+      assert.equal(player.ovr, newRating + progress);
+    }
+  }
 });
