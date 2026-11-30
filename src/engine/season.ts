@@ -167,15 +167,22 @@ export function advance(
       autoLines(t);
     }
   });
-  const play = (home: string, away: string, po: boolean) =>
-    completed?.home === home && completed.away === away
+  const play = (home: string, away: string, po: boolean) => {
+    const homeTeam = g.teams.find(t => t.id === home)!;
+    const awayTeam = g.teams.find(t => t.id === away)!;
+    const result = completed?.home === home && completed.away === away
       ? completed
       : simulateMatch(
-          g.teams.find((t) => t.id === home)!,
-          g.teams.find((t) => t.id === away)!,
+          homeTeam,
+          awayTeam,
           r,
           po,
         );
+    for (const team of [homeTeam, awayTeam])
+      for (const player of team.players)
+        if (result.ratings?.[player.id] !== undefined) player.nhlDebutYear ??= g.year;
+    return result;
+  };
   if (g.phase === "regular") {
     for (const f of g.schedule.filter((f) => f.round === g.round)) {
       const res = play(f.home, f.away, false);
@@ -295,6 +302,7 @@ export function advance(
   }
 }
 export function nextSeason(g: Game) {
+  if (g.managerEmployment?.status === "fired") throw Error(tx(g, "Руководство завершило ваш контракт", "The board has ended your contract"));
   const draft = structuredClone(g);
   rollover(draft);
   Object.assign(g, draft);
@@ -307,6 +315,7 @@ function rollover(g: Game) {
   g.year++;
   g.franchiseStrategy = undefined;
   g.strategySeason = undefined;
+  g.leadershipStrategyChanged = false;
   g.round = 0;
   g.phase = "regular";
   if (g.calendar) {

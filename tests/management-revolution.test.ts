@@ -98,11 +98,23 @@ test("strategy is chosen once per season, creates tiered objectives and can cost
   user.record.pts = 164;
   user.record.w = 82;
   user.record.gp = 82;
+  const setMet = (count:number) => game.franchiseObjectives!.forEach((o,i)=>{
+    o.metric = "playoff-round-wins";
+    o.target = i<count ? 0 : 4;
+  });
+  setMet(1);
   reviewSeasonStrategy(game);
-  assert.equal(game.managerEmployment?.criticalFailures, 1);
+  assert.equal(game.managerEmployment?.status,"under-pressure");
+  reviewSeasonStrategy(game);
+  assert.equal(game.managerEmployment?.seasonsReviewed,1);
   game.year++;
   game.strategySeason = undefined;
   chooseSeasonStrategy(game, "draft-lottery");
+  setMet(2);
+  const borderline = structuredClone(game);
+  reviewSeasonStrategy(borderline);
+  assert.equal(borderline.managerEmployment?.status,"secure");
+  setMet(1);
   reviewSeasonStrategy(game);
   assert.equal(game.managerEmployment?.status, "fired");
 });

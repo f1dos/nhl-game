@@ -69,6 +69,24 @@ export function simulateMatch(
       t.players.find((p) => p.pos === "G" && p.injury === 0)!,
   );
   const appeared = new Set<string>();
+  // Weight involvement within the current unit; chances and ice time still come from play.
+  const involvement = (player: Player, skill: string) => {
+    const rating = player.ovr - (player.formAdjustment ?? 0);
+    const elite = player.pos === "D" ? 0 : Math.max(0, rating - 88);
+    return (player.pos === "D" && skill === "accuracy" ? 0.82 : 1)
+      * clamp(1 + (player.attributes[skill] - 78) * 0.014, 0.68, 1.32)
+      * (1 + Math.min(1.1, elite * 0.11));
+  };
+  const weights = new Map(teams.flatMap(t => t.players.map(p =>
+    [p, {shot:involvement(p,"accuracy"), pass:involvement(p,"passing")}] as const)));
+  function pickContributor(unit: Player[], action: "shot" | "pass") {
+    let draw = r.next() * unit.reduce((sum,p)=>sum + weights.get(p)![action],0);
+    for (const player of unit) {
+      draw -= weights.get(player)![action];
+      if (draw < 0) return player;
+    }
+    return unit[unit.length-1];
+  }
   const minutes = new Map<string, number>();
   function participate(p: Player, dt: number) {
     if (!appeared.has(p.id)) {
@@ -319,7 +337,7 @@ export function simulateMatch(
         : 1;
     const other = 1 - side;
     const t = teams[side];
-    const p = r.pick(ice[side]);
+    let p = r.pick(ice[side]);
     if (
       r.next() <
         injuryProbability(p, t.tactics.physical, minutes.get(p.id) || 0) &&
@@ -364,6 +382,7 @@ export function simulateMatch(
     )
       return;
     const pp = counts[side] > counts[other];
+    p = pickContributor(ice[side], "shot");
     const goalie = goalies[other];
     const defense = avg(ice[other], "defensivePosition");
     const chemistry = lineChemistry(ice[side]);
@@ -398,9 +417,9 @@ export function simulateMatch(
       const helpers:string[]=[];
       const assist = ice[side].filter((a) => a.id !== p.id);
       if (r.next() < 0.87) {
-        const a = r.pick(assist);
+        const a = pickContributor(assist, "pass");
         a.stats.a++;helpers.push(a.name);
-        if (r.next() < 0.69){const b=r.pick(assist.filter((b) => b.id !== a.id));b.stats.a++;helpers.push(b.name);}
+        if (r.next() < 0.69){const b=pickContributor(assist.filter((b) => b.id !== a.id), "pass");b.stats.a++;helpers.push(b.name);}
       }
       if (pp) {
         res.pp[side]++;

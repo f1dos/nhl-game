@@ -583,6 +583,7 @@ export const revisionNineRatings: Record<number, { delta: number; overall?: numb
 };
 
 export const openingRatings = { ...previousRatings };
+openingRatings[8477946] = { overall: 88 }; // Dylan Larkin
 for (const [id, update] of Object.entries(revisionNineRatings)) {
   openingRatings[Number(id)] = { ...openingRatings[Number(id)], ...update };
 }

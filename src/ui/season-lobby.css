@@ -123,14 +123,14 @@
 .preference-list>div{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:54px;padding:8px 0;border-bottom:1px solid var(--border)}
 .preference-list>div:last-child{border-bottom:0}.preference-list select,.preference-list input{max-width:50%}
 .summit-shell{align-content:start}.summit-card{width:min(800px,90vw);padding:clamp(18px,3vw,40px);border:1px solid #47424e;border-radius:18px;background:#232228}
-.summit-card header,.summit-card footer,.summit-feature,.summit-feature small{display:flex;align-items:center;gap:12px}.summit-card header{justify-content:space-between;border-bottom:1px solid #494550;padding-bottom:15px}
+.summit-card > header,.summit-card > footer,.summit-feature,.summit-feature small{display:flex;align-items:center;gap:12px}.summit-card > header{justify-content:space-between;border-bottom:1px solid #494550;padding-bottom:15px}
 .summit-steps{list-style:none;display:flex;padding:0;gap:8px;color:#b9b0c2}.summit-steps li{flex:1;border-top:2px solid #47424e;padding-top:7px}.summit-steps [aria-current]{color:var(--cold-white);border-color:var(--lavender)}
 .summit-card h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.04em;margin:22px 0}
 .summit-feature{background:linear-gradient(115deg,#453c50,#302d36);padding:20px;border-radius:10px;margin:16px 0}.summit-feature h2{margin:6px 0}
 .summit-awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px}.summit-awards article{display:grid;gap:4px;padding:13px;background:#2c2a32;border-radius:7px}
 .summit-awards small,.summit-feature small{color:#dbcfe6}.summit-awards span{color:#bcb4c6}
 .summit-plan{display:grid;gap:8px;margin:20px 0}.summit-plan select{width:100%;padding:11px}
-.summit-card footer{justify-content:flex-end;margin-top:22px}
+.summit-card > footer{justify-content:flex-end;margin-top:22px}
 @media(max-width:680px){.title-lobby{grid-template-columns:minmax(0,420px);justify-content:center;align-content:end;padding:clamp(170px,38svh,340px) 18px 24px;gap:12px}
 .title-lobby::before{background:linear-gradient(0deg,#191820 3%,#191820eb 28%,#19182018 70%),url('../assets/lobby-faceoff.png') center top / auto max(64svh,360px) no-repeat}
 .title-lockup h1{width:min(68vw,270px)}.title-lockup{margin-bottom:10px}.summit-card{width:100%}.summit-shell{display:block}.summit-feature{padding:13px}}
@@ -140,3 +140,36 @@
 .lobby-settings > div {gap:10px;padding:9px 0;font-size:14px}
 .lobby-settings .sound-controls button {min-height:36px;padding:8px}
 .lobby-settings input[type=range] {min-width:0;max-width:42%}
+
+.summit-shell{display:block;padding:clamp(12px,3vw,48px)}
+.summit-card{box-sizing:border-box;width:100%;max-width:1180px;margin:auto}
+.summit-feature h2{font-size:clamp(24px,4vw,46px);line-height:1.08}
+.summit-champion{background:linear-gradient(110deg,#4a3928,#27232a 78%);border:1px solid #67533a}
+.summit-champion small,.summit-gallery article>small{color:#ebce99}
+.summit-gallery,.summit-run{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.summit-gallery article{grid-column:span 2;position:relative;isolation:isolate;overflow:hidden;border:1px solid #49444e;border-radius:13px;background:#2b2930;padding:20px}
+.summit-gallery article.featured{grid-column:span 3;background:linear-gradient(125deg,#473a32,#2c2931);border-color:#756249}
+.summit-gallery article>small,.award-person{display:flex;align-items:center;gap:9px}
+.award-person{margin:24px 0 12px}.award-person h2{margin:0;line-height:1.12;font-size:clamp(18px,2vw,29px)}
+.summit-gallery article p,.award-person span,.summit-run small{color:#d4cdd8}.award-photo{position:absolute;right:-9%;bottom:0;height:82%;z-index:-1;opacity:.16}
+.summit-awards strong,.board-total b{font-size:clamp(20px,3vw,34px);font-variant-numeric:tabular-nums}
+.summit-run{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.summit-run article{display:grid;gap:7px;align-content:start;padding:16px;border-left:2px solid #9685ab;background:#2d2932}.summit-run b{font-size:24px}
+.board-verdict{justify-content:space-between}.board-verdict.warning{border-left:4px solid #d7af79}.board-verdict.dismissed{border-left:4px solid #da8a8f}.board-total{flex-shrink:0}
+.summit-objectives>div{display:grid;grid-template-columns:8em 1fr auto;align-items:center;gap:10px;border-bottom:1px solid #46414b;padding:12px 0}
+.summit-objectives span{color:#e8b0ab}.summit-objectives [data-met=true]{color:#99d2b5}.summit-card>footer .primary{margin-left:auto}
+@media(max-width:740px){.summit-gallery{grid-template-columns:1fr 1fr}.summit-gallery article,.summit-gallery article.featured{grid-column:auto}.summit-steps{font-size:12px}}
+@media(max-width:520px){.summit-gallery{grid-template-columns:1fr}.board-verdict{align-items:start;flex-direction:column}.summit-objectives>div{grid-template-columns:1fr auto}.summit-objectives strong{grid-column:1;grid-row:2}.summit-objectives b{grid-column:2;grid-row:2}}
+
+.summit-card .cup-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:8px}
+.summit-card .cup-pair>small,.summit-card .cup-team>strong,.summit-card .cup-team>i,.summit-card .cup-team>.series-track{display:none}
+.summit-card .cup-pair .cup-team{display:grid;grid-template-columns:1fr;justify-items:center;gap:3px;border:0}
+.summit-card .cup-pair .cup-team+.cup-team{border-left:1px solid #494451}
+.summit-card .cup-team img{width:34px;height:34px;object-fit:contain}
+.summit-card .cup-team>b{font-size:19px;font-variant-numeric:tabular-nums}
+.summit-card .cup-team[data-won=true]>b{color:#f4e4bb}
+.summit-card .cup-tree{grid-template-columns:repeat(4,minmax(104px,1fr));min-width:500px}
+.club-honours{margin:22px 0}.club-honours h3{margin:0 0 10px;font-size:17px}
+.club-honours>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.club-honours article{display:flex;align-items:center;gap:20px;padding:18px;border:1px solid #786448;border-radius:12px;background:linear-gradient(110deg,#433629,#28252d 78%)}
+.club-honours small{display:flex;align-items:center;gap:8px;color:#f1d397;font-weight:650}.club-honours h4{font-size:clamp(22px,3vw,32px);margin:5px 0;line-height:1.12}.club-honours p{margin:0;color:#d5cbd4}
+.honours-portrait{position:relative;display:grid;place-items:center;width:78px;height:78px;flex:none;border-radius:50%;background:#302c32;overflow:hidden}.honours-portrait>img:last-child:not(:first-child){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#302c32}

@@ -10,7 +10,7 @@ import {
 import type { FranchiseStrategy, Game, Player } from "../engine/types";
 import { portraitUrl } from "./portrait";
 import { Crest } from "./components";
-import { chooseSeasonStrategy, reconsiderSeasonStrategy } from "../engine/strategy";
+import { reconsiderSeasonStrategy } from "../engine/strategy";
 import { likelyStrategy } from "../engine/franchiseWorld";
 import { clamp } from "../engine/random";
 import {
@@ -88,9 +88,11 @@ const COLUMN_LABELS: Partial<Record<CandidateFactorKey, { ru: string; en: string
 export default function LeadershipCenter({
   game,
   edit,
+  onChooseStrategy,
 }: {
   game: Game;
   edit: Edit;
+  onChooseStrategy: () => void;
 }) {
   const ru = game.language === "ru";
   const lang = ru ? "ru" : "en";
@@ -169,11 +171,10 @@ export default function LeadershipCenter({
       letter: !!result.letterEventId,
       applied: result.applied || firstThisSeason,
     });
-    if (result.applied && firstThisSeason) { setCaptainDecision("pending"); setCaptainDialogue(true); }
+    if (firstThisSeason) { setCaptainDecision("pending"); setCaptainDialogue(true); }
   };
 
   const keepStrategy = () => {
-    if (!approved) edit(current => chooseSeasonStrategy(current, suggestedStrategy));
     if (strategyMismatch) {
       edit((current) => {
         const club = current.teams.find((item) => item.id === current.user)!;
@@ -648,7 +649,7 @@ export default function LeadershipCenter({
                     </p>
                   </button>
                 )}
-                <button onClick={keepStrategy}>
+                {approved ? <button onClick={keepStrategy}>
                   <span>
                     {strategyMismatch
                       ? tr(
@@ -666,7 +667,7 @@ export default function LeadershipCenter({
                       strategyMismatch ? "Stand firm. Team morale will fall." : "Approve the objective and take it to the team.",
                     )}
                   </p>
-                </button>
+                </button> : <button onClick={onChooseStrategy}><span>{tr("Выбрать стратегию клуба","Choose franchise strategy")}</span></button>}
                 {!approved && <button onClick={() => setCaptainDialogue(false)}>{tr("Выбрать цель позже","Decide later")}</button>}
               </div>
             ) : (

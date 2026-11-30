@@ -490,7 +490,7 @@ export function advanceOpeningAgeing(g: Game) {
 
 export function applyOpeningRatings(g: Game, seed: number) {
   if (g.year !== 2026) return;
-  g.openingRatingsRevision = 10;
+  g.openingRatingsRevision = 11;
   g.openingRatingsSeed = seed;
   for (const player of allPlayers(g)) applyOpeningRating(player, seed, g.round);
   rankTeams(g);
@@ -505,7 +505,7 @@ export function restoreOpeningPotentials(g: Game) {
 }
 
 export function migrateOpeningRatings(g: Game) {
-  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 10) return;
+  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 11) return;
   if (g.openingRatingsSeed !== undefined) {
     const revision = g.openingRatingsRevision ?? 0;
     for (const player of allPlayers(g)) {
@@ -517,7 +517,7 @@ export function migrateOpeningRatings(g: Game) {
       }
       for (let from = Math.max(4, revision); from < 8; from++)
         applyOpeningRating(player, g.openingRatingsSeed, g.round, from);
-      const changes = [revision < 9 && revisionNineRatings[player.externalId ?? 0], revisionTenRatings[player.externalId ?? 0]];
+      const changes = [revision < 9 && revisionNineRatings[player.externalId ?? 0], revision < 10 && revisionTenRatings[player.externalId ?? 0]];
       for (const change of changes) {
       if (!change) continue;
       const delta = change.delta;
@@ -533,9 +533,17 @@ export function migrateOpeningRatings(g: Game) {
         player.potential = Math.max(player.ovr, low + roll % (high - low + 1));
       } else player.potential = clamp(player.potential + delta, player.ovr, 99);
       }
+      if (player.externalId === 8477946) {
+        const base = player.seasonOpeningOverall ?? player.trainingStartOverall ?? player.ovr - (player.formAdjustment ?? 0);
+        const target = openingRatings[player.externalId].overall!;
+        const delta = target - base;
+        setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
+        player.seasonOpeningOverall = target;
+        if (player.trainingStartOverall !== undefined) player.trainingStartOverall += delta;
+      }
     }
     rankTeams(g);
-    g.openingRatingsRevision = 10;
+    g.openingRatingsRevision = 11;
     return;
   }
   const islanders = g.teams.find(t => t.id === "NYI");

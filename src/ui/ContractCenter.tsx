@@ -18,9 +18,11 @@ import Select from "./Select";
 export default function ContractCenter({
   game,
   edit,
+  onChooseStrategy,
 }: {
   game: Game;
   edit: (fn: (g: Game) => void) => void;
+  onChooseStrategy: () => void;
 }) {
   const team = game.teams.find((t) => t.id === game.user)!;
   const negotiation = useRef<HTMLDivElement>(null);
@@ -199,7 +201,7 @@ export default function ContractCenter({
               {ru?"Отозвать":"Withdraw"}
             </button>}
           {activeCount>0 && !openingGameNeedsCaptain(game) && <button className="neg-primary"
-              onClick={()=>edit(g=>advanceDay(g))}>
+              onClick={()=>game.phase === "regular" && game.strategySeason !== game.year ? onChooseStrategy() : edit(g=>advanceDay(g))}>
             {ru?"Следующий день →":"Advance one day →"}
           </button>}
         </div>

@@ -283,6 +283,11 @@ export default function LeagueStandings({
   );
 }
 
+export function SeasonCupTree({game}:{game:Game}) {
+  const [conf,setConf] = useState<string>(game.teams.find(t => t.id === game.user)?.conference ?? "East");
+  return <CupTree game={game} conf={conf} setConf={setConf} seeds={playoffSeeds(game)} t={(ru,en)=>game.language === "ru" ? ru : en}/>;
+}
+
 function CupTree({
   game: g,
   seeds,
@@ -380,6 +385,8 @@ function CupTree({
                           <div className="cup-slot" key={i}>
                             <button
                               disabled={!s}
+                              aria-label={s ? [s.a,s.b].map((id,j)=>club(id).city+" "+club(id).name+" "+s.wins[j]).join(" · ") : undefined}
+                              title={s ? [s.a,s.b].map(id=>club(id).city+" "+club(id).name).join(" / ") : undefined}
                               className={
                                 "cup-pair" +
                                 (own ? " mine" : "") +

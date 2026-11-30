@@ -59,7 +59,10 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   assert(screen.getByText("Сегодня у клуба нет матча"));
   assert.equal(screen.queryByRole("button", { name: "Пропустить матч и получить результат" }), null);
   fireEvent.click(screen.getByRole("button", { name: "Вернуться в кабинет" }));
-  fireEvent.click(screen.getByText("Стратегия клуба"));
+  const openingDate = useGame.getState().game!.calendar!.date;
+  fireEvent.click(screen.getByText("Симулировать до конца сезона"));
+  assert.equal(useGame.getState().game!.calendar!.date, openingDate);
+  assert.equal(useGame.getState().game!.round, 0);
   fireEvent.click(screen.getByText("Борьба за уайлд-кард"));
   assert(screen.getByRole("dialog"));
   assert.equal(useGame.getState().game?.franchiseStrategy, undefined);
@@ -318,6 +321,8 @@ test("season close resumes with the club report and requires a board decision be
   localStorage.removeItem("nhlm27-last");
   localStorage.removeItem("nhlm26-last");
   render(React.createElement(App));
+  fireEvent.click(await screen.findByRole("button",{name:"Individual awards"}));
+  assert.equal(useGame.getState().game?.seasonSummit?.stage,"awards");
   fireEvent.click(await screen.findByRole("button",{name:"Club report"}));
   assert.equal(useGame.getState().game?.seasonSummit?.stage,"club");
   cleanup();
@@ -328,5 +333,29 @@ test("season close resumes with the club report and requires a board decision be
   fireEvent.click(screen.getByRole("button",{name:"Record plan and continue"}));
   assert.deepEqual(useGame.getState().game?.seasonSummit,{year:g.year,stage:"done",plan:"playoff-breakthrough"});
   assert.equal(screen.queryByRole("button",{name:"Meet the board"}),null);
+  cleanup();
+});
+
+test("retaining the captain in a new season opens the meeting without approving a strategy", async () => {
+  const { default: LeadershipCenter } = await import("../src/ui/LeadershipCenter");
+  const { applyLeadershipChoice, captainCandidates } = await import("../src/engine/leadership");
+  const { ensureManagementState } = await import("../src/engine/management");
+  const g = ensureManagementState(newGame("TOR", 832));
+  g.language = "en";
+  const ids = captainCandidates(g).slice(0,3).map(c=>c.player.id);
+  applyLeadershipChoice(g,ids[0],ids.slice(1));
+  g.year++;
+  g.calendar!.date = g.year+"-09-15";
+  let opened = false;
+  function Harness() {
+    const [game,setGame] = React.useState(g);
+    return React.createElement(LeadershipCenter,{game,onChooseStrategy:()=>{opened=true;},
+      edit:fn=>{const copy=structuredClone(game);fn(copy);assert.equal(copy.franchiseStrategy,undefined);setGame(copy);}});
+  }
+  render(React.createElement(Harness));
+  fireEvent.click(screen.getByRole("button",{name:"Confirm for this season"}));
+  assert(screen.getByRole("dialog"));
+  fireEvent.click(screen.getByRole("button",{name:"Choose franchise strategy"}));
+  assert.equal(opened,true);
   cleanup();
 });
