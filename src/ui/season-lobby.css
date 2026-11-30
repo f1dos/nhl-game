@@ -72,9 +72,6 @@
 .lobby-club-info small {font-size:11px;color:#ded5e9;letter-spacing:.08em;text-transform:uppercase}
 .lobby-club-info strong {font-size:20px;line-height:1.12;color:#fff}
 .lobby-club-info span {font-size:13px;color:#ded9e5;font-variant-numeric:tabular-nums}
-.lobby-club select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.lobby-picker-cue {margin-left:auto;color:#e3d8ed;font-size:21px}
-.lobby-club:focus-within {outline:2px solid var(--lavender);outline-offset:2px}
 .title-controls button,.title-import {
   display:flex;
   justify-content:space-between;
@@ -137,3 +134,9 @@
 @media(max-width:680px){.title-lobby{grid-template-columns:minmax(0,420px);justify-content:center;align-content:end;padding:clamp(170px,38svh,340px) 18px 24px;gap:12px}
 .title-lobby::before{background:linear-gradient(0deg,#191820 3%,#191820eb 28%,#19182018 70%),url('../assets/lobby-faceoff.png') center top / auto max(64svh,360px) no-repeat}
 .title-lockup h1{width:min(68vw,270px)}.title-lockup{margin-bottom:10px}.summit-card{width:100%}.summit-shell{display:block}.summit-feature{padding:13px}}
+
+
+.title-controls .lobby-settings {background:#201e27f7;border:1px solid #514b59;border-radius:10px;padding:4px 14px}
+.lobby-settings > div {gap:10px;padding:9px 0;font-size:14px}
+.lobby-settings .sound-controls button {min-height:36px;padding:8px}
+.lobby-settings input[type=range] {min-width:0;max-width:42%}
