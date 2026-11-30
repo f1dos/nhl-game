@@ -9,9 +9,12 @@ export interface TradeAssets {
   takePicks?: string[];
 }
 export { rosterCharge as payroll } from "./cap";
+export const tradeDeadlineDate = (year: number) => `${year + 1}-03-05`;
+
 export function tradeWindowOpen(g: Game, date = g.calendar?.date) {
+  if (date === tradeDeadlineDate(g.year) && g.deadlineMarket?.year === g.year && g.deadlineMarket.hour >= 15) return false;
   if (g.phase === "offseason") return true;
-  if (g.phase === "playoffs" || (date && date > g.year + 1 + "-03-05"))
+  if (g.phase === "playoffs" || (date && date > tradeDeadlineDate(g.year)))
     return false;
   return !date || date < g.year + "-12-19" || date > g.year + "-12-27";
 }

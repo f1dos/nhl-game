@@ -87,6 +87,9 @@ test("routine days do not interrupt Continue or open the inbox", async () => {
   // while loading; put this test's career back once loading is done.
   act(() => useGame.setState({ game: g }));
   assert.equal(useGame.getState().game!.id, "routine-career");
+  fireEvent.change(screen.getByLabelText("Режим продолжения"), {
+    target: { value: "day" },
+  });
   fireEvent.click(screen.getByText("Продолжить"));
   assert.equal(useGame.getState().game!.calendar!.date, "2026-10-04");
   assert.equal(screen.queryByRole("alert"), null);

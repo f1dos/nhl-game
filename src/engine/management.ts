@@ -11,7 +11,7 @@ import { advance, dateForRound } from "./season";
 import { scoutBrief } from "./coaching";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { RNG } from "./random";
-import { payroll, tradeValue, tradeWindowOpen } from "./trades";
+import { evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
 import { ensureTrainingSchedule, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
@@ -312,7 +312,7 @@ function processDeadlines(g: Game, date: string) {
         "League trading activity is temporarily suspended.",
       ),
     ],
-    [`${g.year + 1}-03-05`]: [
+    [tradeDeadlineDate(g.year)]: [
       "trade",
       t("Trade Deadline — финальный день", "Trade Deadline — final day"),
       t(
@@ -421,6 +421,7 @@ function legalSwap(
 
 export function processRoundTrades(g: Game, date: string) {
   if (g.phase !== "regular" || !tradeWindowOpen(g, date)) return;
+  if (date === tradeDeadlineDate(g.year)) return;
   const deadlineWeek = date >= `${g.year + 1}-02-26`;
   if (!deadlineWeek && (g.round + 1) % 13 !== 0) return;
   const market = new RNG(g.seed ^ Math.imul(g.round + 1, 0x9e3779b1) ^ g.year);
@@ -428,13 +429,20 @@ export function processRoundTrades(g: Game, date: string) {
   for (let i = 0; i < 3; i++) if (tryTrade(g, date, market)) break;
 }
 
-function tryTrade(g: Game, date: string, market: RNG) {
+function deadlineEligible(g: Game, team: Team, player: Team["players"][number], allowCore: boolean) {
+  if (player.injury > 0 || g.transactions?.some(t => t.date === g.calendar?.date && t.playerIds?.includes(player.id))) return false;
+  const core = player.ovr >= 84 || player.id === team.captainId || team.alternateCaptainIds?.includes(player.id)
+    || team.players.filter(p => p.ovr > player.ovr).length < 3;
+  return allowCore || !core;
+}
+
+function tryTrade(g: Game, date: string, market: RNG, deadlineCore?: boolean) {
   const clubs = g.teams.filter((team) => team.id !== g.user);
 
   const a = market.pick(clubs);
   const b = market.pick(clubs.filter(club => club !== a));
   const aProfile = a.aiProfile ?? createProfile(a);
-  const candidates = a.players.filter(p => p.injury <= 0).sort((x, y) =>
+  const candidates = a.players.filter(p => p.injury <= 0 && (deadlineCore === undefined || deadlineEligible(g,a,p,deadlineCore))).sort((x, y) =>
     aProfile.strategy === "draft-lottery"
       ? y.age - x.age || y.salary - x.salary
       : tradeValue(x) - tradeValue(y),
@@ -442,7 +450,7 @@ function tryTrade(g: Game, date: string, market: RNG) {
   const pa = market.pick(candidates.slice(0, 4));
   if (!pa) return;
   const pb = [...b.players]
-    .filter((player) => player.pos === pa.pos && player.injury <= 0)
+    .filter((player) => player.pos === pa.pos && player.injury <= 0 && (deadlineCore === undefined || deadlineEligible(g,b,player,deadlineCore)))
     .sort(
       (x, y) =>
         Math.abs(tradeValue(x) - tradeValue(pa)) -
@@ -477,9 +485,62 @@ function tryTrade(g: Game, date: string, market: RNG) {
 }
 
 
+function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolean) {
+  const state = g.deadlineMarket!;
+  const user = g.teams.find(team => team.id === g.user)!;
+  const partners = g.teams.filter(t => t !== user && !state.offers.some(o => o.team === t.id));
+  const start = rng.int(0, partners.length - 1);
+  for (let i = 0; i < partners.length; i++) {
+    const partner = partners[(start + i) % partners.length];
+    const group = rng.next() < 0.75 ? "players" : "farm";
+    const targets = (user[group] ?? []).filter(p => deadlineEligible(g,user,p,allowCore) && !state.offers.some(o => o.give === p.id));
+    if (!targets.length) continue;
+    const give = rng.pick(targets);
+    const returns = (partner[group] ?? []).filter(p => p.pos === give.pos && deadlineEligible(g,partner,p,allowCore))
+      .sort((a,b) => Math.abs(tradeValue(a)-tradeValue(give)) - Math.abs(tradeValue(b)-tradeValue(give)));
+    const take = returns.find(p => Math.abs(tradeValue(p)-tradeValue(give)) <= 28 && evaluateTrade(g,partner.id,[give.id],[p.id]).accepted);
+    if (!take) continue;
+    state.offers.push({hour, team:partner.id, give:give.id, take:take.id, outgoing:give.name, incoming:take.name, status:"pending"});
+    return;
+  }
+}
+
+export function answerDeadlineOffer(g: Game, hour: number, accept: boolean) {
+  const state = g.deadlineMarket;
+  if (g.calendar?.date !== tradeDeadlineDate(g.year) || state?.year !== g.year || state.hour >= 15) return;
+  const offer = state.offers.find(o => o.hour === hour && o.status === "pending");
+  if (!offer) return;
+  if (!accept) { offer.status = "declined"; return; }
+  if (!evaluateTrade(g,offer.team,[offer.give],[offer.take]).accepted) { offer.status = "expired"; return; }
+  executeTrade(g,offer.team,[offer.give],[offer.take]);
+  offer.status = "accepted";
+}
+
+export function advanceDeadline(g: Game, finish = false) {
+  const date = tradeDeadlineDate(g.year);
+  if (g.phase !== "regular" || g.calendar?.date !== date) return;
+  if (g.deadlineMarket?.year !== g.year) g.deadlineMarket = {year:g.year, hour:9, offers:[]};
+  const state = g.deadlineMarket;
+  const end = finish ? 15 : Math.min(15,state.hour + 1);
+  while (state.hour < end) {
+    const hour = state.hour + 1;
+    const rng = new RNG(g.seed ^ Math.imul(g.year, 2654435761) ^ Math.imul(hour, 2246822519));
+    const allowCore = rng.next() < 0.035;
+    const deals = rng.int(1, hour >= 13 ? 3 : 2);
+    for (let n = 0; n < deals; n++) {
+      for (let attempt = 0; attempt < 12; attempt++) if (tryTrade(g,date,rng,allowCore)) break;
+    }
+    if (hour < 15 && (hour % 2 === 0 || !state.offers.length)) solicitDeadlineOffer(g,rng,hour,allowCore);
+    state.hour = hour;
+    for (const offer of state.offers) {
+      if (offer.status === "pending" && (hour === 15 || !evaluateTrade(g,offer.team,[offer.give],[offer.take]).accepted)) offer.status = "expired";
+    }
+  }
+}
+
 function processCurrentDay(g: Game, completed?: import("./types").Result) {
   const date = g.calendar!.date;
-  processDeadlines(g, date);
+  if (date !== tradeDeadlineDate(g.year)) processDeadlines(g, date);
   const preseason = processPreseasonDay(g, date, completed);
   const gameNight = (g.preseasonFixtures ?? []).flatMap(f => f.date === date && f.result ? [f.result] : []);
   processInternationalDay(g, date);
@@ -560,6 +621,7 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
       priorShots:(opponent.scoutGames ?? []).reduce((n,game)=>n+game.examples.filter(e=>e.id===target.id).length,0),
       games:opponent.scoutGames?.length ?? 0};
   }
+  if (g.calendar!.date === tradeDeadlineDate(g.year)) advanceDeadline(g,true);
   processCurrentDay(g, result);
   reviewCareerPlans(g, result, fixture?.kind==="regular" || fixture?.kind==="playoffs");
   if (result && fixture?.date === g.calendar!.date && g.last === result) {
@@ -568,6 +630,7 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   }
   g.calendar!.date = addDays(g.calendar!.date, 1);
   g.calendar!.day++;
+  if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year)) processDeadlines(g, g.calendar!.date);
 }
 
 export function isUserMatchday(g: Game) {
@@ -600,6 +663,7 @@ export function continueGame(g: Game, mode: ContinueMode) {
     if (mode === "next-game" && isUserMatchday(g)) break;
     advanceDay(g);
     days++;
+    if (g.calendar!.date === tradeDeadlineDate(g.year)) break;
     if (newImportantEvents(g, existing).length) break;
     if (isUserMatchday(g)) break;
     if (

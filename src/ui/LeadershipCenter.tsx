@@ -1,15 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   Crown,
-  MessageCircle,
   RotateCcw,
   Shield,
   Users,
 } from "lucide-react";
 import type { FranchiseStrategy, Game, Player } from "../engine/types";
-import { reconsiderSeasonStrategy } from "../engine/strategy";
+import { portraitUrl } from "./portrait";
+import { Crest } from "./components";
+import { chooseSeasonStrategy, reconsiderSeasonStrategy } from "../engine/strategy";
 import { likelyStrategy } from "../engine/franchiseWorld";
 import { clamp } from "../engine/random";
 import {
@@ -131,8 +132,15 @@ export default function LeadershipCenter({
     ? evaluateLeadershipChoice(game, group[0], group.slice(1))
     : undefined;
   const suggestedStrategy = likelyStrategy(team);
-  const strategyMismatch =
-    game.franchiseStrategy && game.franchiseStrategy !== suggestedStrategy;
+  const approved = game.strategySeason === game.year ? game.franchiseStrategy : undefined;
+  const strategyMismatch = !!approved && approved !== suggestedStrategy;
+  const meeting = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = meeting.current;
+    if (!captainDialogue || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [captainDialogue]);
   const captainPlayer = team.players.find((p) => p.id === team.captainId);
 
   const assign = (id: string) => {
@@ -161,10 +169,11 @@ export default function LeadershipCenter({
       letter: !!result.letterEventId,
       applied: result.applied || firstThisSeason,
     });
-    if (result.applied && firstThisSeason) setCaptainDialogue(true);
+    if (result.applied && firstThisSeason) { setCaptainDecision("pending"); setCaptainDialogue(true); }
   };
 
   const keepStrategy = () => {
+    if (!approved) edit(current => chooseSeasonStrategy(current, suggestedStrategy));
     if (strategyMismatch) {
       edit((current) => {
         const club = current.teams.find((item) => item.id === current.user)!;
@@ -585,20 +594,23 @@ export default function LeadershipCenter({
       )}
 
       {captainDialogue && captainPlayer && (
-        <div
-          className="conversation-window leadership-dialogue"
-          role="dialog"
-          aria-modal="true"
-        >
-          <header>
-            <div>
-              <span className="eyebrow">
-                {tr("КАПИТАН · ЛИЧНАЯ ВСТРЕЧА", "CAPTAIN · PRIVATE MEETING")}
-              </span>
-              <strong>{tr("Цели на сезон", "Season objectives")}</strong>
+        <dialog className="captain-meeting" ref={meeting} aria-labelledby="captain-meeting-title"
+          style={{"--captain-club": team.color} as CSSProperties}
+          onCancel={() => setCaptainDialogue(false)}>
+          <aside className="captain-profile">
+            <div className="captain-club"><Crest team={team} size={44}/><span>{team.city} {team.name}</span></div>
+            <div className="captain-photo"><strong aria-hidden="true">C</strong>
+              {portraitUrl(captainPlayer) && <img src={portraitUrl(captainPlayer)} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
             </div>
-          </header>
-          <main className="conversation-room">
+            <small>{tr("Капитан команды","Team captain")}</small>
+            <h2>{captainPlayer.name}</h2>
+            {lastResult && <div className="captain-vote"><span>{tr("Поддержка раздевалки","Room approval")}</span><b>{lastResult.approval}%</b>
+              <meter min="0" max="100" value={lastResult.approval}/></div>}
+          </aside>
+          <section className="captain-agenda">
+            <small>{tr("Личная встреча","Private meeting")} · {game.year}/{String(game.year+1).slice(-2)}</small>
+            <h1 id="captain-meeting-title">{tr("Цели на сезон","Season objectives")}</h1>
+
             <div className="speech player">
               <small>{captainPlayer.name.toUpperCase()}</small>
               <p>
@@ -613,32 +625,13 @@ export default function LeadershipCenter({
                     )}
               </p>
             </div>
-            <div className="strategy-dialogue-card">
-              <MessageCircle />
-              <div>
-                <b>
-                  {strategyMismatch
-                    ? tr(
-                        "Капитан сомневается в реалистичности выбранной стратегии",
-                        "The captain questions whether the selected strategy is realistic",
-                      )
-                    : tr(
-                        "Капитан поддерживает стратегию клуба",
-                        "The captain supports the club strategy",
-                      )}
-                </b>
-                <span>
-                  {tr("Выбрано", "Selected")}:{" "}
-                  {game.franchiseStrategy
-                    ? strategyNames[game.franchiseStrategy][ru ? 0 : 1]
-                    : "—"}{" "}
-                  · {tr("рекомендация", "recommended")}:{" "}
-                  {strategyNames[suggestedStrategy][ru ? 0 : 1]}
-                </span>
-              </div>
+            <div className="captain-target"><small>{approved ? tr("Цель клуба","Club objective") : tr("Предложение капитана","Captain’s proposal")}</small>
+              <h3>{strategyNames[approved ?? suggestedStrategy][ru ? 0 : 1]}</h3>
+              {strategyMismatch && <p>{tr("Капитан предлагает","Captain recommends")} · {strategyNames[suggestedStrategy][ru ? 0 : 1]}</p>}
+              {approved && game.franchiseObjectives?.filter(o => o.season === game.year).slice(0, 3).map(o => <div key={o.id}>{o.title}</div>)}
             </div>
             {captainDecision === "pending" ? (
-              <div className="dialogue-choices">
+              <div className="captain-actions">
                 {strategyMismatch && !game.leadershipStrategyChanged && (
                   <button onClick={alignStrategy}>
                     <span>
@@ -669,14 +662,15 @@ export default function LeadershipCenter({
                   </span>
                   <p>
                     {tr(
-                      "Закрыть обсуждение и передать цели раздевалке.",
-                      "Close the discussion and take the objectives to the room.",
+                      strategyMismatch ? "Настоять на своём. Мораль команды снизится." : "Утвердить цель и передать её команде.",
+                      strategyMismatch ? "Stand firm. Team morale will fall." : "Approve the objective and take it to the team.",
                     )}
                   </p>
                 </button>
+                {!approved && <button onClick={() => setCaptainDialogue(false)}>{tr("Выбрать цель позже","Decide later")}</button>}
               </div>
             ) : (
-              <div className="dialogue-result positive">
+              <div className="dialogue-result positive" role="status">
                 <CheckCircle2 />
                 <div>
                   <b>{tr("Решение принято", "Decision confirmed")}</b>
@@ -700,8 +694,8 @@ export default function LeadershipCenter({
                 </button>
               </div>
             )}
-          </main>
-        </div>
+          </section>
+        </dialog>
       )}
     </div>
   );

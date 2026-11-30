@@ -1,0 +1,21 @@
+.deadline-room {width:min(1440px,96vw);max-width:96vw;max-height:92dvh;box-sizing:border-box;margin:auto;padding:0;color:#efecf3;background:#1e1e25;border:1px solid #5c566a;border-radius:14px;box-shadow:0 24px 100px #0009;overflow:auto}
+.deadline-room::backdrop {background:#17171ccf}
+.deadline-mast {display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:clamp(16px,3vw,40px);border-top:4px solid #ffb44c;background:repeating-linear-gradient(120deg,transparent 0 18px,#ffffff04 18px 20px),linear-gradient(105deg,#372b21,#25252c 68%)}
+.deadline-mast small {color:#ffc473;font-weight:700;letter-spacing:.12em}
+.deadline-mast h1 {font-size:clamp(28px,4vw,56px);line-height:1.04;letter-spacing:-.035em;margin:12px 0}
+.deadline-mast p,.deadline-wire span {color:#c6badb}
+.deadline-wire {padding:16px 3%;display:flex;align-items:baseline;gap:20px;background:#272630;border-bottom:1px solid #4c4858}
+.deadline-wire strong {color:#ffcb80;white-space:nowrap}
+.deadline-wire ul {margin:0;max-height:7rem;overflow:auto}
+.deadline-room .trade-workbench {padding:clamp(12px,2vw,28px)}
+@media(max-width:650px){.deadline-mast,.deadline-wire{flex-direction:column;gap:8px}}
+
+.deadline-clock{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.deadline-clock time{width:100%;text-align:right;color:#ffd699;font-size:38px;font-weight:750;font-variant-numeric:tabular-nums}
+.deadline-clock button:first-of-type{background:#edbe7a;color:#211a12}
+.deadline-incoming{padding:16px 3%;border-bottom:1px solid #4c4858}
+.deadline-incoming h2{margin:0 0 8px;font-size:18px}
+.deadline-incoming article{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #423e4d}
+.deadline-incoming article strong{color:#ffcb80}
+.deadline-incoming article div,.deadline-incoming article small{margin-left:auto}
+@media(max-width:650px){.deadline-clock{justify-content:flex-start}.deadline-clock time{text-align:left}}

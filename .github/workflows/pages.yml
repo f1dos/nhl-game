@@ -31,7 +31,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx vite build --base ./ --outDir site
-      - run: npm run build:preview && cp dist/downloads/NHL-Manager-27-*.html site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -3,19 +3,19 @@
   inset: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  color: #edf5ff;
-  background: #0c1218;
+  color: #f3f2f6;
+  background: #1b1c22;
 }
 .model-studio header,
 .model-studio aside {
-  background: #101923;
+  background: #1e1f25;
   padding: 12px clamp(12px, 2.5vw, 40px);
 }
 .model-studio header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #344552;
+  border-bottom: 1px solid #433f4d;
 }
 .model-studio header strong {
   font-size: 18px;
@@ -23,7 +23,7 @@
 }
 .model-studio output {
   font-size: 12px;
-  color: #a9c8dc;
+  color: #c0b3d7;
   font-variant-numeric: tabular-nums;
 }
 .model-stage {
@@ -38,14 +38,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px 16px;
-  border-top: 1px solid #344552;
+  border-top: 1px solid #433f4d;
 }
 .model-studio label {
   display: grid;
   flex: 1 1 100px;
   gap: 4px;
   font-size: 11px;
-  color: #adc1d2;
+  color: #beb1d5;
 }
 .model-studio select {
   width: 100%;

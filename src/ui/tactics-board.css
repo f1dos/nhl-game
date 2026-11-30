@@ -1,9 +1,9 @@
 .tactics-board-shell {
   padding: 24px;
-  background: #111b24;
-  border: 1px solid #304352;
+  background: #1f1f26;
+  border: 1px solid #413e4c;
   border-radius: 10px;
-  color: #e4edf5;
+  color: #eae6f0;
 }
 .tactics-board-shell > header {
   display: flex;
@@ -15,7 +15,7 @@
   margin: 5px 0 12px;
 }
 .tactics-board-shell small {
-  color: #7dc5e9;
+  color: #c7bbdc;
   letter-spacing: 1px;
 }
 .board-unit-tabs {
@@ -27,12 +27,12 @@
 }
 .board-unit-tabs span {
   font-size: 11px;
-  color: #91a5b5;
+  color: #a69abb;
   margin: 0 10px;
 }
 .board-unit-tabs button[aria-pressed="true"] {
-  background: #285574;
-  border-color: #6ab8df;
+  background: #423f4d;
+  border-color: #c4b7da;
 }
 .board-workspace {
   display: grid;
@@ -59,8 +59,8 @@
   gap: 5px;
   text-align: center;
   padding: 10px 6px !important;
-  background: #172c3e !important;
-  border: 1px solid #638da5 !important;
+  background: #282730 !important;
+  border: 1px solid #837a96 !important;
   box-shadow: 0 5px 14px #0004;
   border-radius: 7px !important;
 }
@@ -71,10 +71,10 @@
 }
 .ice-nameplate span {
   font-size: 10px;
-  color: #a6c8d9;
+  color: #beb1d5;
 }
 .ice-nameplate.selected {
-  outline: 3px solid #42b8f0;
+  outline: 3px solid #c1b4d8;
 }
 .board-roster {
   max-height: 560px;
@@ -84,7 +84,7 @@
 .board-roster p {
   font-size: 12px;
   line-height: 1.6;
-  color: #8fa5b7;
+  color: #a69abb;
 }
 .board-roster > button {
   display: flex;
@@ -97,10 +97,10 @@
 }
 .board-roster > button span {
   font-size: 11px;
-  color: #8eb0c6;
+  color: #aea1c3;
 }
 .board-roster .selected {
-  border-color: #56b6df;
+  border-color: #c1b4d8;
 }
 .spatial-tabs {
   display: flex;
@@ -111,8 +111,8 @@
   padding: 12px 24px;
 }
 .spatial-tabs button[aria-selected="true"] {
-  background: #245574;
-  border-color: #6ab8df;
+  background: #413e4b;
+  border-color: #c4b7da;
 }
 .spatial-broadcast {
   grid-template-columns: minmax(0, 3fr) minmax(240px, 1fr) !important;
@@ -162,24 +162,24 @@
   margin-bottom: 18px;
 }
 .tactical-heading small {
-  color: #76bddf;
+  color: #c5b9da;
   letter-spacing: 2px;
   font-size: 10px;
 }
 .tactical-heading p,
 .tactical-plan p {
-  color: #91a6b7;
+  color: #a79bbc;
   font-size: 13px;
 }
 .plan-badge {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border: 1px solid #43677e;
+  border: 1px solid #5c566b;
   border-radius: 10px;
   padding: 18px 30px;
   font-size: 26px;
-  color: #a7deff;
+  color: #cfc4e0;
 }
 .plan-badge small {
   font-size: 9px;
@@ -187,8 +187,8 @@
 .tactical-plan {
   margin: 20px 0;
   padding: 24px;
-  background: #111c26;
-  border: 1px solid #304352;
+  background: #1f2026;
+  border: 1px solid #413e4c;
   border-radius: 10px;
 }
 .forecheck-cards {
@@ -206,17 +206,17 @@
 }
 .forecheck-cards strong {
   font-size: 26px;
-  color: #89cee9;
+  color: #c8bddd;
 }
 .forecheck-cards span {
   font-size: 12px;
   line-height: 1.6;
-  color: #99adbd;
+  color: #afa2c4;
 }
 .forecheck-cards button[aria-pressed="true"],
 .spatial-tabs button[aria-pressed="true"] {
-  background: #21445c;
-  border-color: #68b4dc;
+  background: #373440;
+  border-color: #c3b6d9;
 }
 .instruction-grid {
   display: grid;
@@ -225,16 +225,16 @@
 }
 .instruction-grid label {
   padding: 18px;
-  border: 1px solid #2c4050;
+  border: 1px solid #3e3b49;
   border-radius: 7px;
-  background: #15232f;
+  background: #23232b;
 }
 .instruction-grid label > div {
   display: flex;
   justify-content: space-between;
 }
 .instruction-grid output {
-  color: #83d0f2;
+  color: #c9bddd;
 }
 .instruction-grid input {
   width: 100%;
@@ -242,7 +242,7 @@
 }
 .instruction-grid small {
   font-size: 12px;
-  color: #9aafbf;
+  color: #b0a4c6;
   line-height: 1.6;
 }
 .legacy-tactics {
@@ -251,7 +251,7 @@
 .legacy-tactics summary {
   padding: 16px;
   cursor: pointer;
-  color: #92aec3;
+  color: #aea2c4;
 }
 @media (max-width: 900px) {
   .instruction-grid,
@@ -271,7 +271,7 @@
 }
 .ice-nameplate:hover {
   transform: translate(-50%, -53%);
-  border-color: #79d0fa !important;
+  border-color: #c9bddd !important;
   box-shadow: 0 9px 22px #0007;
 }
 .ice-nameplate:active {
@@ -294,16 +294,16 @@
   padding: 14px 16px;
 }
 .icetime-presets b {
-  color: #b9e4fa;
+  color: #d5cbe4;
 }
 .icetime-presets span {
   font-size: 12px;
   line-height: 1.5;
-  color: #99adbd;
+  color: #afa2c4;
 }
 .icetime-presets button[aria-pressed="true"] {
-  background: #21445c;
-  border-color: #68b4dc;
+  background: #373440;
+  border-color: #c3b6d9;
 }
 .tactical-plan .icetime-custom {
   margin: 4px 0 0;
@@ -321,16 +321,16 @@
   font-size: 11px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: #76bddf;
+  color: #c5b9da;
 }
 .icetime-unit,
 .icetime-option {
   display: block;
   padding: 12px 14px;
   margin-bottom: 10px;
-  border: 1px solid #2c4050;
+  border: 1px solid #3e3b49;
   border-radius: 7px;
-  background: #15232f;
+  background: #23232b;
 }
 .icetime-unit-head,
 .icetime-option > div {
@@ -340,7 +340,7 @@
 }
 .icetime-unit output,
 .icetime-option output {
-  color: #83d0f2;
+  color: #c9bddd;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -355,7 +355,7 @@
 }
 .icetime-option small {
   font-size: 12px;
-  color: #9aafbf;
+  color: #b0a4c6;
   line-height: 1.5;
 }
 .icetime-players {
@@ -367,11 +367,11 @@
   gap: 8px;
   padding: 5px 9px;
   font-size: 12px;
-  background: #101a23;
-  border-color: #2a3c4a;
+  background: #1e1f25;
+  border-color: #3b3845;
 }
 .icetime-players small {
-  color: #83d0f2;
+  color: #c9bddd;
   font-variant-numeric: tabular-nums;
 }
 .icetime-players button.overload {
@@ -409,7 +409,7 @@
 .icetime-table summary {
   cursor: pointer;
   padding: 8px 0;
-  color: #92aec3;
+  color: #aea2c4;
 }
 .icetime-table table {
   width: 100%;
@@ -420,7 +420,7 @@
 .icetime-table th,
 .icetime-table td {
   padding: 6px 8px;
-  border-bottom: 1px solid #22313d;
+  border-bottom: 1px solid #312f3b;
   text-align: right;
 }
 .icetime-table th:first-child,

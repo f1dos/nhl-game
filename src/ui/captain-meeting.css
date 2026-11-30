@@ -1,0 +1,28 @@
+.captain-meeting {padding:0;margin:auto;width:min(880px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box;background:#212128;color:#f1eff4;border:1px solid #504b5c;border-radius:18px;box-shadow:0 28px 100px #000a}
+.captain-meeting[open]{display:grid;grid-template-columns:minmax(190px,.72fr) 1.45fr}
+.captain-meeting::backdrop{background:#191a1fce}
+.captain-profile,.captain-agenda{padding:clamp(20px,3vw,36px);min-width:0}
+.captain-profile{background:linear-gradient(155deg,color-mix(in srgb,var(--captain-club) 55%,#26252e),#1e1f25 78%);border-top:4px solid var(--captain-club)}
+.captain-club{display:flex;align-items:center;gap:10px;font-weight:700}
+.captain-photo{position:relative;height:168px;overflow:hidden;margin:18px -12px 14px;border-bottom:1px solid #ffffff32}
+.captain-photo strong{position:absolute;font:bold 148px/1 sans-serif;color:#ffffff22}
+.captain-photo img{position:absolute;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.captain-meeting small{display:block;color:#c0b3d7;letter-spacing:.09em;font-size:11px;text-transform:uppercase}
+.captain-profile h2,.captain-agenda h1,.captain-target h3{margin:6px 0 12px;line-height:1.12}
+.captain-profile h2{font-size:30px}
+.captain-vote{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:13px;margin-top:24px}
+.captain-vote meter{width:100%;height:8px}
+.captain-agenda h1{font-size:clamp(28px,4vw,40px)}
+.captain-agenda .speech.player{margin:16px 0 22px;max-width:none;background:transparent;border:0;padding:0}
+.captain-agenda .speech.player small{display:none}
+.captain-agenda .speech.player p{margin:0;font-size:16px;line-height:1.5;color:#d5cbe4}
+.captain-target{background:#272630;border-left:3px solid #a498b8;border-radius:3px 10px 10px 3px;padding:16px 18px}
+.captain-target h3{font-size:21px}
+.captain-target div,.captain-target p{margin:6px 0;color:#cdc2df;font-size:13px}
+.captain-actions{display:grid;gap:8px;margin-top:20px}
+.captain-actions button{padding:11px 14px;text-align:left;border-radius:8px}
+.captain-actions button:first-child{background:#cdc2df;color:#25252d;border:1px solid #cdc2df}
+.captain-actions button span{font-weight:750}
+.captain-actions button p{font-size:13px;margin:4px 0 0;color:inherit}
+.captain-agenda .dialogue-result{margin-top:16px}
+@media(max-width:620px){.captain-meeting[open]{grid-template-columns:1fr}.captain-profile{position:relative;padding-right:102px}.captain-photo{position:absolute;width:88px;height:94px;right:14px;top:12px;margin:0}.captain-photo strong{font-size:80px}.captain-club{font-size:12px}.captain-club .crest{display:none}.captain-profile h2{font-size:24px}.captain-vote{margin-top:8px}.captain-agenda{padding-top:18px}}

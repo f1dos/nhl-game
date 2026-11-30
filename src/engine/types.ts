@@ -624,7 +624,18 @@ export interface LeadershipLogEntry {
   verdict: "united" | "approved" | "doubts" | "upset" | "revolt";
   letterEventId?: string;
 }
+export interface DeadlineOffer {
+  hour: number;
+  team: string;
+  give: string;
+  take: string;
+  outgoing: string;
+  incoming: string;
+  status: "pending" | "accepted" | "declined" | "expired";
+}
 export interface Game {
+  seasonSummit?: {year: number; stage: "league" | "club" | "board" | "done"; plan?: FranchiseStrategy};
+  deadlineMarket?: { year: number; hour: number; offers: DeadlineOffer[] };
   mediaArchive?: import("./media").MediaStory[];
   gmDiscussions?: {club:string;date:string;offered:string[];requested:string[];accepted:boolean}[];
   iceAgreements?: import("./careerDesk").IceAgreement[];

@@ -1,15 +1,15 @@
 .organization-metrics {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  border: 1px solid #26364a;
-  background: #0d1724;
+  border: 1px solid #393643;
+  background: #1e1e25;
   margin-bottom: 18px;
 }
 .organization-metrics > div {
   display: grid;
   gap: 4px;
   padding: 17px 20px;
-  border-right: 1px solid #26364a;
+  border-right: 1px solid #393643;
 }
 .organization-metrics > div:last-child {
   border: 0;
@@ -17,14 +17,14 @@
 .organization-metrics small {
   font-size: 9px;
   letter-spacing: 0.12em;
-  color: #70839a;
+  color: #857b97;
 }
 .organization-metrics b {
   font-size: 21px;
 }
 .organization-metrics span {
   font-size: 10px;
-  color: #8094ac;
+  color: #998dac;
 }
 .organization-table .identity-cell {
   border: 0;
@@ -40,7 +40,7 @@
   height: 40px;
   object-fit: cover;
   object-position: top;
-  background: #182638;
+  background: #26252e;
   border-radius: 2px;
 }
 .identity-cell span {
@@ -49,7 +49,7 @@
 }
 .identity-cell small {
   font-size: 9px;
-  color: #7589a0;
+  color: #8c819e;
   text-transform: capitalize;
 }
 .compact-empty {
@@ -59,7 +59,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #85a8d0;
+  color: #aea2c4;
   font-size: 10px;
 }
 .official-source i {
@@ -72,7 +72,7 @@
 .profile-number.has-photo {
   padding: 0;
   overflow: hidden;
-  background: #172334;
+  background: #25252c;
 }
 .profile-number.has-photo img {
   width: 100%;
@@ -100,7 +100,7 @@
   height: 29px;
   object-fit: cover;
   object-position: top;
-  background: #172334;
+  background: #25252c;
   margin-right: 8px;
   vertical-align: middle;
 }

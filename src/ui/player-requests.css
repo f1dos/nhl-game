@@ -16,8 +16,8 @@
   text-transform: uppercase;
   padding: 3px 7px;
   border-radius: 3px;
-  background: #1d2c3a;
-  color: #8ec9eb;
+  background: #292731;
+  color: #c9bddd;
 }
 .request-type.public {
   background: #3d2222;
@@ -26,10 +26,10 @@
 .request-letter blockquote {
   margin: 0;
   padding: 12px 14px;
-  border-left: 3px solid #48a9df;
-  background: #121b24;
+  border-left: 3px solid #c0b3d7;
+  background: #1f1f26;
   border-radius: 0 6px 6px 0;
-  color: #d9e2ea;
+  color: #dcd4e9;
   font-size: 13px;
   line-height: 1.55;
 }
@@ -44,11 +44,11 @@
   margin-top: 8px;
   font-style: normal;
   font-weight: 600;
-  color: #e9edf1;
+  color: #ebe6f0;
 }
 .request-letter blockquote cite small {
   font-weight: 400;
-  color: #7f8f9f;
+  color: #9186a4;
   text-transform: none;
   letter-spacing: 0;
   font-size: 11px;
@@ -65,32 +65,32 @@
   gap: 4px;
   text-align: left;
   padding: 10px 12px;
-  border: 1px solid #2a3541;
+  border: 1px solid #373441;
   border-radius: 6px;
-  background: #151e27;
-  color: #e9edf1;
+  background: #212128;
+  color: #ebe6f0;
   cursor: pointer;
   transition:
     border-color 0.15s,
     background 0.15s;
 }
 .request-reply:hover {
-  background: #1a2733;
-  border-color: #48a9df;
+  background: #25252d;
+  border-color: #c0b3d7;
 }
 .request-reply b {
   font-size: 12px;
 }
 .request-reply span {
   font-size: 11px;
-  color: #a9b6c3;
+  color: #b8abce;
   line-height: 1.4;
 }
 .request-reply small {
   font-size: 10px !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
-  color: #7f8f9f;
+  color: #9186a4;
   line-height: 1.35;
 }
 .request-reply.accept b {
@@ -114,8 +114,8 @@
   font-size: 11px;
   padding: 6px 10px;
   background: transparent;
-  border: 1px dashed #3a4a5a;
-  color: #8ec9eb;
+  border: 1px dashed #494554;
+  color: #c9bddd;
   border-radius: 5px;
   cursor: pointer;
 }
@@ -131,17 +131,17 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
-  color: #c4ced8 !important;
+  color: #cabede !important;
 }
 .request-outcome p small {
   display: block;
   margin-bottom: 2px;
-  color: #6f8090;
+  color: #7e7490;
   font-size: 9px;
 }
 .request-reaction {
   padding-left: 10px;
-  border-left: 2px solid #3a4a5a;
+  border-left: 2px solid #494554;
 }
 .request-reaction.positive {
   border-left-color: #6fd0a8;
@@ -158,8 +158,8 @@
   font-size: 10px;
   padding: 3px 7px;
   border-radius: 3px;
-  background: #18212b;
-  color: #a9b6c3;
+  background: #23232a;
+  color: #b8abce;
 }
 .promise-chip,
 .request-listed {
@@ -169,11 +169,11 @@
   font-size: 10px;
   padding: 3px 8px;
   border-radius: 3px;
-  background: #1d2c3a;
-  color: #8ec9eb;
+  background: #292731;
+  color: #c9bddd;
 }
 .promise-chip.kept {
-  background: #17302a;
+  background: #24242c;
   color: #6fd0a8;
 }
 .promise-chip.broken,
@@ -182,7 +182,7 @@
   color: #f19a9a;
 }
 .promise-chip.void {
-  color: #7f8f9f;
+  color: #9186a4;
 }
 .request-listed {
   background: #33291b;
@@ -192,9 +192,9 @@
 /* Promises dashboard (inbox) */
 .promises-panel {
   margin-bottom: 14px;
-  border: 1px solid #2a3541;
+  border: 1px solid #373441;
   border-radius: 8px;
-  background: linear-gradient(110deg, #15212c, #141a21 60%);
+  background: linear-gradient(110deg, #222229, #1f1f26 60%);
   padding: 14px 18px;
 }
 .promises-panel header {
@@ -224,7 +224,7 @@
 }
 .promise-list .muted {
   margin: 4px 0;
-  color: #7f8f9f;
+  color: #9186a4;
   font-size: 12px;
 }
 .promise-row {
@@ -233,7 +233,7 @@
   gap: 12px;
   align-items: center;
   padding: 8px 0;
-  border-top: 1px solid #222c37;
+  border-top: 1px solid #2f2e39;
   font-size: 12px;
 }
 .promise-row div {
@@ -243,17 +243,17 @@
   min-width: 0;
 }
 .promise-row div span {
-  color: #a9b6c3;
+  color: #b8abce;
   font-size: 11px;
 }
 .promise-row small {
-  color: #8495a7;
+  color: #988dac;
 }
 .promise-row em {
   font-style: normal;
   text-align: right;
   font-weight: 700;
-  color: #8ec9eb;
+  color: #c9bddd;
 }
 .promise-row.urgent em {
   color: #e0995f;
@@ -275,7 +275,7 @@
   gap: 8px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid #222c37;
+  border-top: 1px solid #2f2e39;
   font-size: 11px;
   color: #e9b46f;
 }
@@ -300,7 +300,7 @@
   margin: 0;
 }
 .pc-requests small {
-  color: #8495a7;
+  color: #988dac;
   font-size: 11px;
 }
 .request-badge {
@@ -321,8 +321,8 @@
   color: #f19a9a;
 }
 .request-badge.promise {
-  background: #1d2c3a;
-  color: #8ec9eb;
+  background: #292731;
+  color: #c9bddd;
 }
 @media (max-width: 900px) {
   .request-replies {
