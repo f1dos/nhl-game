@@ -542,11 +542,30 @@ export default function App() {
     );
   if (atTitle) {
     const resume = g ?? saved[0];
+    const club = resume?.teams.find(team => team.id === resume.user)
+      ?? database.teams.find(team => team.id === selected)!;
     return <main className="title-lobby"><section className="title-controls" aria-labelledby="lobby-heading">
-      <header className="title-lockup"><h1><GameMark size={80}/></h1>
-        <h2 id="lobby-heading">{tr("Главное меню","Main menu")}</h2></header>
+      <header className="title-lockup">
+        <h1 id="lobby-heading"><GameMark size={352}/></h1>
+      </header>
+      <div className="lobby-club" style={{ "--club": club.color } as React.CSSProperties}>
+        <div className="lobby-crest"><Crest team={club} size={56}/></div>
+        <div className="lobby-club-info">
+          <small>{resume ? tr("Текущая карьера", "Current career") : tr("Выберите свой клуб", "Choose your club")}</small>
+          <strong>{club.city} {club.name}</strong>
+          <span>{resume
+            ? tr(`${club.record.gp} матч. · ${club.record.pts} очк.`, `${club.record.gp} GP · ${club.record.pts} PTS`)
+            : tr(`Сила состава · ${teamOverall(club)} OVR`, `Roster strength · ${teamOverall(club)} OVR`)}</span>
+        </div>
+        {!resume && <>
+          <span className="lobby-picker-cue" aria-hidden="true">⌄</span>
+          <select aria-label={tr("Выберите свой клуб", "Choose your club")} value={selected} onChange={event => setSelected(event.target.value)}>
+            {database.teams.map(team => <option key={team.id} value={team.id}>{team.city} {team.name}</option>)}
+          </select>
+        </>}
+      </div>
       {resume && <button className="primary" onClick={() => { if (!g) setGame(validateSave(resume)); setCreating(false); setAtTitle(false); }}>
-        {tr("Продолжить карьеру","Continue career")} <small>{resume.user} · {resume.calendar?.date ?? resume.year}</small></button>}
+        {tr("Продолжить карьеру","Continue career")} <small>{resume.calendar?.date ?? resume.year}</small></button>}
       <button className={resume ? "" : "primary"} onClick={() => {setCreating(true); setAtTitle(false);}}>
         {tr("Новая карьера","New career")} <span aria-hidden="true">＋</span></button>
       <button aria-expanded={showSaves} onClick={() => setShowSaves(!showSaves)}>{tr("Загрузить карьеру","Load career")} <span>{saved.length}</span></button>

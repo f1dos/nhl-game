@@ -31,8 +31,13 @@ const { saveGame, listGames, validateSave } =
   await import("../src/engine/saves");
 test("UI flow: club selection, roster, lineup edits, match, replay, league, save/reload", async () => {
   render(React.createElement(App));
+  const clubPicker = await screen.findByRole("combobox", { name: "Выберите свой клуб" });
+  fireEvent.change(clubPicker, { target: { value: "BUF" } });
+  assert.match(document.querySelector(".lobby-club strong")!.textContent!, /Buffalo Sabres/);
   fireEvent.click(await screen.findByRole("button",{name:"Новая карьера"}));
   await waitFor(() => assert(screen.getByText("Начать карьеру")));
+  assert.match(document.querySelector(".club-preview h2")!.textContent!, /Sabres/);
+  fireEvent.click(screen.getByRole("button", { name: /Maple Leafs/ }));
   fireEvent.click(screen.getByText("Начать карьеру"));
   assert.equal(useGame.getState().game?.user, "TOR");
   assert.equal(
