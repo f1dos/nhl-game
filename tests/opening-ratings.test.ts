@@ -9,7 +9,7 @@ import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 440);
+  assert.equal(Object.keys(openingRatings).length, 442);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -111,20 +111,29 @@ test("Larkin starts at 88 and the revision preserves season progress on reload",
   assert.equal(player.ovr, 89);
 });
 
-test("Gridin and Wolf gain one overall and preserve progress in an existing save", () => {
+test("Calgary rating corrections preserve progress and apply only once", () => {
   const game = newGame("CGY", 19);
   const players = allPlayers(game);
-  const gridin = players.find(p => p.externalId === 8484860)!;
-  const wolf = players.find(p => p.externalId === 8481692)!;
-  assert.deepEqual([gridin.ovr, wolf.ovr], [75, 80]);
+  const changes = [
+    [8484860, 74, 75, 2],
+    [8483495, 77, 78, -1],
+    [8481068, 69, 71, 0],
+    [8480860, 71, 73, 0],
+    [8481692, 79, 79, 0],
+  ];
   game.openingRatingsRevision = 11;
-  gridin.seasonOpeningOverall = 74;
-  wolf.seasonOpeningOverall = 79;
-  setPlayerOverall(gridin, 76);
-  setPlayerOverall(wolf, 78);
-  validateSave(game);
-  assert.deepEqual([gridin.ovr, wolf.ovr], [77, 79]);
-  assert.deepEqual([gridin.seasonOpeningOverall, wolf.seasonOpeningOverall], [75, 80]);
-  validateSave(game);
-  assert.deepEqual([gridin.ovr, wolf.ovr], [77, 79]);
+  for (const [id, oldRating, newRating, progress] of changes) {
+    const player = players.find(p => p.externalId === id)!;
+    assert.equal(player.ovr, newRating);
+    player.seasonOpeningOverall = oldRating;
+    setPlayerOverall(player, oldRating + progress);
+  }
+  for (let load = 0; load < 2; load++) {
+    validateSave(game);
+    for (const [id, , newRating, progress] of changes) {
+      const player = players.find(p => p.externalId === id)!;
+      assert.equal(player.seasonOpeningOverall, newRating);
+      assert.equal(player.ovr, newRating + progress);
+    }
+  }
 });
