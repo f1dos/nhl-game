@@ -11,7 +11,7 @@ import { revisePotential, scoutedPotential } from "../src/engine/potential";
 test("simulated regular-season trades respect the actual fixture dates", () => {
   const g = newGame("TOR", 2201);
   while (g.phase === "regular") advance(g);
-  const trades = (g.transactions ?? []).filter(t => t.date);
+  const trades = (g.transactions ?? []).filter(t => t.date && !t.historical);
   assert(trades.length > 1);
   for (const t of trades) {
     assert(t.date! >= "2026-10-07" && t.date! <= "2027-03-05");
@@ -23,7 +23,7 @@ test("a prospect can use one meeting for three questions on the draft floor", ()
   const g = newGame("TOR", 2201);
   g.phase = "offseason";
   openDraft(g);
-  const draft = ensureDraft(g), p = draft.prospects[0];
+  const draft = ensureDraft(g), p = draft.prospects.find(prospect => !prospect.draftedBy)!;
   const slots = draft.interviewsLeft!;
   for (const topic of INTERVIEW_TOPICS.slice(0,3)) interviewProspect(g,p.player.id,topic);
   assert.equal(draft.interviewsLeft, slots-1);

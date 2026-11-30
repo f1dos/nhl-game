@@ -345,3 +345,35 @@ test("the daily simulation sends player letters and keeps them capped", () => {
 });
 
 void ({} as Player);
+
+test("a growing player can negotiate his raise or demand a trade after a refusal", async () => {
+  const {askingSalary,canRenew,signContract} = await import("../src/engine/contracts");
+  for (const accept of [true,false]) {
+    const g=season(), team=user(g), p=forwards(g)[0];
+    g.rules.cap=150;
+    p.years=3;
+    p.salary=3;
+    const ask=askingSalary(p,g,team.id);
+    const r=sendPlayerRequest(g,p.id,"contract",{askingAav:ask})!;
+    assert(canRenew(p,g));
+    replyToRequest(g,r.id,accept?"accept":"refuse");
+    if (accept) {
+      signContract(g,team.id,p.id,3,ask);
+      assert.equal(p.salary,ask);
+      assert.equal(canRenew(p,g),false);
+    } else {
+      assert.equal(p.tradeRequest?.reason,"salary");
+      assert(isListedByRequest(g,p.id));
+    }
+  }
+});
+
+test("95 OVR Quinn Hughes rejects a 6.2M offer", async () => {
+  const {askingSalary,signContract} = await import("../src/engine/contracts");
+  const g=season();
+  const t=g.teams.find(t=>t.id==="MIN")!;
+  const p=t.players.find(p=>p.name==="Quinn Hughes")!;
+  p.ovr=95; p.years=1; p.formAdjustment=0;
+  assert(askingSalary(p,g,t.id)>14);
+  assert.throws(()=>signContract(g,t.id,p.id,4,6.2),/Counteroffer/);
+});

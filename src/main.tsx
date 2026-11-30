@@ -27,6 +27,7 @@ import "./ui/trade-desk.css";
 import "./ui/ratings.css";
 import "./ui/manager-control.css";
 import "./ui/free-agency.css";
+import "./ui/contract-desk.css";
 import "./ui/matchday.css";
 import "./ui/tactics-board.css";
 import "./ui/competitions.css";

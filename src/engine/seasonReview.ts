@@ -1,6 +1,15 @@
+import { setPlayerOverall } from "./ratings";
 import type { Game, Player, Team } from "./types";
 import { AWARDS } from "./awards";
 import { textFor } from "./text";
+
+// Compare established scoring forwards against the output expected of their role.
+export function belowScoringRole(p: Player, stats: Pick<Player["stats"],"gp"|"g"|"a"|"rated"|"ratingSum">) {
+  const base = Math.min(p.seasonOpeningOverall ?? p.ovr, p.ovr - (p.formAdjustment ?? 0));
+  return base >= 84 && p.pos !== "G" && p.pos !== "D" && stats.gp >= 40 &&
+    (stats.g + stats.a) / stats.gp < 0.50 && (stats.rated ?? 0) >= 25 &&
+    (stats.ratingSum ?? 0) / stats.rated! < 7.05;
+}
 
 function totals(p: Player, year: number) {
   const regular = p.history.find((h) => h.year === year)?.stats;
@@ -18,8 +27,7 @@ function totals(p: Player, year: number) {
 }
 
 /** Freeze the evidence before players age, retire or have their playoff stats cleared. */
-export function seasonReviews(g: Game) {
-  const year = g.year - 1;
+export function seasonReviews(g: Game, year = g.year - 1) {
   const t = textFor(g);
   const champion = g.history.find((h) => h.year === year)?.champion;
   const awards = (g.awards ?? []).filter((a) => a.year === year);
@@ -65,7 +73,8 @@ export function seasonReviews(g: Game) {
     const regular = goalie
       ? s.gp >= 25 && s.minutes >= 1200
       : s.gp >= 35 && workload >= (p.pos === "D" ? 14 : 11);
-    const poor =
+    const belowRole = belowScoringRole(p, p.history.find(h => h.year === year && !h.stage)?.stats ?? p.stats);
+    const poor = belowRole ||
       sample &&
       (goalie
         ? saves < 0.89
@@ -104,6 +113,8 @@ export function seasonReviews(g: Game) {
       .join(" · ");
     return {
       protectedSeason,
+      belowRole,
+      cupSkater: !!champion && team?.id === champion && p.stats.gp >= 8,
       elite: !!honors.length || cupStarter || star,
       regular,
       poor,
@@ -112,4 +123,16 @@ export function seasonReviews(g: Game) {
       reason,
     };
   };
+}
+
+/** Reconcile the regular-season training bonus in completed and imported Cup runs. */
+export function reconcileFinishedSeason(g: Game) {
+  if (g.phase !== "offseason") return;
+  const reviewPlayer = seasonReviews(g, g.year);
+  for (const team of g.teams) for (const p of team.players) {
+    if (p.seasonOpeningOverall === undefined || p.ovr - (p.formAdjustment ?? 0) <= p.seasonOpeningOverall) continue;
+    const review = reviewPlayer(p,team,true);
+    if (review.belowRole && !review.protectedSeason)
+      setPlayerOverall(p,p.seasonOpeningOverall + (p.formAdjustment ?? 0));
+  }
 }

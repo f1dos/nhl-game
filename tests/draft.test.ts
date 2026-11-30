@@ -30,12 +30,14 @@ test("scouting reports improve without exposing exact potential", () => {
   assert.equal(draft.scoutingPoints, 7);
 });
 
-test("draft lottery, AI selections and seven user picks transfer prospect rights", () => {
+test("draft lottery, AI selections and owned picks transfer prospect rights", () => {
   const g = newGame("SJS", 773);
   const draft = ensureDraft(g);
+  const existingProspects = g.teams.find(t=>t.id===g.user)?.prospects?.length ?? 0;
   g.teams.forEach((team, index) => {
     team.record.pts = index * 3;
   });
+  const owned = g.draftAssets!.filter(p => p.year === draft.year && p.currentTeam === g.user).length;
   openDraft(g);
   assert.equal(draft.picks.length, 224);
   assert.equal(draft.status, "draft");
@@ -46,10 +48,10 @@ test("draft lottery, AI selections and seven user picks transfer prospect rights
       .sort((a, b) => a.trueRank - b.trueRank)[0];
     makeUserDraftPick(g, target.player.id);
   }
-  assert.equal(draft.picks.filter((pick) => pick.team === g.user).length, 7);
+  assert.equal(draft.picks.filter((pick) => pick.team === g.user).length, owned);
   assert.equal(
     g.teams.find((team) => team.id === g.user)!.prospects!.length,
-    7,
+    existingProspects + owned,
   );
   assert.equal(new Set(draft.picks.map((pick) => pick.prospectId)).size, 224);
 });

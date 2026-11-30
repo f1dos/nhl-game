@@ -28,13 +28,16 @@ test("McDavid is the unique top-rated player and ratings match attributes", () =
   assert.equal(g.dataSource?.ratingModel, "nhl-stats-v2-role-and-sample");
 });
 
-test("Carolina is the unique strongest team in the 2026/27 snapshot", () => {
+test("opening power rankings use the updated active roster averages", () => {
   const g = newGame("CAR", 260027);
   const carolina = g.teams.find((team) => team.id === "CAR")!;
-  assert.equal(carolina.strengthRank, 1);
-  assert.equal(teamOverall(carolina), 92);
-  assert.equal(Math.max(...g.teams.map(teamOverall)), teamOverall(carolina));
-  assert.equal(g.teams.filter((team) => teamOverall(team) === 92).length, 1);
+  const average = (team: typeof carolina) =>
+    team.players.reduce((sum, player) => sum + player.ovr, 0) / team.players.length;
+  const ranked = [...g.teams].sort((a, b) => average(b) - average(a) || a.id.localeCompare(b.id));
+  ranked.forEach((team, index) => {
+    assert.equal(team.strengthRank, index + 1);
+    assert.equal(teamOverall(team), Math.round(average(team)) + 8);
+  });
   assert.equal(carolina.realWorldForm?.pointPct, 0.8);
   assert.equal(carolina.realWorldForm?.goalDifferential, 36);
 });
@@ -70,7 +73,8 @@ test("version-5 careers can apply ratings without losing results or contracts", 
   applyOfficialRatingsSnapshot(g);
   assert.equal(mcdavid.ovr, 97);
   assert.deepEqual({ salary: mcdavid.salary, years: mcdavid.years }, contract);
-  assert.equal(g.teams.find((team) => team.id === "CAR")!.strengthRating, 92);
+  for (const team of g.teams)
+    assert.equal(team.strengthRating, Math.round(team.players.reduce((sum, p) => sum + p.ovr, 0) / team.players.length) + 8);
   assert.equal(g.dataSource?.kind, "official-identities-modeled-ratings");
   assert(validateSave(JSON.parse(JSON.stringify(g))));
 });
@@ -86,5 +90,5 @@ test("team power ratings become career-dynamic after the opening season", () => 
   assert.equal(g.year, 2027);
   assert(g.teams.every((team) => !team.realWorldForm));
   assert.equal(new Set(g.teams.map((team) => team.strengthRank)).size, 32);
-  assert((anaheim.strengthRank ?? 99) < 32);
+  assert.equal(anaheim.strengthRating, teamOverall(anaheim));
 });

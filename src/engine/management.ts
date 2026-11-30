@@ -1,6 +1,7 @@
-import {recordContract} from "./contractLedger";
+import { openingPickOwners } from "../data/annual-contracts";
+
 import { archiveMatch } from "./season";
-import {registerRoster,salaryTotal} from "./contracts";
+import {askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
 import { capCharge } from "./cap";
 import { publishMedia } from "./media";
 import { reviewCareerPlans } from "./careerDesk";
@@ -90,7 +91,7 @@ function createProfile(team: Team): AiGeneralManagerProfile {
   };
 }
 
-function initialDraftAssets(g: Game): DraftAsset[] {
+export function initialDraftAssets(g: Game): DraftAsset[] {
   return g.teams.flatMap((team) =>
     [g.year + 1, g.year + 2, g.year + 3].flatMap((year) =>
       Array.from({ length: 7 }, (_, index) => {
@@ -100,7 +101,7 @@ function initialDraftAssets(g: Game): DraftAsset[] {
           year,
           round,
           originalTeam: team.id,
-          currentTeam: team.id,
+          currentTeam: g.realTradeSnapshot ? openingPickOwners[`${year}-${round}-${team.id}`] ?? team.id : team.id,
           projectedOverall: 16,
           value: Math.round(100 / round),
           history: [],
@@ -382,16 +383,9 @@ function aiContractDay(g: Game) {
   if (!candidate) return;
   const { team, player } = candidate;
   const years = player.age < 27 ? 4 : 2;
-  const salary = Math.max(
-    player.salary,
-    Number(((player.ovr - 68) * 0.55).toFixed(2)),
-  );
-  if (payroll(team.players) - capCharge(player) + capCharge(player,salary) > g.rules.cap) return;
-  player.salary = salary;
-  player.years = years;
-  player.contractExpiryYear = g.year + years;
-  player.contractRemainingValue = salary * years;
-        recordContract(g,team.id,player,"extend");
+  const salary = askingSalary(player,g,team.id);
+  if (salaryTotal(team) - capCharge(player) + capCharge(player,salary) > g.rules.cap) return;
+  signContract(g,team.id,player.id,years,salary);
   pushEvent(g, {
     date: g.calendar!.date,
     category: "contract",
@@ -420,8 +414,8 @@ function legalSwap(
   const pa = a.players.find((player) => player.id === aPlayerId)!;
   const pb = b.players.find((player) => player.id === bPlayerId)!;
   return (
-    payroll(a.players) - capCharge(pa) + capCharge(pb) <= cap &&
-    payroll(b.players) - capCharge(pb) + capCharge(pa) <= cap
+    (payroll(a.players) + (a.retainedSalary ?? 0)) - capCharge(pa) + capCharge(pb) <= cap &&
+    (payroll(b.players) + (b.retainedSalary ?? 0)) - capCharge(pb) + capCharge(pa) <= cap
   );
 }
 
@@ -513,7 +507,7 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
     if(regular&&g.phase==="playoffs")pushEvent(g,{date,category:"league",priority:"high",title:textFor(g)("Финиш регулярного чемпионата","Regular season finish"),body:textFor(g)("Сетка первого раунда определена.","The first-round playoff field is set.")});
     if (g.phase === "offseason") finishInternationalSeason(g);
   } else if (g.phase === "regular" && !preseason) {
-    for (const team of g.teams) trainTeam(team);
+    for (const team of g.teams) trainTeam(team,g.phase === "regular" ? undefined : g.year);
   }
   for (const offer of processFreeAgentOffers(g)) {
     const player =
@@ -674,7 +668,7 @@ export interface AdvisorRecommendation {
 export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
   ensureManagementState(g);
   const team = g.teams.find((club) => club.id === g.user)!;
-  const salary = payroll(team.players);
+  const salary = (payroll(team.players) + (team.retainedSalary ?? 0));
   const t = textFor(g);
   const recommendations: AdvisorRecommendation[] = [];
   if (g.franchiseStrategy === "draft-lottery")

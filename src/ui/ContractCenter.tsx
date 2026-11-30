@@ -1,14 +1,16 @@
+import { ArrowUpRight, Clock3, FilePenLine } from "lucide-react";
+import { PlayerPortrait } from "./PlayerCard";
 import PlayerDirectory from "./PlayerDirectory";
 import { useRef, useState } from "react";
 import type { Game, Player } from "../engine/types";
-import { askingSalary, salaryTotal, signContract } from "../engine/contracts";
+import { askingSalary, canRenew, salaryTotal, signContract } from "../engine/contracts";
 import { advanceDay, ensureManagementState, openingGameNeedsCaptain } from "../engine/management";
 import {
   hasMetFreeAgent, meetFreeAgent, OFFER_ROLES, desiredFreeAgentRole, desiredFreeAgentYears, freeAgentInterest,
   proposeFreeAgentContract, withdrawFreeAgentOffer,
   type PromisedRole, type FreeAgentOffer,
 } from "../engine/freeAgency";
-import { Panel } from "./components";
+import { Crest, Panel } from "./components";
 import InternationalMarket from "./InternationalMarket";
 import { ClubLink, PlayerLink } from "./links";
 import Select from "./Select";
@@ -30,14 +32,14 @@ export default function ContractCenter({
   const ru = game.language === "ru";
   ensureManagementState(game);
   const market = [
-    ...team.players.filter((p) => p.years === 1),
+    ...team.players.filter((p) => canRenew(p,game)),
     ...(game.freeAgents || []),
   ];
   const player = market.find((p) => p.id === selected);
   const choose = (p: Player) => {
     setSelected(p.id);
     setSalary(askingSalary(p, game, game.user));
-    setYears(team.players.some(member => member.id === p.id) ? 2 : desiredFreeAgentYears(p));
+    setYears(team.players.some(member => member.id === p.id) ? Math.max(2,p.years) : desiredFreeAgentYears(p));
     setRole(desiredFreeAgentRole(p));
     setMessage("");
   };
@@ -46,6 +48,13 @@ export default function ContractCenter({
   const offers = [...(game.freeAgentOffers ?? [])].filter(o=>o.teamId===game.user).reverse();
   const latest = offers.find(o => o.playerId===selected && ["pending","countered"].includes(o.status));
   const activeCount = offers.filter(o => o.status==="pending").length;
+  const pending = latest?.status==="pending" ? latest : undefined;
+  const roleName = (value: PromisedRole) => ({
+    depth:ru?"Игрок ротации":"Rotation", "middle-six":ru?"Второе–третье звено":"Middle six",
+    "top-six":ru?"Ведущие звенья":"Top six", star:ru?"Лидер команды":"Franchise player",
+  })[value];
+  const cash = (n:number) => "$"+n.toLocaleString(ru?"ru-RU":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+(ru?" млн":"M");
+  const shortDate = (date:string) => new Date(date+"T12:00:00Z").toLocaleDateString(ru?"ru-RU":"en-US",{day:"numeric",month:"long"});
   const ruStatus: Record<FreeAgentOffer["status"], [string,string]> = {
     pending:["На рассмотрении","Under review"],countered:["Встречное предложение","Counteroffer"],
     accepted:["Подписан","Signed"],rejected:["Отказ","Declined"],
@@ -75,20 +84,21 @@ export default function ContractCenter({
     return (map[offer.agentResponse] ?? map.reviewing)[ru?0:1];
   };
   const verified = roster.filter(
-    (p) => p.contractSource === "puckpedia",
+    (p) => (p.contractSource === "capwages" || p.contractSource === "puckpedia"),
   ).length;
   return (
-    <>
-      <h1>{ru ? "Контракты и свободные агенты" : "Contracts & free agency"}</h1>
+    <div className="contract-desk">
+      <header className="contract-heading"><Crest team={team} size={58}/><div><small>{team.city} {team.name}</small><h1>{ru ? "Контракты и свободные агенты" : "Contracts & free agency"}</h1>
       <p>
         {ru
-          ? "AAV — стоимость одного сезона. Общая сумма — оставшееся обязательство с сезона 2026/27, а не историческая начальная стоимость сделки."
-          : "AAV is the annual cost. Total is the remaining commitment from 2026/27, not the original historical contract value."}
-      </p>
-      <div className="metrics">
+          ? "AAV учитывается под потолком зарплат. Остаток контракта включает выплаты за все оставшиеся сезоны."
+          : "AAV counts against the salary cap. Remaining value covers payments over the remaining seasons."}
+      </p></div></header>
+      <div className="metrics contract-finances">
         <div className="metric">
-          <small>PAYROLL</small>
+          <small>{ru ? "Платёжная ведомость" : "Payroll"}</small>
           <b>${salaryTotal(team).toFixed(2)}M</b>
+          <progress value={salaryTotal(team)} max={game.rules.cap} aria-label={ru ? "Использование потолка" : "Cap utilization"}/>
         </div>
         <div className="metric">
           <small>{ru ? "ПРОВЕРЕНО" : "VERIFIED"}</small>
@@ -97,7 +107,7 @@ export default function ContractCenter({
           </b>
         </div>
         <div className="metric">
-          <small>CAP SPACE</small>
+          <small>{ru ? "Место под потолком" : "Cap space"}</small>
           <b>${(game.rules.cap - salaryTotal(team)).toFixed(2)}M</b>
         </div>
       </div>
@@ -105,21 +115,16 @@ export default function ContractCenter({
         choose(p);
         negotiation.current?.scrollIntoView({block:"start"});
       }}/>
-      <div ref={negotiation}/>
-      <Panel title={ru ? "КОНТРАКТНЫЕ ПЕРЕГОВОРЫ" : "CONTRACT NEGOTIATIONS"}>
-        <p className="free-agent-intro">{ru
-          ? "Свободный агент отвечает через несколько дней. Он может отказать, выдвинуть встречные условия или выбрать другой клуб."
-          : "A free agent answers within a few days. He can decline, counter, or pick another club."}</p>
-        <div className="free-agent-form">
-          <label>
-            <span>{ru ? "ХОККЕИСТ" : "PLAYER"}</span>
+      <section ref={negotiation} className="neg-room" aria-labelledby="neg-title">
+        <header className="neg-head"><h2 id="neg-title"><FilePenLine size={21}/>{ru?"Контрактные переговоры":"Contract negotiations"}</h2>
+          <div className="neg-picker">
             <Select aria-label="Contract player" value={selected} onChange={(e) => {
               const p = market.find(p=>p.id===e.target.value);
               if (p) choose(p); else setSelected("");
             }}>
               <option value="">{ru ? "Выберите игрока" : "Choose player"}</option>
               <optgroup label={ru ? "Продления" : "Extensions"}>
-                {team.players.filter(p=>p.years===1).map(p=>
+                {team.players.filter(p=>canRenew(p,game)).map(p=>
                   <option key={p.id} value={p.id}>{p.name} · {p.pos} · {p.ovr} OVR</option>)}
               </optgroup>
               <optgroup label={ru ? "Свободные агенты" : "Free agents"}>
@@ -127,49 +132,38 @@ export default function ContractCenter({
                   <option key={p.id} value={p.id}>{p.name} · {p.pos} · {p.ovr} OVR</option>)}
               </optgroup>
             </Select>
-          </label>
-          <label>
-            <span>{ru ? "ЛЕТ" : "YEARS"}</span>
-            <input aria-label="Contract years" type="number" min="1" max="7"
-              value={years} onChange={e=>setYears(+e.target.value)}/>
-          </label>
-          <label>
-            <span>AAV · $M</span>
-            <input aria-label="Contract salary" type="number" min="0.8" step="0.05"
-              value={salary} onChange={e=>setSalary(+e.target.value)}/>
-          </label>
-          {!renewing && <label>
-            <span>{ru ? "ОБЕЩАННАЯ РОЛЬ" : "PROMISED ROLE"}</span>
-            <Select aria-label="Promised player role" value={role}
-              onChange={e=>setRole(e.target.value as PromisedRole)}>
-              {OFFER_ROLES.map(key=><option key={key} value={key}>{key.toUpperCase()}</option>)}
-            </Select>
-          </label>}
-        </div>
-        {player && <div className="free-agent-expectations">
-          <span>{ru ? "Запрос по зарплате" : "Asking AAV"}: <b>${askingSalary(player, game, game.user).toFixed(2)}M</b></span>
-          <span>{ru ? "Желаемый срок" : "Desired term"}: <b>{desiredFreeAgentYears(player)} {ru ? "г." : "yrs"}</b></span>
-          {!renewing && <>
-            <span>{ru ? "Желаемая роль" : "Preferred role"}: <b>{desiredFreeAgentRole(player)}</b></span>
-            {hasMetFreeAgent(game,player.id) && <span>{ru ? "Интерес к клубу" : "Club interest"}: <b>{freeAgentInterest(game, player, team)}/100</b></span>}
-          </>}
-        </div>}
-        {player && !renewing && <section className="agent-meeting">
-          <strong>{player.name}</strong>
-          {hasMetFreeAgent(game,player.id) ? <p>{freeAgentInterest(game,player,team)>=60
-            ? (ru?"«Мне интересен ваш клуб. Готов обсудить контракт».":"“I like what your club has to offer. Let's talk terms.”")
-            : freeAgentInterest(game,player,team)>=40
-              ? (ru?"«Готов выслушать условия. Для меня важно место в составе».":"“I'll listen. Where I fit in the lineup matters to me.”")
-              : (ru?"«У меня есть сомнения насчёт перехода. Посмотрю, какую роль вы предложите».":"“I have reservations about joining. I'd like to see what role you offer.”")}
-            {" "}{ru?"Желаемый срок":"Preferred term"} · {desiredFreeAgentYears(player)} {ru?"г.":"yr"}</p>
-            : <button onClick={()=>edit(g=>meetFreeAgent(g,player.id))}>{ru?"Спросить игрока об интересе к клубу":"Ask about interest in joining"}</button>}
-        </section>}
-        {latest && <div className="free-agent-response">
-          <strong>{ruStatus[latest.status][ru?0:1]} · {offerName(latest)}</strong>
-          <p>{agentExplanation(latest)}</p>
-          {latest.status==="pending" && <p>{ru ? "Ожидаемый ответ" : "Expected decision"}: {latest.decisionDate}</p>}
+          </div>
+        </header>
+        {!player && <div className="neg-candidates">{market.length ? [...market].sort((a,b)=>b.ovr-a.ovr).slice(0,3).map(p=>
+          <button key={p.id} onClick={()=>choose(p)}><PlayerPortrait player={p} size={54}/><span><small>{p.pos} · {p.ovr} OVR</small><strong>{p.name}</strong><small>{team.players.some(x=>x.id===p.id)?(ru?"Продление":"Extension"):(ru?"Свободный агент":"Free agent")}</small></span><ArrowUpRight size={16}/></button>
+        ) : <p>{ru?"Сейчас нет игроков, доступных для переговоров.":"No players are available for talks."}</p>}</div>}
+        {player && <div className="neg-layout">
+          <aside className="neg-player">
+            <div className="neg-identity"><PlayerPortrait player={player} size={82}/><div><small>{player.pos} · {player.ovr} OVR</small><h3>{player.name}</h3></div></div>
+            <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(askingSalary(player,game,game.user))}</dd></div>
+              <div><dt>{ru?"Желаемый срок":"Desired term"}</dt><dd>{desiredFreeAgentYears(player)} {ru?"г.":"yr"}</dd></div>
+              {!renewing && <div><dt>{ru?"Желаемая роль":"Desired role"}</dt><dd>{roleName(desiredFreeAgentRole(player))}</dd></div>}
+            </dl>
+            {!renewing && (hasMetFreeAgent(game,player.id) ? <>
+              <label className="neg-interest">{ru?"Интерес к клубу":"Club interest"} <b>{freeAgentInterest(game,player,team)}/100</b>
+                <progress value={freeAgentInterest(game,player,team)} max={100}/></label>
+              <blockquote>{freeAgentInterest(game,player,team)>=60 ? (ru?"«Мне интересен ваш клуб. Готов обсудить контракт».":"“I like what your club has to offer. Let's talk terms.”") : freeAgentInterest(game,player,team)>=40 ? (ru?"«Готов выслушать условия. Для меня важно место в составе».":"“I'll listen. Where I fit in the lineup matters to me.”") : (ru?"«У меня есть сомнения насчёт перехода. Посмотрю, какую роль вы предложите».":"“I have reservations about joining. I'd like to see what role you offer.”")}</blockquote>
+            </> : <button onClick={()=>edit(g=>meetFreeAgent(g,player.id))}>{ru?"Спросить игрока об интересе к клубу":"Ask about interest in joining"}</button>)}
+          </aside>
+          <div className="neg-sheet">
+            <div className="neg-sheet-title"><h3>{pending ? (ru?"Отправленное предложение":"Submitted offer") : (ru?"Ваше предложение":"Your offer")}</h3><Crest team={team} size={32}/></div>
+            <div className="neg-terms">
+              <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" type="number" min="0.8" step="0.01" value={salary} onChange={e=>setSalary(+e.target.value)}/>}</label>
+              <label><small>{ru?"Срок, лет":"Term, years"}</small>{pending?<strong>{pending.years}</strong>:<input aria-label="Contract years" type="number" min="1" max="7" value={years} onChange={e=>setYears(+e.target.value)}/>}</label>
+            </div>
+            {!renewing && <label className="neg-role"><small>{ru?"Роль в команде":"Squad role"}</small>{pending?<b>{roleName(pending.role)}</b>:<select aria-label="Promised player role" value={role} onChange={e=>setRole(e.target.value as PromisedRole)}>{OFFER_ROLES.map(key=><option key={key} value={key}>{roleName(key)}</option>)}</select>}</label>}
+            <div className="neg-total"><span>{ru?"Сумма контракта":"Total contract value"}</span><strong>{cash((pending?.salary??salary)*(pending?.years??years))}</strong></div>
+        {latest && <div className="neg-response">
+          <strong><Clock3 size={15}/> {ruStatus[latest.status][ru?0:1]}</strong>
+          {!pending && <p>{agentExplanation(latest)}</p>}
+          {latest.status==="pending" && <p>{ru ? "Ожидаемый ответ" : "Expected decision"}: {shortDate(latest.decisionDate)}</p>}
           {latest.status==="countered" && <div className="free-agent-counter">
-            <span>${latest.counterSalary?.toFixed(2)}M · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole}</span>
+            <span>${latest.counterSalary?.toFixed(2)}M · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole && roleName(latest.counterRole)}</span>
             <button onClick={()=>{
               setSalary(latest.counterSalary ?? salary);
               setYears(latest.counterYears ?? years);
@@ -178,8 +172,8 @@ export default function ContractCenter({
             }}>{ru ? "Использовать условия агента" : "Use agent's terms"}</button>
           </div>}
         </div>}
-        <div className="free-agent-actions">
-          <button disabled={!player || (!renewing && !hasMetFreeAgent(game,player.id)) || latest?.status==="pending"}
+        <div className="neg-actions">
+          {!pending && <button className="neg-primary" disabled={!renewing && !hasMetFreeAgent(game,player.id)}
             onClick={()=>{
               if(!player) return;
               try{
@@ -192,25 +186,26 @@ export default function ContractCenter({
                 });
                 setMessage(renewing
                   ? (ru?"Контракт подписан":"Contract signed")
-                  : (ru?"Предложение отправлено агенту. Ответ поступит через несколько игровых дней.":"Offer sent to the agent. Expect an answer in a few in-game days."));
+                  : "");
                 if(renewing)setSelected("");
               }catch(e){setMessage((e as Error).message);}
             }}>
             {renewing
               ? (ru?"Предложить контракт":"Offer contract")
               : (ru?"Отправить предложение агенту":"Submit offer to agent")}
-          </button>
+          </button>}
           {latest && ["pending","countered"].includes(latest.status) &&
             <button onClick={()=>{edit(g=>withdrawFreeAgentOffer(g,latest.id));setMessage(ru?"Предложение отозвано":"Offer withdrawn");}}>
               {ru?"Отозвать":"Withdraw"}
             </button>}
-          {activeCount>0 && !openingGameNeedsCaptain(game) && <button className="free-agent-next-day"
+          {activeCount>0 && !openingGameNeedsCaptain(game) && <button className="neg-primary"
               onClick={()=>edit(g=>advanceDay(g))}>
             {ru?"Следующий день →":"Advance one day →"}
           </button>}
         </div>
-        <p role="status">{message}</p>
-      </Panel>
+          </div></div>}
+        {message && <p className="neg-message" role="status">{message}</p>}
+      </section>
       <Panel title={ru ? "ПЕРЕПИСКА С АГЕНТАМИ" : "AGENT CORRESPONDENCE"}>
         <div className="free-agent-history">
           {offers.length ? offers.slice(0,35).map(offer=><div key={offer.id} className="free-agent-history-row">
@@ -218,7 +213,7 @@ export default function ContractCenter({
               <strong>
                 <PlayerLink id={offer.playerId} name={offerName(offer)} />
               </strong>
-              <small>{offer.submittedDate} · ${offer.salary.toFixed(2)}M / {offer.years} {ru?"г.":"yrs"} · {offer.role}</small>
+              <small>{offer.submittedDate} · ${offer.salary.toFixed(2)}M / {offer.years} {ru?"г.":"yrs"} · {roleName(offer.role)}</small>
               <p>{agentExplanation(offer)}</p>
               {offer.competingTeamId && <small>{ru?"Выбрал клуб":"Joined"}: <ClubLink id={offer.competingTeamId} label="id" /></small>}
             </div>
@@ -276,13 +271,13 @@ export default function ContractCenter({
                     <td>
                       <span
                         className={
-                          p.contractSource === "puckpedia"
+                          (p.contractSource === "capwages" || p.contractSource === "puckpedia")
                             ? "source-badge verified"
                             : "source-badge"
                         }
                       >
-                        {p.contractSource === "puckpedia"
-                          ? "PUCKPEDIA"
+                        {(p.contractSource === "capwages" || p.contractSource === "puckpedia")
+                          ? p.contractSource?.toUpperCase()
                           : ru
                             ? "ИГРОВОЙ"
                             : "GAME"}
@@ -308,9 +303,9 @@ export default function ContractCenter({
       </Panel>
       <p className="note">
         {ru
-          ? "Источник проверенных значений: публичные таблицы PuckPedia. Покрытие стартовых составов лиги — 767 из 795 (96,5%). Несовпавшие и будущие сделки помечены как игровые."
-          : "Verified values use public PuckPedia tables. Opening-roster coverage is 767 of 795 (96.5%). Unmatched and future deals are marked as game-generated."}
+          ? "Контракты сверены по клубным ведомостям CapWages за 2026/27."
+          : "Contracts checked against the 2026/27 CapWages club ledgers."}
       </p>
-    </>
+    </div>
   );
 }

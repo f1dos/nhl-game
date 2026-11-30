@@ -103,6 +103,11 @@ export function ageWorld(g: Game, r: RNG) {
     if (growth >= 0) target = Math.max(p.ovr, target);
     if (review.protectedSeason) target = Math.max(target, before, archived?.ovr ?? 0);
     else if (review.poor || review.limited || review.injured) target = Math.min(target, before - 1);
+    if (review.belowRole && !review.protectedSeason) {
+      const cupAllowance = review.cupSkater && p.age <= 28 && !review.injured;
+      target = cupAllowance ? seasonStart : Math.min(target, seasonStart - 1);
+    }
+    if (archived && p.stats.gp > 0) p.history.push({year:g.year-1, stage:"playoffs", ovr:before, stats:{...p.stats}});
     setPlayerOverall(p, clamp(target, 30, 99));
     p.age++;
     p.trainingStartOverall = undefined;
@@ -148,7 +153,7 @@ export function ageWorld(g: Game, r: RNG) {
     t.prospects.forEach((p) => age(p, { kind: "prospect", team: t }));
     const promoted: Player[] = [];
     for (const p of [...t.prospects].sort((a, b) => b.ovr - a.ovr)) {
-      const payroll = rosterCharge(t.players);
+      const payroll = rosterCharge(t.players) + (t.retainedSalary ?? 0);
       if (
         p.ovr >= 74 &&
         t.players.length < 30 &&

@@ -1,3 +1,4 @@
+import { askingSalary } from "./contracts";
 /**
  * Player requests — Football-Manager-style letters from your own players.
  *
@@ -69,6 +70,7 @@ export interface RequestContext {
   /** Unit index he plays in now (9 = scratched, 10 = AHL). */
   nowUnit?: number;
   toi?: number;
+  askingAav?: number;
   rivalId?: string;
   rivalName?: string;
   mentorId?: string;
@@ -698,7 +700,7 @@ export function requestReplies(g: Game, request: PlayerRequest): ReplyOption[] {
       ];
     }
     case "contract": {
-      const spec = { kind: "contract" as const, target: 0, days: 21 };
+      const spec = { kind: "contract" as const, target: request.context.askingAav ?? 0, days: 21 };
       return [
         { kind: "accept", label: t("Пообещать предложение", "Promise an offer"), line: t("Договорились. В течение трёх недель у тебя будет предложение.", "Deal. You'll have an offer within three weeks."), hint: promise(spec), promise: spec },
         { kind: "explain", label: t("Отложить до лета", "Wait until summer"), line: t("Вернёмся к этому после сезона — сейчас фокус на игре.", "Let's revisit this after the season — right now the focus is hockey."), hint: trustHint },
@@ -951,6 +953,11 @@ export function replyToRequest(g: Game, requestId: string, kind: ReplyKind) {
         : { morale: hard ? -10 : -8, relationship: request.type === "trade" ? -10 : -8, motivation: voice.blunt ? -6 : -4 };
     reaction = voice.persona === "young" ? REACTIONS.refuseYoung[0] : pickBy(REACTIONS.refuse, seed);
   }
+  if (kind === "refuse" && request.context.askingAav && (voice.blunt || (player.relationship ?? 50) < 55 || request.context.askingAav >= player.salary * 1.6)) {
+    list(g, player, request, true);
+    player.tradeRequest = {year:g.year,reason:"salary"};
+    reaction = t("Тогда прошу обмена. Мой агент готов обсудить переход.", "Then I want a trade. My agent is ready to discuss a move.");
+  }
   applyDelta(player, delta);
   request.status = kind === "accept" ? "accepted" : kind === "explain" ? "explained" : "refused";
   request.reply = kind;
@@ -1101,8 +1108,10 @@ function createRequest(g: Game, team: Team, candidate: Candidate) {
   const id = `req-${date}-${player.id}-${type}`;
   if (s.requests.some((item) => item.id === id)) return undefined;
   const seed = `${g.seed}:${id}`;
-  const letter = composeLetter(g, player, team, type, context, seed);
-  const title = TITLES[coreKey(type, context)](player.name, context);
+  const letter = context.askingAav ? t(
+    `Я стал сильнее и хочу пересмотреть зарплату. Сейчас я получаю $${player.salary.toFixed(2)} млн. Агент оценивает мою игру в $${context.askingAav.toFixed(2)} млн за сезон.`,
+    `My game has improved. I'm earning $${player.salary.toFixed(2)}M and my agent values my play at $${context.askingAav.toFixed(2)}M per season. Can we revisit my deal?`) : composeLetter(g, player, team, type, context, seed);
+  const title = context.askingAav ? t(`${player.name} просит повышения зарплаты`,`${player.name} requests a raise`) : TITLES[coreKey(type, context)](player.name, context);
   const due = addDays(date, REPLY_WINDOW);
   const request: PlayerRequest = {
     id,
@@ -1280,7 +1289,15 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
   if (regular && date >= `${g.year}-12-01` && g.calendar!.day % 7 === 4) {
     // Extension talks after a good first half.
     for (const player of team.players) {
-      if (player.years > 1 || player.stats.gp < 20 || player.age >= 36) continue;
+      if (player.stats.gp < 20 || player.age >= 36) continue;
+      const base = player.ovr - (player.formAdjustment ?? 0);
+      const growth = base - Math.min(player.seasonOpeningOverall ?? base, player.developmentLog?.[0]?.ovrBefore ?? base);
+      const ask = askingSalary(player,g,team.id);
+      if (growth >= 2 && ask >= player.salary * 1.3 && ask - player.salary >= 0.75) {
+        out.push({type:"contract",player,context:{group:groupOf(player),askingAav:ask},weight:7});
+        continue;
+      }
+      if (player.years > 1) continue;
       const s2 = player.stats;
       const good = player.pos === "G"
         ? s2.sa > 0 && (s2.sa - s2.ga) / s2.sa >= 0.912
@@ -1465,7 +1482,7 @@ function resolvePromise(g: Game, promise: PlayerPromise, status: "kept" | "broke
     );
   const goPublic =
     !alreadyPublic &&
-    (promise.kind === "trade" || (player.relationship ?? 50) < 25);
+    (promise.kind === "trade" || (promise.kind === "contract" && promise.target > 0) || (player.relationship ?? 50) < 25);
   const words = pickBy(
     [
       t(`Вы обещали: ${label.ru}. Ничего не произошло. Больше я на слово не верю.`, `You promised ${label.en}. It never happened. I won't take your word again.`),
@@ -1558,7 +1575,7 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
         kept = !onFarm && due;
         break;
       case "contract":
-        kept = player.years > Math.max(1, promise.baseline.years);
+        kept = promise.target > 0 ? player.salary >= promise.target : player.years > Math.max(1, promise.baseline.years);
         break;
       case "trade":
         break;

@@ -82,6 +82,22 @@ test("young regulars grow, young leaders grow faster and a lost season costs abi
     p.history.push({ year: season, ovr: 75, stats: s });
   }
   ageWorld(g, new RNG(12));
-  assert(star.ovr > regular.ovr && regular.ovr > 75);
+  assert(star.ovr > regular.ovr && regular.ovr > 75, JSON.stringify([star,regular].map(p=>[p.name,p.ovr,p.developmentLog?.[0]])));
   assert(injured.ovr <= 73 && poor.ovr < 75 && veteran.ovr < 75);
+});
+
+test("a Cup run does not turn a weak scoring season into a permanent gain", () => {
+  for (const champion of ["TOR","BOS"]) {
+    const g = newGame("TOR", 19);
+    const p = g.teams.find(t => t.id==="TOR")!.players.find(p=>p.name==="Kirill Marchenko")!;
+    g.history.push({year:g.year,champion,points:101});
+    p.seasonOpeningOverall=87;
+    setPlayerOverall(p,88);
+    p.history.push({year:g.year,ovr:88,stats:{...emptyStats(),gp:84,g:21,a:10,rated:84,ratingSum:84*6.8,toi:1400}});
+    p.stats={...emptyStats(),gp:21,g:1,a:1,rated:21,ratingSum:21*6.6,toi:340};
+    g.year++;
+    ageWorld(g,new RNG(9));
+    assert.equal(p.ovr,champion==="TOR"?87:86);
+    assert.equal(p.history.find(h=>h.stage==="playoffs")?.stats.gp,21);
+  }
 });

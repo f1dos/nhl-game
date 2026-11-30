@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openingRatings } from "../src/data/opening-ratings";
+import { openingRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../src/data/opening-ratings";
 import { newGame } from "../src/engine/database";
-import { allPlayers, stableHash } from "../src/engine/potential";
+import { allPlayers, scoutedPotentialFor, stableHash } from "../src/engine/potential";
 import { advance } from "../src/engine/season";
 import { overall, setPlayerOverall } from "../src/engine/ratings";
 import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 139);
+  assert.equal(Object.keys(openingRatings).length, 438);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -20,6 +20,10 @@ test("opening roster adjustments reach real players and survive a save round tri
       if (entry.overall !== undefined)
         assert.equal(p.ovr, entry.overall, p.name);
       assert.equal(overall(p.pos, p.attributes, p.archetype), p.ovr, p.name);
+      if (revisionTenRatings[Number(id)]?.potential || revisionNineRatings[Number(id)]?.potential || revisionEightRatings[Number(id)]?.potential || revisionSevenRatings[Number(id)]?.potential || revisionSixRatings[Number(id)]?.potential || revisionFiveRatings[Number(id)]?.potential || rosterUpdate[Number(id)]?.potential) {
+        const { low, high } = scoutedPotentialFor(game, p);
+        assert.deepEqual([low, high], entry.potential, p.name);
+      }
       if (entry.potential) {
         assert(
           p.potential >= entry.potential[0] &&
@@ -74,7 +78,7 @@ test("Bobrovsky ages in stages on the regular season calendar", () => {
   assert.deepEqual(outcomes, new Set([73, 74]));
 });
 
-test("revision two updates an existing opening-season save exactly once", () => {
+test("the database revision updates an existing opening-season save exactly once", () => {
   const game = newGame("BOS", 19);
   delete game.openingRatingsRevision;
   const byId = (id: number) => allPlayers(game).find(p => p.externalId === id)!;
@@ -84,8 +88,8 @@ test("revision two updates an existing opening-season save exactly once", () => 
   setPlayerOverall(fowler, 84);
   fowler.potential = 96;
   const imported = validateSave(game);
-  assert.equal(imported.openingRatingsRevision, 2);
-  assert.equal(kulikov.ovr, 78);
+  assert.equal(imported.openingRatingsRevision, 10);
+  assert.equal(kulikov.ovr, 76);
   assert.equal(fowler.ovr, 84);
   assert(fowler.potential >= 87 && fowler.potential <= 93);
   setPlayerOverall(kulikov, 79);

@@ -45,6 +45,7 @@ import {
   newGame,
   autoLines,
   teamOverall,
+  teamsByStrength,
   applyOfficialIdentitySnapshot,
   applyOfficialRatingsSnapshot,
   applyOfficialContractSnapshot,
@@ -719,8 +720,8 @@ export default function App() {
             </button>
             <p className="note">
               {tr(
-                "Составы и статистика: NHL API. Контракты: публичный снимок PuckPedia 2026/27 с явной пометкой несовпавших записей.",
-                "Rosters and statistics: NHL API. Contracts: public PuckPedia 2026/27 snapshot with unmatched records clearly marked.",
+                "Составы и статистика: NHL API. Контракты: публичный снимок CapWages 2026/27 с явной пометкой несовпавших записей.",
+                "Rosters and statistics: NHL API. Contracts: public CapWages 2026/27 snapshot with unmatched records clearly marked.",
               )}
             </p>
           </aside>
@@ -1219,16 +1220,12 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...g.teams]
-                    .sort(
-                      (a, b) => (a.strengthRank ?? 99) - (b.strengthRank ?? 99),
-                    )
-                    .map((club) => (
+                  {teamsByStrength(g.teams).map((club, index) => (
                       <tr
                         key={club.id}
                         className={club.id === g.user ? "my-team" : ""}
                       >
-                        <td className="muted">{club.strengthRank}</td>
+                        <td className="muted">{index + 1}</td>
                         <td>
                           <div className="team-cell">
                             <ClubLink team={club} crest={28}>
@@ -1261,15 +1258,10 @@ export default function App() {
               </table>
             </div>
             <p className="note">
-              {g.year === 2026
-                ? tr(
-                    "Стартовый рейтинг основан на снимке официальной статистики NHL. Таблица карьеры ниже рассчитывается только игровым движком.",
-                    "The starting rating uses an official NHL statistics snapshot. Career standings below are generated only by the game engine.",
-                  )
-                : tr(
-                    "После первого сезона рейтинг силы динамически учитывает ядро состава и результаты предыдущего года.",
-                    "After season one, power ratings dynamically combine roster core strength and the previous year's results.",
-                  )}
+              {tr(
+                "Рейтинг клуба — средний OVR основного состава, округлённый до целого, плюс 8.",
+                "Club rating is the active roster’s average OVR, rounded to the nearest integer, plus 8.",
+              )}
             </p>
           </Panel>
       )}/>
@@ -1693,8 +1685,8 @@ export default function App() {
                   edit(applyOfficialContractSnapshot);
                   setNotice(
                     tr(
-                      "Контракты PuckPedia обновлены",
-                      "PuckPedia contracts applied",
+                      "Контракты NHL обновлены",
+                      "NHL contracts applied",
                     ),
                   );
                 }}
@@ -1784,8 +1776,8 @@ export default function App() {
             </p>
             <p>
               {tr(
-                "Это не официальная и не лицензированная игра NHL. Составы и статистика получены из публичных NHL API; контракты — из публичных таблиц PuckPedia. OVR является нашей производной моделью, а динамика формы и развития — игровой симуляцией.",
-                "This is not an official or licensed NHL game. Rosters and statistics use public NHL APIs; contracts use public PuckPedia tables. OVR is our derived model, while form and development changes are game simulation.",
+                "Это не официальная и не лицензированная игра NHL. Составы и статистика получены из публичных NHL API; контракты — из публичных ведомостей CapWages. OVR является нашей производной моделью, а динамика формы и развития — игровой симуляцией.",
+                "This is not an official or licensed NHL game. Rosters and statistics use public NHL APIs; contracts use public CapWages tables. OVR is our derived model, while form and development changes are game simulation.",
               )}
             </p>
           </div>

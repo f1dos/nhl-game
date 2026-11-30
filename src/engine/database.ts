@@ -1,12 +1,16 @@
+import { initialDraftAssets } from "./management";
+import { retainedByClub } from "../data/annual-contracts";
+import { applyAnnualContract } from "./annualContract";
+import { addedTradePlayers, seasonTrades } from "../data/season-trades";
 import { regenPortraitIndex } from "./regenPortraitIndex";
-import { barzal, openingRatings } from "../data/opening-ratings";
+import { barzal, floridaRatings, openingRatings, revisionThreeRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionEightSnapshot, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
 import { registerRoster } from "./contracts";
 import type { Locale } from "../i18n/locales";
 import { tx } from "./text";
 import { RULES } from "./rules";
 export { setPlayerOverall } from './ratings';
 import { archetypes, rolesFor, overall, setPlayerOverall } from "./ratings";
-import { allPlayers, assignPotential, ensurePotentialModel, stableHash } from "./potential";
+import { allPlayers, assignPotential, computePotential, ensurePotentialModel, stableHash } from "./potential";
 import { RNG, clamp } from "./random";
 import {
   emptyRecord,
@@ -29,7 +33,6 @@ import {
   type NhlRosterIdentity,
 } from "../data/nhl-2026-27";
 import {
-  NHL_CONTRACT_META,
   NHL_CONTRACTS_BY_NAME,
 } from "../data/nhl-contracts-2026-27";
 import { NHL_INJURIES, NHL_INJURY_META } from "../data/nhl-injuries-2026-27";
@@ -251,8 +254,19 @@ function calibrateRosterHierarchy(players: Player[]) {
       setPlayerOverall(goalie, starter.ovr - 4);
   }
 }
+const tradedTo = new Map<string, string>();
+for (const [, from, sent, to, received] of seasonTrades) {
+  for (const name of sent) tradedTo.set(tradeName(name), to);
+  for (const name of received) tradedTo.set(tradeName(name), from);
+}
+function tradeName(name: string) {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+}
 function openingRoster(team: string) {
-  const roster = NHL_ROSTERS[team] ?? [];
+  const roster = Object.entries(NHL_ROSTERS).flatMap(([original, players]) =>
+    players.filter(p => (tradedTo.get(tradeName(p.firstName + " " + p.lastName)) ?? original) === team));
+  for (const entry of addedTradePlayers)
+    if (entry.unit === "players" && entry.team === team) roster.push(entry.identity);
   return team === "NYI" && !roster.some(p => p.id === barzal.id) ? [barzal, ...roster] : roster;
 }
 
@@ -270,7 +284,8 @@ export function newGame(
     );
     calibrateRosterHierarchy(roster);
     for (const player of roster) applyOpeningRating(player, seed);
-    const ahlIdentities = AHL_ROSTERS.filter((p) => p.affiliate === id);
+    const affiliateClub = AHL_ROSTERS.find(p => p.affiliate === id);
+    const ahlIdentities = AHL_ROSTERS.filter(p => (tradedTo.get(tradeName(p.name)) ?? p.affiliate) === id);
     const knownNames = new Set(roster.map((p) => contractName(p.name)));
     const ahl = ahlIdentities
       .filter((p) => !knownNames.has(contractName(p.name)))
@@ -295,23 +310,37 @@ export function newGame(
       color,
       conference: i < 16 ? "East" : "West",
       logoUrl: NHL_TEAM_LOGOS[id],
-      strengthRating: NHL_TEAM_RATINGS[id].overall,
-      strengthRank: NHL_TEAM_RATINGS[id].rank,
       realWorldForm: {
         gamesPlayed: NHL_TEAM_RATINGS[id].gamesPlayed,
         pointPct: NHL_TEAM_RATINGS[id].pointPct,
         goalDifferential: NHL_TEAM_RATINGS[id].goalDifferential,
       },
+      retainedSalary: (retainedByClub[id]?.[2026] ?? 0) / 1e6,
       players: active,
       farm: [...roster.filter((p) => !active.includes(p)), ...ahl],
-      ahlAffiliate: ahlIdentities[0]?.club,
-      ahlLogoUrl: ahlIdentities[0]?.clubLogo,
+      ahlAffiliate: affiliateClub?.club,
+      ahlLogoUrl: affiliateClub?.clubLogo,
       lines: [],
       defense: [],
       goalie: "",
       tactics: { forecheck: "1-2-2", pace: 50, physical: 50, shooting: 50 },
       record: emptyRecord(),
     };
+    for (const entry of addedTradePlayers.filter(e => e.team === id && e.unit !== "players")) {
+      const prospect = createOfficialPlayer(new RNG(seed ^ entry.identity.id), id, entry.identity, 65, 0);
+      if (entry.unit === "prospects") {
+        prospect.salary = 0;
+        prospect.years = 0;
+        prospect.contractRemainingValue = 0;
+        prospect.contractType = undefined;
+        (t.prospects ??= []).push(prospect);
+      } else (t.farm ??= []).push(prospect);
+    }
+    for (const player of t.farm ?? []) {
+      if (applyAnnualContract(player, id + "|" + contractName(player.name), 2026)) player.contractType = "NHL";
+      player.currentClub = t.ahlAffiliate;
+      player.league = "AHL";
+    }
     registerRoster(t,RULES.defaultSalaryCapMillions);
     autoLines(t);
     return t;
@@ -347,8 +376,8 @@ export function newGame(
       source: NHL_DATA_META.source,
       fetchedAt: NHL_DATA_META.fetchedAt,
       ratingModel: NHL_DATA_META.ratingModel,
-      contractSource: NHL_CONTRACT_META.source,
-      contractsFetchedAt: NHL_CONTRACT_META.fetchedAt,
+      contractSource: "https://capwages.com/teams",
+      contractsFetchedAt: "2026-11-29",
       injurySource: NHL_INJURY_META.source,
       injuriesFetchedAt: NHL_INJURY_META.fetchedAt,
       minorsSource: MINOR_LEAGUE_META.source,
@@ -356,6 +385,14 @@ export function newGame(
     },
     juniorPlayers,
   };
+  const participants = new Map(allPlayers(game).map(p => [tradeName(p.name), p.id]));
+  game.realTradeSnapshot = true;
+  game.draftAssets = initialDraftAssets(game);
+  game.transactions = seasonTrades.map(([date, from, sent, to, received]) => ({
+    historical: true, year: 2026, round: 0, date, kind: "trade",
+    playerIds: [...sent, ...received].flatMap(name => participants.get(tradeName(name)) ?? []),
+    message: from + " → " + to + ": " + sent.join(", ") + "; " + to + " → " + from + ": " + received.join(", "),
+  }));
   game.internationalMarket = createInternationalMarket(r);
   game.internationalOffers = [];
   ensurePotentialModel(game);
@@ -394,11 +431,20 @@ function createOfficialPlayer(
   return player;
 }
 
-function applyOpeningRating(p: Player, seed: number, round = 0, revisedOnly = false) {
+function applyOpeningRating(p: Player, seed: number, round = 0, fromRevision?: number) {
   const id = p.externalId;
   if (!id || !openingRatings[id]) return;
-  const entry = openingRatings[id];
-  if (revisedOnly && !entry.revision2) return;
+  const entry = fromRevision === undefined ? openingRatings[id] : fromRevision >= 4 ? revisionEightSnapshot[id] : revisionThreeRatings[id];
+  if (!entry) return;
+  const updatesByRevision = [revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings];
+  const updates = fromRevision !== undefined && fromRevision >= 4 ? updatesByRevision[fromRevision - 4] : rosterUpdate;
+  const update = updates[id];
+  const applyPrevious = fromRevision !== undefined && fromRevision < 2 && entry.revision2;
+  if (fromRevision !== undefined && !update && !applyPrevious) return;
+  const applyOverall = fromRevision === undefined || update?.overall !== undefined ||
+    (applyPrevious && entry.revision2 !== "potential");
+  const applyPotential = fromRevision === undefined || update?.potential !== undefined ||
+    (applyPrevious && entry.revision2 !== "overall");
   // Include both identity and career in the draw, independently of roster order.
   const roll = stableHash(`${seed}:${id}:opening`);
   if (id === 8478048) {
@@ -412,18 +458,24 @@ function applyOpeningRating(p: Player, seed: number, round = 0, revisedOnly = fa
   let base = entry.overall;
   if (p.openingAgeingTarget) base = ageingOverall(round, p.openingAgeingTarget);
   if (p.openingInjuryResolved) base = p.openingInjuryReturn;
-  if (base !== undefined && !(revisedOnly && entry.revision2 === "potential")) {
+  if (base !== undefined && applyOverall) {
+    if (fromRevision !== undefined) p.seasonOpeningOverall = base;
     const trainingGain = p.trainingStartOverall === undefined ? 0
       : Math.max(0, p.ovr - (p.formAdjustment ?? 0) - p.trainingStartOverall);
     if (p.trainingStartOverall !== undefined) p.trainingStartOverall = base;
     setPlayerOverall(p, clamp(base + trainingGain + (p.formAdjustment ?? 0), 30, 99));
   }
-  if (entry.potential) {
+  if (entry.potential && applyPotential) {
     const [low, high] = entry.potential;
     const ceiling = low + roll % (high - low + 1);
     p.potential = Math.max(p.ovr, ceiling);
     p.potentialBeforeForm = p.ovr > ceiling && (p.formAdjustment ?? 0) > 0 ? ceiling : undefined;
-  } else assignPotential(p, { league: "NHL" });
+  } else if (fromRevision === undefined && (revisionTenRatings[id]?.delta || revisionNineRatings[id]?.delta)) {
+    const delta = (revisionNineRatings[id]?.delta ?? 0) + (revisionTenRatings[id]?.delta ?? 0);
+    const priorPotential = computePotential({ ...p, ovr: p.ovr - delta }, { league: "NHL" });
+    p.potential = clamp(priorPotential + delta, p.ovr, 99);
+  } else if (fromRevision === undefined) assignPotential(p, { league: "NHL" });
+  else p.potential = Math.max(p.potential, p.ovr);
 }
 
 function ageingOverall(round: number, target: 73 | 74) {
@@ -438,9 +490,10 @@ export function advanceOpeningAgeing(g: Game) {
 
 export function applyOpeningRatings(g: Game, seed: number) {
   if (g.year !== 2026) return;
-  g.openingRatingsRevision = 2;
+  g.openingRatingsRevision = 10;
   g.openingRatingsSeed = seed;
   for (const player of allPlayers(g)) applyOpeningRating(player, seed, g.round);
+  rankTeams(g);
 }
 
 export function restoreOpeningPotentials(g: Game) {
@@ -452,10 +505,37 @@ export function restoreOpeningPotentials(g: Game) {
 }
 
 export function migrateOpeningRatings(g: Game) {
-  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 2) return;
+  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 10) return;
   if (g.openingRatingsSeed !== undefined) {
-    for (const player of allPlayers(g)) applyOpeningRating(player, g.openingRatingsSeed, g.round, true);
-    g.openingRatingsRevision = 2;
+    const revision = g.openingRatingsRevision ?? 0;
+    for (const player of allPlayers(g)) {
+      if (revision < 3) applyOpeningRating(player, g.openingRatingsSeed, g.round, revision);
+      if (revision < 4 && floridaRatings[player.externalId ?? 0] !== undefined) {
+        setPlayerOverall(player, player.ovr - 1);
+        if (player.trainingStartOverall !== undefined) player.trainingStartOverall--;
+        if (player.seasonOpeningOverall !== undefined) player.seasonOpeningOverall--;
+      }
+      for (let from = Math.max(4, revision); from < 8; from++)
+        applyOpeningRating(player, g.openingRatingsSeed, g.round, from);
+      const changes = [revision < 9 && revisionNineRatings[player.externalId ?? 0], revisionTenRatings[player.externalId ?? 0]];
+      for (const change of changes) {
+      if (!change) continue;
+      const delta = change.delta;
+      if (delta) {
+        setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
+        if (player.trainingStartOverall !== undefined) player.trainingStartOverall += delta;
+        if (player.seasonOpeningOverall !== undefined) player.seasonOpeningOverall += delta;
+        if (player.potentialBeforeForm !== undefined) player.potentialBeforeForm = clamp(player.potentialBeforeForm + delta, 30, 99);
+      }
+      if (change.potential && (change === revisionTenRatings[player.externalId ?? 0] || [8481557, 8480800, 8478864].includes(player.externalId!))) {
+        const [low, high] = change.potential;
+        const roll = stableHash(`${g.openingRatingsSeed}:${player.externalId}:opening`);
+        player.potential = Math.max(player.ovr, low + roll % (high - low + 1));
+      } else player.potential = clamp(player.potential + delta, player.ovr, 99);
+      }
+    }
+    rankTeams(g);
+    g.openingRatingsRevision = 10;
     return;
   }
   const islanders = g.teams.find(t => t.id === "NYI");
@@ -606,6 +686,7 @@ const contractName = (name: string) =>
     .toLowerCase();
 
 function applyPlayerContract(player: Player, teamId: string) {
+  if (applyAnnualContract(player, teamId + "|" + contractName(player.name), 2026)) return true;
   const contract =
     NHL_CONTRACTS_BY_NAME[`${teamId}|${contractName(player.name)}`];
   if (!contract) {
@@ -651,9 +732,21 @@ function applyPlayerRating(player: Player) {
   player.ratingSource = "nhl-stats-model";
 }
 
-export const teamOverall = (t: Team) =>
-  t.strengthRating ??
-  Math.round(t.players.reduce((n, p) => n + p.ovr, 0) / t.players.length);
+const rosterAverage = (team: Team) =>
+  team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
+
+export const teamOverall = (team: Team) => Math.round(rosterAverage(team)) + 8;
+
+export const teamsByStrength = (teams: Team[]) =>
+  [...teams].sort((a, b) => rosterAverage(b) - rosterAverage(a) || a.id.localeCompare(b.id));
+
+export function rankTeams(game: Game) {
+  teamsByStrength(game.teams).forEach((team, index) => {
+    team.strengthRating = teamOverall(team);
+    team.strengthRank = index + 1;
+  });
+}
+
 
 export function applyOfficialIdentitySnapshot(g: Game) {
   if (g.dataSource?.kind === "official-identities-modeled-ratings")
@@ -713,8 +806,6 @@ function applyTeamRatings(g: Game) {
   for (const team of g.teams) {
     const rating = NHL_TEAM_RATINGS[team.id];
     if (!rating) continue;
-    team.strengthRating = rating.overall;
-    team.strengthRank = rating.rank;
     team.realWorldForm = {
       gamesPlayed: rating.gamesPlayed,
       pointPct: rating.pointPct,
@@ -757,6 +848,21 @@ export function applyOfficialRatingsSnapshot(g: Game) {
   );
 }
 
+export function migrateAnnualContracts(g: Game) {
+  if (g.year !== 2026 || g.dataSource?.contractsFetchedAt === "2026-11-29") return;
+  for (const team of g.teams) {
+    for (const p of [...team.players, ...team.farm ?? []]) {
+      if (p.contractSource !== "puckpedia" || g.contractHistory?.some(h => h.playerId === p.id)) continue;
+      const origin = /^nhl-([A-Z]{3})-/.exec(p.id)?.[1] ?? team.id;
+      applyAnnualContract(p, origin + "|" + contractName(p.name), g.year);
+    }
+  }
+  if (g.dataSource) {
+    g.dataSource.contractsFetchedAt = "2026-11-29";
+    g.dataSource.contractSource = "https://capwages.com/teams";
+  }
+}
+
 export function applyOfficialContractSnapshot(g: Game) {
   if (g.year !== 2026)
     throw Error(
@@ -776,13 +882,13 @@ export function applyOfficialContractSnapshot(g: Game) {
     source: NHL_DATA_META.source,
     fetchedAt: NHL_DATA_META.fetchedAt,
   };
-  g.dataSource.contractSource = NHL_CONTRACT_META.source;
-  g.dataSource.contractsFetchedAt = NHL_CONTRACT_META.fetchedAt;
+  g.dataSource.contractSource = "https://capwages.com/teams";
+  g.dataSource.contractsFetchedAt = "2026-11-29";
   g.news.unshift(
     tx(
       g,
-      `Проверенные контракты PuckPedia применены: ${updated} игроков; остальные контракты помечены как игровые.`,
-      `Verified PuckPedia contracts applied: ${updated} players; the remaining contracts are marked as game-generated.`,
+      `Проверенные контракты NHL применены: ${updated} игроков; остальные контракты помечены как игровые.`,
+      `Verified NHL contracts applied: ${updated} players; the remaining contracts are marked as game-generated.`,
     ),
   );
   return updated;

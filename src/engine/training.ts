@@ -1,3 +1,4 @@
+import { belowScoringRole } from "./seasonReview";
 import type { Team, TrainingSchedule, TrainingSession } from "./types";
 import { overall, resolveOpeningInjury } from "./ratings";
 import { baseOverall, developmentAge } from "./potential";
@@ -68,7 +69,7 @@ export function trainingLoad(team: Team) {
   );
 }
 
-export function trainTeam(team: Team) {
+export function trainTeam(team: Team, playoffYear?: number) {
   const schedule = ensureTrainingSchedule(team);
   team.trainingTicks = (team.trainingTicks || 0) + 1;
   const day = schedule.days[(team.trainingTicks - 1) % 7];
@@ -114,6 +115,8 @@ export function trainTeam(team: Team) {
       developmentTick % developmentEvery(player, lineup.has(player.id)) !== 0
     )
       continue;
+    const regular = playoffYear && player.history.find(h => h.year === playoffYear && !h.stage);
+    if (regular && belowScoringRole(player,regular.stats)) continue;
     const ability = baseOverall(player);
     const ceiling = player.potentialBeforeForm ?? player.potential;
     const start = player.trainingStartOverall ?? ability;

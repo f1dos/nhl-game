@@ -1,3 +1,4 @@
+import { revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
 import type { Game, Player, Position } from "./types";
 import { clamp } from "./random";
 
@@ -342,6 +343,17 @@ export function scoutedPotentialFor(g: Game | undefined, player: Player) {
   const report = g?.draft?.reports[player.id];
   const prospect = g?.draft?.prospects.find((p) => p.player.id === player.id);
   if (report && prospect && !prospect.draftedBy) return reportPotential(report, player.ovr);
+  const id = player.externalId ?? 0;
+  const range = revisionTenRatings[id]?.potential ?? revisionNineRatings[id]?.potential ?? revisionEightRatings[id]?.potential ?? revisionSevenRatings[id]?.potential ?? revisionSixRatings[id]?.potential ?? revisionFiveRatings[id]?.potential ?? rosterUpdate[id]?.potential;
+  if (g?.year === 2026 && range && g.openingRatingsSeed !== undefined) {
+    const [min, max] = range;
+    const opening = min + stableHash(`${g.openingRatingsSeed}:${player.externalId}:opening`) % (max - min + 1);
+    const change = player.potential - opening;
+    const low = clamp(min + change, player.ovr, 99);
+    const high = clamp(max + change, low, 99);
+    const mid = Math.round((low + high) / 2);
+    return { low, high, mid, stars: potentialStars(mid), exact: low === high };
+  }
   return scoutedPotential(player, potentialKnowledge(g, player), g?.user ?? "");
 }
 

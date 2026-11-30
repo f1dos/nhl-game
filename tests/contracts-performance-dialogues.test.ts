@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expireContracts } from "../src/engine/contracts";
+import { openDraft, prepareLottery } from "../src/engine/draft";
 import { newGame } from "../src/engine/database";
 import {
   conversationOptions,
@@ -26,17 +28,49 @@ test("verified contracts expose AAV, remaining term and remaining value", () => 
       mcdavid.contractRemainingValue,
       mcdavid.contractSource,
     ],
-    [12.5, 2, 25, "puckpedia"],
+    [12.5, 2, 25, "capwages"],
   );
   assert.deepEqual(
     [draisaitl.salary, draisaitl.years, draisaitl.contractRemainingValue],
-    [14, 7, 98],
+    [14, 7, 95.5],
   );
   assert.ok(
-    players.filter((p) => p.contractSource === "puckpedia").length /
+    players.filter((p) => p.contractSource === "capwages").length /
       players.length >=
       0.95,
   );
+});
+
+test("Makar's signed extension changes the cap hit in its first season", () => {
+  const g = newGame("COL");
+  const p = allPlayers(g).find(p => p.name === "Cale Makar")!;
+  assert.equal(p.salary, 9);
+  assert.equal(p.contractRemainingValue, 169.9);
+  g.year++;
+  expireContracts(g);
+  assert.equal(p.salary, 20.4);
+  assert.equal(p.years, 8);
+  assert.equal(p.contractRemainingValue, 163.2);
+});
+
+test("the Larkin trade transfers players, unsigned rights and protected picks", () => {
+  const g = newGame("DET");
+  const det = g.teams.find(t => t.id === "DET")!;
+  const mtl = g.teams.find(t => t.id === "MTL")!;
+  assert([...mtl.players, ...mtl.farm!].some(p => p.name === "Dylan Larkin"));
+  for (const name of ["Kirby Dach","Samuel Montembeault"])
+    assert([...det.players, ...det.farm!].some(p => p.name === name));
+  assert(det.prospects?.some(p => p.name === "Michael Hage" && !p.salary));
+  const owner = (id: string) => g.draftAssets!.find(p => p.id === id)?.currentTeam;
+  assert.equal(owner("2027-1-MTL"), "DET");
+  assert.equal(owner("2027-2-DET"), "MTL");
+  assert.equal(owner("2028-2-DET"), "ANA");
+  g.phase = "offseason";
+  const lottery = prepareLottery(g)!;
+  lottery.order = ["MTL", ...lottery.order.filter(id => id !== "MTL")];
+  openDraft(g);
+  assert.equal(g.draft?.picks.find(p => p.originalTeam === "MTL" && p.round === 1)?.team, "MTL");
+  assert.equal(owner("2028-1-MTL"), "DET");
 });
 
 test("match form moves OVR in both directions and stays capped", () => {

@@ -30,10 +30,10 @@ test("accepted trade transfers ownership, refreshes lines and survives save/load
   );
   assert.equal(
     organizationPlayers.filter((p) => p.identitySource === "nhl-api").length,
-    795,
+    804,
   );
   assert.equal(
-    validateSave(JSON.parse(JSON.stringify(g))).transactions?.length,
+    validateSave(JSON.parse(JSON.stringify(g))).transactions?.filter(t => !t.historical).length,
     1,
   );
   assert.throws(() => executeTrade(g, "BUF", [a.id], [b.id]));

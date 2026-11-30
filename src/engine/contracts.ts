@@ -1,3 +1,5 @@
+import { retainedByClub } from "../data/annual-contracts";
+import { applyAnnualContract } from "./annualContract";
 import {recordContract} from "./contractLedger";
 import { capCharge, rosterCharge } from "./cap";
 import type { Game, Player, Team, Position } from "./types";
@@ -8,18 +10,26 @@ export const CONTRACT_RULES = {
   maxYears: 7,
   maxRoster: 30,
 };
-export const salaryTotal = (t: Team) => rosterCharge(t.players);
+export const salaryTotal = (t: Team) => rosterCharge(t.players) + (t.retainedSalary ?? 0);
 export function askingSalary(p: Player, g?: Game, teamId?: string) {
-  const base =
-    Math.round(
-      Math.max(0.8, 0.8 + Math.pow(Math.max(0, p.ovr - 60) / 15, 2)) * 100,
-    ) / 100;
-  const factor = g && teamId ? contractStrategyFactor(g, teamId, p.age) : 1;
-  return (
-    Math.round(Math.max(CONTRACT_RULES.minimumSalary, base * factor) * 100) /
-    100
-  );
+  const rating = p.ovr - (p.formAdjustment ?? 0);
+  const cap = g?.rules.cap ?? 104;
+  if (rating <= 62) return CONTRACT_RULES.minimumSalary;
+  // An elite player's market share rises faster than a depth player's.
+  const quality = Math.max(0, (rating - 62) / 33);
+  const skills = p.attributes;
+  const specialist = p.pos === "G" ? skills.reflexes : p.pos === "D" ? skills.defensivePosition : skills.shooting;
+  const skillFactor = 1 + Math.max(-0.04, Math.min(0.04, ((specialist ?? rating) - rating) / 200));
+  const ageFactor = p.age < 25 ? 0.95 : p.age > 34 ? 0.90 : 1;
+  const fit = g && teamId ? contractStrategyFactor(g, teamId, p.age) : 1;
+  const salary = 0.8 + cap * 0.145 * quality ** 2.45 * skillFactor * ageFactor * fit;
+  return Math.min(Math.floor(cap * 20) / 100, Math.round(salary * 100) / 100);
 }
+export function canRenew(p: Player, g: Game) {
+  return p.years === 1 || !!g.playerRequests?.requests.some(r => r.playerId === p.id &&
+    r.type === "contract" && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status) && p.salary < r.context.askingAav);
+}
+
 export function signContract(
   g: Game,
   teamId: string,
@@ -42,7 +52,7 @@ export function signContract(
     salary > g.rules.cap * 0.2
   )
     throw Error("Invalid contract terms");
-  if (owned && owned.years > 1)
+  if (owned && (!canRenew(owned,g) || (owned.years > 1 && years < owned.years)))
     throw Error("Only expiring contracts can be renewed");
   if (!owned && t.players.length >= CONTRACT_RULES.maxRoster)
     throw Error("Roster is full");
@@ -51,7 +61,7 @@ export function signContract(
     g.rules.cap + 1e-8
   )
     throw Error("Salary cap exceeded");
-  const ask = askingSalary(p, g, teamId);
+  const ask = Math.max(askingSalary(p, g, teamId), owned ? g.playerRequests?.requests.find(r => r.playerId === p.id && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status))?.context.askingAav ?? 0 : 0);
   if (salary < ask) throw Error(`Counteroffer: $${ask.toFixed(2)}M`);
   // Renewals take effect immediately in this foundation model.
   p.salary = Math.round(salary * 100) / 100;
@@ -71,30 +81,28 @@ export function signContract(
 export function expireContracts(g: Game) {
   g.freeAgents ??= [];
   for (const t of g.teams) {
-    for (const p of t.players) {
+    if (g.realTradeSnapshot) t.retainedSalary = (retainedByClub[t.id]?.[g.year] ?? 0) / 1e6;
+    t.farm ??= [];
+    for (const p of [...t.players, ...t.farm]) {
+      if (p.contractSource === "capwages" && p.annualContractKey && applyAnnualContract(p, p.annualContractKey, g.year)) continue;
       p.years = Math.max(0, p.years - 1);
       p.contractRemainingValue = Math.round(p.salary * p.years * 100) / 100;
     }
     g.freeAgents.push(...t.players.filter((p) => p.years === 0));
     t.players = t.players.filter((p) => p.years > 0);
-    t.farm ??= [];
-    for (const p of t.farm) {
-      p.years = Math.max(0, p.years - 1);
-      p.contractRemainingValue = Math.round(p.salary * p.years * 100) / 100;
-    }
     // Retain affiliate depth before exposing excess players to the open market.
     for (const unit of units) {
       const depth = t.farm.filter((p) => group(p) === unit);
       const signed = depth.filter((p) => p.years > 0).length;
       for (const p of depth
-        .filter((p) => !p.years)
+        .filter((p) => !p.years && p.ovr < 75)
         .sort(rank)
         .slice(0, Math.max(0, affiliate[unit] - signed))) {
-        affiliateContract(p, g.year);
+        affiliateContract(p, g);
         recordContract(g,t.id,p,"extend");
       }
     }
-    g.freeAgents.push(...t.farm.filter((p) => !p.years));
+    g.freeAgents.push(...t.farm.filter((p) => !p.years && p.ovr < 75));
     t.farm = t.farm.filter((p) => p.years > 0);
     registerRoster(t, g.rules.cap);
   }
@@ -102,6 +110,11 @@ export function expireContracts(g: Game) {
   const recruitingOrder = [...g.teams].sort(
     (a, b) => a.record.pts - b.record.pts || a.id.localeCompare(b.id),
   );
+  for (const t of g.teams) {
+    const vacancies = units.reduce((sum, unit) =>
+      sum + Math.max(0, minimum[unit] - t.players.filter(p => group(p) === unit).length), 0);
+    registerRoster(t, g.rules.cap - vacancies * CONTRACT_RULES.minimumSalary);
+  }
   let signedThisRound: boolean;
   do {
     signedThisRound = false;
@@ -180,11 +193,11 @@ export function expireContracts(g: Game) {
         minimum[u] - t.farm!.filter((p) => group(p) === u).length,
       );
       for (const p of g.freeAgents
-        .filter((p) => group(p) === u)
+        .filter((p) => group(p) === u && p.ovr < 75)
         .sort(rank)
         .slice(0, slots)) {
         g.freeAgents.splice(g.freeAgents.indexOf(p), 1);
-        affiliateContract(p, g.year);
+        affiliateContract(p, g);
         recordContract(g,t.id,p,"sign");
         t.farm!.push(p);
       }
@@ -199,8 +212,9 @@ const minimum = { F: 12, D: 6, G: 2 },
 const group = (p: Player) => (p.pos === "G" ? "G" : p.pos === "D" ? "D" : "F");
 const rank = (a: Player, b: Player) =>
   b.ovr - a.ovr || a.age - b.age || a.id.localeCompare(b.id);
-function affiliateContract(p: Player, year: number) {
-  p.salary = CONTRACT_RULES.minimumSalary;
+function affiliateContract(p: Player, g: Game) {
+  const year = g.year;
+  p.salary = askingSalary(p,g);
   p.years = 2;
   p.contractExpiryYear = year + 2;
   p.contractSource = "generated";

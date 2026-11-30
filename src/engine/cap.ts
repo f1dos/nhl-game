@@ -1,7 +1,11 @@
+import { retainedOnPlayer } from "../data/annual-contracts";
 import type { Player } from "./types";
 // The game grants replacement room only to an injured player explicitly designated LTIR.
 export function capCharge(p: Player, salary = p.salary) {
-  return p.injury > 0 && p.injuryStatus === "LTIR" ? 0 : salary;
+  if (p.injury > 0 && p.injuryStatus === "LTIR") return 0;
+  const retained = p.contractSource === "capwages" && p.annualContractKey && salary === p.salary
+    ? retainedOnPlayer[p.annualContractKey]?.[p.contractSalaryYear ?? 2026] ?? 0 : 0;
+  return Math.max(0, salary - retained / 1e6);
 }
 export function rosterCharge(players: Player[]) {
   return (

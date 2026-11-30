@@ -1,3 +1,6 @@
+import PreCareerStats from "./PreCareerStats";
+import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
+import { annualContracts, retainedOnPlayer } from "../data/annual-contracts";
 import { playerTrades } from "../engine/playerTrades";
 import { portraitUrl } from "./portrait";
 import { useEffect, useState } from "react";
@@ -304,6 +307,10 @@ export default function PlayerCard({
 }) {
   const ru = game.language === "ru";
   const club = playerClub(game, p.id);
+  const retirement = game.retired?.find(entry => entry.player.id === p.id);
+  const staffId = alumniStaffId(p.id);
+  const employer = retirement && game.teams.find(t => Object.values(t.staff ?? {}).some(m => m?.id === staffId));
+  const staff = retirement && (Object.values(employer?.staff ?? {}).find(m => m?.id === staffId) ?? game.staffMarket?.find(m => m.id === staffId));
   const color = club?.color ?? "#48a9df";
   const onFarm = !!club?.farm?.some((player) => player.id === p.id);
   const external = !!club && club.id !== game.user;
@@ -312,9 +319,9 @@ export default function PlayerCard({
   const ability = p.ovr - (p.formAdjustment ?? 0);
   const previous = p.seasonOpeningOverall ?? p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ?? ability;
   const completed = game.round === 0 && p.developmentLog?.[0];
-  const trend = completed ? completed.delta : ability - previous;
+  const trend = completed ? completed.delta : effectiveOverall(p) - previous;
   const from = completed ? completed.ovrBefore : previous;
-  const to = completed ? completed.ovrAfter : ability;
+  const to = completed ? completed.ovrAfter : effectiveOverall(p);
   const condition = Math.round(100 - p.fatigue);
   const form = p.performanceForm ?? 0;
   const awards = (game.awards ?? []).filter((award) => award.playerId === p.id);
@@ -342,8 +349,8 @@ export default function PlayerCard({
   const isCaptain = club?.captainId === p.id;
   const isAlternate = !!club?.alternateCaptainIds?.includes(p.id);
   const seasons = [
-    ...p.history.map((h) => ({ ...h, current: false })),
-    { year: game.year, ovr: p.ovr, stats: p.stats, current: true },
+    ...p.history.map((h) => ({ ...h, current: false, playoff:h.stage === "playoffs" })),
+    ...(!retirement ? [{ year: game.year, ovr: p.ovr, stats: p.stats, current: true, playoff:game.phase === "playoffs" || game.phase === "offseason" }] : []),
   ].reverse();
   const goalie = p.pos === "G";
   const posName: Record<string, [string, string]> = {
@@ -412,7 +419,7 @@ export default function PlayerCard({
               {club ? (
                 <ClubLink team={club} crest={26} />
               ) : (
-                <span>{tr("Свободный агент", "Free agent")}</span>
+                <span>{retirement ? tr("Завершил карьеру", "Retired") + " · " + retirement.year : tr("Свободный агент", "Free agent")}</span>
               )}
               {club && (
                 <span className="pc-league">
@@ -420,7 +427,7 @@ export default function PlayerCard({
                 </span>
               )}
               <span className={`pc-status ${p.injury > 0 ? "out" : "ok"}`}>
-                {p.injury > 0 ? (
+                {retirement ? (staff ? STAFF_ROLE_LABEL[staff.role][ru ? "ru" : "en"] + " · " + (employer?.name ?? tr("Доступен для найма","Available for hire")) : tr("Архив игрока","Player archive")) : p.injury > 0 ? (
                   <>
                     <HeartPulse size={13} />{" "}
                     {p.injuryStatus ?? tr("Травма", "Injured")}
@@ -446,10 +453,11 @@ export default function PlayerCard({
               <small>POT</small>
               <PotentialStars stars={pot.stars} />
             </div>
-            <span className={`pc-trend ${trend >= 0 ? "up" : "down"}`}>
-              {trend >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
-              {signed(trend)} {completed ? tr("за прошлый сезон", "last season") : tr("за сезон", "this season")}
-              <small>{from} → {to} · {tr("база", "base")}</small>
+            <span className={`pc-trend ${trend === 0 ? "flat" : trend > 0 ? "up" : "down"}`}>
+              {trend === 0 ? null : trend > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+              {trend > 0 ? "+" + trend : trend} {completed ? tr("за прошлый сезон", "last season") : tr("за сезон", "this season")}
+              <small>{from} → {to}</small>
+              {!completed && <small>{tr("База","Base")} {ability} · {tr("форма","form")} {signed(p.formAdjustment ?? 0)} · {tr("мораль","morale")} {signed(p.moraleOvrBonus ?? 0)}</small>}
             </span>
             {p.ratingSource === "nhl-stats-model" && p.ratingRank && (
               <span className="rating-provenance">
@@ -460,7 +468,7 @@ export default function PlayerCard({
         </header>
 
         {/* ---------------- Vital strip ---------------- */}
-        <div className="pc-vitals">
+        {!retirement && <div className="pc-vitals">
           <Meter
             label={tr("МОРАЛЬ", "MORALE")}
             value={p.morale}
@@ -500,7 +508,7 @@ export default function PlayerCard({
             <small>{tr("СРЕДНЯЯ ОЦЕНКА", "AVG RATING")}</small>
             <RatingBadge value={avg} size="lg" />
           </div>
-        </div>
+        </div>}
 
         <div className="pc-body">
           <div className="pc-main">
@@ -592,21 +600,19 @@ export default function PlayerCard({
                   <tbody>
                     {seasons.map((season) => {
                       const seasonAwards = awards.filter(
-                        (award) => award.year === season.year,
+                        (award) => award.year === season.year && (award.key === "conn-smythe") === season.playoff,
                       );
                       const s = season.stats;
                       return (
                         <tr
-                          key={`${season.year}-${season.current}`}
+                          key={`${season.year}-${season.playoff}-${season.current}`}
                           className={season.current ? "current" : ""}
                         >
                           <td>
                             <strong>
                               {season.year}/{String(season.year + 1).slice(2)}
                             </strong>
-                            {season.current && (
-                              <small>{tr("текущий", "current")}</small>
-                            )}
+                            <small>{season.playoff ? tr("Плей-офф","Playoffs") : tr("Регулярный сезон","Regular season")}</small>
                           </td>
                           <td>{season.ovr}</td>
                           <td>{s.gp}</td>
@@ -654,6 +660,8 @@ export default function PlayerCard({
                 {careerPoints} PTS
               </p>
             </section>
+
+            <PreCareerStats player={p} ru={ru}/>
 
             {(p.international ?? []).length > 0 && (
               <section className="pc-section">
@@ -720,7 +728,7 @@ export default function PlayerCard({
               </p>
               <div className="pc-dev">
                 <div className="pc-dev-chart" aria-hidden="true">
-                  {[...p.history, { year: game.year, ovr: p.ovr }].map(
+                  {[...p.history.filter(h => !h.stage && h.year !== game.year), { year: game.year, ovr: ability }].map(
                     (h, index, all) => (
                       <div
                         key={h.year}
@@ -837,13 +845,24 @@ export default function PlayerCard({
             </section>
 
             {/* ---------------- Status & contract ---------------- */}
-            <section className="pc-box">
+            {!retirement && <section className="pc-box">
               <h3>{tr("СТАТУС И КОНТРАКТ", "STATUS & CONTRACT")}</h3>
               <dl>
                 <div>
                   <dt>{tr("Зарплата (AAV)", "Cap hit")}</dt>
                   <dd>${p.salary.toFixed(2)}M</dd>
                 </div>
+                {p.contractSource === "capwages" && p.annualContractKey && (() => {
+                  const [, caps, cash] = annualContracts[p.annualContractKey];
+                  const index = (p.contractSalaryYear ?? 2026) - 2026;
+                  const next = caps.findIndex((value, i) => i > index && value !== caps[index]);
+                  const retained = retainedOnPlayer[p.annualContractKey]?.[2026 + index] ?? 0;
+                  return <>
+                    {retained > 0 && <div><dt>{tr("Нагрузка клуба под потолком", "Club cap charge")}</dt><dd>${((caps[index] - retained) / 1e6).toFixed(2)}M</dd></div>}
+                    {cash[index] != null && <div><dt>{tr("Выплаты за сезон", "Season pay")}</dt><dd>${(cash[index]! / 1e6).toFixed(2)}M</dd></div>}
+                    {next >= 0 && <div><dt>{tr("Под потолком с сезона", "Cap hit from")} {2026 + next}/{String(2027+next).slice(-2)}</dt><dd>${(caps[next] / 1e6).toFixed(2)}M</dd></div>}
+                  </>;
+                })()}
                 <div>
                   <dt>{tr("Срок", "Term")}</dt>
                   <dd>
@@ -868,7 +887,7 @@ export default function PlayerCard({
                 <div>
                   <dt>{tr("Источник", "Source")}</dt>
                   <dd>
-                    {p.contractSource === "puckpedia"
+                    {p.contractSource === "capwages" ? "CapWages" : p.contractSource === "puckpedia"
                       ? "PuckPedia"
                       : tr("Игровой", "Game")}
                   </dd>
@@ -880,7 +899,7 @@ export default function PlayerCard({
                   </dd>
                 </div>
               </dl>
-            </section>
+            </section>}
 
             {/* ---------------- Injury ---------------- */}
             {(p.injury > 0 || (p.injuryBurden ?? 0) > 0) && (
@@ -940,10 +959,10 @@ export default function PlayerCard({
               )}
             </section>
 
-            {!external && <PlayerRequestsBox game={game} player={p} />}
+            {!retirement && !external && <PlayerRequestsBox game={game} player={p} />}
 
             {/* ---------------- Conversation ---------------- */}
-            <section className="pc-box pc-talks">
+            {!retirement && <section className="pc-box pc-talks">
               <h3>
                 <MessageSquare size={14} />{" "}
                 {tr("РАЗГОВОРЫ С ИГРОКОМ", "PLAYER TALKS")}
@@ -989,7 +1008,7 @@ export default function PlayerCard({
                   </blockquote>
                 );
               })}
-            </section>
+            </section>}
           </aside>
         </div>
       </section>
