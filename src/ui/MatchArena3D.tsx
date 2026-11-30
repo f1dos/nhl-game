@@ -172,6 +172,20 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     const prevOnIce = new Set<string>();
     let icePrimed = false;
     const lastIce = new Map<string, Spot>();
+    type VisualBody = Spot & {rig: RigLike; goalie: boolean; vx: number; vz: number};
+    const bodyForRig = new Map<RigLike, VisualBody>();
+    const visibleSkaters: VisualBody[] = [];
+    function addVisualBody(rig: RigLike, goalie: boolean) {
+      let body = bodyForRig.get(rig);
+      if (!body) {
+        body = {rig, goalie, x:0, z:0, vx:0, vz:0};
+        bodyForRig.set(rig, body);
+      }
+      body.x = rig.root.position.x;
+      body.z = rig.root.position.z;
+      body.vx = body.vz = 0;
+      visibleSkaters.push(body);
+    }
     const entering = new Map<string, { dx: number; dz: number; t: number; vaultX?: number; startZ?:number; landingTime:number }>();
     // --- officials: two referees (orange armbands) and two linesmen
     const officials: Official[] = (["referee", "referee", "linesman", "linesman"] as const).map((role, i) => {
@@ -764,16 +778,14 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
 
       // Camera interpolation, bench entries and official paths are visual
       // tracks. Keep the interpolated bodies apart between simulation ticks.
-      const visibleSkaters = [
-        ...actors.filter(a => a.rig.root.visible && a.rig.root.position.z > -RINK.boardsZ+.68).map(a => ({rig: a.rig, goalie: a.slot === 6})),
-
-        ...bench.filter(m => m.mode === "moving" && m.rig.root.visible && Math.abs(m.z) < RINK.halfWidth)
-          .map(m => ({rig: m.rig, goalie: false})),
-      ].map(({rig, goalie}) => ({rig, goalie, x: rig.root.position.x, z: rig.root.position.z, vx: 0, vz: 0}));
-      const beforeSeparation = visibleSkaters.map(({ x, z }) => ({ x, z }));
+      visibleSkaters.length = 0;
+      for (const a of actors)
+        if (a.rig.root.visible && a.rig.root.position.z > -RINK.boardsZ+.68) addVisualBody(a.rig, a.slot===6);
+      for (const m of bench)
+        if (m.mode==="moving" && m.rig.root.visible && Math.abs(m.z)<RINK.halfWidth) addVisualBody(m.rig,false);
       separateSkaters(visibleSkaters);
-      for (const [index, body] of visibleSkaters.entries()) {
-        const safe = clearSkaterNet(beforeSeparation[index], body);
+      for (const body of visibleSkaters) {
+        const safe = clearSkaterNet(body.rig.root.position, body);
         body.rig.root.position.x = safe.x;
         body.rig.root.position.z = safe.z;
       }
