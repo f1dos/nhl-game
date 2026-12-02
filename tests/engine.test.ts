@@ -132,6 +132,8 @@ test("full regular season → 16-team playoffs → champion → next season", ()
   assert.equal(g.history.length, 1);
   const age = g.teams[0].players[0].age;
   const playerId = g.teams[0].players[0].id;
+  const playoffGames = g.teams[0].players[0].history.some(h => h.year === g.year && !h.stage)
+    ? g.teams[0].players[0].stats.gp : 0;
   nextSeason(g);
   assert.equal(g.year, 2027);
   assert.equal(g.phase, "regular");
@@ -141,7 +143,9 @@ test("full regular season → 16-team playoffs → champion → next season", ()
     ...(g.freeAgents || []),
   ].find((p) => p.id === playerId)!;
   assert.equal(original.age, age + 1);
-  assert.equal(original.history.length, 1);
+  assert.equal(original.history.filter(h => h.year === 2026 && !h.stage).length, 1);
+  assert.equal(original.history.length, playoffGames ? 2 : 1);
+  assert.equal(original.history.find(h => h.stage === "playoffs")?.stats.gp ?? 0, playoffGames);
   assert.equal(g.schedule.length, 1344);
   assert.equal(validateSave(JSON.parse(JSON.stringify(g))).year, 2027);
 });
