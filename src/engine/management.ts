@@ -12,7 +12,7 @@ import { advance, dateForRound } from "./season";
 import { scoutBrief } from "./coaching";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { RNG } from "./random";
-import { starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
+import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
 import { ensureTrainingSchedule, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
@@ -530,7 +530,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
       for (const pb of returns) {
         if (pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
-        if (star) {
+        if (star || baseRating(pa) >= premiumTradeRating) {
           const rating = baseRating(pa);
           if (baseRating(pb) < starReturnRating(rating)) continue;
           const firsts = buyer.picks.filter(p=>p.round === 1);
@@ -631,7 +631,7 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
     for (const take of returns) {
       if (baseRating(take) >= baseRating(give)) continue;
       for (const pick of picks) {
-        if (baseRating(give)>=86 && (group !== "players" ||
+        if (baseRating(give)>=premiumTradeRating && (group !== "players" ||
           baseRating(take)<starReturnRating(baseRating(give)) || pick.round!==1)) continue;
         if (tradeValue(take)+pick.value > tradeValue(give)*1.15) continue;
         const bundle = [pick];

@@ -19,12 +19,14 @@ export function tradeWindowOpen(g: Game, date = g.calendar?.date) {
   return !date || date < g.year + "-12-19" || date > g.year + "-12-27";
 }
 export const tradeRating = (p: Player) => p.ovr - (p.formAdjustment ?? 0);
+// The price floor also covers top-line players below the 86+ blockbuster reporting tier.
+export const premiumTradeRating = 84;
 export const starReturnRating = (rating: number) => rating >= 90 ? 82 : 79;
 export const starFirstRounds = (rating: number) => rating >= 90 ? 2 : 1;
 
 export function tradeValue(p: Player) {
   const rating = tradeRating(p);
-  const premium = rating >= 86 ? 115 + (rating-86)*14 + (p.age < 27 ? 15 : 0) : 0;
+  const premium = rating >= premiumTradeRating ? 115 + (rating-86)*14 + (p.age < 27 ? 15 : 0) : 0;
   return Math.max(
     1,
     premium + (rating - 40) * 2 +
@@ -113,12 +115,12 @@ export function evaluateTrade(
   if (payroll(nextA) + (a.retainedSalary ?? 0) > g.rules.cap || payroll(nextB) + (b.retainedSalary ?? 0) > g.rules.cap)
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
   // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
-  const stars = incoming.map(tradeRating).filter(r => r >= 86).sort((x,y)=>y-x);
+  const stars = incoming.map(tradeRating).filter(r => r >= premiumTradeRating).sort((x,y)=>y-x);
   const centers = outgoingNhl.map(tradeRating).sort((x,y)=>y-x);
   let firsts = givePicks.filter(p=>p.round === 1).length - takePicks.filter(p=>p.round === 1).length;
   for (const rating of stars) {
     const centerpiece = centers.shift() ?? 0;
-    if (centerpiece >= 86 && centerpiece >= rating-2) continue;
+    if (centerpiece >= Math.min(86, rating) && centerpiece >= rating-2) continue;
     const floor = starReturnRating(rating);
     const required = starFirstRounds(rating);
     if (centerpiece < floor || firsts < required) return reject(tx(g,
