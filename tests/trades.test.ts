@@ -18,6 +18,10 @@ test("84–85 base OVR needs a real centerpiece and a first even during a slump"
     const args: Parameters<typeof evaluateTrade> = [g, "BUF", [a.id], [b.id], { givePicks: [second.id] }];
     assert.match(evaluateTrade(...args).reason, /OVR/);
     assert.throws(() => executeTrade(...args));
+    // An eligible centerpiece still needs a first, even with an inflated second.
+    a.ovr = 79;
+    assert.match(evaluateTrade(...args).reason, /OVR/);
+    a.ovr = 78;
   }
 });
 test("accepted trade transfers ownership, refreshes lines and survives save/load", () => {
