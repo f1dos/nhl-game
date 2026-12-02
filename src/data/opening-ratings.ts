@@ -669,6 +669,9 @@ for (const [key, change] of Object.entries(revisionTenRatings)) {
   openingRatings[id] = { ...openingRatings[id], ...change };
 }
 
+openingRatings[8475760] = { overall:68 }; // Nick Bjugstad
+openingRatings[8481519] = { overall:74, potential:[76,80] }; // Spencer Knight
+
 export const revisionTwelveOveralls: Partial<Record<number, number>> = {
   8484860: 75, // Matvei Gridin
   8483495: 78, // Simon Nemec

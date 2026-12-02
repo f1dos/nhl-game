@@ -5,10 +5,12 @@ import {validateSave} from '../src/engine/saves';
 test('contract expiration populates market; rejected offers are atomic; accepted signing transfers ownership',()=>{
  const g=newGame();g.phase='offseason';nextSeason(g);
  assert(g.freeAgents!.length>0);const p=g.freeAgents![0];
+ const buyer=g.teams.find(t=>t.players.length<30 && salaryTotal(t)+askingSalary(p,g,t.id)<=g.rules.cap)!;
+ assert(buyer);
  const before=JSON.stringify(g);assert.throws(()=>signContract(g,g.user,p.id,0,1));assert.equal(JSON.stringify(g),before);
  assert.throws(()=>signContract(g,g.user,p.id,2,.1));assert.equal(JSON.stringify(g),before);
- signContract(g,g.user,p.id,2,askingSalary(p));
- assert(!g.freeAgents!.some(x=>x.id===p.id));assert(g.teams.find(t=>t.id===g.user)!.players.some(x=>x.id===p.id&&x.years===2));
+ signContract(g,buyer.id,p.id,2,askingSalary(p,g,buyer.id));
+ assert(!g.freeAgents!.some(x=>x.id===p.id));assert(buyer.players.some(x=>x.id===p.id&&x.years===2));
  assert(validateSave(JSON.parse(JSON.stringify(g))));
 });
 test('failed rollover preserves complete original state',()=>{

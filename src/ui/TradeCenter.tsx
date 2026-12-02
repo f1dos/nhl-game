@@ -181,10 +181,22 @@ export default function TradeCenter({
       </section>
     );
   };
+  const seasonTrades = (game.transactions ?? []).filter(t=>t.year===game.year && t.kind==="trade" && !t.historical).reverse();
+  const ratings = seasonTrades.map(t=>t.moves?.length ? Math.max(...t.moves.map(p=>p.ovr)) : null);
+  const countRange = (low:number,high:number) => ratings.filter(r=>r!==null && r>=low && r<=high).length;
+  const stars = countRange(86,99);
   const outgoing = selectedNames(user, give, givePicks);
   const incoming = selectedNames(partner, take, takePicks);
   return (
     <div className="trade-workbench">
+      <details className="agent-meeting">
+        <summary>{tr("Обмены в лиге за сезон","League trades this season")} · {seasonTrades.length}　★ {tr("Блокбастеры","Blockbusters")} · {stars}</summary>
+        <p>{tr("Максимальный OVR в сделке","Highest OVR in trade")}　★ 86+ · {stars}　|　80–85 · {countRange(80,85)}　|　70–79 · {countRange(70,79)}　|　≤69 · {countRange(0,69)}
+          {ratings.includes(null) && `　|　${tr("Без рейтинга","Unrated")} · ${ratings.filter(r=>r===null).length}`}</p>
+        <div style={{maxHeight:280,overflowY:"auto"}}>
+          {seasonTrades.map((t,i)=><p key={i}><time>{t.date ?? t.year}</time> {t.moves?.some(p=>p.ovr>=86) ? "★" : "·"} {t.message}</p>)}
+        </div>
+      </details>
       <div className="page-intro">
         <div>
           <span className="eyebrow">TRADE DESK · GM-TO-GM</span>
@@ -372,13 +384,7 @@ export default function TradeCenter({
           setRightTab,
         )}
       </div>
-      <details className="agent-meeting">
-        <summary>{tr("Обмены в этом сезоне","Trades this season")}</summary>
-        {(game.transactions ?? []).filter(t=>t.year===game.year && t.kind==="trade").length
-          ? (game.transactions ?? []).filter(t=>t.year===game.year && t.kind==="trade").slice().reverse().map((t,i)=>
-            <p key={i}><time>{t.date ?? t.year}</time> · {t.message}</p>)
-          : <p>{tr("В журнале пока нет зарегистрированных обменов.","No trades recorded in this log yet.")}</p>}
-      </details>
+
       <p className="note">
         {tr(
           "Прямые денежные выплаты не используются как обычный актив NHL. Сделка проверяется на потолок зарплат, структуру составов и права на пики.",

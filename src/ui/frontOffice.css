@@ -449,3 +449,15 @@
 @media(max-width:660px){.lottery-grid{grid-template-columns:1fr}.pc-deal{grid-template-columns:6rem 1fr}.pc-deal span{grid-column:1/-1}}
 
 .draft-lottery>.primary {margin-bottom:18px}.draft-lottery img{object-fit:contain}.draft-lottery .lottery-stage article h2{font-size:1.4rem}
+
+.deal-timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.deal-timeline article{--ink:#c1b4d8;min-width:0;padding:16px 18px;border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:14px;background:linear-gradient(120deg,color-mix(in srgb,var(--ink) 12%,#1f2026),#1f2026 80%)}
+.deal-timeline .star-move{--ink:#f2cb81}
+.deal-timeline .signing{--ink:#92ccb9}
+.deal-caption,.deal-route,.deal-route b{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.deal-caption{justify-content:space-between;color:var(--ink);font-size:13px}
+.deal-caption time,.deal-assets{color:#cdcbd6;font-size:13px;font-variant-numeric:tabular-nums}
+.deal-route{margin:12px 0;color:#f1eff4;font-size:17px}
+.deal-route span,.deal-route small{color:var(--ink)}
+.deal-route small{margin-left:auto;padding:4px 7px;border:1px solid currentColor;border-radius:6px;font-weight:700;font-size:12px}
+.deal-assets{line-height:1.65;border-top:1px solid #ffffff18;padding-top:9px;overflow-wrap:anywhere}

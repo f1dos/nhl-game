@@ -59,6 +59,10 @@ test("accepting an incoming bid transfers the two players only once", () => {
   assert(offer);
   answerDeadlineOffer(game,offer.hour,true);
   assert.equal(offer.status,"accepted");
+  assert(offer.takePicks?.length);
+  for (const id of offer.takePicks) {
+    assert.equal(game.draftAssets!.find(p => p.id === id)?.currentTeam, game.user);
+  }
   const user = game.teams.find(t => t.id === game.user)!;
   assert([...user.players,...user.farm ?? []].some(p => p.id === offer.take));
   const count = game.transactions!.length;

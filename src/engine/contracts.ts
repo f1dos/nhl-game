@@ -36,6 +36,7 @@ export function signContract(
   playerId: string,
   years: number,
   salary: number,
+  renewal = false,
 ) {
   const t = g.teams.find((t) => t.id === teamId);
   if (!t) throw Error("Unknown team");
@@ -75,10 +76,26 @@ export function signContract(
     g.freeAgents = g.freeAgents!.filter((x) => x.id !== p.id);
     t.players.push(p);
   }
-  recordContract(g,t.id,p,owned ? "extend" : "sign");
+  recordContract(g,t.id,p,owned || renewal ? "extend" : "sign");
   g.news.unshift(`${teamId}: ${p.name} — ${years} yr / $${p.salary}M`);
 }
-export function expireContracts(g: Game) {
+// Value a player against the club's actual positional depth and competitive window.
+export function rosterFit(team: Team, p: Player, plan = team.aiProfile?.strategy) {
+  const rating = p.ovr - (p.formAdjustment ?? 0);
+  const peers = team.players.filter(x => x.id !== p.id && x.pos === p.pos)
+    .map(x => x.ovr - (x.formAdjustment ?? 0)).sort((a,b)=>b-a);
+  const slots = p.pos === "G" ? 2 : p.pos === "D" ? 6 : 4;
+  const baseline = peers[Math.min(peers.length,slots)-1] ?? 65;
+  const need = Math.min(5,Math.max(0,slots-peers.length)*2) + (rating-baseline)*0.45;
+  const rebuilding = plan === "draft-lottery" || (team.record.gp >= 20 && team.record.pts < team.record.gp*0.85);
+  const upside = p.age < 26 ? Math.min(10,Math.max(0,p.potential-rating)) : 0;
+  if (rebuilding) return need + upside*0.8 + (p.age < 26 ? 4 : -Math.max(0,p.age-28));
+  return need + upside*0.25 + (rating-75)*(plan === "stanley-cup" ? 0.55 : 0.25);
+}
+
+export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
+  const owners = new Map<Player,Team>();
+
   g.freeAgents ??= [];
   for (const t of g.teams) {
     if (g.realTradeSnapshot) t.retainedSalary = (retainedByClub[t.id]?.[g.year] ?? 0) / 1e6;
@@ -88,7 +105,10 @@ export function expireContracts(g: Game) {
       p.years = Math.max(0, p.years - 1);
       p.contractRemainingValue = Math.round(p.salary * p.years * 100) / 100;
     }
-    g.freeAgents.push(...t.players.filter((p) => p.years === 0));
+    for (const p of t.players.filter(p => !p.years)) {
+      owners.set(p,t);
+      g.freeAgents.push(p);
+    }
     t.players = t.players.filter((p) => p.years > 0);
     // Retain affiliate depth before exposing excess players to the open market.
     for (const unit of units) {
@@ -102,10 +122,38 @@ export function expireContracts(g: Game) {
         recordContract(g,t.id,p,"extend");
       }
     }
-    g.freeAgents.push(...t.farm.filter((p) => !p.years && p.ovr < 75));
+    g.freeAgents.push(...t.farm.filter((p) => !p.years));
     t.farm = t.farm.filter((p) => p.years > 0);
     registerRoster(t, g.rules.cap);
   }
+  // Estimate actual demand using the same cap and roster rules as live bidding.
+  // A player still on the market is neither an extension nor a club change.
+  const early = new Set((g.contractHistory ?? []).filter(h => h.year === g.year-1 &&
+    h.action === "extend" && h.date && h.date >= `${g.year-1}-10-01` && h.playerId &&
+    g.teams.some(t=>t.players.some(p=>p.id===h.playerId))).map(h=>h.playerId)).size;
+  let quota = Math.max(0,Math.round(owners.size * 0.34 - early*0.55));
+  for (let pass = 0; pass < 2 && owners.size; pass++) {
+    const trial = {...g, news:[], contractHistory:[], teams:g.teams.map(t=>({
+      ...t, players:[...t.players], farm:[...t.farm!]
+    })), freeAgents:g.freeAgents.map(p=>({...p}))};
+    const trialOwners = new Map<Player,Team>();
+    g.freeAgents.forEach((p,i)=>{
+      const owner = owners.get(p);
+      if (owner) trialOwners.set(trial.freeAgents[i],trial.teams[g.teams.indexOf(owner)]);
+    });
+    recruit(trial,trialOwners,quota,previousPlan);
+    const unsigned = trial.freeAgents.filter(p=>trialOwners.has(p)).length;
+    const target = Math.max(0,Math.round((owners.size-unsigned+early)*0.45-early));
+    if (target === quota) break;
+    quota = target;
+  }
+  recruit(g,owners,quota,previousPlan);
+  for (const t of g.teams) autoLines(t);
+}
+
+function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Game["franchiseStrategy"]) {
+  g.freeAgents ??= [];
+  const fit = (t:Team,p:Player) => rosterFit(t,p,t.id === g.user ? previousPlan : t.aiProfile?.strategy);
   // Fill indispensable positions first, reserving enough room for the remaining vacancies.
   const recruitingOrder = [...g.teams].sort(
     (a, b) => a.record.pts - b.record.pts || a.id.localeCompare(b.id),
@@ -114,6 +162,25 @@ export function expireContracts(g: Game) {
     const vacancies = units.reduce((sum, unit) =>
       sum + Math.max(0, minimum[unit] - t.players.filter(p => group(p) === unit).length), 0);
     registerRoster(t, g.rules.cap - vacancies * CONTRACT_RULES.minimumSalary);
+  }
+  // Reserve the projected share of NHL contracts for extensions before opening bidding.
+  const retained = new Map<Team,number>();
+  const candidates = [...owners].map(([p,t]) => ({p,t,score:fit(t,p)
+    + (p.id === t.captainId ? 6 : 0) - (p.tradeRequest ? 18 : 0)}));
+
+  let renewed = 0;
+  while (renewed < quota && candidates.length) {
+    const priority = (x:typeof candidates[number]) => x.score - 3*(retained.get(x.t) ?? 0);
+    candidates.sort((a,b)=>priority(a)-priority(b));
+    const {p,t} = candidates.pop()!;
+    const reserve = units.reduce((sum,u)=>sum+Math.max(0,minimum[u]-
+      t.players.filter(x=>group(x)===u).length-Number(group(p)===u)),0);
+    const salary = askingSalary(p,g,t.id);
+    if (t.players.length + reserve >= CONTRACT_RULES.maxRoster ||
+        salaryTotal(t)+salary+reserve*CONTRACT_RULES.minimumSalary > g.rules.cap+1e-8) continue;
+    signContract(g,t.id,p.id,p.age >= 34 ? 1 : p.age < 28 ? 4 : 3,salary,true);
+    retained.set(t,(retained.get(t) ?? 0)+1);
+    renewed++;
   }
   let signedThisRound: boolean;
   do {
@@ -145,9 +212,9 @@ export function expireContracts(g: Game) {
           const free = g.freeAgents
             .filter(
               (p) =>
-                group(p) === unit && askingSalary(p, g, t.id) <= room + 1e-8,
+                owners.get(p) !== t && group(p) === unit && askingSalary(p, g, t.id) <= room + 1e-8,
             )
-            .sort(rank)[0];
+            .map(p=>({p,score:p.ovr+fit(t,p)})).sort((a,b)=>b.score-a.score)[0]?.p;
           if (signed && (!free || signed.ovr >= free.ovr)) {
             t.farm = t.farm!.filter((p) => p !== signed);
             t.players.push(signed);
@@ -166,6 +233,7 @@ export function expireContracts(g: Game) {
     let best:
       { t: Team; replace?: Player; score: number; offer: number } | undefined;
     for (const t of g.teams) {
+      if (owners.get(p) === t) continue;
       const depth = t.players.filter((x) => group(x) === u).sort(rank);
       const replace = depth.at(-1)!;
       const extra = depth.length < rotation[u] && t.players.length < 23;
@@ -175,7 +243,7 @@ export function expireContracts(g: Game) {
       const room =
         g.rules.cap - salaryTotal(t) + (extra ? 0 : capCharge(replace));
       if (offer > room + 1e-8 || offer > g.rules.cap * 0.2) continue;
-      const score = gain + (extra ? 5 : 0) + Math.min(2, room / 25);
+      const score = fit(t,p) + gain + (extra ? 5 : 0) + Math.min(2, room / 25);
       if (!best || score > best.score)
         best = { t, score, offer, replace: extra ? undefined : replace };
     }
@@ -193,7 +261,7 @@ export function expireContracts(g: Game) {
         minimum[u] - t.farm!.filter((p) => group(p) === u).length,
       );
       for (const p of g.freeAgents
-        .filter((p) => group(p) === u && p.ovr < 75)
+        .filter((p) => owners.get(p) !== t && group(p) === u && p.ovr < 75)
         .sort(rank)
         .slice(0, slots)) {
         g.freeAgents.splice(g.freeAgents.indexOf(p), 1);
@@ -202,7 +270,6 @@ export function expireContracts(g: Game) {
         t.farm!.push(p);
       }
     }
-    autoLines(t);
   }
 }
 const units = ["F", "D", "G"] as const;

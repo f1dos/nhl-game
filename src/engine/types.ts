@@ -628,6 +628,7 @@ export interface LeadershipLogEntry {
 export interface DeadlineOffer {
   hour: number;
   team: string;
+  takePicks?: string[];
   give: string;
   take: string;
   outgoing: string;
@@ -687,7 +688,7 @@ export interface Game {
     salary: number;
   }[];
   realTradeSnapshot?: boolean;
-  transactions?: { historical?: boolean; year: number; date?: string; kind?: "trade"; playerIds?: string[]; round: number; message: string }[];
+  transactions?: { pickIds?: string[]; moves?: {id:string; from:string; to:string; ovr:number}[]; historical?: boolean; year: number; date?: string; kind?: "trade"; playerIds?: string[]; round: number; message: string }[];
   draft?: DraftState;
   draftHistory?: DraftHistory[];
   /** Specialists available for hire this season. */

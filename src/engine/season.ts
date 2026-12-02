@@ -313,6 +313,7 @@ function rollover(g: Game) {
   const r = new RNG(g.seed);
   autoCompleteDraft(g);
   g.year++;
+  const previousPlan = g.franchiseStrategy;
   g.franchiseStrategy = undefined;
   g.strategySeason = undefined;
   g.leadershipStrategyChanged = false;
@@ -353,7 +354,7 @@ function rollover(g: Game) {
   }
   ageWorld(g, r);
   refreshInternationalMarket(g, r);
-  expireContracts(g);
+  expireContracts(g, previousPlan);
   for (const team of g.teams) team.realWorldForm = undefined;
   rankTeams(g);
   g.teams.forEach((t) => {

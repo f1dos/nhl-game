@@ -18,11 +18,17 @@ export function tradeWindowOpen(g: Game, date = g.calendar?.date) {
     return false;
   return !date || date < g.year + "-12-19" || date > g.year + "-12-27";
 }
+export const tradeRating = (p: Player) => p.ovr - (p.formAdjustment ?? 0);
+export const starReturnRating = (rating: number) => rating >= 90 ? 82 : 79;
+export const starFirstRounds = (rating: number) => rating >= 90 ? 2 : 1;
+
 export function tradeValue(p: Player) {
+  const rating = tradeRating(p);
+  const premium = rating >= 86 ? 115 + (rating-86)*14 + (p.age < 27 ? 15 : 0) : 0;
   return Math.max(
     1,
-    (p.ovr - 40) * 2 +
-      Math.max(0, p.potential - p.ovr) * (p.age < 26 ? 1.8 : 0.3) -
+    premium + (rating - 40) * 2 +
+      Math.max(0, p.potential - rating) * (p.age < 26 ? 1.8 : 0.3) -
       Math.max(0, p.age - 30) * 3 -
       p.salary * 2 +
       p.years,
@@ -106,6 +112,20 @@ export function evaluateTrade(
     );
   if (payroll(nextA) + (a.retainedSalary ?? 0) > g.rules.cap || payroll(nextB) + (b.retainedSalary ?? 0) > g.rules.cap)
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
+  // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
+  const stars = incoming.map(tradeRating).filter(r => r >= 86).sort((x,y)=>y-x);
+  const centers = outgoingNhl.map(tradeRating).sort((x,y)=>y-x);
+  let firsts = givePicks.filter(p=>p.round === 1).length - takePicks.filter(p=>p.round === 1).length;
+  for (const rating of stars) {
+    const centerpiece = centers.shift() ?? 0;
+    if (centerpiece >= 86 && centerpiece >= rating-2) continue;
+    const floor = starReturnRating(rating);
+    const required = starFirstRounds(rating);
+    if (centerpiece < floor || firsts < required) return reject(tx(g,
+      `За звезду ${rating} OVR нужен сопоставимый лидер или игрок основы ${floor}+ и пики первого раунда (минимум ${required}).`,
+      `A ${rating} OVR star requires a comparable star or a ${floor}+ NHL player and at least ${required} first-round pick(s).`));
+    firsts -= required;
+  }
   const value = (ps: Player[], t: Team) =>
     ps.reduce(
       (n, p) =>
@@ -186,8 +206,11 @@ export function executeTrade(
     g.draftAssets?.filter((pick) => assets.givePicks?.includes(pick.id)) ?? [];
   const takePicks =
     g.draftAssets?.filter((pick) => assets.takePicks?.includes(pick.id)) ?? [];
-  givePicks.forEach((pick) => (pick.currentTeam = other));
-  takePicks.forEach((pick) => (pick.currentTeam = g.user));
+  for (const pick of [...givePicks,...takePicks]) {
+    const from = pick.currentTeam;
+    pick.currentTeam = from === other ? g.user : other;
+    (pick.history ??= []).push({date:g.calendar?.date ?? String(g.year),from,to:pick.currentTeam});
+  }
   if (g.draft?.status === "draft") {
     for (const asset of [...givePicks,...takePicks]) {
       const slot = g.draft.picks.find(p=>p.year===asset.year && p.round===asset.round && p.originalTeam===asset.originalTeam && !p.prospectId);
@@ -204,6 +227,9 @@ export function executeTrade(
       ),
     ].join(", ");
   const message = `${a.id} → ${b.id}: ${describe(outgoing, givePicks)}; ${b.id} → ${a.id}: ${describe(incoming, takePicks)}`;
-  (g.transactions ??= []).push({ year: g.year, round: g.round, date: g.calendar?.date, kind: "trade", playerIds: [...outgoing,...incoming].map(p=>p.id), message });
+  (g.transactions ??= []).push({ year: g.year, round: g.round, date: g.calendar?.date, kind: "trade", pickIds:[...givePicks,...takePicks].map(p=>p.id), moves: [
+    ...outgoing.map(p=>({id:p.id,from:a.id,to:b.id,ovr:p.ovr-(p.formAdjustment??0)})),
+    ...incoming.map(p=>({id:p.id,from:b.id,to:a.id,ovr:p.ovr-(p.formAdjustment??0)})),
+  ], playerIds: [...outgoing,...incoming].map(p=>p.id), message });
   g.news.unshift(message);
 }
