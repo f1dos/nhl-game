@@ -12,8 +12,23 @@ test("simulated regular-season trades respect the actual fixture dates", () => {
   const g = newGame("TOR", 2201);
   while (g.phase === "regular") advance(g);
   const trades = (g.transactions ?? []).filter(t => t.date && !t.historical);
-  assert(trades.length > 1);
+  assert(trades.length >= 40 && trades.length <= 50);
+  assert(trades.filter(t=>t.date! >= "2027-02-19").length > trades.length/2);
+  const stars = trades.filter(t => t.moves?.some(p => p.ovr >= 86));
+  assert(stars.length >= 3 && stars.length <= 4);
+  for (const deal of stars) {
+    const elite = deal.moves![0].ovr >= 90;
+    assert(deal.moves![1].ovr >= (elite ? 82 : 79));
+    assert(deal.pickIds!.filter(id=>g.draftAssets!.find(p=>p.id===id)?.round===1).length >= (elite ? 2 : 1));
+  }
+  assert(trades.every(t => t.moves?.every(p => p.from !== g.user && p.to !== g.user)));
+  assert(trades.filter(t => t.pickIds?.length).length > trades.length / 2);
   for (const t of trades) {
+    for (const id of t.pickIds ?? []) {
+      const asset = g.draftAssets!.find(p => p.id === id)!;
+      assert(asset.history.some(h => h.date === t.date && h.to === t.moves![0].from));
+      assert.equal(asset.currentTeam, asset.history[asset.history.length-1].to);
+    }
     assert(t.date! >= "2026-10-07" && t.date! <= "2027-03-05");
     assert(t.date! < "2026-12-19" || t.date! > "2026-12-27");
   }

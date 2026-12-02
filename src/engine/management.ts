@@ -1,7 +1,8 @@
 import { openingPickOwners } from "../data/annual-contracts";
 
 import { archiveMatch } from "./season";
-import {askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
+import {rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
+import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
 import { publishMedia } from "./media";
 import { reviewCareerPlans } from "./careerDesk";
@@ -11,7 +12,7 @@ import { advance, dateForRound } from "./season";
 import { scoutBrief } from "./coaching";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { RNG } from "./random";
-import { evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
+import { starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
 import { ensureTrainingSchedule, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
@@ -377,9 +378,9 @@ function aiContractDay(g: Game) {
         .filter((player) => player.years <= 1 && player.age < 34)
         .map((player) => ({ team, player })),
     )
-    .sort((a, b) => b.player.ovr - a.player.ovr);
+    .sort((a, b) => rosterFit(b.team,b.player) - rosterFit(a.team,a.player));
   const candidate =
-    candidates[g.calendar!.day % Math.max(1, candidates.length)];
+    candidates.find(({team,player}) => !player.tradeRequest && salaryTotal(team)-capCharge(player)+askingSalary(player,g,team.id)<=g.rules.cap);
   if (!candidate) return;
   const { team, player } = candidate;
   const years = player.age < 27 ? 4 : 2;
@@ -419,14 +420,65 @@ function legalSwap(
   );
 }
 
+type TradeTier = "star" | "top" | "rotation" | "depth";
+const tierFor = (rating:number):TradeTier =>
+  rating >= 86 ? "star" : rating >= 80 ? "top" : rating >= 70 ? "rotation" : "depth";
+
+// Reconstruct the same calendar after reload. Completed trades, including user
+// deals, count toward demand. Unfilled slots carry forward until closing time.
+function marketSchedule(g:Game) {
+  const rng = new RNG((g.openingRatingsSeed ?? 17) ^ Math.imul(g.year,7919));
+  const deadline = tradeDeadlineDate(g.year);
+  const slots: {tier:TradeTier; date:string; hour:number}[] = [];
+  const add = (tier:TradeTier,days:number) => slots.push({
+    tier,date:addDays(deadline,-days),hour:days ? 0 : rng.int(10,15)
+  });
+  add("star",rng.int(65,125));
+  add("star",rng.int(15,55));
+  add("star",rng.int(3,13));
+  if (rng.next()<0.5) add("star",rng.int(0,2));
+  const counts = {top:rng.int(9,12),rotation:rng.int(19,22),depth:rng.int(9,12)};
+  for (const tier of ["top","rotation","depth"] as const) {
+    const count = counts[tier];
+    const early = Math.round(count*0.32);
+    const late = Math.round(count*0.34);
+    for (let i=0;i<count;i++) {
+      add(tier,i<early ? rng.int(15,145) : i<early+late ? rng.int(1,14) : 0);
+    }
+  }
+  return slots;
+}
+
+function runMarket(g:Game,date:string,hour:number,rng:RNG) {
+  const demand = {star:0,top:0,rotation:0,depth:0};
+  for (const slot of marketSchedule(g)) {
+    if (slot.date < date || (slot.date === date && slot.hour <= hour)) demand[slot.tier]++;
+  }
+  for (const t of g.transactions ?? []) {
+    if (t.year !== g.year || t.historical || t.kind !== "trade") continue;
+    const rating = t.moves?.length ? Math.max(...t.moves.map(p=>p.ovr)) : 75;
+    demand[tierFor(rating)]--;
+  }
+  for (const tier of ["star","top","rotation","depth"] as const) {
+    // Spread any backlog in older saves over the remaining trading hours.
+    const limit = hour === 15 ? demand[tier] : hour ? Math.max(2,Math.ceil(demand[tier]/(16-hour))) : tier === "star" ? 1 : 3;
+    for (let n=0;n<Math.min(limit,demand[tier]);n++) {
+      if (!findMarketDeal(g,date,rng,tier)) break;
+    }
+  }
+}
+
 export function processRoundTrades(g: Game, date: string) {
-  if (g.phase !== "regular" || !tradeWindowOpen(g, date)) return;
-  if (date === tradeDeadlineDate(g.year)) return;
-  const deadlineWeek = date >= `${g.year + 1}-02-26`;
-  if (!deadlineWeek && (g.round + 1) % 13 !== 0) return;
-  const market = new RNG(g.seed ^ Math.imul(g.round + 1, 0x9e3779b1) ^ g.year);
-  if (deadlineWeek && market.next() > 0.45) return;
-  for (let i = 0; i < 3; i++) if (tryTrade(g, date, market)) break;
+  if (g.phase !== "regular") return;
+  const deadline = tradeDeadlineDate(g.year);
+  if (date >= deadline) {
+    // Round-only simulation can jump over the deadline between fixtures.
+    if (fixtureDate(g,g.round-1)<deadline && (g.calendar?.date ?? "") < deadline)
+      simulateDeadline(g,true);
+    return;
+  }
+  if (tradeWindowOpen(g,date))
+    runMarket(g,date,0,new RNG(g.seed ^ Math.imul(g.round+1,0x9e3779b1) ^ g.year));
 }
 
 function deadlineEligible(g: Game, team: Team, player: Team["players"][number], allowCore: boolean) {
@@ -436,40 +488,116 @@ function deadlineEligible(g: Game, team: Team, player: Team["players"][number], 
   return allowCore || !core;
 }
 
-function tryTrade(g: Game, date: string, market: RNG, deadlineCore?: boolean) {
-  const clubs = g.teams.filter((team) => team.id !== g.user);
+type Skater = Team["players"][number];
+const baseRating = (p: Skater) => p.ovr - (p.formAdjustment ?? 0);
 
-  const a = market.pick(clubs);
-  const b = market.pick(clubs.filter(club => club !== a));
-  const aProfile = a.aiProfile ?? createProfile(a);
-  const candidates = a.players.filter(p => p.injury <= 0 && (deadlineCore === undefined || deadlineEligible(g,a,p,deadlineCore))).sort((x, y) =>
-    aProfile.strategy === "draft-lottery"
-      ? y.age - x.age || y.salary - x.salary
-      : tradeValue(x) - tradeValue(y),
-  );
-  const pa = market.pick(candidates.slice(0, 4));
-  if (!pa) return;
-  const pb = [...b.players]
-    .filter((player) => player.pos === pa.pos && player.injury <= 0 && (deadlineCore === undefined || deadlineEligible(g,b,player,deadlineCore)))
-    .sort(
-      (x, y) =>
-        Math.abs(tradeValue(x) - tradeValue(pa)) -
-        Math.abs(tradeValue(y) - tradeValue(pa)),
-    )[0];
-  if (!pb || Math.abs(tradeValue(pa) - tradeValue(pb)) > 18) return;
-  if (!legalSwap(a, b, pa.id, pb.id, g.rules.cap)) return;
-  const aIndex = a.players.indexOf(pa);
-  const bIndex = b.players.indexOf(pb);
-  a.players[aIndex] = pb;
-  b.players[bIndex] = pa;
+function availablePicks(g: Game, team: Team, date: string) {
+  return (g.draftAssets ?? []).filter(p => p.currentTeam === team.id && p.year > g.year &&
+    !pledgedDraftPick(g,p.id) && !p.history?.some(h => h.date === date));
+}
+
+const pickLabel = (p: DraftAsset) => `${p.year} R${p.round} (${p.originalTeam})`;
+
+// Scarce top-line talent commands a premium over several replaceable players.
+function marketValue(p: Skater) {
+  return Math.max(5, tradeValue(p) - 35 + Math.max(0,baseRating(p)-74)**2 * 0.48);
+}
+
+function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
+  const star = tier === "star";
+  const moved = new Set((g.transactions ?? []).filter(t => t.year === g.year && !t.historical)
+    .flatMap(t => t.playerIds ?? []));
+  const clubs = g.teams.filter(t => t.id !== g.user).map(team => {
+    const eligible = (p:Skater) => p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
+      !team.alternateCaptainIds?.includes(p.id);
+    return {team, players:team.players.filter(eligible), picks:availablePicks(g,team,date),
+      farm:(team.farm ?? []).filter(p => eligible(p) && baseRating(p) < (tier === "depth" ? 70 : 75))};
+  });
+  const straight = !star && rng.next() < 0.05;
+  const targets = clubs.flatMap(club => club.players.filter(p => star
+    ? baseRating(p) >= 86 && p.ovr >= 86
+    : tierFor(baseRating(p)) === tier).map(p => ({
+      club,p, priority:rng.next()*18 - rosterFit(club.team,p) + (p.tradeRequest ? 10 : 0) + (p.years === 1 ? 4 : 0)
+        + (club.team.record.pts < club.team.record.gp ? 4 : 0) - Math.max(0,baseRating(p)-89)*4
+    }))).sort((a,b)=>b.priority-a.priority);
+  for (const {club,p:pa} of targets) {
+    const buyers = clubs.map(buyer => ({buyer,score:rosterFit(buyer.team,pa)+rng.next()*7
+      - (buyer.team.aiProfile?.strategy === "draft-lottery" && pa.age >= 27 ? 12 : 0)}));
+    for (const {buyer} of buyers.sort((a,b)=>b.score-a.score)) {
+      if (buyer === club) continue;
+      const a = club.team, b = buyer.team;
+      const returns = buyer.players.filter(p=>p.pos === pa.pos && baseRating(p)<=85)
+        .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
+      for (const pb of returns) {
+        if (pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
+        if (star) {
+          const rating = baseRating(pa);
+          if (baseRating(pb) < starReturnRating(rating)) continue;
+          const firsts = buyer.picks.filter(p=>p.round === 1);
+          if (firsts.length < starFirstRounds(rating)) continue;
+          const packagePicks = [rng.pick(firsts)];
+          if (rating >= 90) packagePicks.push(rng.pick(firsts.filter(p=>p!==packagePicks[0])));
+          const price = tradeValue(pa)*1.08;
+          let paid = tradeValue(pb) + packagePicks.reduce((sum,p)=>sum+p.value,0);
+          while (paid < price && packagePicks.length < 3) {
+            const options = buyer.picks.filter(p=>!packagePicks.includes(p))
+              .sort((x,y)=>Math.abs(x.value-(price-paid))-Math.abs(y.value-(price-paid)));
+            if (!options.length) break;
+            packagePicks.push(options[0]);
+            paid += options[0].value;
+          }
+          if (paid >= price && paid <= price*1.18)
+            return completeSwap(g,date,a,b,pa,pb,packagePicks);
+          continue;
+        }
+        const gap = marketValue(pa)-marketValue(pb);
+        if (straight) {
+          if (tierFor(baseRating(pb))===tier && Math.abs(gap)<=5 && Math.abs(baseRating(pa)-baseRating(pb))<=3)
+            return completeSwap(g,date,a,b,pa,pb,[]);
+          continue;
+        }
+        if (gap < 11 || baseRating(pb)>Math.min(78,baseRating(pa)-4)) continue;
+        const extras = buyer.farm.length && rng.next() < 0.4
+          ? [rng.pick(buyer.farm), undefined] : [undefined];
+        for (const extra of extras) {
+          const balance = gap - (extra ? marketValue(extra) : 0);
+          if (balance < 11) continue;
+          const fits = (value:number) => Math.abs(balance-value) <= Math.max(4,balance*0.12);
+          const singles = buyer.picks.filter(p => fits(p.value));
+          if (singles.length) return completeSwap(g,date,a,b,pa,pb,[rng.pick(singles)],extra);
+          if (balance < 30) continue;
+          const pairs = buyer.picks.flatMap((p,j) => buyer.picks.slice(j+1)
+            .filter(q => fits(p.value+q.value)).map(q => [p,q]));
+          if (pairs.length) return completeSwap(g,date,a,b,pa,pb,rng.pick(pairs),extra);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,picks:DraftAsset[],extra?:Skater) {
+  const incoming = extra ? [pb,extra] : [pb];
+  for (const p of [pa,...incoming]) delete p.tradeRequest;
+  a.players[a.players.indexOf(pa)] = pb;
+  b.players[b.players.indexOf(pb)] = pa;
+  if (extra) {
+    b.farm = b.farm!.filter(p => p !== extra);
+    (a.farm ??= []).push(extra);
+  }
+  for (const pick of picks) {
+    pick.currentTeam = a.id;
+    (pick.history ??= []).push({date,from:b.id,to:a.id});
+  }
   autoLines(a);
   autoLines(b);
   const t = textFor(g);
-  const message = t(
-    `${a.id} получает ${pb.name}; ${b.id} получает ${pa.name}`,
-    `${a.id} acquire ${pb.name}; ${b.id} acquire ${pa.name}`,
-  );
-  (g.transactions ??= []).push({ year: g.year, round: g.round, date, kind: "trade", playerIds: [pa.id,pb.id], message });
+  const assets = [...incoming.map(p=>p.name),...picks.map(pickLabel)].join(", ");
+  const message = `${a.id} → ${b.id}: ${pa.name}; ${b.id} → ${a.id}: ${assets}`;
+  const moves = [{id:pa.id,from:a.id,to:b.id,ovr:baseRating(pa)},
+    ...incoming.map(p=>({id:p.id,from:b.id,to:a.id,ovr:baseRating(p)}))];
+  (g.transactions ??= []).push({year:g.year,round:g.round,date,kind:"trade",moves,
+    playerIds:moves.map(p=>p.id),pickIds:picks.map(p=>p.id),message});
   pushEvent(g, {
     date,
     category: "trade",
@@ -495,13 +623,31 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
     const group = rng.next() < 0.75 ? "players" : "farm";
     const targets = (user[group] ?? []).filter(p => deadlineEligible(g,user,p,allowCore) && !state.offers.some(o => o.give === p.id));
     if (!targets.length) continue;
-    const give = rng.pick(targets);
+    const give = targets.map(p=>({p,score:rosterFit(partner,p)+rng.next()*8}))
+      .sort((a,b)=>b.score-a.score)[0].p;
     const returns = (partner[group] ?? []).filter(p => p.pos === give.pos && deadlineEligible(g,partner,p,allowCore))
       .sort((a,b) => Math.abs(tradeValue(a)-tradeValue(give)) - Math.abs(tradeValue(b)-tradeValue(give)));
-    const take = returns.find(p => Math.abs(tradeValue(p)-tradeValue(give)) <= 28 && evaluateTrade(g,partner.id,[give.id],[p.id]).accepted);
-    if (!take) continue;
-    state.offers.push({hour, team:partner.id, give:give.id, take:take.id, outgoing:give.name, incoming:take.name, status:"pending"});
-    return;
+    const picks = availablePicks(g,partner,g.calendar!.date).sort((a,b)=>b.value-a.value);
+    for (const take of returns) {
+      if (baseRating(take) >= baseRating(give)) continue;
+      for (const pick of picks) {
+        if (baseRating(give)>=86 && (group !== "players" ||
+          baseRating(take)<starReturnRating(baseRating(give)) || pick.round!==1)) continue;
+        if (tradeValue(take)+pick.value > tradeValue(give)*1.15) continue;
+        const bundle = [pick];
+        if (baseRating(give)>=90) {
+          const second = picks.find(p=>p.round===1 && p!==pick);
+          if (!second) continue;
+          bundle.push(second);
+        }
+        const takePicks = bundle.map(p=>p.id);
+        const result = evaluateTrade(g,partner.id,[give.id],[take.id],{takePicks});
+        if (!result.accepted || result.ratio > result.threshold + 0.15) continue;
+        state.offers.push({hour,team:partner.id,give:give.id,take:take.id,takePicks,
+          outgoing:give.name,incoming:[take.name,...bundle.map(pickLabel)].join(" + "),status:"pending"});
+        return;
+      }
+    }
   }
 }
 
@@ -511,14 +657,19 @@ export function answerDeadlineOffer(g: Game, hour: number, accept: boolean) {
   const offer = state.offers.find(o => o.hour === hour && o.status === "pending");
   if (!offer) return;
   if (!accept) { offer.status = "declined"; return; }
-  if (!evaluateTrade(g,offer.team,[offer.give],[offer.take]).accepted) { offer.status = "expired"; return; }
-  executeTrade(g,offer.team,[offer.give],[offer.take]);
+  if (!evaluateTrade(g,offer.team,[offer.give],[offer.take],{takePicks:offer.takePicks}).accepted) { offer.status = "expired"; return; }
+  executeTrade(g,offer.team,[offer.give],[offer.take],{takePicks:offer.takePicks});
   offer.status = "accepted";
 }
 
 export function advanceDeadline(g: Game, finish = false) {
   const date = tradeDeadlineDate(g.year);
   if (g.phase !== "regular" || g.calendar?.date !== date) return;
+  simulateDeadline(g,finish);
+}
+
+function simulateDeadline(g:Game,finish:boolean) {
+  const date = tradeDeadlineDate(g.year);
   if (g.deadlineMarket?.year !== g.year) g.deadlineMarket = {year:g.year, hour:9, offers:[]};
   const state = g.deadlineMarket;
   const end = finish ? 15 : Math.min(15,state.hour + 1);
@@ -526,14 +677,11 @@ export function advanceDeadline(g: Game, finish = false) {
     const hour = state.hour + 1;
     const rng = new RNG(g.seed ^ Math.imul(g.year, 2654435761) ^ Math.imul(hour, 2246822519));
     const allowCore = rng.next() < 0.035;
-    const deals = rng.int(1, hour >= 13 ? 3 : 2);
-    for (let n = 0; n < deals; n++) {
-      for (let attempt = 0; attempt < 12; attempt++) if (tryTrade(g,date,rng,allowCore)) break;
-    }
-    if (hour < 15 && (hour % 2 === 0 || !state.offers.length)) solicitDeadlineOffer(g,rng,hour,allowCore);
+    runMarket(g,date,hour,rng);
+    if (g.calendar?.date === date && hour < 15 && (hour % 2 === 0 || !state.offers.length)) solicitDeadlineOffer(g,rng,hour,allowCore);
     state.hour = hour;
     for (const offer of state.offers) {
-      if (offer.status === "pending" && (hour === 15 || !evaluateTrade(g,offer.team,[offer.give],[offer.take]).accepted)) offer.status = "expired";
+      if (offer.status === "pending" && (hour === 15 || !evaluateTrade(g,offer.team,[offer.give],[offer.take],{takePicks:offer.takePicks}).accepted)) offer.status = "expired";
     }
   }
 }

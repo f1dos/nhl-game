@@ -491,7 +491,7 @@ export function advanceOpeningAgeing(g: Game) {
 
 export function applyOpeningRatings(g: Game, seed: number) {
   if (g.year !== 2026) return;
-  g.openingRatingsRevision = 12;
+  g.openingRatingsRevision = 14;
   g.openingRatingsSeed = seed;
   for (const player of allPlayers(g)) applyOpeningRating(player, seed, g.round);
   rankTeams(g);
@@ -506,7 +506,7 @@ export function restoreOpeningPotentials(g: Game) {
 }
 
 export function migrateOpeningRatings(g: Game) {
-  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 12) return;
+  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 14) return;
   if (g.openingRatingsSeed !== undefined) {
     const revision = g.openingRatingsRevision ?? 0;
     for (const player of allPlayers(g)) {
@@ -537,17 +537,23 @@ export function migrateOpeningRatings(g: Game) {
       const id = player.externalId ?? 0;
       const target = revision < 11 && id === 8477946
         ? openingRatings[id].overall
-        : revisionTwelveOveralls[id];
+        : id === 8475760 || (revision < 13 && id === 8481519) ? openingRatings[id].overall
+        : revision < 12 ? revisionTwelveOveralls[id] : undefined;
       if (target !== undefined) {
         const base = player.seasonOpeningOverall ?? player.trainingStartOverall ?? player.ovr - (player.formAdjustment ?? 0);
         const delta = target - base;
         setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
         player.seasonOpeningOverall = target;
+        if (id === 8481519) {
+          const potential = 76 + stableHash(`${g.openingRatingsSeed}:${id}:opening`) % 5;
+          player.potential = Math.max(player.ovr,potential);
+          if (player.potentialBeforeForm !== undefined) player.potentialBeforeForm = potential;
+        }
         if (player.trainingStartOverall !== undefined) player.trainingStartOverall += delta;
       }
     }
     rankTeams(g);
-    g.openingRatingsRevision = 12;
+    g.openingRatingsRevision = 14;
     return;
   }
   const islanders = g.teams.find(t => t.id === "NYI");

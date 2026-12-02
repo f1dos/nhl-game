@@ -132,7 +132,7 @@ test("an agent asks for talks about an expiring core player, once per cooldown",
   const later = snapshot(g);
   generateInboxEvents(g);
   assert.equal(
-    fresh(g, later).filter((event) => event.playerId === star.id).length,
+    fresh(g, later).filter((event) => event.category === "contract" && event.playerId === star.id).length,
     0,
   );
 });

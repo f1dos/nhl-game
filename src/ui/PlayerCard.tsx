@@ -1,7 +1,7 @@
 import PreCareerStats from "./PreCareerStats";
 import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
 import { annualContracts, retainedOnPlayer } from "../data/annual-contracts";
-import { playerTrades } from "../engine/playerTrades";
+import { playerTrades, tradeRoute } from "../engine/playerTrades";
 import { portraitUrl } from "./portrait";
 import { useEffect, useState } from "react";
 import {
@@ -558,10 +558,21 @@ export default function PlayerCard({
                 const contracts = (game.contractHistory ?? []).filter(h => h.playerId ? h.playerId === p.id : h.player === p.name);
                 const trades = playerTrades(game,p);
                 const rows = [
-                  ...contracts.map(h => ({date:h.date ?? String(h.year),title:h.action === "extend" ? tr("Продление","Extension") : tr("Контракт","Contract"), detail:`${h.team} · ${h.years} ${tr("г.","yr")} · $${h.salary.toFixed(2)}M AAV · $${(h.years*h.salary).toFixed(2)}M ${tr("всего","total")}`})),
-                  ...trades.map(h => ({date:h.date ?? String(h.year),title:tr("Обмен","Trade"),detail:h.message})),
+                  ...contracts.map(h => ({route:undefined,club:h.team,date:h.date ?? String(h.year),title:h.action === "extend" ? tr("Продление","Extension") : tr("Контракт","Contract"), detail:`${h.team} · ${h.years} ${tr("г.","yr")} · $${h.salary.toFixed(2)}M AAV · $${(h.years*h.salary).toFixed(2)}M ${tr("всего","total")}`})),
+                  ...trades.map(h => ({route:tradeRoute(h,p),club:undefined,date:h.date ?? String(h.year),title:tr("Обмен","Trade"),detail:h.message})),
                 ].reverse().sort((a,b)=>b.date.localeCompare(a.date));
-                return rows.length ? rows.map((row,i)=><div className="pc-deal" key={i}><time>{row.date}</time><strong>{row.title}</strong><span>{row.detail}</span></div>) : <p>{tr("В этой карьере пока нет записанных сделок игрока.","No recorded deals for this player in this career.")}</p>;
+                const badge = (id:string) => {
+                  const team = game.teams.find(t => t.id === id);
+                  return <b title={team && team.city+" "+team.name}>{team && <Crest team={team} size={38}/>}{id}</b>;
+                };
+                return rows.length ? <div className="deal-timeline">{rows.map(({date,title,detail,route,club},i)=>{
+                  const star = (route?.ovr ?? 0) >= 86;
+                  return <article key={i} className={star ? "star-move" : club ? "signing" : ""}>
+                    <div className="deal-caption"><strong>{star ? tr("★ Звёздный обмен","★ Blockbuster trade") : title}</strong><time>{date}</time></div>
+                    <div className="deal-route">{route ? <>{badge(route.from)}<span>→</span>{badge(route.to)}{route.ovr != null && <small>{route.ovr} OVR</small>}</> : club && badge(club)}</div>
+                    <div className="deal-assets">{detail.split("; ").map((side,j)=><div key={j}>{side}</div>)}</div>
+                  </article>;
+                })}</div> : <p>{tr("В этой карьере пока нет записанных сделок игрока.","No recorded deals for this player in this career.")}</p>;
               })()}
             </section>
             {/* ---------------- Season stats & history ---------------- */}
