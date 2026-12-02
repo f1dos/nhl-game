@@ -4,6 +4,26 @@ import { newGame } from "../src/engine/database";
 import { evaluateTrade, executeTrade } from "../src/engine/trades";
 import { validateSave } from "../src/engine/saves";
 import { ensureManagementState } from "../src/engine/management";
+test("84–85 base OVR needs a real centerpiece and a first even during a slump", () => {
+  const g = newGame("BOS");
+  g.rules.cap = 300;
+  const a = g.teams[0].players[0], b = g.teams[1].players[0];
+  const second = g.draftAssets!.find(p => p.currentTeam === "BOS" && p.round === 2 && p.year === g.year + 3)!;
+  second.value = 1000; // A high aggregate value cannot bypass the package floor.
+  a.ovr = 78;
+  a.formAdjustment = 0;
+  for (const rating of [84, 85]) {
+    b.ovr = rating - 2;
+    b.formAdjustment = -2;
+    const args: Parameters<typeof evaluateTrade> = [g, "BUF", [a.id], [b.id], { givePicks: [second.id] }];
+    assert.match(evaluateTrade(...args).reason, /OVR/);
+    assert.throws(() => executeTrade(...args));
+    // An eligible centerpiece still needs a first, even with an inflated second.
+    a.ovr = 79;
+    assert.match(evaluateTrade(...args).reason, /OVR/);
+    a.ovr = 78;
+  }
+});
 test("accepted trade transfers ownership, refreshes lines and survives save/load", () => {
   const g = newGame("BOS");
   g.rules.cap = 300;
