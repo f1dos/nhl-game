@@ -227,7 +227,9 @@ export default function ModelLab() {
       camera.position.set(.09,1.74,1.60);
       look.set(0,1.65,.24);
     } else if (view === "front" || view === "side") {
-      add(models.skater(blue), "nhl-NYR-8479323", "Adam Fox", 23, "D", {
+      const selected=options.has("player") && portraitPlayer.position!=="G" ? portraitPlayer : undefined;
+      add(models.skater(blue), selected ? "nhl-"+blue.abbr+"-"+selected.id : "nhl-NYR-8479323",
+        selected ? selected.firstName+" "+selected.lastName : "Adam Fox", selected?.number??23, selected?.position??"D", {
         x: action === "pose" ? -0.55 : 0,
         z: 0,
         yaw: view === "side" ? Math.PI / 2 : 0.25,

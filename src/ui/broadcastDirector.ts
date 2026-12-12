@@ -50,7 +50,7 @@ export type Shot = "main" | "low-net" | "over-net" | "bench" | "faceoff" | "cele
 interface Snapshot {
   passTarget?:string;
   bodies: SkaterBody[];
-  puck: { x: number; y: number; z: number };
+  puck: { x: number; y: number; z: number; spin?:number };
   carrierId?: string;
   cues: SpatialFrame["cues"];
   at: number;
@@ -81,7 +81,7 @@ export class BroadcastDirector {
   private lastTick = -1;
   private seenRecordedCue=0;
   private lastSaveAt = -10;
-  private replay?: { frames: Snapshot[]; angles: Shot[]; start:number;phase:SpatialStoppage["phase"]; t: number; length: number; scorer?: string };
+  private replay?: { frames: Snapshot[]; angles: Shot[]; start:number;phase:SpatialStoppage["phase"]; t: number; length: number; release: {x:number; z:number}; scorer?: string };
   private replayed?: SpatialStoppage;
   private recordedStop?: SpatialStoppage;
   private introLeft = 5.5;
@@ -115,27 +115,35 @@ export class BroadcastDirector {
   }
 
   /** Frame to draw: recorded during a replay, otherwise the live one. */
-  frameFor(live: SpatialFrame | undefined, dt: number): SpatialFrame | undefined {
+  frameFor(live: SpatialFrame | undefined, dt: number, playback = 1): SpatialFrame | undefined {
     const r = this.replay;
     if (!r || !live) return live;
-    if(live.stoppage?.phase===r.phase)r.t=Math.max(0,live.stoppage.t-r.start);
-    else r.t+=dt;
+    if (live.stoppage?.phase === r.phase) {
+      const published = Math.max(0, live.stoppage.t - r.start);
+      // Advance between simulation publications; catch up immediately after a seek.
+      r.t = Math.min(published, Math.max(r.t, published - .1 * playback) + dt * playback);
+    } else {
+      r.t += dt * playback;
+    }
     const per = r.length / r.angles.length;
     const angle=Math.min(r.angles.length-1,Math.floor(r.t/per));
     const local=Math.min(1,(r.t-angle*per)/per);
     // Slow motion over the last seconds before the goal.
     const span = r.frames.length - 1;
-    const f = Math.min(span, local * span);
-    const i = Math.floor(f), k = f - i;
+    const time = r.frames[0].at + local * (r.frames[span].at - r.frames[0].at);
+    let i = 0;
+    while (i < span && r.frames[i + 1].at <= time) i++;
+    const interval = i < span ? r.frames[i + 1].at - r.frames[i].at : 0;
+    const k = interval > 0 ? (time - r.frames[i].at) / interval : 0;
     const a = r.frames[i], b = r.frames[Math.min(span, i + 1)];
     const bodies = a.bodies.map((x) => {
       const y = b.bodies.find((q) => q.id === x.id) ?? x;
-      return { ...x, x: x.x + (y.x - x.x) * k, z: x.z + (y.z - x.z) * k, vx: x.vx * 0.5, vz: x.vz * 0.5 };
+      return { ...x, x: x.x + (y.x - x.x) * k, z: x.z + (y.z - x.z) * k, vx: (x.vx + (y.vx - x.vx) * k) * .5, vz: (x.vz + (y.vz - x.vz) * k) * .5 };
     });
     return {
       ...live,
       bodies,
-      puck: { x: a.puck.x + (b.puck.x - a.puck.x) * k, y:a.puck.y+(b.puck.y-a.puck.y)*k, z: a.puck.z + (b.puck.z - a.puck.z) * k },
+      puck: { x: a.puck.x + (b.puck.x - a.puck.x) * k, y:a.puck.y+(b.puck.y-a.puck.y)*k, z: a.puck.z + (b.puck.z - a.puck.z) * k,spin:(a.puck.spin??0)*(1-k)+(b.puck.spin??0)*k },
       carrierId: a.carrierId,
       passTarget:a.passTarget,
       cues:r.frames.slice(0,i+1).flatMap(frame=>frame.cues),
@@ -155,10 +163,15 @@ export class BroadcastDirector {
     // Rebound goals are best seen from behind the net; shots from the side
     // first, then from above the goal.
     const angles: Shot[] = s.kind==="penalty" ? ["replay-side"] : rebound ? ["replay-net", "replay-side"] : ["replay-side", "replay-high"];
-    this.replay = { frames, angles, start:s.phase==="review"?1.4:0,phase:s.phase,t: 0, length: s.kind==="penalty" ? 2.6 : 4.5, scorer: s.actor };
+    // Anchor the shot to the release, even after the scorer has skated past the net.
+    const releaseFrame = frames.slice().reverse().find(f=>f.cues.some(c=>c.kind==="shot" && c.id===s.actor))
+      ?? frames.slice().reverse().find(f=>f.cues.some(c=>c.kind==="shot")) ?? frames[0];
+    const shooter = releaseFrame.cues.find(c=>c.kind==="shot")?.id ?? s.actor;
+    const release = releaseFrame.bodies.find(b=>b.id===shooter) ?? releaseFrame.puck;
+    this.replay = { frames, angles, release, start:s.phase==="review"?1.4:0,phase:s.phase,t: 0, length: s.kind==="penalty" ? 2.6 : 4.5, scorer: s.actor };
   }
 
-  update(dt: number, mode: CameraMode, frame: SpatialFrame | undefined, puck: THREE.Vector3, now: number, find: (id: string) => { x: number; z: number } | undefined): CameraOut {
+  update(dt: number, mode: CameraMode, frame: SpatialFrame | undefined, puck: THREE.Vector3, now: number, find: (id: string) => { x: number; z: number } | undefined, aspect = 16/9): CameraOut {
     this.clock += dt;
     const s = frame?.stoppage;
     let cut = !this.started;
@@ -183,9 +196,19 @@ export class BroadcastDirector {
         lookAt.set(net - Math.sign(net) * 6, 0, pz * 0.5);
         fov = 44;
       } else {
-        want.set(px - Math.sign(net) * 3, 2.2, pz + 9);
-        lookAt.set(px, 0.7, pz);
-        fov = 34;
+        // The side camera holds the release, the goal mouth and the moving puck.
+        // Pull back enough for the nearer player, who appears larger in perspective.
+        const release = this.replay.release;
+        const left = Math.min(release.x, px, net) - 1.4;
+        const right = Math.max(release.x, px, net) + 1.4;
+        const centreX = (left + right) * .5;
+        const nearZ = Math.max(release.z, pz, 1.1), farZ = Math.min(release.z, pz, -1.1);
+        const middleZ = (nearZ + farZ) * .5;
+        fov = 41;
+        const span = (right - left) * .5;
+        const setback = Math.max(8, span / (Math.tan(fov * Math.PI / 360) * Math.max(.35, aspect)) + 2.2);
+        want.set(centreX, 3.2 + setback * .21, nearZ + setback);
+        lookAt.set(centreX, .7, middleZ);
       }
       dof = want.distanceTo(lookAt);
       smooth = 0.35;
@@ -302,11 +325,17 @@ export class BroadcastDirector {
           : THREE.MathUtils.clamp((owner?.vx??0)*.46,-3,3);
         const zone=THREE.MathUtils.smoothstep(Math.abs(px),11,24);
         const rush=THREE.MathUtils.smoothstep(Math.abs(owner?.vx??0),3.5,7)*(1-zone);
+        // Frame the other end of a pass as it leaves the blade, including
+        // cross-ice passes where looking only ahead along x hides the receiver.
+        const passWidth = receiver ? Math.abs(receiver.z - pz) : 0;
+        const passLength = receiver ? Math.hypot(receiver.x - px, receiver.z - pz) : 0;
+        const openUp = THREE.MathUtils.smoothstep(passLength, 5, 18);
+        const focusZ = receiver ? pz + (receiver.z - pz) * .46 : pz;
         const finish=side*24;
         const focusX=THREE.MathUtils.clamp(px+leadX+zone*(finish-px)*.19,-24.5,24.5);
-        want.set(focusX*.65,13.6+1.9*(1-zone)+rush,28.3+1.8*rush);
-        lookAt.set(focusX*.97,.40,pz*(.46-.17*zone));
-        fov=43.5-zone*3+3*rush;
+        want.set(focusX*.65,13.6+1.9*(1-zone)+rush+openUp*2.1,28.3+1.8*rush+openUp*1.6);
+        lookAt.set(focusX*.97,.40,focusZ*(.46-.17*zone));
+        fov=43.5-zone*3+3*rush+openUp*(2+Math.min(passWidth,16)*.12);
         smooth = 0.7;
         lookSmooth = 0.45;
       }

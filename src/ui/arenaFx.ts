@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { Team } from "../engine/types";
@@ -55,12 +55,22 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
   });
   if (key) {
     key.castShadow = true;
+    if(key.shadow.map && key.shadow.mapSize.x!==resolution){
+      key.shadow.map.dispose();
+      key.shadow.map=null;
+    }
     key.shadow.mapSize.set(resolution, resolution);
     const cam = key.shadow.camera;
-    cam.left = -34;
-    cam.right = 34;
-    cam.top = 18;
-    cam.bottom = -18;
+    // Fit the ice in light space. With a diagonal key the end-zone corners
+    // project onto both axes of the map.
+    const light=key.position.clone().normalize();
+    const horizontal=Math.hypot(light.x,light.z) || 1;
+    const spanX=(31*Math.abs(light.z)+14*Math.abs(light.x))/horizontal+1;
+    const spanY=(31*Math.abs(light.x)+14*Math.abs(light.z))*light.y/horizontal+3;
+    cam.left = -spanX;
+    cam.right = spanX;
+    cam.top = spanY;
+    cam.bottom = -spanY;
     cam.near = 5;
     cam.far = 90;
     key.shadow.bias = -0.0004;
@@ -75,7 +85,8 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
 export interface IceFx {
   setReflectionScale(scale:number):void;
   /** Record skates on the ice (scratch marks) for this frame. */
-  skate(points: { id: number; x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
+  skate(points: { id: string; x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
+  cut():void;
   /** Fresh sheet: called at intermission. */
   resurface(): void;
   dispose(): void;
@@ -92,6 +103,8 @@ const HALF_X = 30.5, HALF_Z = 13.2;
 export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, reflectionScale:number): IceFx {
   const disposables: { dispose(): void }[] = [];
   let reflector: Reflector | undefined;
+  let tick=0,lastX=Infinity,lastZ=Infinity,lastPitch=Infinity,lastYaw=Infinity,lastProjection=0;
+  let scaleNow=reflectionScale;
   if (ice && reflectionScale>0) {
     const size = new THREE.Vector2();
     const w = Math.max(256, Math.round(window.innerWidth * reflectionScale));
@@ -106,11 +119,18 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
     reflector.rotation.x = -Math.PI / 2;
     reflector.position.y = -0.012;
     reflector.renderOrder = -1;
-    // The reflection is soft and low-res: refresh it every other frame.
+    // A held reflection reads as a second, sliding set of skates on low
+    // tracking shots. Reproject when the lens or camera has moved.
     const render = reflector.onBeforeRender.bind(reflector);
-    let tick = 0;
     reflector.onBeforeRender = (...args: Parameters<typeof render>) => {
-      if (tick++ % 2 === 0) render(...args);
+      const cam=args[2],pos=cam.position;
+      const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)>.32 ||
+        Math.abs(cam.quaternion.x-lastPitch)+Math.abs(cam.quaternion.y-lastYaw)>.021 ||
+        Math.abs(cam.projectionMatrix.elements[5]-lastProjection)>.12;
+      if(tick++%2===0 || moved || (scaleNow>.38 && pos.y<2.1)){
+        lastX=pos.x;lastZ=pos.z;lastPitch=cam.quaternion.x;lastYaw=cam.quaternion.y;
+        lastProjection=cam.projectionMatrix.elements[5];render(...args);
+      }
     };
     scene.add(reflector);
     disposables.push(reflector.geometry, reflector.getRenderTarget());
@@ -140,16 +160,22 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
   layer.receiveShadow = true;
   scene.add(layer);
   disposables.push(layer.geometry, layer.material as THREE.Material);
-  const last = new Map<number, [number, number]>();
+  // In high quality the abrasion map is sampled by the ice itself.
+  if(ice)ice.userData.bladeWear=tex;
+  layer.visible=scaleNow<=.38;
+  const last = new Map<string, [number, number]>();
   let dirty = 0;
   let marked=false;
   const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * canvas.width, ((z + HALF_Z) / (HALF_Z * 2)) * canvas.height];
   return {
+    cut(){last.clear();tick=0;lastX=Infinity;},
     setReflectionScale(scale){
+      scaleNow=scale;layer.visible=scale<=.38;tick=0;
       reflector?.getRenderTarget().setSize(Math.max(256,Math.round(window.innerWidth*scale)),Math.max(144,Math.round(window.innerHeight*scale)));
     },
     skate(points, dt) {
       if (!ctx) return;
+      for(const id of last.keys())if(!points.some(p=>p.id===id))last.delete(id);
       points.forEach((p) => {
         const at = toCanvas(p.x, p.z);
         const prev = last.get(p.id);
@@ -158,18 +184,18 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
         const jump = Math.hypot(at[0] - prev[0], at[1] - prev[1]);
         if (jump > 60) return;
         if(jump<.15)return;
-        // Two runner edges follow the line of travel. A hard stop produces
-        // a broad transverse scrape on the loaded skate.
-        const nx=-(at[1]-prev[1])/jump,ny=(at[0]-prev[0])/jump;
-        const width=p.stopping?4.3:2.8;
-        ctx.strokeStyle=p.stopping ? "rgba(255,255,255,.40)" : "rgba(117,153,172,.14)";
-        ctx.lineWidth=p.stopping?3.1:.85;
-        ctx.beginPath();
-        for(const side of [-1,1]){
-          const dx=nx*width*side,dy=ny*width*side;
-          ctx.moveTo(prev[0]+dx,prev[1]+dy);
-          ctx.lineTo(at[0]+dx,at[1]+dy);
+        ctx.lineCap="round";
+        if(p.stopping){
+          ctx.strokeStyle="rgba(215,232,247,.08)";ctx.lineWidth=3.4;
+          ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(at[0],at[1]);ctx.stroke();
         }
+        // A hard stop leaves a shaving of frost. Repeated passes can build
+        // it up, but a single edge must not paint a white stripe on the ice.
+        ctx.strokeStyle=p.stopping ? "rgba(229,238,244,.19)" : "rgba(117,153,172,.13)";
+        ctx.lineWidth=p.stopping?1.35:.65;
+        ctx.beginPath();
+        ctx.moveTo(prev[0],prev[1]);
+        ctx.lineTo(at[0],at[1]);
         ctx.stroke();
         marked=true;
       });
@@ -187,7 +213,8 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
       tex.needsUpdate = true;
     },
     dispose() {
-      if (reflector) scene.remove(reflector);
+      if(ice)delete ice.userData.bladeWear;
+      if (reflector){scene.remove(reflector);(reflector.material as THREE.Material).dispose();}
       scene.remove(layer);
       disposables.forEach((d) => d.dispose());
     },
@@ -208,21 +235,108 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   composer.addPass(new RenderPass(scene, camera));
   // High threshold: only emissive light panels, goal lights and the video
   // board glow — never the (bright, white) ice itself.
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * 0.7, 0.45, 2.2);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * .48, .26, 3.5);
   composer.addPass(bloomPass);
-  let bokeh:BokehPass|undefined;
+  // Use the opaque pass depth once. Never submit the entire stadium again for
+  // a depth-only draw. Both ping-pong targets can become the source.
+  const pixel={value:new THREE.Vector2(1,1)};
+  const optics={value:new THREE.Vector4(camera.near,camera.far,9,0)};
+  const sampleCount=()=>renderer.toneMapping===THREE.AgXToneMapping && renderer.getPixelRatio()<=1.35 ? Math.min(4,renderer.capabilities.maxSamples):0;
+  for(const buffer of [composer.readBuffer,composer.writeBuffer]){
+    buffer.samples=sampleCount();
+    buffer.depthTexture=new THREE.DepthTexture(buffer.width,buffer.height,THREE.UnsignedIntType);
+  }
   const output=new OutputPass();
+  const depth={value:composer.readBuffer.depthTexture};
+  const focalPixels={value:0};
+  Object.assign(output.material.uniforms,{rinkDepth:depth,invPixels:pixel,optics,focalPixels});
+  output.material.fragmentShader=output.material.fragmentShader
+    .replace("uniform sampler2D tDiffuse;",`
+      uniform sampler2D tDiffuse;
+      uniform highp sampler2D rinkDepth;
+      uniform vec2 invPixels;
+      uniform vec4 optics;
+      uniform float focalPixels;
+      float metres(vec2 pt){
+        float z=texture2D(rinkDepth,pt).r;
+        return optics.x*optics.y/(optics.y-z*(optics.y-optics.x));
+      }
+      vec3 broadcast(vec2 uv){
+        vec3 base=texture2D(tDiffuse,uv).rgb;
+        if(focalPixels<=0.)return base;
+        float z=metres(uv);
+        // Opposed horizon samples cancel on sloping jerseys and flat ice.
+        // A depth discontinuity larger than a pad is a silhouette, not a
+        // contact. Work in metres so a tracking zoom doesn't pump shadows.
+        if(z<23. && (optics.w<=0. || z<optics.z*1.52)){
+          float mpp=z/focalPixels;
+          float shade=0.;
+          vec2 dir=vec2(1.,0.);
+          for(int i=0;i<5;i++){
+            float r=clamp((.033+.021*float(i))/mpp,1.3,15.);
+            vec2 off=invPixels*dir*r;
+            float a=z-metres(uv+off),b=z-metres(uv-off);
+            float horizon=.65*mpp*r;
+            float weight=1.-smoothstep(.085,.35,max(abs(a),abs(b)));
+            shade+=weight*max(0.,a*inversesqrt(a*a+horizon*horizon)+b*inversesqrt(b*b+horizon*horizon)-.075);
+            dir=mat2(-.309,.951,-.951,-.309)*dir;
+          }
+          // Resolve seams and numbers in focus. Reject taps across silhouettes
+          // so a white sweater against a dark seat never creates a bright halo.
+          float nearWeight=1.-smoothstep(15.,23.,z);
+          vec3 detail=vec3(0.);
+          vec2 offset=vec2(1.25,0.);
+          for(int i=0;i<4;i++){
+            vec2 tap=uv+offset*invPixels;
+            float surface=1.-smoothstep(.021,.11,abs(metres(tap)-z));
+            detail+=(base-texture2D(tDiffuse,tap).rgb)*surface;
+            offset=vec2(offset.y,-offset.x);
+          }
+          vec3 safeLimit=.012+.056*base;
+          base=max(vec3(0.),base+nearWeight*clamp(.092*detail,-safeLimit,safeLimit));
+          base*=1.-min(.46,.104*shade)*nearWeight;
+        }
+        if(optics.w<=0.)return base;
+        float blur=smoothstep(.22,.80,1.-optics.z/max(.1,z))*optics.w;
+        // Reject samples in front of the focal plane so arena lamps cannot
+        // spread helmet colours into the crowd. All ice action stays sharp.
+        if(blur>.025){
+          vec2 dir=vec2(1.,0.);
+          vec3 sum=base;float total=1.;
+          for(int i=0;i<12;i++){
+            dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+            vec2 tap=uv+invPixels*dir*blur*sqrt((float(i)+.5)/12.);
+            float keep=smoothstep(optics.z,1.3*optics.z,metres(tap));
+            sum+=texture2D(tDiffuse,tap).rgb*keep;
+            total+=keep;
+          }
+          base=sum/total;
+        }
+        vec2 d=uv-.5;
+        return base*(1.-.147*dot(d,d));
+      }`)
+    .replace("gl_FragColor = texture2D( tDiffuse, vUv );","gl_FragColor = vec4(broadcast(vUv),1.);");
   output.material.fragmentShader=output.material.fragmentShader.replace(
     "gl_FragColor.rgb = AgXToneMapping( gl_FragColor.rgb );",`
       vec3 film=AgXToneMapping(gl_FragColor.rgb);
       float luminance=dot(film,vec3(.2126,.7152,.0722));
-      film=mix(vec3(luminance),film,1.28);
-      gl_FragColor.rgb=clamp((film-.18)*1.17+.18,0.,1.);
+      // Shoulder-roll preserves helmet highlights and colour in deep shade.
+      film=mix(vec3(luminance),film,1.23-.12*smoothstep(.55,.96,luminance));
+      film+=.048*smoothstep(.34,.83,luminance)*(1.-smoothstep(.88,1.,luminance));
+      film=mix(film,film*vec3(.977,1.,1.031),.65*(1.-smoothstep(.035,.23,luminance)));
+      gl_FragColor.rgb=clamp(film+.098*(film-.255),.001,1.);
     `);
   composer.addPass(output);
-  let focus = 12;
+  let focus = 0;
   return {
     render() {
+      const samples=sampleCount();
+      if(composer.readBuffer.samples!==samples)for(const buffer of [composer.readBuffer,composer.writeBuffer]){
+        buffer.dispose();buffer.samples=samples;
+      }
+      depth.value=composer.readBuffer.depthTexture;
+      focalPixels.value=renderer.toneMapping===THREE.AgXToneMapping ? composer.readBuffer.height*camera.projectionMatrix.elements[5]*.5:0;
+      pixel.value.set(1/composer.readBuffer.width,1/composer.readBuffer.height);
       composer.render();
     },
     setSize(w, h) {
@@ -230,20 +344,15 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       bloomPass.resolution.set(w / 2, h / 2);
     },
     setCinematic(on, f) {
-      if(!on && !bokeh)return;
-      if(!bokeh){
-        bokeh=new BokehPass(scene,camera,{focus:12,aperture:.0006,maxblur:.005});
-        composer.insertPass(bokeh,2);
-      }
-      bokeh.enabled = on;
-      (bokeh.uniforms as { aperture: { value: number } }).aperture.value = renderer.toneMapping === THREE.AgXToneMapping ? .00022 : .0006;
-      if (f !== undefined) focus += (f - focus) * 0.2;
-      (bokeh.uniforms as unknown as { focus: { value: number } }).focus.value = focus;
+      if(!on||!f){focus=0;optics.value.w=0;return;}
+      focus=focus && Math.abs(f-focus)<2.4 ? focus+(f-focus)*.18:f;
+      optics.value.set(camera.near,camera.far,focus,
+        renderer.toneMapping===THREE.AgXToneMapping ? (focus<6?5.4:2.9) : 0);
     },
     dispose() {
       composer.dispose();
       bloomPass.dispose();
-      bokeh?.dispose();
+
       output.dispose();
     },
   };

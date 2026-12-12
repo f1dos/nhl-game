@@ -1,9 +1,74 @@
 import { RINK, type Dot } from "./rink";
 
+// Do not erase the separation impulse at a post. Share any residual
+// overlap with the free skater, and project each move back onto the cage.
+export function relievePostPressure(bodies:(Dot&{goalie:boolean})[]){
+  for(let pass=0;pass<5;pass++){
+    let corrected=false;
+    for(const a of bodies){
+      if(Math.abs(a.x)<24.9 || Math.abs(a.z)>2.35)continue;
+      for(const b of bodies){
+        if(b===a)continue;
+        const dx=b.x-a.x,dz=b.z-a.z;
+        const min=a.goalie||b.goalie?1.02:.84;
+        const dist2=dx*dx+dz*dz;
+        if(dist2>=(min-.001)**2||dist2<1e-10)continue;
+        const d=Math.sqrt(dist2),s=(min-d)/d;
+        const move=(p:Dot,t:number)=>{
+          const free=clearSkaterNet(p,{x:p.x+t*dx,z:p.z+t*dz});
+          p.x=free.x;p.z=free.z;
+        };
+        const share=a.goalie?.18:b.goalie?.82:.5;
+        move(a,-share*s);move(b,(1-share)*s);
+        corrected=true;
+      }
+    }
+    if(!corrected)break;
+  }
+}
+
 export const PUCK_RADIUS = 0.0381;
 export const POST_RADIUS = 0.0254;
 export const GOAL_HALF_WIDTH = 0.9144;
 export const GOAL_HEIGHT = 1.2192;
+
+/** Horizontal clearance between the goal line and the inside face of
+ * the netting. Same interpolated hoops as the render mesh, in metres. */
+export function netDepth(y:number,z:number){
+  const u=Math.min(1,Math.max(0,(y-.073)/1.135));
+  const cross=Math.sqrt(Math.max(0,1-(z/.915)**2));
+  return .019+cross*(1.105-.563*u+.043*Math.sin(Math.PI*u));
+}
+
+export function nylonDeflection(x:number,y:number,offset:number,t:number) {
+  const fall=(a:number,b:number,q:number)=>{
+    const v=Math.max(0,Math.min(1,(q-a)/(b-a)));return v*v*(3-2*v);
+  };
+  const free=fall(.04,.40,x)*fall(.095,.33,y)*(1-fall(.91,1.22,y));
+  const winding=Math.max(0,t-.047-.092*offset);
+  return .345*free*Math.exp(-4.8*winding-1.6*offset)*Math.sin(26*winding);
+}
+
+/** Retain the crossed-line position, strike the actual angled mesh, follow
+ * the first outward stroke, then fall and make a short low bounce. */
+export function insideNet(entry:{x:number;y:number;z:number},seconds:number){
+  const sign=Math.sign(entry.x)||1;
+  const t=Math.max(0,seconds),age=Math.max(0,t-.047);
+  const reach=Math.max(PUCK_RADIUS,netDepth(entry.y,entry.z)-PUCK_RADIUS);
+  const y=Math.max(0,entry.y-.013);
+  const fall=Math.sqrt(2*y/9.81),after=Math.max(0,age-fall);
+  const high=.013+Math.max(0,y-4.905*age*age)+Math.max(0,fall*2.35*after-4.905*after*after);
+  const z=entry.z*(1-.055*(1-Math.exp(-6*age)));
+  const deflection=nylonDeflection(reach+PUCK_RADIUS,entry.y,0,t);
+  const pull=Math.min(.18,.42*reach)*(1-Math.exp(-7*age));
+  const forward=PUCK_RADIUS+(reach-PUCK_RADIUS)*Math.min(1,t/.047)
+    +Math.max(0,deflection)*Math.exp(-14*age)-pull;
+  // A contracting wave cannot kick the scoring disc through the mesh.
+  const mesh=netDepth(high,z);
+  const limit=mesh+nylonDeflection(mesh,high,Math.hypot(high-entry.y,z-entry.z),t);
+  const depth=Math.max(PUCK_RADIUS,Math.min(forward,limit-PUCK_RADIUS));
+  return {x:sign*(RINK.goalLine+depth),z,y:high};
+}
 
 // Horseshoe-shaped lower perimeter, open at the goal line.
 export function goalOutline(side: number, depth = 1.12): Dot[] {

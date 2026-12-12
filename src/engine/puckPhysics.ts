@@ -5,40 +5,73 @@ export const PUCK_ICE_Y = 0.018;
 export const GRAVITY = 9.81;
 export const ICE_DRAG = 0.95;
 
-type Puck = Dot & { y: number };
-type Velocity = { vx: number; vz: number; vy?: number };
+type Puck = Dot & { y: number; spin?:number };
+type Velocity = { vx: number; vz: number; vy?: number; spin?:number };
+
+function glide(puck: Puck, velocity: Velocity, seconds: number, airborne: boolean) {
+  if(velocity.spin!==undefined){
+    velocity.spin*=Math.exp(-seconds*(airborne?.13:1.55));
+    puck.spin=velocity.spin;
+  }
+  const speed = Math.hypot(velocity.vx, velocity.vz);
+  if (!speed || seconds <= 0) return;
+  let travel: number, endSpeed: number;
+  if (airborne) {
+    const t = Math.min(seconds, speed / .04);
+    endSpeed = Math.max(0, speed - .04 * t);
+    travel = (speed + endSpeed) * t / 2;
+  } else {
+    // Exact solution of dv/dt = -ICE_DRAG - k*v up to the stopping point.
+    const k = .12;
+    const stop = Math.log1p(speed * k / ICE_DRAG) / k;
+    const t = Math.min(seconds, stop);
+    const loss = -(speed + ICE_DRAG / k) * Math.expm1(-k * t);
+    endSpeed = seconds >= stop ? 0 : speed - loss;
+    travel = (loss - ICE_DRAG * t) / k;
+  }
+  puck.x += velocity.vx * travel / speed;
+  puck.z += velocity.vz * travel / speed;
+  velocity.vx *= endSpeed / speed;
+  velocity.vz *= endSpeed / speed;
+}
 
 export function stepPuck(puck: Puck, velocity: Velocity, dt: number) {
-  const airborne = puck.y > PUCK_ICE_Y + 0.002 || (velocity.vy ?? 0) > 0;
-
-  const speed = Math.hypot(velocity.vx, velocity.vz);
-  const drag = airborne ? .04 : ICE_DRAG + .12 * speed;
-  const movingTime = Math.min(dt, speed / drag);
-  const endSpeed = Math.max(0, speed - drag * movingTime);
-  const travel = speed ? (speed + endSpeed) / (2 * speed) * movingTime : 0;
-  puck.x += velocity.vx * travel;
-  puck.z += velocity.vz * travel;
-  const scale = speed ? endSpeed / speed : 0;
-  velocity.vx *= scale;
-  velocity.vz *= scale;
-  if (!airborne) {
+  let remaining = dt;
+  while (remaining > 0) {
+    const height = Math.max(0, puck.y - PUCK_ICE_Y);
+    const vy = velocity.vy ?? 0;
+    if (height === 0 && vy <= 0) {
+      glide(puck, velocity, remaining, false);
+      puck.y = PUCK_ICE_Y;
+      velocity.vy = 0;
+      return;
+    }
+    const impactSpeed = Math.sqrt(vy * vy + 2 * GRAVITY * height);
+    const impactTime = vy < 0 ? 2 * height / (impactSpeed - vy) : (vy + impactSpeed) / GRAVITY;
+    const t = Math.min(impactTime, remaining);
+    glide(puck, velocity, t, true);
+    if (remaining < impactTime) {
+      puck.y = PUCK_ICE_Y + Math.max(0, height + (vy - GRAVITY * t / 2) * t);
+      velocity.vy = vy - GRAVITY * t;
+      return;
+    }
     puck.y = PUCK_ICE_Y;
-    velocity.vy = 0;
-    return;
-  }
-  const vy = velocity.vy ?? 0;
-  puck.y += vy * dt - GRAVITY * dt * dt / 2;
-  velocity.vy = vy - GRAVITY * dt;
-  if (puck.y < PUCK_ICE_Y) {
-    puck.y = PUCK_ICE_Y;
-    velocity.vy = velocity.vy < -1.5 ? -velocity.vy * 0.22 : 0;
-    velocity.vx *= 0.94;
-    velocity.vz *= 0.94;
+    // The contact impulse depends on the drop, not the horizontal speed.
+    // A flat pass skims, a steep rebound bites into the ice.
+    const lift = impactSpeed>1.5 ? impactSpeed * (.29-.1*Math.min(1,impactSpeed/7)) : 0;
+    const slip=Math.hypot(velocity.vx,velocity.vz);
+    const retain=1-Math.min(.22,.125*(impactSpeed+lift)/Math.max(.001,slip));
+    velocity.vy=lift;
+    velocity.vx*=retain;
+    velocity.vz*=retain;
+    if(velocity.spin!==undefined)puck.spin=velocity.spin*=Math.exp(-.053*impactSpeed);
+    remaining -= t;
   }
 }
 
 /** Bounce on the interior of the rounded rectangle, preserving tangential motion. */
-export function bounceAtBoards(puck: Dot, velocity: Velocity, start?: Dot, dt=0) {
+export function bounceAtBoards(puck: Dot, velocity: Velocity, start?: Dot, dt=0,
+  impact?:(point:Dot & {t:number})=>void) {
   const radius = RINK.cornerRadius;
   const cx = Math.sign(puck.x) * Math.min(Math.abs(puck.x), RINK.boardsX - radius);
   const cz = Math.sign(puck.z) * Math.min(Math.abs(puck.z), RINK.boardsZ - radius);
@@ -67,14 +100,65 @@ export function bounceAtBoards(puck: Dot, velocity: Velocity, start?: Dot, dt=0)
   puck.z = remainder && start ? start.z+(puck.z-start.z)*(1-remainder/dt)-nz*.001 : cz + nz * inside;
   if (normalSpeed > 0) {
     // A grazing rim carries along the wall; square impacts lose more energy in the kick plate.
+    if(impact && start && dt>0)impact({x:puck.x,z:puck.z,t:1-remainder/dt});
     const incidence=normalSpeed/Math.max(.001,Math.hypot(velocity.vx,velocity.vz));
-    const tangent=.819-.075*incidence;
-    const rebound=.50-.09*incidence;
-    velocity.vx = (velocity.vx - nx * normalSpeed) * tangent - nx * normalSpeed * rebound;
-    velocity.vz = (velocity.vz - nz * normalSpeed) * tangent - nz * normalSpeed * rebound;
+    const compression=normalSpeed/(normalSpeed+9);
+    const rebound=.59-.075*incidence-.145*compression;
+    const tangent=-nz*velocity.vx+nx*velocity.vz;
+    // At the rim of a solid disc the contact speed includes its rotation.
+    // Friction can consume slip, but a shallow touch has little normal impulse.
+    const spin=velocity.spin??0;
+    // A raised puck hits the smoother wall above the kick plate.
+    // On a shallow rim the spin survives instead of grabbing the rail.
+    const height="y" in puck && typeof puck.y==="number"?puck.y:PUCK_ICE_Y;
+    const raised=Math.min(1,Math.max(0,(height-.085)/.17));
+    const grip=(.14+.18*incidence)*(1-.39*raised);
+    const limit=grip*(1+rebound)*normalSpeed;
+    const impulse=Math.max(-limit,Math.min(limit,(spin*PUCK_RADIUS-tangent)/3));
+    const slide=tangent+impulse;
+    velocity.spin=spin-2*impulse/PUCK_RADIUS;
+    velocity.vx=-nz*slide-nx*normalSpeed*rebound;
+    velocity.vz= nx*slide-nz*normalSpeed*rebound;
     puck.x+=velocity.vx*remainder; puck.z+=velocity.vz*remainder;
+    // A tangent to a curved corner can leave the rink again inside this
+    // substep. Keep the rim inside the rail and shed only outward velocity.
+    const bx=Math.sign(puck.x)*Math.max(0,Math.abs(puck.x)-RINK.boardsX+radius);
+    const bz=Math.sign(puck.z)*Math.max(0,Math.abs(puck.z)-RINK.boardsZ+radius);
+    const reach=Math.hypot(bx,bz);
+    if(reach>inside){
+      const vx=bx/reach,vz=bz/reach;
+      puck.x-=vx*(reach-inside);puck.z-=vz*(reach-inside);
+      const outward=Math.max(0,velocity.vx*vx+velocity.vz*vz);
+      velocity.vx-=vx*outward;velocity.vz-=vz*outward;
+    }
   }
   return true;
+}
+
+/** Resolve a blocked shot relative to the moving pad or stick. A shot
+ * skimming a blade keeps more speed than one striking a shin squarely. */
+export function deflectShot(puck:Puck,v:Velocity,center:Dot,motion:Velocity,stick:boolean,roughness:number){
+  const x=v.vx-motion.vx,z=v.vz-motion.vz;
+  const speed=Math.hypot(x,z);
+  if(speed<.001)return;
+  let nx=puck.x-center.x,nz=puck.z-center.z;
+  const length=Math.hypot(nx,nz);
+  if(length<.0001 || nx*x+nz*z>=0){nx=-x/speed;nz=-z/speed;}
+  else{nx/=length;nz/=length}
+  const into=-(nx*x+nz*z),tangent=nx*z-nz*x;
+  const square=into/speed;
+  const e=stick?.38:.21;
+  const grip=stick?.82-.19*square:.65-.23*square;
+  // Limit tangential loss by the actual normal impulse. A grazed
+  // stick redirects the flight without killing the pace of the shot.
+  const retain=Math.max(grip,1-(stick?.38:.54)*(1+e)*into/Math.max(.001,Math.abs(tangent)));
+  const lateral=tangent*retain;
+  const bounce=e*into;
+  v.vx=motion.vx+bounce*nx-lateral*nz;
+  v.vz=motion.vz+bounce*nz+lateral*nx;
+  v.vy=Math.min(stick?2.45:1.55,into*(stick?.11:.055)*(.65+.65*roughness));
+  v.spin=Math.max(-155,Math.min(155,(v.spin??0)*.46+(lateral-tangent)*.45/PUCK_RADIUS));
+  puck.spin=v.spin;
 }
 
 export function bladeContact(start: Dot, end: Dot, oldBlade: Dot, blade: Dot) {
@@ -120,18 +204,24 @@ export function receptionContact(start:Puck,end:Puck,oldBody:Dot,body:Dot,oldBla
 
 /** The pad is moving with the goalie. A low shot caught near its middle dies
  * close to the crease; the outside roll redirects a firmer puck towards the wing. */
-export function padRebound(goalie:Dot & Velocity, crossing:Puck, incoming:Velocity, control:number) {
+export function goalieContact(goalie:Dot, crossing:Puck, incoming:Velocity) {
   const out=-Math.sign(goalie.x)||1;
-  const depth=goalie.x+out*.24;
+  const depth=-out*Math.min(RINK.goalLine-PUCK_RADIUS-.065,Math.abs(goalie.x)-.24);
   const backtrack=Math.abs(incoming.vx)>.1 ? Math.max(0,(crossing.x-depth)/incoming.vx) : 0;
-  const offset=Math.max(-.83,Math.min(.83,crossing.z-incoming.vz*backtrack-goalie.z));
+  return {x:depth,z:goalie.z+Math.max(-.83,Math.min(.83,crossing.z-incoming.vz*backtrack-goalie.z)),
+    y:Math.max(PUCK_ICE_Y,Math.min(1.38,crossing.y-(incoming.vy??0)*backtrack-GRAVITY*backtrack*backtrack/2))};
+}
+export function padRebound(goalie:Dot & Velocity, crossing:Puck, incoming:Velocity, control:number) {
+  const point=goalieContact(goalie,crossing,incoming);
+  const out=-Math.sign(goalie.x)||1;
+  const offset=point.z-goalie.z;
   const side=Math.sign(offset || incoming.vz || goalie.vz || 1);
   const edge=Math.min(1,Math.abs(offset)/.63);
   const pace=Math.hypot(incoming.vx-goalie.vx,incoming.vz-goalie.vz);
   const speed=Math.max(1.5,Math.min(11,pace*(.12+.18*edge)*(1-(control-70)*.006)));
   const angle=side*(.28+edge*.81);
   return {
-    point:{x:depth,z:goalie.z+offset,y:Math.max(PUCK_ICE_Y,Math.min(.48,crossing.y-(incoming.vy??0)*backtrack))},
+    point,
     vx:out*Math.cos(angle)*speed, vz:Math.sin(angle)*speed+goalie.vz*.25,
     vy:Math.min(1.2,.16+.65*edge+Math.abs(incoming.vy??0)*.03),
   };

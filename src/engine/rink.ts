@@ -42,6 +42,15 @@ export const PENALTY_BOX = {
 export type Dot = { x: number; z: number };
 export const CENTER_DOT: Dot = { x: 0, z: 0 };
 
+/** Distance to the kick plate and outward direction, including the corner arc. */
+export function boardEdge(x: number, z: number) {
+  const radius = RINK.cornerRadius;
+  const dx = x - Math.sign(x) * Math.min(Math.abs(x), RINK.boardsX - radius);
+  const dz = z - Math.sign(z) * Math.min(Math.abs(z), RINK.boardsZ - radius);
+  const length = Math.hypot(dx, dz);
+  return { distance: radius - length, nx: dx / (length || 1), nz: dz / (length || 1) };
+}
+
 export function insideRink(x: number, z: number, margin: number): Dot {
   const radius = RINK.cornerRadius;
   const cx = Math.sign(x) * Math.min(Math.abs(x), RINK.boardsX - radius);
@@ -54,6 +63,7 @@ export function insideRink(x: number, z: number, margin: number): Dot {
 }
 
 interface ContactBody extends Dot {
+  massKg?: number;
   vx: number;
   vz: number;
   goalie: boolean;
@@ -96,14 +106,24 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[]) {
         const depth = width - dx*nx - dz*nz;
         if (depth < .0001) continue;
         moved = true;
-        const share = a.goalie ? .15 : b.goalie ? .85 : .5;
+        const massA=(a.massKg??90)*(a.goalie?4.5:1), massB=(b.massKg??90)*(b.goalie?4.5:1);
+        const share = massB/(massA+massB);
         Object.assign(a, insideRink(a.x - nx*depth*share, a.z - nz*depth*share, .68));
         Object.assign(b, insideRink(b.x + nx*depth*(1-share), b.z + nz*depth*(1-share), .68));
-        const closing = Math.max(0,(a.vx-b.vx)*nx + (a.vz-b.vz)*nz);
-        a.vx -= nx*closing*share;
-        a.vz -= nz*closing*share;
-        b.vx += nx*closing*(1-share);
-        b.vz += nz*closing*(1-share);
+        const approach = Math.max(0,(a.vx-b.vx)*nx + (a.vz-b.vz)*nz);
+        // Pads compress in the collision. A fast shoulder separates slightly;
+        // a slow lean stays in contact while the skaters carry their tangent.
+        // A glancing impact carries the players through on their edges.
+        // Couple only a fraction of the sliding speed, never reverse it.
+        const tangent=(a.vz-b.vz)*nx-(a.vx-b.vx)*nz;
+        const square=approach/Math.max(.01,Math.hypot(approach,tangent));
+        const closing=approach*(1+.075*square*Math.min(1,approach/5));
+        const friction=Math.sign(tangent)*Math.min(.33*Math.abs(tangent),(.08+.17*square)*approach);
+        const jx=nx*closing-nz*friction,jz=nz*closing+nx*friction;
+        a.vx -= jx*share;
+        a.vz -= jz*share;
+        b.vx += jx*(1-share);
+        b.vz += jz*(1-share);
       }
     }
     if (!moved) break;

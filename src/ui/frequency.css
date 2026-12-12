@@ -1,0 +1,18 @@
+.kg-picker{margin-left:auto;position:relative;pointer-events:auto}
+.keygame .kg-choice{background:#242531f0;border-color:#ffffff30;min-height:39px;padding:0 12px;gap:10px;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 3px 14px #0001}
+.kg-choice svg:first-child{color:#d8bfff}
+.kg-choice svg:last-child{width:14px;color:#c5c6d6}
+.kg-options{position:absolute;z-index:10;right:0;top:calc(100% + 10px);width:min(360px,92vw);padding:10px;border:1px solid #525267;border-radius:14px;background:#22232efc;box-shadow:0 16px 70px #08080bbd;max-height:calc(100dvh - 105px);overflow:auto;scrollbar-width:thin}
+.kg-options small{display:block;padding:7px 10px 12px}
+.keygame .kg-options button{display:grid;grid-template-columns:26px minmax(0,1fr) 18px;padding:10px;gap:10px;text-align:left;background:none;border-color:transparent;width:100%;margin-bottom:3px}
+.keygame .kg-options button[aria-pressed=true]{color:#e1cfff;border-color:#b9a2df61;background:#3a344c}
+.keygame .kg-options button:hover{background:#393945}
+.kg-options em,.kg-options p{display:block;color:#b9b8cb;font-style:normal;font-size:12px;line-height:1.45;font-weight:400;margin:4px 0 0}
+.kg-options p{margin:8px 9px 3px;border-top:1px solid #ffffff1a;padding-top:10px}
+.kg-level{display:flex;align-items:flex-end;gap:2px;color:#c6b7e3}
+.kg-level i{width:4px;background:currentColor;border-radius:1px}
+.kg-queued{font-size:12px;padding:6px 9px;background:#171822ec;border-radius:8px}
+.kg-penalty{box-shadow:inset 4px 0 #f59277}
+@media(max-width:1000px){.keygame .kg-mode{display:none}.keygame .kg-queued{display:none}}
+@media(max-width:670px){.keygame .kg-choice{padding-inline:8px;gap:4px}.kg-score{margin:0}.keygame header{gap:4px}.keygame .kg-choice span{display:none}.kg-score>div{padding-inline:5px}.kg-score span{gap:5px}.kg-score span b{font-size:16px}.kg-score strong{font-size:19px}.kg-score b{font-size:12px}.kg-options{right:0}.kg-picker{margin-left:auto}.kg-score img{width:22px}}
+@media(max-width:390px){.kg-score>div{gap:3px}.kg-score>div img{width:19px}.kg-score span{font-size:10px;padding-inline:5px}.kg-score span b{font-size:14px}.keygame .kg-choice svg:last-child{display:none}}

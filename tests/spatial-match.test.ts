@@ -2,7 +2,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
 import { SpatialMatch } from "../src/engine/spatialMatch";
-import { insideRink } from "../src/engine/rink";
+import { boardEdge, insideRink, RINK } from "../src/engine/rink";
+
+test("the forecheck sees the same wall normal in both corners and on the straight boards",()=>{
+  assert.deepEqual(boardEdge(0,RINK.boardsZ-1),{distance:1,nx:0,nz:1});
+  for(const xSign of [-1,1]) for(const zSign of [-1,1]){
+    const r=RINK.cornerRadius;
+    const edge=boardEdge(xSign*(RINK.boardsX-r+(r-1)/Math.sqrt(2)),zSign*(RINK.boardsZ-r+(r-1)/Math.sqrt(2)));
+    assert(Math.abs(edge.distance-1)<1e-6);
+    assert(Math.abs(edge.nx-xSign/Math.sqrt(2))<1e-6 && Math.abs(edge.nz-zSign/Math.sqrt(2))<1e-6);
+  }
+});
+
+test("at speed an edge turn retains forward travel and limits the sideways impulse",()=>{
+  const game=newGame();
+  const match=new SpatialMatch(game.teams[0],game.teams[1],81);
+  const skater=match.frame.bodies.find(b=>!b.goalie)!;
+  const sim=match as unknown as { skate(b:typeof skater,x:number,z:number,top:number,dt:number):void };
+  Object.assign(skater,{x:0,z:0,vx:8,vz:0});
+  sim.skate(skater,0,9,8,.1);
+  assert(skater.vx>7 && skater.vz>0 && skater.vz<.9 && Math.hypot(skater.vx,skater.vz)<8);
+  assert(skater.x>.7 && skater.z<.09);
+});
 
 test("spatial scoring stays in hockey-scale ranges across thirty seeded games", () => {
   const g=newGame();let goals=0,shots=0;
@@ -308,6 +329,10 @@ test("an early attacker must tag up before touching a dump-in", () => {
     } else {
       state.flight = undefined;
       state.owner = attackers[0].id;
+      // Give the attacker physical contact, not just the ownership flag.
+      const blade=(match as unknown as {blade(b:typeof attackers[number]):{x:number;z:number}}).blade(attackers[0]);
+      Object.assign(match.frame.puck,{x:blade.x,z:blade.z});
+      (match as unknown as {carry:{start(b:typeof attackers[number],p:typeof blade):void}}).carry.start(attackers[0],blade);
       match.step();
       assert.equal(match.frame.stoppage?.kind, "offside");
       assert.equal(match.frame.stoppage.dot.x, 6.12);
@@ -325,10 +350,18 @@ test("a tired line stays on under pressure and changes one skater at the gate", 
   state.owner = start[0].id;
   state.decision = 100;
   m.time = 80;
-  m.frame.puck.x = start[0].x = -18;
+  function relocate(x:number){
+    const player=start[0];
+    player.x=x;
+    const sim=m as unknown as {blade(b:typeof player):{x:number;z:number};carry:{start(b:typeof player,p:{x:number;z:number}):void}};
+    const blade=sim.blade(player);
+    Object.assign(m.frame.puck,{x:blade.x,z:blade.z});
+    sim.carry.start(player,blade);
+  }
+  relocate(-18);
   m.step();
   assert.deepEqual(start.map(b => b.id), original);
-  m.frame.puck.x = start[0].x = 15;
+  relocate(15);
   const outgoing = start[1];
   outgoing.x = -8.5; outgoing.z = -9.8;
   m.step();
@@ -352,7 +385,9 @@ test("fast opponents cannot tunnel past one another between samples", async () =
   separateSkaters(bodies, before);
   assert(bodies[1].x - bodies[0].x >= .839);
   assert.equal(bodies[0].vz, 2);
-  assert.equal(bodies[0].vx, bodies[1].vx);
+  assert(bodies[0].vx<=bodies[1].vx);
+  assert(Math.abs(bodies[0].vx+bodies[1].vx)<1e-8);
+  assert(Math.abs(bodies[0].vx)<3);
 });
 
 test("icing keeps the clearing team's tired skaters while its opponent can change", () => {
@@ -456,6 +491,9 @@ test("an immobilized crease scrum gets one helper on each side and a whistle wit
   Object.assign(match.frame.puck,{x:holder.x,z:holder.z,y:.018});
   const helpers=new Set<string>();
   for(let i=0;i<60 && !match.frame.stoppage;i++){
+    // Immobilize the puck too, including after attempted clearances.
+    state.owner="";state.flight=undefined;
+    Object.assign(match.frame.puck,{x:24,z:-.45,y:.018});
     match.step();
     state.netBattle?.helpers.forEach(id=>helpers.add(id));
   }
@@ -479,7 +517,11 @@ for(const [label,x,z] of [["side boards",18,10.4],["end corner",-24,-8.5]] as co
     state.owner=holder.id;state.flight=state.pendingPass=undefined;state.skate=()=>{};
     state.nextChallenge=state.decision=10000;Object.assign(m.frame.puck,{x,z,y:.018});
     let support:string[]=[];
-    for(let i=0;i<75 && !m.frame.stoppage;i++){m.step();support=state.netBattle?.helpers??support;}
+    for(let i=0;i<75 && !m.frame.stoppage;i++){
+      state.owner="";state.flight=undefined;
+      Object.assign(m.frame.puck,{x,z,y:.018});
+      m.step();support=state.netBattle?.helpers??support;
+    }
     assert.deepEqual(support.map(id=>m.frame.bodies.find(b=>b.id===id)?.side).sort(),[0,1]);
     assert.equal(m.frame.stoppage?.kind,"trapped");
     assert(m.time<=14);
@@ -498,5 +540,34 @@ test("a fast pass into a skater's legs rebounds from the impact point in live pl
   m.step();
   assert.equal(state.flight.kind,"loose");
   assert(state.flight.vx<0 && m.frame.puck.x<12);
-  assert(m.frame.cues.some(c=>c.kind==="receive" && c.id===receiver.id));
+  const touch=m.frame.cues.find(c=>c.kind==="receive" && c.id===receiver.id);
+  assert.equal(touch?.reception?.contact,"body");
+  assert((touch?.reception?.vx??0)>10);
+});
+
+test("both ends of a controlled rush have staggered support on either flank", () => {
+  const g = newGame();
+  for (const flank of [-1, 1]) {
+    const m = new SpatialMatch(g.teams[0],g.teams[1],81);
+    type Body = typeof m.frame.bodies[number];
+    const state = m as unknown as {
+      player(id:string):{pos:string};
+      positions(owner:Body,puck:{x:number;z:number}):Map<string,{x:number;z:number}>;
+    };
+    const skaters=m.frame.bodies.filter(b=>!b.goalie);
+    const forwards=skaters.filter(b=>b.side===0 && state.player(b.id).pos!=="D");
+    const carrier=forwards[0];
+    Object.assign(carrier,{x:2,z:flank*8,vx:5,vz:0});
+    const pair=skaters.filter(b=>b.side===1 && state.player(b.id).pos==="D");
+    Object.assign(pair[0],{x:12,z:flank*5});
+    Object.assign(pair[1],{x:14,z:-flank*4});
+    for(const f of skaters.filter(b=>b.side===1 && !pair.includes(b))) Object.assign(f,{x:1,z:flank*8});
+    const targets=state.positions(carrier,carrier);
+    const options=forwards.slice(1).map(b=>targets.get(b.id)!);
+    assert(options.some(p=>p.x<carrier.x-2));
+    assert(options.some(p=>p.x>carrier.x+2 && p.z*flank<0));
+    const near=targets.get(pair[0].id)!, cover=targets.get(pair[1].id)!;
+    assert(near.z*flank>0 && cover.z*flank<0);
+    assert(cover.x>near.x+2);
+  }
 });

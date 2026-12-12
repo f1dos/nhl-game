@@ -2,8 +2,8 @@ import { strFromU8, unzlibSync } from "fflate";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BENCH, RINK } from "../engine/rink";
+import {crowdDetail,crowdColours,crowdPortraits,rinksideFan} from "./rinksideFans";
 import bowlData from "../assets/match-night.json";
-import fanData from "../assets/match-night/fans.json";
 import architectureData from "../assets/match-night/architecture.json";
 import rinkData from "../assets/match-night/rink.json";
 
@@ -24,6 +24,7 @@ interface Venue {
 
 export function buildMatchNight(
   own: <T extends { dispose(): void }>(x: T) => T,
+  homeColor:string,awayColor:string,high:boolean,
 ) {
   const data = unpack<Venue>(bowlData);
   const shell = (batch: Batch, name: string, units = 100, layer = 1) => {
@@ -68,6 +69,38 @@ export function buildMatchNight(
           depthWrite: (values[3] ?? 255) === 255,
         }),
       );
+      // The clear rink panels are closed slabs. Draw one interface only;
+      // double compositing both faces obscures the first rows and adds haze
+      // between the lens and a near-board hit.
+      if(layer===0){
+        material.side=THREE.FrontSide;
+        material.roughness=.29;
+        material.color.setRGB(.37,.465,.52);
+        material.opacity=.108;
+        material.onBeforeCompile=shader=>{
+          shader.vertexShader="varying vec3 paneAt;\n"+shader.vertexShader.replace(
+            "#include <begin_vertex>","#include <begin_vertex>\npaneAt=position;");
+          shader.fragmentShader="varying vec3 paneAt;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+            vec3 seen=normalize(vViewPosition);
+            float f=1.-abs(dot(normal,seen));
+            vec3 ray=inverseTransformDirection(reflect(-seen,normal),viewMatrix);
+            // Reflected strips from the balcony. The marks just above the
+            // dasher stay on the pane instead of travelling with the lens.
+            vec2 around=vec2(dot(paneAt.xz,vec2(.839,.831)),paneAt.y);
+            float lower=1.-smoothstep(1.09,1.31,around.y);
+            float rim=smoothstep(2.626,2.669,around.y);
+            float edgeLight=exp(-92.*abs(ray.y-.238));
+            float band=exp(-155.*abs(ray.y-.091));
+            float smear=sin(around.x*46.+1.8*sin(around.y*10.));
+            float wipeMarks=sin(around.x*4.+.91*smear+1.6*around.y);
+            float buffed=(lower+.036)*(1.+smear*.12+wipeMarks*.23);
+            outgoingLight=mix(outgoingLight,vec3(.46,.79,1.02),.44*f);
+            outgoingLight+=vec3(.875,.939,1.)*(2.5*edgeLight+1.3*band+.8*rim+.25*buffed);
+            diffuseColor.a+=.052*buffed+.21*rim+.16*f*f+.081*edgeLight+.046*band;
+            #include <opaque_fragment>
+          `);
+        };
+      }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.layers.set(layer);
       group.add(mesh);
@@ -89,7 +122,7 @@ export function buildMatchNight(
   const occupied = new Set<string>();
   const atlas = own(
     new THREE.DataTexture(
-      Uint8Array.from(atob(data.fans), (c) => c.charCodeAt(0)),
+      crowdColours(Uint8Array.from(atob(data.fans),(c)=>c.charCodeAt(0)),homeColor,awayColor),
       512,
       128,
     ),
@@ -101,43 +134,51 @@ export function buildMatchNight(
   atlas.needsUpdate = true;
 
   const crowdGeometry = own(new THREE.PlaneGeometry(0.89, 1.68));
-  const phase = { value: 0 },
-    reaction = { value: 0 },
-    wave = { value: 0 };
-  let lastClock=0;
+  const phase = {value:0}, reaction={value:0}, visitors={value:0};
+  const wave={value:new THREE.Vector3()},attention={value:new THREE.Vector2()};
+  let lastClock=-1;
   const crowdMaterial = own(
     new THREE.MeshBasicMaterial({
       map: atlas,
       alphaTest: 0.38,
-      color: 0x96929c,
+      color: 0x99949c,
     }),
   );
   crowdMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       fanTime: phase,
       fanReaction: reaction,
+      fanGuests: visitors,
       fanWave: wave,
     });
     shader.vertexShader =
-      "attribute float tile; uniform float fanTime, fanReaction, fanWave;\n" +
+      "attribute float tile; uniform float fanTime,fanReaction,fanGuests; uniform vec3 fanWave;\n" +
       shader.vertexShader
         .replace(
           "#include <uv_vertex>",
-          "#include <uv_vertex>\nvMapUv.x=(vMapUv.x+tile)/8.;",
+          `#include <uv_vertex>
+          vec4 seat=modelMatrix*instanceMatrix[3];
+          float seatNoise=fract(dot(seat.xz,vec2(1.901,.823))+seat.y*.39);
+          float flipUV=mix(vMapUv.x,1.-vMapUv.x,step(.49,seatNoise));
+          vMapUv.x=(clamp(flipUV,.016,.984)+tile)/8.;`,
         )
         .replace(
           "#include <project_vertex>",
           `
-        vec4 seat = modelMatrix * instanceMatrix[3];
-        float angle = atan(seat.z,seat.x);
-        float distanceToWave = abs(atan(sin(angle-fanWave),cos(angle-fanWave)));
-        float rise = fanWave < 5. ? max(0.,1.-distanceToWave*2.2)*.38 : 0.;
-        float seatNoise=fract(sin(dot(seat.xz,vec2(12.9898,78.233)))*43758.5453);
-        float delay=.12+.37*(.5+.5*cos(angle))+.25*seatNoise;
-        rise += smoothstep(delay,delay+.22,fanReaction)*(.21+.14*seatNoise+.035*sin(5.*fanTime+tile));
-        vec3 right = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0]) + vec3(.00001,0.,0.));
-        vec4 mvPosition = viewMatrix * vec4(seat.xyz + right*position.x + vec3(0.,position.y+rise,0.),1.);
-        gl_Position = projectionMatrix * mvPosition;
+        float support=tile==5.?fanGuests:fanReaction;
+        float waveFront=smoothstep(.911,.998,dot(normalize(seat.xz),fanWave.xy))*fanWave.z;
+        float delay=.45+.21*seatNoise;
+        float cheer=max(waveFront,smoothstep(delay,delay+.31,support));
+        float breath=sin(fanTime*(1.71+seatNoise)+tile+seatNoise*18.);
+        float rise=cheer*(.26+.098*seatNoise+.048*breath)+.051*support;
+        float width=.89+.23*fract(seatNoise*7.9);
+        float height=.939+.116*seatNoise;
+        float sway=uv.y*uv.y*(.018+.046*cheer)*breath;
+        vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])+vec3(.00001,0.,0.));
+        vec3 card=right*(position.x*width+sway);
+        card.y=-.84+(position.y+.84)*height+uv.y*rise;
+        vec4 mvPosition=viewMatrix*vec4(seat.xyz+card,1.);
+        gl_Position=projectionMatrix*mvPosition;
       `,
         );
   };
@@ -191,8 +232,10 @@ export function buildMatchNight(
         dummy.position.y = height;
         dummy.updateMatrix();
         railSeats.push(dummy.matrix.clone());
-        const seed = (i*37+row*17+section*13)%97;
-        if (seed%17 !== 0) lower[seed%lower.length].push(dummy.matrix.clone());
+        let seatId=i+row*151+section*431;
+        seatId=Math.imul(seatId^(seatId>>>7),0x7feb352d);
+        seatId=(seatId^(seatId>>>13))>>>0;
+        if(seatId%17!==0)lower[seatId%lower.length].push(dummy.matrix.clone());
       }
       section++;
     };
@@ -209,9 +252,10 @@ export function buildMatchNight(
   decks.forEach((m,i)=>risers.setMatrixAt(i,m));
   risers.layers.set(1);
   bowl.add(risers);
-  // Each occupied sector has its own bounds. A close or rinkside camera
-  // can reject entire blocks without submitting their seats and spectators.
-  function seatSections(geometry:THREE.BufferGeometry,material:THREE.Material,matrices:THREE.Matrix4[],name:string){
+  // Every section switches as a group. Both levels share the same pose,
+  // identity and instance transforms. Only one mesh per section is submitted.
+  const detailGroups:{mesh:THREE.InstancedMesh;simple:THREE.BufferGeometry;detail:THREE.BufferGeometry}[]=[];
+  function seatSections(geometry:THREE.BufferGeometry,material:THREE.Material,matrices:THREE.Matrix4[],name:string,detail?:THREE.BufferGeometry){
     const sections=new Map<number,THREE.Matrix4[]>();
     for(const matrix of matrices){
       const e=matrix.elements;
@@ -221,51 +265,52 @@ export function buildMatchNight(
       else sections.set(sector,[matrix]);
     }
     for(const section of sections.values()){
-      const mesh=own(new THREE.InstancedMesh(geometry,material,section.length));
+      const mesh=own(new THREE.InstancedMesh(detail&&high?detail:geometry,material,section.length));
       section.forEach((m,i)=>mesh.setMatrixAt(i,m));
       mesh.computeBoundingSphere();
-      mesh.name=name;mesh.layers.set(1);bowl.add(mesh);
+      mesh.name=name;mesh.layers.set(1);
+      if(!detail){bowl.add(mesh);continue}
+      mesh.boundingSphere!.center.y+=.17;
+      mesh.boundingSphere!.radius+=.47;
+      detailGroups.push({mesh,simple:geometry,detail});
+      const compact=own(new THREE.InstancedMesh(geometry,material,section.length));
+      compact.instanceMatrix=mesh.instanceMatrix;
+      compact.boundingSphere=mesh.boundingSphere!.clone();
+      compact.layers.set(1);
+      compact.name=name+" | compact";
+      const lod=new THREE.LOD();
+      lod.layers.set(1);
+      lod.position.copy(mesh.boundingSphere!.center);
+      mesh.position.copy(lod.position).negate();
+      compact.position.copy(mesh.position);
+      lod.addLevel(mesh,0);
+      lod.addLevel(compact,21,.14);
+      bowl.add(lod);
     }
   }
   const nearMat = own(
-    new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xb4adb4, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({vertexColors:true,color:0xbcb8b8,roughness:.89}),
   );
-  const attention={value:new THREE.Vector2()};
+  const portraits=own(crowdPortraits());
   nearMat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{crowdRise:reaction,crowdFocus:attention});
-    shader.vertexShader="uniform float crowdRise; uniform vec2 crowdFocus;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
-      #include <begin_vertex>
-      vec2 seat=instanceMatrix[3].xz;
-      float delay=fract(dot(seat,vec2(.317,.659)))*.45;
-      float stand=smoothstep(delay+.03,delay+.46,crowdRise);
-      float upper=smoothstep(.38,1.16,position.y);
-      float nearPlay=1.-smoothstep(6.,32.,length(crowdFocus-seat));
-      vec2 across=instanceMatrix[0].xz;
-      float turn=clamp(dot(crowdFocus-seat,across)*.045,-1.,1.);
-      transformed.x+=upper*turn*(.044+.075*nearPlay);
-      transformed.z+=upper*(.065*nearPlay-.16*stand);
-      transformed.y+=stand*smoothstep(.12,.95,position.y)*.34;
-    `);
+    Object.assign(shader.uniforms,{
+      crowdRise:reaction,crowdVisitors:visitors,crowdFocus:attention,crowdClock:phase,crowdWave:wave,
+      crowdPrint:{value:portraits},crowdHome:{value:new THREE.Color(homeColor)},crowdRoad:{value:new THREE.Color(awayColor)},
+    });
+    crowdDetail(shader);
   };
-  unpack<[number[], number[], number[]][]>(fanData).forEach(
-    ([positions, colors, indices], i) => {
-      const geometry = own(new THREE.BufferGeometry());
-      geometry.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(
-          positions.map((v) => v / 1000),
-          3,
-        ),
-      );
-      geometry.setAttribute(
-        "color",
-        new THREE.Uint8BufferAttribute(colors, 3, true),
-      );
-      geometry.setIndex(indices);
-      geometry.computeVertexNormals();
-      seatSections(geometry,nearMat,lower[i],"Match Night | lower bowl fans "+i);
-    },
-  );
+  const fanScale=new THREE.Vector3();
+  lower.forEach((matrices,i)=>{
+    for(const matrix of matrices){
+      const e=matrix.elements;
+      const seed=THREE.MathUtils.euclideanModulo(e[12]*1.6963+e[14]*.9731,1);
+      const width=.945+.107*seed;
+      matrix.scale(fanScale.set(width,.947+.109*THREE.MathUtils.euclideanModulo(seed*6.79,1),width));
+    }
+    const compact=own(rinksideFan(i,homeColor,awayColor,false));
+    const full=own(rinksideFan(i,homeColor,awayColor));
+    seatSections(compact,nearMat,matrices,"Match Night | lower bowl fans "+i,full);
+  });
   crowdGeometry.setAttribute(
     "tile",
     new THREE.InstancedBufferAttribute(tiles, 1),
@@ -398,16 +443,40 @@ export function buildMatchNight(
   }
   return {
     doors, overhead, gallery,
+    setCrowdDetail(high:boolean){
+      for(const {mesh,simple,detail} of detailGroups){
+        // Bounds include the raised arms and the difference between levels.
+        mesh.geometry=high?detail:simple;
+      }
+    },
     bowl,
     ceiling,
     rink,
-    react(clock: number, goal: boolean, danger: boolean, playing: boolean, puckX:number, puckZ:number) {
-      attention.value.set(puckX,puckZ);
-      phase.value = clock;
-      reaction.value = THREE.MathUtils.damp(reaction.value, goal ? 1 : danger ? .48 : 0,goal ? 2.2 : 3.3,Math.max(0,clock-lastClock));
+    react(clock:number,goal:boolean,danger:boolean,playing:boolean,puckX:number,puckZ:number,scored=goal){
+      const dt=clock-lastClock;
+      if(lastClock<0||dt<0){
+        attention.value.set(puckX,puckZ);
+        reaction.value=visitors.value=wave.value.z=0;
+      }else{
+        attention.value.x=THREE.MathUtils.damp(attention.value.x,puckX,6,dt);
+        attention.value.y=THREE.MathUtils.damp(attention.value.y,puckZ,6,dt);
+      }
+      phase.value=clock;
+      const chance=danger ? .48 : 0;
+      const dtSafe=Math.max(0,dt);
+      const localTarget=scored ? (goal ? 1 : .1) : chance;
+      const guestTarget=scored ? (goal ? .1 : 1) : chance;
+      // Standing and sitting have different time courses. A lull or a cut to
+      // the replay must not snap several hundred people down in a few frames.
+      reaction.value=THREE.MathUtils.damp(reaction.value,localTarget,reaction.value>localTarget?1.34:2.54,dtSafe);
+      visitors.value=THREE.MathUtils.damp(visitors.value,guestTarget,visitors.value>guestTarget?1.34:2.54,dtSafe);
       lastClock=clock;
-      const t = clock % 75;
-      wave.value = playing && t < 9 ? (t / 9) * Math.PI * 2 - Math.PI : 10;
+      const t=(clock+37)%92;
+      const front=playing&&!danger&&!scored&&t<9;
+      const arc=(t/9)*Math.PI*2-Math.PI;
+      const strength=THREE.MathUtils.damp(wave.value.z,front?1:0,5.2,dtSafe);
+      if(strength>.001)wave.value.set(Math.cos(arc),Math.sin(arc),strength);
+      else wave.value.set(0,0,0);
     },
   };
 }

@@ -8,13 +8,13 @@ import { build } from "vite";
 
 const root = process.cwd();
 const out = path.join(root, "dist-preview");
-await build({
+await build({ configFile: false,
   root,
   base: "./",
   logLevel: "warn",
   build: {
     outDir: out,
-    assetsInlineLimit: file => /manager-(icon|banner)\.jpg$/.test(file) || file.endsWith("player-faces.webp") || /\.(glb|wav|hdr)$/i.test(file) || undefined,
+    assetsInlineLimit: file => /manager-(icon|banner)\.jpg$/.test(file) || file.endsWith("player-faces.webp") || file.endsWith("player-heads.bin") || /\.(glb|wav|hdr)$/i.test(file) || undefined,
     emptyOutDir: true,
     chunkSizeWarningLimit: 6000,
     rollupOptions: { output: { inlineDynamicImports: true } },

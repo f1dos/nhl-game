@@ -1,0 +1,65 @@
+*{box-sizing:border-box}
+body{background:#12131a;color:#f1eff4;font-family:"Segoe UI",Arial,sans-serif}
+.keygame{height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden;background:radial-gradient(ellipse at 29% 56%,#272939,#17171f 66%);font-variant-numeric:tabular-nums}
+.keygame button,.keygame select{font:600 14px "Segoe UI",sans-serif;border:1px solid #ffffff26;color:#f3f1fa;background:#282933;border-radius:9px;min-height:42px;padding:0 16px;cursor:pointer;display:flex;gap:8px;align-items:center}
+.keygame button:hover,.keygame select:hover{border-color:#c8b7e5;background:#3d394b}
+.keygame button svg{width:17px}
+.keygame .kg-primary{background:#cebdea;color:#191727;border-color:transparent}
+.keygame .kg-primary:hover{background:#e5d7fd}
+.keygame header,.keygame footer,.kg-score,.kg-score>div,.kg-mode,.kg-title,.kg-teamline,.kg-teamline b,.kg-stat div,.keygame footer label{display:flex;align-items:center}
+.keygame header,.keygame footer{position:relative;z-index:3;gap:10px;padding:clamp(12px,2.4vh,28px) 3vw}
+.keygame header{justify-content:space-between;border-bottom:1px solid #ffffff14}
+.kg-score{background:#252732;border:1px solid #ffffff25;box-shadow:0 5px 16px #0e0e132b;border-radius:11px;overflow:hidden}
+.kg-score>div{gap:10px;padding:8px 15px}
+.kg-score img,.kg-teamline img{width:40px;height:40px;object-fit:contain;filter:drop-shadow(0 2px 3px #0005)}
+.kg-score strong{font:bold 30px "Arial",sans-serif;margin-left:10px}
+.kg-score>div+div{border-left:1px solid #ffffff2a}
+.kg-score span{background:#171821;padding:0 18px;font-weight:600;display:flex;align-items:center;gap:12px;align-self:stretch;color:#c6bdd9;font-size:12px}
+.kg-score span b{font-size:21px;color:white}
+.kg-mode,.keygame small{text-transform:uppercase;letter-spacing:1.75px;font-weight:700;font-size:11px;color:#c5b9da;gap:10px}
+.kg-mode i{display:block;width:7px;height:7px;border-radius:50%;background:#90e6c6;box-shadow:0 0 14px #90e6c666}
+.keygame main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,24vw,400px);gap:3vw;padding:3vh 3vw}
+.keygame section,.keygame aside{min-height:0;display:flex;flex-direction:column;justify-content:center}
+.keygame section>svg{width:100%;height:auto;min-height:0;max-height:55vh;filter:drop-shadow(0 13px 15px #10121a66)}
+.kg-title,.kg-teamline,.kg-stat>div{justify-content:space-between}
+.kg-title,.kg-teamline{padding:0 1.5%}
+.kg-title h1{font-size:clamp(22px,2.6vw,50px);letter-spacing:-.04em;margin:4px 0 0}
+.kg-player{color:#c4b8db}
+.kg-teamline b{font-size:15px;gap:8px}
+.kg-teamline b:last-child{flex-direction:row-reverse}
+.dot{transition:transform 65ms linear}
+.keygame aside{justify-content:flex-start;border-left:1px solid #ffffff18;padding-left:2.4vw}
+.keygame h2{font-size:clamp(16px,1.35vw,25px);letter-spacing:-.035em;margin:0 0 15px}
+.kg-stat{margin-bottom:18px}
+.kg-stat>div,.kg-log p{font-size:13px;color:#b5b6c8}
+.kg-stat b{font-size:19px;color:#f6f5fa}
+.kg-stat .kg-bars{gap:3px;margin-top:8px;border-radius:5px;overflow:hidden;background:#323444}
+.kg-bars i{height:6px;filter:brightness(1.7);transition:flex .4s}
+.kg-log{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555360 transparent}
+.keygame .kg-log button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:none;border:0;border-top:1px solid #ffffff16;border-radius:0;padding:13px 1px;font-size:13px;color:#bdbace;font-weight:400}
+.keygame .kg-log button:not(:disabled):hover{background:#ffffff0b}
+.keygame .kg-log button:disabled{cursor:default}
+.kg-log button svg{margin-left:auto;max-width:13px;flex-shrink:0;color:#d4beef}
+.kg-log button>span{min-width:0;overflow-wrap:anywhere}
+.kg-log button strong+svg{margin-left:2px}
+.keygame .kg-log button.scored{color:#ffda8c}
+@media(max-width:670px){.live footer{flex-wrap:wrap}.keygame .kg-log button{padding:9px 0}.kg-title h1{font-size:20px}}
+.kg-log time{font-size:11px;min-width:66px}
+.kg-log b{display:block;margin-top:3px;color:#f1eff4;font-size:15px}
+.kg-log strong{margin-left:auto;white-space:nowrap}
+.kg-log .scored,.kg-log .scored b{color:#ffda8c}
+.keygame footer{margin-top:auto;border-top:1px solid #ffffff14}
+.keygame footer label,.keygame footer b{gap:12px;font-size:13px;color:#bab7c7}
+.kg-space{flex:1}
+.arena-wrap,.match-arena{position:absolute;inset:0}
+.arena-quality{position:absolute;top:88px;right:3vw;z-index:2;display:flex;font-size:12px;gap:9px;align-items:center;padding:5px 10px;background:#14151ddd;border-radius:8px}
+.arena-quality select{min-height:28px;padding:0 5px}
+.live header,.live footer{border:0;pointer-events:none;background:linear-gradient(#10121991,transparent)}
+.live footer{background:linear-gradient(transparent,#101219bc)}
+.live footer button,.live footer label{pointer-events:auto}
+.live footer label,.live .kg-mode,.kg-badge{background:#161720ed;border-radius:9px;padding:8px 12px;color:white}
+.kg-badge{position:absolute;bottom:112px;left:3vw;padding:14px 22px;box-shadow:inset 4px 0 #f3cf83}
+.kg-badge strong{display:block;font-size:23px}
+@media(max-width:850px){.keygame main{gap:14px;grid-template-columns:minmax(0,1fr) 225px}.kg-teamline b{font-size:12px}.kg-mode{letter-spacing:.7px;font-size:10px}.kg-score>div{padding:5px 8px;gap:6px}.keygame footer label{font-size:0;gap:0}.keygame .kg-log button{gap:4px}.kg-log b{font-size:13px}}
+@media(max-width:670px) and (orientation:portrait){.keygame main{display:flex;flex-direction:column;padding:12px 4vw;overflow:auto}.keygame section{flex-shrink:0}.keygame aside{border:0;padding:0}.kg-mode{display:none}.kg-score{margin:auto}.kg-score img{width:24px}.kg-score span{padding:0 8px}.kg-score strong{font-size:22px;margin:0}.keygame footer{gap:5px}.keygame button,.keygame select{font-size:12px;padding:0 7px}.kg-teamline b{font-size:11px}.arena-quality{top:72px}.kg-log{min-height:80px}}
+@media(max-height:540px){.kg-teamline{display:none}.keygame h2,.kg-stat{margin-bottom:8px}.keygame main{padding-block:12px}.keygame .kg-log button{padding:6px 0}.keygame header,.keygame footer{padding-block:8px}.kg-title h1{font-size:20px}.kg-score img{width:28px;height:28px}.arena-quality{top:63px}}

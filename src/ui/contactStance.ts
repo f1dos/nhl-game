@@ -1,0 +1,199 @@
+import { MathUtils as math } from "three";
+
+const smooth=math.smoothstep;
+const pulse=(time:number,a:number,b:number,c:number,d:number)=>
+  smooth(time,a,b)*(1-smooth(time,c,d));
+
+// All distances are in metres, local to the skater. Positive X is the
+// rig's left edge before its handedness transform, Z is forward.
+export interface ContactBase {
+  side:number;
+  set:number;
+  widen:number;
+  step:number;
+  slide:number;
+  bank:number;
+  catch:number;
+}
+
+// Loading the shoulder, absorbing the impulse and recovering a lost edge
+// are different beats. The two shoulders meet on the same real-time beat,
+// although the player giving the hit can get his balance back sooner.
+export function checkResponse(age:number,duration:number,load:number,receiving:boolean,
+                              boards:boolean,across:number,fore:number,side:number) {
+  const phase=math.clamp(age/duration,0,1);
+  const energy=math.clamp(load,.24,1.35);
+  const hard=smooth(energy,.55,1.24);
+  const pad=pulse(age,0,.068,.094,.213)*Math.min(1,energy);
+  const drive=pulse(phase,.01,.17,.27,.68)*energy;
+  const sink=pulse(phase,.04,.235,.32,.76)*energy;
+  const hold=boards?pulse(phase,.065,.205,.62,.97):0;
+  const tip=pulse(phase,.095,.34,.39,.78)*energy*(boards?.14:1);
+  const catchEdge=pulse(phase,.34,.57,.60,.94)*energy*(boards?.21:1);
+  const free=pulse(phase,.17,.38,.42,.67)*(boards?.09:1);
+  // The receiving skate unloads, then lands under the displaced centre
+  // of mass. Only after landing does the knee flex to arrest the fall.
+  const land=receiving && !boards ? hard*pulse(phase,.445,.655,.685,.905):0;
+  const offset=receiving?-1:1;
+  const lane=offset*across;
+  const axis=offset*fore;
+  // A glancing impact rolls around the contacting pad. A square
+  // impact loads both edges and sends the trunk along the impulse.
+  const roll=lane*(.43*drive+(receiving?.86:.23)*tip-.31*catchEdge)+.35*hold*across;
+  const pitch=axis*(.52*drive+(receiving?.72:.17)*tip-.27*catchEdge);
+  const turn=side*((receiving?.29:-.34)*drive-.085*hold)
+             +across*((receiving?-.34:.1)*tip+.125*catchEdge);
+  const base:ContactBase={
+    side, set:Math.min(1,drive+.44*tip+.85*hold+.42*catchEdge),
+    widen:Math.min(.10,.047*sink+.06*hold+.052*catchEdge+.024*land),
+    step:free*(receiving?.024+.076*hard:.025*hard)*(1-.77*land),
+    slide:offset*fore*(.083*tip+.046*catchEdge+.066*land),
+    bank:math.clamp(roll-.24*land*lane,-1,1),
+    catch:catchEdge,
+  };
+  return {
+    pad,hold,drive,roll,pitch,turn,tip,catchEdge,land,base,
+    depth:Math.min(.15,(receiving?.082:.057)*sink+.049*hold+
+      (receiving?.038*hard:.008)*tip+.041*catchEdge+.035*land),
+    // A checker's driving leg extends while the other player drops over
+    // his far edge. The post remains wide until the boot is down again.
+    balance:lane*(.50*sink+(receiving?.53:.23)*tip-.24*catchEdge)+.23*hold*across,
+  };
+}
+
+// A contested screen is a sequence of short steps. Start on two runners,
+// push through the inside skate and use the free edge to regain the lane.
+export function battleBase(across:number,press:number,drive:number,back:number,
+                           walk:number,boxing:boolean|number,wall:number): ContactBase {
+  const transfer=math.clamp(drive-back,-1,1);
+  const step=Math.abs(walk)*(1-.68*wall);
+  const post=typeof boxing==="boolean"?(boxing?press:0):boxing;
+  return {
+    side:math.clamp(across*1.6,-1,1),
+    set:press,
+    widen:.032*press+.025*post+.023*back+.017*wall,
+    step:.057*step+.014*back,
+    slide:.073*transfer+.088*step,
+    bank:math.clamp(across*(.35*press+.51*transfer)+.40*walk,-1,1),
+    catch:back,
+  };
+}
+
+// One contact plane shared by both skaters. Following through carries the
+// plane forward. Moving both pads *towards* one another after closing the
+// gap would bury the checker's whole shoulder inside the other jersey.
+export function padShift(gap:number,reach:number,checking:boolean,weight:number,hit:boolean,
+                         impulse:number) {
+  const press=math.clamp(weight,0,1)*(1-smooth(gap,hit?.99:.91,1.24));
+  const plane=.5*gap+(checking?1:-1)*.047*impulse;
+  const desired=plane-reach+.004*press;
+  // Existing penetration also has to be corrected when the shove fades.
+  const factor=desired<0?Math.max(press,1-smooth(gap,.84,1.02)):press;
+  return math.clamp(desired,-.157,checking?.193:.155)*factor;
+}
+
+/** Separate the hand lanes *before* the pads meet. A pair closing head
+ * on each leads with one shoulder and moves both gloves round the other
+ * side. Keeping the shoulder through a small change of bearing prevents a
+ * stick moving across the other player's arms when the skates cross. */
+export class ContactGuard {
+  x=0;
+  z=0;
+  gap=0;
+  side=0;
+  turn=0;
+  weight=0;
+  impulse=0;
+  private bearingRate=0;
+  private deflection=0;
+  reset(){
+    this.x=this.z=this.gap=this.side=this.turn=this.weight=this.impulse=0;
+    this.bearingRate=this.deflection=0;
+  }
+  // Both skaters receive the same signed drive in the box-out basis.
+  // Filter it once, so a change of possession cannot reverse the pads
+  // by a full hand's width between two simulation samples.
+  transfer(drive:number,dt:number){
+    this.impulse=math.damp(this.impulse,math.clamp(drive,-1,1),20,dt);
+    return this.impulse;
+  }
+  advance(x:number,z:number,mirror:number,available:number,dt:number,closing=0){
+    if(dt<=0)return;
+    const gap=Math.hypot(x,z);
+    // At full stride, the last metre may take less than a tenth of a
+    // second. Read the *closing* speed, not the skater's own velocity:
+    // a pair chasing the same pass shouldn't turn away from one another.
+    const approach=math.clamp(closing*.155,0,1.34);
+    const close=gap>.12 && gap<1.46+approach;
+    let steerX=0,steerZ=0;
+    if(close){
+      // On an oblique check the opponent crosses the skater's field
+      // of view. Start switching shoulders before the gloves are
+      // trapped between the two chests. Ignore discontinuous targets.
+      const step=Math.atan2(this.z*x-this.x*z,this.x*x+this.z*z);
+      this.bearingRate=Math.abs(step)<.41 && this.side?
+        math.damp(this.bearingRate,math.clamp(step/dt,-8,8),22,dt):0;
+      this.x=x/gap;this.z=z/gap;this.gap=gap;
+      const advance=.112*this.bearingRate;
+      steerX=this.x*Math.cos(advance)+this.z*Math.sin(advance);
+      steerZ=this.z*Math.cos(advance)-this.x*Math.sin(advance);
+      // On a direct approach choose a common physical side even if
+      // players have opposite shooting hands.
+      if(!this.side)this.side=Math.abs(this.x)>.17?Math.sign(this.x):mirror;
+      if(steerX*this.side<-.47)this.side=-this.side;
+    }else if(this.weight<.02)this.side=0;
+    const target=close?available*(1-smooth(gap-approach,.91,1.36)):0;
+    const theta=Math.acos(math.clamp(steerZ,-1,1));
+    const switchBack=steerX*this.side<0?smooth(Math.abs(steerX),.12,.47):0;
+    const steer=-this.side*target*math.clamp(1.34-theta,0,1.04)*(1-switchBack);
+    const rate=target>this.weight?22:12;
+    this.weight=math.damp(this.weight,target,rate,dt);
+    if(this.weight<=.015)this.deflection=0;
+    const delta=math.damp(this.turn,steer,rate,dt)-this.turn;
+    this.turn+=math.clamp(delta,-7*dt,7*dt);
+  }
+  /** Steer the lower glove towards a free tangent as the upper hand
+   * drops into a protected pocket. Keep the blade on the forehand for
+   * a pass or carry; the contact hand-off only runs away from the puck. */
+  lane(bearing:number){
+    const amount=this.weight*smooth(this.z,-.21,.52);
+    if(amount<.001)return bearing;
+    const tangent=Math.atan2(this.x,this.z)-this.side*1.57;
+    return math.lerp(bearing,math.clamp(tangent,-1.34,1.87),amount);
+  }
+
+  /** Resolve the last few degrees around the top glove. The clearance
+   * pass is done after the puck-following wrist correction, when a heel
+   * brought in close to a boot could otherwise cross the shin guard. */
+  avoidSkates(heel:Point,toe:Point,targets:Point[],carrying:boolean,dt:number){
+    const cost=(angle:number)=>{
+      const sin=Math.sin(angle),cos=Math.cos(angle);
+      const x=cos*heel.x+sin*heel.z,z=cos*heel.z-sin*heel.x;
+      const tx=cos*toe.x+sin*toe.z-x,tz=cos*toe.z-sin*toe.x-z;
+      const ty=toe.y-heel.y;
+      const shaft=x*x+z*z+heel.y**2;
+      const blade=tx*tx+tz*tz+ty*ty;
+      let penalty=.013*angle*angle+.007*(angle-this.deflection)**2;
+      for(const p of targets){
+        const t=math.clamp((p.x*x+p.y*heel.y+p.z*z)/Math.max(.01,shaft),0,1);
+        const distance=Math.hypot(p.x-t*x,p.y-t*heel.y,p.z-t*z);
+        const s=math.clamp(((p.x-x)*tx+(p.y-heel.y)*ty+(p.z-z)*tz)/Math.max(.01,blade),0,1);
+        const lip=Math.hypot(p.x-x-s*tx,p.y-heel.y-s*ty,p.z-z-s*tz);
+        penalty+=Math.max(0,.195-distance,.209-lip)**2;
+      }
+      return penalty;
+    };
+    let best=cost(0),arc=0;
+    if(best>.00003){
+      for(let i=-5;i<=5;i++){
+        const angle=i*(carrying?.061:.078),score=cost(angle);
+        if(score<best){best=score;arc=angle}
+      }
+    }
+    const target=math.damp(this.deflection,arc,arc?34:18,dt);
+    this.deflection+=math.clamp(target-this.deflection,-6.8*dt,6.8*dt);
+    return this.deflection;
+  }
+}
+
+type Point={x:number;y:number;z:number};

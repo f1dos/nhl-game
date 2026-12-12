@@ -1,3 +1,4 @@
+import {shootingSide} from "../engine/handedness";
 import PreCareerStats from "./PreCareerStats";
 import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
 import { annualContracts, retainedOnPlayer } from "../data/annual-contracts";
@@ -414,6 +415,7 @@ export default function PlayerCard({
                 <i>{p.nation.trim()}</i> {nationName(p.nation, ru)}
               </span>
               {p.archetype && <span className="pc-chip">{p.archetype}</span>}
+              {!goalie && <span className="pc-chip">{shootingSide(p)==="R" ? tr("Правый хват","Shoots right") : tr("Левый хват","Shoots left")}</span>}
             </div>
             <div className="pc-club-line">
               {club ? (
