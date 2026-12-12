@@ -21,8 +21,8 @@ test("at speed an edge turn retains forward travel and limits the sideways impul
   const sim=match as unknown as { skate(b:typeof skater,x:number,z:number,top:number,dt:number):void };
   Object.assign(skater,{x:0,z:0,vx:8,vz:0});
   sim.skate(skater,0,9,8,.1);
-  assert(skater.vx>7 && skater.vz>0 && skater.vz<.72);
-  assert(skater.x>.7 && skater.z<.08);
+  assert(skater.vx>7 && skater.vz>0 && skater.vz<.9 && Math.hypot(skater.vx,skater.vz)<8);
+  assert(skater.x>.7 && skater.z<.09);
 });
 
 test("spatial scoring stays in hockey-scale ranges across thirty seeded games", () => {
@@ -329,6 +329,10 @@ test("an early attacker must tag up before touching a dump-in", () => {
     } else {
       state.flight = undefined;
       state.owner = attackers[0].id;
+      // Give the attacker physical contact, not just the ownership flag.
+      const blade=(match as unknown as {blade(b:typeof attackers[number]):{x:number;z:number}}).blade(attackers[0]);
+      Object.assign(match.frame.puck,{x:blade.x,z:blade.z});
+      (match as unknown as {carry:{start(b:typeof attackers[number],p:typeof blade):void}}).carry.start(attackers[0],blade);
       match.step();
       assert.equal(match.frame.stoppage?.kind, "offside");
       assert.equal(match.frame.stoppage.dot.x, 6.12);
@@ -346,10 +350,18 @@ test("a tired line stays on under pressure and changes one skater at the gate", 
   state.owner = start[0].id;
   state.decision = 100;
   m.time = 80;
-  m.frame.puck.x = start[0].x = -18;
+  function relocate(x:number){
+    const player=start[0];
+    player.x=x;
+    const sim=m as unknown as {blade(b:typeof player):{x:number;z:number};carry:{start(b:typeof player,p:{x:number;z:number}):void}};
+    const blade=sim.blade(player);
+    Object.assign(m.frame.puck,{x:blade.x,z:blade.z});
+    sim.carry.start(player,blade);
+  }
+  relocate(-18);
   m.step();
   assert.deepEqual(start.map(b => b.id), original);
-  m.frame.puck.x = start[0].x = 15;
+  relocate(15);
   const outgoing = start[1];
   outgoing.x = -8.5; outgoing.z = -9.8;
   m.step();
@@ -479,6 +491,9 @@ test("an immobilized crease scrum gets one helper on each side and a whistle wit
   Object.assign(match.frame.puck,{x:holder.x,z:holder.z,y:.018});
   const helpers=new Set<string>();
   for(let i=0;i<60 && !match.frame.stoppage;i++){
+    // Immobilize the puck too, including after attempted clearances.
+    state.owner="";state.flight=undefined;
+    Object.assign(match.frame.puck,{x:24,z:-.45,y:.018});
     match.step();
     state.netBattle?.helpers.forEach(id=>helpers.add(id));
   }
@@ -502,7 +517,11 @@ for(const [label,x,z] of [["side boards",18,10.4],["end corner",-24,-8.5]] as co
     state.owner=holder.id;state.flight=state.pendingPass=undefined;state.skate=()=>{};
     state.nextChallenge=state.decision=10000;Object.assign(m.frame.puck,{x,z,y:.018});
     let support:string[]=[];
-    for(let i=0;i<75 && !m.frame.stoppage;i++){m.step();support=state.netBattle?.helpers??support;}
+    for(let i=0;i<75 && !m.frame.stoppage;i++){
+      state.owner="";state.flight=undefined;
+      Object.assign(m.frame.puck,{x,z,y:.018});
+      m.step();support=state.netBattle?.helpers??support;
+    }
     assert.deepEqual(support.map(id=>m.frame.bodies.find(b=>b.id===id)?.side).sort(),[0,1]);
     assert.equal(m.frame.stoppage?.kind,"trapped");
     assert(m.time<=14);

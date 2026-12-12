@@ -34,7 +34,8 @@ test("a rising puck falls and loses energy on a skip across the ice", () => {
   assert(puck.y > .35 && velocity.vy > 0);
   for (let i = 0; i < 55; i++) stepPuck(puck, velocity, .01);
   assert(puck.y >= PUCK_ICE_Y && puck.y < .09);
-  assert(velocity.vx < 11.5);
+  assert(velocity.vx > 11 && velocity.vx < 12 * .96);
+  assert(Math.abs(velocity.vy) < 1);
 });
 
 test("rounded corners redirect the puck along the boards", () => {

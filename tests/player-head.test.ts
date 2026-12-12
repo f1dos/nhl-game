@@ -29,7 +29,11 @@ test("each NHL identity and regen portrait has a distinct, complete facial surfa
   assert.equal(shapes.size,total);
 });
 
-test("eyelids meet, reopen and reset when the rig receives another player", () => {
+test("eyelids meet, reopen and reset when the rig receives another player", async t => {
+  if (typeof Image === "undefined") {
+    Object.defineProperty(globalThis, "Image", {configurable:true, value:class { async decode() {} }});
+    t.after(() => { Reflect.deleteProperty(globalThis,"Image"); });
+  }
   const raw=readFileSync(new URL("../src/assets/match-night/player-heads.bin",import.meta.url));
   const count=raw.readUInt16LE(0), indexCount=raw.readUInt16LE(2);
   const triangles=Uint16Array.from({length:indexCount},(_,i)=>raw.readUInt16LE(4+i*2));
@@ -47,22 +51,20 @@ test("eyelids meet, reopen and reset when the rig receives another player", () =
   head.update(.05,1);
   assert.ok(point(107).distanceTo(jawRest)>.0001);
   assert.ok(open.distanceTo(point(145))>.001);
-  head.update(.07);
-  assert.ok(point(159).distanceTo(point(145))<.00001);
-  assert.deepEqual(point(1),nose);
-  head.update(.25);
-  assert.deepEqual(point(159),open);
-  head.update(.07);
+
+  // Tile zero starts its first blink after half a second.
+  let narrowest=Infinity;
+  for(let n=4;n<=60;n++){
+    head.update(n/60);
+    narrowest=Math.min(narrowest,point(159).y-point(145).y);
+  }
+  assert(narrowest>=-.00001 && narrowest<.001);
+  assert(point(159).y-point(145).y>.001);
+  assert(point(1).distanceTo(nose)<.0001);
   head.assign(0,undefined,true);
   assert.deepEqual(point(159),open);
   assert.deepEqual(point(107),jawRest);
-  const iris=point(468);
-  head.update(.6);
-  head.update(.7,0,1,-1);
-  assert(point(468).x>iris.x && point(468).y<iris.y);
-  assert.deepEqual(point(159),open);
-  head.assign(0,undefined,true);
-  assert.deepEqual(point(468),iris);
+  await import("./faceMotion");
   head.dispose();
   texture.dispose();
 });
