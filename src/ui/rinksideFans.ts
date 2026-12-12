@@ -1,0 +1,348 @@
+import * as THREE from 'three';
+
+// Eight cuts share one material. Even the compact mesh keeps the joints and
+// the face chart so changing detail never snaps a supporter back into a T pose.
+type V=[number,number,number];
+type Ring=[number,number,number,number]; // height, centre z, width, depth
+type SleeveRing=[number,number,string]; // along axis, radius, dye
+const origin:V=[0,0,0];
+export function rinksideFan(i:number,home:string,away:string,detail=true){
+  const pos:number[]=[],tint:number[]=[],tri:number[]=[],rig:number[]=[],joint:number[]=[];
+  const club=i===6?away:home;
+  const shirt=[home,"#ece9e6",home,"#3d4752",home,"#e8eaf0",away,"#212536"][i];
+  const trim=i===1||i===5?club:"#efece6";
+  const skin=["#cf926c","#e5bba0","#995e40","#e5ae86","#dda989","#ae755a","#d6a286","#efbd9b"][i];
+  const hair=["#302321","#734732","#241711","#362523","#ad8063","#201b18","#473125","#68422b"][i];
+  const headY=1.233+((i*3)%5-2)*.021, headZ=.129+(i%3)*.033;
+  const small=i===1||i===4||i===7;
+  const width=small?.9:1;
+  const hood=i===3||i===7;
+  const cap=i===0||i===3||i===6;
+  const beanie=i===5;
+  const geometry=new THREE.BufferGeometry();
+  const colors=new Map<string,THREE.Color>();
+  function vertex(x:number,y:number,z:number,name:string,part:number,side:number,pivot:V,shade:number,seam=0){
+    let c=colors.get(name);
+    if(!c){c=new THREE.Color(name);colors.set(name,c)}
+    pos.push(x,y,z);
+    tint.push(c.r*shade,c.g*shade,c.b*shade);
+    // Signed side for limbs, part code, outfit and sleeve coordinate.
+    rig.push(side,part,i,seam);
+    joint.push(...pivot);
+  }
+  function join(n:number,start:number){
+    for(let k=0;k<n;k++){
+      const a=start+k,b=start+(k+1)%n;
+      tri.push(a,b,a+n,b,b+n,a+n);
+    }
+  }
+  // 0 trousers/boots, 1 sweater, 2 face, 3 hair/cap, 4 hood/neck,
+  // 5 upper arm, 6 forearm, 7 hand. Use one vertex for each closed tip.
+  function section(rings:Ring[],color:string,n:number,part:number,pivot=origin,x=0){
+    for(let r=0;r<rings.length;r++){
+      const [y,z,w,d]=rings[r];
+      const first=pos.length/3;
+      if(w===0){
+        vertex(x,y,z,color,part,0,pivot,1);
+        for(let k=0;k<n;k++)tri.push(first-n+k,first-n+(k+1)%n,first);
+        break;
+      }
+      for(let j=0;j<n;j++){
+        const a=j*Math.PI*2/n;
+        const front=Math.cos(a);
+        // Keep the nose on the centre line, below the cap peak.
+        const nose=part===2 && j===0 && r===2 ? .017 : 0;
+        const under=part===2 && r===0?.73:part===1 && r===0?.67:1;
+        vertex(x+w*Math.sin(a),y,z+d*front+nose,color,part,0,pivot,under*(.9+.1*front));
+      }
+      if(r)join(n,first-n);
+    }
+  }
+  function tube(a:V,b:V,rings:SleeveRing[],part=0,side=0,pivot=origin){
+    const from=new THREE.Vector3(...a),dir=new THREE.Vector3(...b).sub(from);
+    const u=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(1,0,0)).normalize();
+    const v=new THREE.Vector3().crossVectors(dir,u).normalize(),p=new THREE.Vector3();
+    const n=detail?6:4;
+    for(const [k,[t,radius,dye]] of rings.entries()){
+      const first=pos.length/3;
+      if(!radius){
+        p.copy(from).addScaledVector(dir,t);
+        vertex(p.x,p.y,p.z,dye,part,side,pivot,1);
+        for(let j=0;j<n;j++)tri.push(first-n+j,first-n+(j+1)%n,first);
+        break;
+      }
+      for(let j=0;j<n;j++){
+        const angle=Math.PI*2*j/n;
+        p.copy(from).addScaledVector(dir,t).addScaledVector(u,radius*Math.cos(angle)).addScaledVector(v,radius*Math.sin(angle));
+        vertex(p.x,p.y,p.z,dye,part,side,pivot,.92+.08*Math.cos(angle),t);
+      }
+      if(k)join(n,first-n);
+      else if(part===5)for(let j=2;j<n;j++)tri.push(first,first+j,first+j-1);
+    }
+  }
+  const neck=headY-.119,base:V=[0,headY,headZ];
+  const torso:Ring[]=detail?
+    [[.461,-.008,.144,.101],[.53,-.006,.195,.144],[.676,.032,.189,.154],[.817,.057,.167,.134],
+     [neck-.125,.078,.217,.151],[neck-.042,.093,.198,.124],[neck,.11,.082,.080]]:
+    [[.458,-.008,.144,.108],[.559,.006,.193,.148],[.815,.053,.18,.146],
+     [neck-.091,.088,.225,.15],[neck,.11,.082,.08]];
+  section(torso.map(([y,z,w,d])=>[y,z,w*width,d] as Ring),shirt,detail?9:6,hood?4:1);
+  section([[neck-.024,.107,.079,.077],[neck+.066,headZ,.065,.067]],skin,detail?7:5,4);
+  if(hood)section([[neck-.092,.041,.163,.108],[neck-.019,.028,.156,.148],[neck+.012,.052,.120,.081]],shirt,detail?7:5,4);
+  const brow=small?.092:.099;
+  section([[headY-.116,headZ+.042,.041,.045],[headY-.081,headZ+.025,.076,.079],
+    [headY-.023,headZ+.005,brow,.105],[headY+.043,headZ,brow,.109],
+    [headY+.093,headZ-.01,.074,.081]],skin,detail?10:6,2,base);
+  const crown:Ring[]=detail?
+    [[headY+.046,headZ-.008,.101,.118],[headY+.087,headZ-.01,.097,.112],
+     [headY+.124,headZ-.013,.066,.079],[headY+.143,headZ-.014,0,0]]:
+    [[headY+.044,headZ-.008,.103,.119],[headY+.104,headZ-.01,.091,.105],[headY+.146,headZ-.01,0,0]];
+  section(crown,cap||beanie?club:hair,detail?9:6,3,base);
+  if(cap)section([[headY+.049,headZ+.100,.091,.068],[headY+.062,headZ+.103,.095,.072],
+    [headY+.064,headZ+.100,0,0]],club,detail?7:5,3,base);
+  if(beanie)section([[headY+.031,headZ-.011,.104,.122],[headY+.063,headZ-.009,.109,.127]],trim,detail?8:6,3,base);
+  if(small)section([[neck-.119,headZ-.096,.106,.057],[headY,headZ-.071,.104,.061],
+    [headY+.079,headZ-.064,.09,.078]],hair,detail?7:5,3,base);
+  const pants=i%3?"#27384a":"#231f25";
+  for(const s of [-1,1]){
+    const x=s*(.129+(i%3)*.019);
+    tube([.085*s,.547,0],[x,.51,.356],[[-.13,.119,pants],[1.09,.088,pants]],0,s,[x,.51,.356]);
+    tube([x,.551,.35],[x,.084,.307],[[-.065,.087,pants],[1,.062,pants]]);
+    section([[.032,.367,.066,.123],[.079,.367,.071,.129],[.14,.31,0,0]],"#242733",detail?6:4,0,origin,x);
+    const shoulder:V=[s*.181*width,neck-.082,.088];
+    const elbow:V=[shoulder[0]+s*.035,shoulder[1]-.236,.195];
+    const palm:V=[s*.063,elbow[1]-.02,.407];
+    tube(shoulder,elbow,[[-.14,.091,shirt],[1.13,.073,shirt]],5,s,shoulder);
+    const forearm:SleeveRing[]=detail?
+      [[-.19,.078,shirt],[.58,.066,shirt],[.98,.053,shirt]]:
+      [[-.17,.078,shirt],[.98,.054,shirt]];
+    tube(elbow,palm,forearm,6,s,shoulder);
+    tube(elbow,palm,[[.876,.05,skin],[1.088,.053,skin],[1.25,0,skin]],7,s,shoulder);
+  }
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geometry.setAttribute("color",new THREE.Float32BufferAttribute(tint,3));
+  geometry.setAttribute("fanRig",new THREE.Float32BufferAttribute(rig,4));
+  geometry.setAttribute("fanJoint",new THREE.Float32BufferAttribute(joint,3));
+  geometry.setIndex(tri);geometry.computeVertexNormals();
+  return geometry;
+}
+
+// A small linear mask, built once on loading. RGB modulates the individual
+// complexion, alpha is the open mouth. The chart follows the head, not the
+// view, so a turned spectator has no eyes projected through the back of a hat.
+export function crowdPortraits(){
+  const cell=64,columns=8;
+  const pixels=new Uint8Array(columns*cell*cell*2*4);
+  const ramp=(x:number)=>{
+    const t=Math.max(0,Math.min(1,x));
+    return t*t*(3-2*t);
+  };
+  const oval=(x:number,y:number,rx:number,ry:number)=>{
+    const a=x/rx,b=y/ry;
+    return ramp(1-a*a-b*b);
+  };
+  const encode=(v:number)=>Math.round(Math.max(0,Math.min(1.45,v))*175);
+  for(let style=0;style<16;style++){
+    const spacing=.292+.021*(style%4);
+    const eyeHeight=.025+.021*(style%3);
+    const wide=style%2===0;
+    const lens=style===3 || style===9 || style===13;
+    const beard=[.12,0,.33,.06,0,.14,.29,0,.45,0,.25,.24,0,.36,.15,0][style];
+    const thickness=.069+.011*(style%4);
+    for(let j=0;j<cell;j++)for(let i=0;i<cell;i++){
+      const x=Math.abs((i+.5)/cell*2-1),y=((j+.5)/cell-.5)*2.4;
+      const dx=x-spacing;
+      const dy=y-eyeHeight-.069*dx;
+      const cheek=oval(x-.458,y+.249,.38,.236);
+      const temple=ramp((x-.51)*2.1);
+      const under=ramp((-y-.536)*1.84);
+      const browY=dy-.156+.53*(dx+.007)*(dx+.007)+.17*dx;
+      const brow=oval(dx,browY,.286,thickness);
+      const eyes=oval(dx,dy,wide?.186:.159,.083);
+      const crease=oval(dx,dy-.054,.24,.055);
+      const iris=oval(dx+.009,dy,.074,.093);
+      const socket=oval(dx,dy-.011,.30,.204);
+      const nose=oval(x,y+.195,.115,.235);
+      const nostril=oval(x-.091,y+.297,.061,.061);
+      const alar=oval(x-.15,y+.223,.097,.182);
+      const lips=y+.486-.53*x*x;
+      const mouth=oval(x,lips,wide?.259:.224,.081);
+      const lowerLip=oval(x,lips+.058,.219,.062);
+      const moustache=oval(x,lips-.084,.28,.072)*beard;
+      const jaw=ramp((-y+.64*x-.36)*4.84)*beard;
+      const stubble=jaw*(.84+.19*Math.sin(i*43.91+j*19.17));
+      const glasses=lens?ramp((.21-Math.abs(dx*dx/.082+dy*dy/.029-1))*6.8)+
+        oval(x,dy-.055,.093,.028):0;
+      const value=1.084-.38*temple-.27*under-.34*socket-.59*brow-.15*crease+
+        .23*eyes-.86*iris+.17*nose-.37*nostril-.12*alar-.43*mouth+
+        .12*lowerLip-.77*moustache-stubble-.59*glasses;
+      const k=4*((j+(style>>3)*cell)*cell*columns+(style%columns)*cell+i);
+      pixels[k]=encode(value+.07*cheek);
+      pixels[k+1]=encode(value-.056*cheek-.17*mouth);
+      pixels[k+2]=encode(value-.037*cheek-.145*mouth+.065*stubble);
+      pixels[k+3]=Math.round(255*oval(x,lips+.079,.238,.179));
+    }
+  }
+  const tex=new THREE.DataTexture(pixels,columns*cell,2*cell);
+  tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;
+  tex.needsUpdate=true;
+  return tex;
+}
+
+// The upper tiers use the shipped portrait atlas. Tint only the saturated
+// sweater fabric, preserving the original highlights, hands and faces.
+export function crowdColours(bytes:Uint8Array,home:string,away:string){
+  const local=new THREE.Color(home).convertLinearToSRGB();
+  const visitors=new THREE.Color(away).convertLinearToSRGB();
+  for(const tile of [0,5,7]){
+    const road=tile===5;
+    const c=road?visitors:local;
+    for(let y=53;y<94;y++){
+      const end=4*(y*512+64*(tile+1));
+      for(let k=end-64*4;k<end;k+=4){
+        const r=bytes[k],g=bytes[k+1],b=bytes[k+2];
+        const chroma=road?r-Math.max(g,b):b-r;
+        if(!bytes[k+3]||chroma<11)continue;
+        const mix=Math.min((chroma-11)*.034,.85);
+        const light=.94*Math.max(r,g,b);
+        const base=light*.31;
+        bytes[k]=r*(1-mix)+mix*(base+c.r*light);
+        bytes[k+1]=g*(1-mix)+mix*(base+c.g*light);
+        bytes[k+2]=b*(1-mix)+mix*(base+c.b*light);
+      }
+    }
+  }
+  return bytes;
+}
+
+export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
+  // Instance matrices stay in bowl space. Each joint rotates around its own
+  // pivot. Rotating the normals too keeps the cap and sleeves in arena light.
+  shader.vertexShader=`
+    attribute vec4 fanRig;
+    attribute vec3 fanJoint;
+    uniform vec2 crowdFocus;
+    uniform vec3 crowdWave;
+    uniform float crowdClock,crowdRise,crowdVisitors;
+    varying vec4 fanSurface,fanTraits;
+    mat2 seatTurn(float angle){
+      float c=cos(angle),s=sin(angle);
+      return mat2(c,-s,s,c);
+    }
+  `+shader.vertexShader
+    .replace("#include <beginnormal_vertex>",`#include <beginnormal_vertex>
+      vec3 fanVertex=position;
+      vec2 seat=instanceMatrix[3].xz;
+      float outfit=fanRig.z;
+      float part=fanRig.y;
+      float seed=fract(dot(seat,vec2(.1437,1.197))+outfit*.3981);
+      float mood=fract(seed*18.317+instanceMatrix[3].y*.187);
+      float side=fanRig.x;
+      float rhythm=seed*31.+crowdClock*(1.29+seed*.96);
+      vec2 breath=vec2(sin(rhythm),cos(rhythm));
+      vec2 gap=crowdFocus-seat;
+      float nearPlay=1.-smoothstep(6.,31.,length(gap));
+      float aim=clamp(dot(gap,instanceMatrix[0].xz)*inversesqrt(dot(gap,gap)+3.),-.94,.94);
+      float support=outfit==6.?crowdVisitors:crowdRise;
+      // Sitting forward, clapping and getting to one's feet are separate
+      // responses. Neither a shot nor an away goal lifts the whole arena.
+      float riseWave=smoothstep(.911,.998,dot(normalize(seat),crowdWave.xy))*crowdWave.z;
+      float tension=smoothstep(.08+.18*seed,.46+.27*mood,support);
+      float cheer=max(riseWave,smoothstep(.48+.19*mood,.84+.1*mood,support));
+      float stand=cheer*smoothstep(.027,.32,seed);
+      fanSurface=vec4(position-fanJoint,part);
+      if(part==6.)fanSurface.z=fanRig.w;
+      fanTraits=vec4(outfit,seed,max(tension*.39,cheer),.62+.38*smoothstep(.43,1.20,position.y));
+      if(part>4.5){
+        vec3 elbow=fanJoint+vec3(.035*side,-.236,.107);
+        float clap=.5+.5*cos(rhythm*6.7);
+        float pump=.5+.5*sin(rhythm*3.1);
+        float arms=cheer*max(step(.68,mood),step(.27,mood)*step(0.,side*(seed-.5)));
+        float applause=mix(tension*(.19+.78*step(.61,mood)),1.-step(.27,mood),cheer);
+        float chin=step(.713,seed)*step(0.,side*(mood-.5))*(.82+.18*breath.x);
+        float upper=mix(.034+.23*mood+.054*breath.x+.12*chin,.38+.082*pump,applause);
+        float lower=mix(-.31+.76*seed+.91*chin+.099*breath.y,1.02+.14*clap,applause);
+        float spread=mix(.084+.37*mood-.11*chin,-.069+.53*clap,applause);
+        upper=mix(upper,1.98+.49*pump,arms);
+        lower=mix(lower,1.26+.37*pump,arms);
+        spread=mix(spread,.53+.26*mood,arms);
+        if(part>5.5){
+          vec3 distal=fanVertex-elbow;
+          mat2 sweep=seatTurn(spread*side);
+          distal.xz=sweep*distal.xz;
+          objectNormal.xz=sweep*objectNormal.xz;
+          mat2 elbowMotion=seatTurn(lower-upper);
+          distal.yz=elbowMotion*distal.yz;
+          objectNormal.yz=elbowMotion*objectNormal.yz;
+          fanVertex=distal+elbow;
+        }
+        mat2 shoulderMotion=seatTurn(upper);
+        fanVertex.yz=fanJoint.yz+shoulderMotion*(fanVertex.yz-fanJoint.yz);
+        objectNormal.yz=shoulderMotion*objectNormal.yz;
+      }else if(part==2.||part==3.){
+        mat2 nod=seatTurn(-.044-.059*nearPlay+.082*breath.y+.10*cheer+.17*(mood-.5));
+        mat2 look=seatTurn(.77*aim+.096*breath.x+.16*(seed-.5));
+        vec3 head=fanVertex-fanJoint;
+        head.yz=nod*head.yz;head.xz=look*head.xz;
+        objectNormal.yz=nod*objectNormal.yz;
+        objectNormal.xz=look*objectNormal.xz;
+        fanVertex=head+fanJoint;
+      }
+      if(part>.5){
+        mat2 lean=seatTurn((-.084*nearPlay-.115*tension-.094*(mood-.5))*(1.-stand)+.131*stand+.014*breath.y);
+        mat2 turn=seatTurn(.18*aim+.054*breath.x);
+        fanVertex.yz=lean*(fanVertex.yz-vec2(.528,.01))+vec2(.528,.01);
+        fanVertex.xz=turn*fanVertex.xz;
+        objectNormal.yz=lean*objectNormal.yz;
+        objectNormal.xz=turn*objectNormal.xz;
+        fanVertex.x+=.018*breath.x+.025*aim;
+        fanVertex.yz+=vec2(.286,.194)*stand;
+      }else if(abs(side)>.5){
+        // The femur rotates around its knee instead of stretching the shins.
+        mat2 thighMotion=seatTurn(-.998*stand);
+        fanVertex.yz=fanJoint.yz+thighMotion*(fanVertex.yz-fanJoint.yz);
+        objectNormal.yz=thighMotion*objectNormal.yz;
+      }
+    `)
+    .replace("#include <begin_vertex>","#include <begin_vertex>\n transformed=fanVertex;");
+  shader.fragmentShader=`
+    varying vec4 fanSurface,fanTraits;
+    uniform sampler2D crowdPrint;
+    uniform vec3 crowdHome,crowdRoad;
+  `+shader.fragmentShader
+    .replace("#include <color_fragment>",`#include <color_fragment>
+      vec3 p=fanSurface.xyz;
+      float part=fanSurface.w;
+      float outfit=floor(fanTraits.x+.5);
+      float seed=fanTraits.y;
+      if(part>1.5 && part<2.5){
+        vec2 faceUV=clamp(vec2(.5+p.x/.218,.5+p.y/.240),.026,.974);
+        vec2 tile=vec2(outfit,step(.49,seed));
+        vec4 portrait=texture2D(crowdPrint,(faceUV+tile)/vec2(8.,2.));
+        vec3 tone=portrait.rgb*(255./175.)*(1.-.84*fanTraits.z*portrait.a);
+        float front=smoothstep(.007,.071,p.z);
+        float hair=smoothstep(-.068,.011,p.z-.026*max(0.,p.y));
+        diffuseColor.rgb*=mix(vec3(.24+.76*hair),tone,front);
+      }else if(part>5.5 && part<6.5 && outfit!=3. && outfit!=7.){
+        // Dye both levels from the same material coordinates. Extra sleeve
+        // rings would visibly disappear as a seat crossed the LOD boundary.
+        vec3 club=outfit==6.?crowdRoad:crowdHome;
+        vec3 tape=outfit==1.||outfit==5.?club:vec3(.76,.735,.709);
+        float cuff=1.-smoothstep(.049,.091,abs(p.z-.637));
+        diffuseColor.rgb=mix(diffuseColor.rgb,tape*.51,cuff*.94);
+      }else if(part>.5 && part<1.5){
+        vec3 club=outfit==6.?crowdRoad:crowdHome;
+        vec3 trimColor=outfit==1.||outfit==5.?club:vec3(.76,.735,.709);
+        float band=1.-smoothstep(.018,.026,abs(p.y-.626));
+        float piping=1.-smoothstep(.004,.009,abs(p.y-.668));
+        float chevron=1.-smoothstep(.014,.02,abs(p.y-.84-.54*abs(p.x)));
+        chevron*=smoothstep(.14,.196,p.z)*(1.-smoothstep(.081,.102,abs(p.x)));
+        float pipingWeight=step(.48,seed);
+        float trim=max(band,max(chevron,piping*pipingWeight));
+        diffuseColor.rgb=mix(diffuseColor.rgb,trimColor*.55,trim*.91);
+      }
+      diffuseColor.rgb*=(.67+.53*seed)*fanTraits.w;
+    `);
+}

@@ -26,6 +26,7 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  shoots?: "L" | "R";
   league?:
     "NHL" | "AHL" | "OHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech";
   currentClub?: string;

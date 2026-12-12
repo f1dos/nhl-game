@@ -83,8 +83,27 @@ test("a straight board absorbs both normal and glancing impacts", () => {
     const puck={x:RINK.boardsX,z:0}, velocity={vx,vz};
     assert(bounceAtBoards(puck,velocity));
     assert(velocity.vx<0);
-    assert(Math.hypot(velocity.vx,velocity.vz)<.82*Math.hypot(vx,vz));
+    assert(Math.hypot(velocity.vx,velocity.vz)<Math.hypot(vx,vz));
+    if(vz)assert(velocity.vz>.88*vz);
   }
+});
+
+test("the kick plate couples rim slip to spin without adding mechanical energy",()=>{
+  const exits=[];
+  for(const spin of [-110,0,110]){
+    const v={vx:8,vz:3,spin};
+    const energy=()=>v.vx*v.vx+v.vz*v.vz+.5*(.0381*v.spin)**2;
+    const before=energy();
+    assert(bounceAtBoards({x:RINK.boardsX,z:0},v));
+    assert(energy()<=before);
+    exits.push(v.vz);
+  }
+  assert(exits[0]<exits[1] && exits[1]<exits[2]);
+});
+
+test("a shoulder-high blocker rebound leaves from the point of contact",()=>{
+  const hit=padRebound({x:25,z:0,vx:0,vz:0},{x:26,z:.4,y:.97},{vx:26,vz:0,vy:1},75);
+  assert(hit.point.x<25 && hit.point.y>.85 && hit.vx<0);
 });
 
 test("a glancing rebound continues away from the rail during the remainder of the tick",()=>{
@@ -134,4 +153,18 @@ test("a puck freed in a corner follows the curved kick plate",()=>{
   const x=28-(RINK.boardsX-RINK.cornerRadius), z=11-(RINK.boardsZ-RINK.cornerRadius);
   assert(Math.abs((release.vx*x+release.vz*z)/Math.hypot(x,z)+.48)<1e-6);
   assert(release.vx>0 && release.vz<0);
+});
+
+test("flight, bounce and coast give the same result across different tick sizes", () => {
+  function simulate(step: number, count: number) {
+    const puck = {x: 0, y: .21, z: 0};
+    const velocity = {vx: 18, vy: -2, vz: 4};
+    for (let i = 0; i < count; i++) stepPuck(puck, velocity, step);
+    return [puck.x, puck.y, puck.z, velocity.vx, velocity.vy, velocity.vz];
+  }
+  for (const duration of [.1, .2, 1, 25]) {
+    const coarse = simulate(duration, 1);
+    const fine = simulate(.001, Math.round(duration * 1000));
+    coarse.forEach((value, i) => assert(Math.abs(value - fine[i]) < 1e-8));
+  }
 });

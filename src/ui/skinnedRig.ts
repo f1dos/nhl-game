@@ -1,4 +1,5 @@
 import headMesh from "../assets/hm08-head.json";
+import {stickSide} from "../engine/handedness";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { loadHeadgear, type HeadgearPart } from "./headgear";
@@ -316,7 +317,7 @@ export function appearanceFor(id: string, role: RigRole, pos = "C"): Appearance 
     hairColor: old && h(47) < 0.45 ? 6 : Math.floor(h(17) * 6),
     beard: h(23) < 0.18 ? 2 : h(23) < 0.38 ? 1 : 0,
     helmet: h(53) < 0.5 ? 0 : 1,
-    hs: role === "skater" || role === "goalie" ? (hash01(id, 3) < 0.62 ? 1 : -1) : 1,
+    hs: role === "skater" ? stickSide({id}) : role === "goalie" ? (hash01(id,3)<.62 ? 1 : -1) : 1,
     build: clamp(h(7) + (pos === "D" ? 0.25 : pos === "G" ? 0.15 : 0), 0, 1),
   };
 }
@@ -971,21 +972,28 @@ const luminance = (hex: string) => {
 /* ------------------------------------------------------------- the rig */
 
 export interface RigLike {
+  receivePuck?(vx:number,vz:number,contact:"trap"|"deflection"|"body"):void;
+  contactJoint?(name:string,target:THREE.Vector3):boolean;
+  eyeLine?(position:THREE.Vector3,direction:THREE.Vector3):boolean;
+  skateContact?(side:"L"|"R",target:THREE.Vector3):boolean;
+  setIceShadows?(quality:"low"|"medium"|"high"):void;
   signalLine?():void;
-  prepareForShot?():void;
+  prepareForShot?(path?:{x:number;z:number;y:number;ticks:number;goal:boolean},screened?:boolean):void;
   turnBladeOver?():void;
-  finishSave?(direction?: {x:number;z:number},height?:number):void;
+  finishSave?(direction?: {x:number;z:number},height?:number,contact?: {x:number;z:number}):void;
+  heldPuckPoint?(target:THREE.Vector3):boolean;
   updateRenderBounds?(): void;
-  releaseWrist?():void;
+  releaseWrist?(toward?: {x:number; z:number}):void;
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;
   bladePoint?(target: THREE.Vector3): boolean;
+  bladeEnds?(heel:THREE.Vector3,toe:THREE.Vector3):boolean;
   puckContact?(target: THREE.Vector3, normal?: THREE.Vector3): boolean;
   readonly root: THREE.Group;
   readonly currentState: RigState;
   setIdentity(id: RigIdentity, pos: string): void;
   setState(state: RigState, variant?: number, side?: number): void;
-  trigger(kind: RigActionKind, toward?: { x: number; z: number }, height?: number): void;
+  trigger(kind: RigActionKind, toward?: { x: number; z: number }, height?: number, pinned?: boolean): void;
   setVisible(v: boolean): void;
   place(x: number, z: number, yaw: number): void;
   update(dt: number, animDt: number, inp: RigInput): void;
@@ -1174,6 +1182,7 @@ export class SkinnedRig implements RigLike {
   }
   private rebuild(id: RigIdentity, pos: string) {
     const look = appearanceFor(id.id, this.role, pos);
+    look.hs = this.driver.hs;
     this.look = look;
     const model = this.body = this.factory.model(this.role, look);
     // Skeleton: bones parented flat under the rig root; matrices are written

@@ -777,6 +777,7 @@ function assignPick(g: Game, prospectId: string) {
   const team = g.teams.find((t) => t.id === pick.team)!;
   team.prospects ??= [];
   const drafted = structuredClone(prospect.player);
+  drafted.shoots = prospect.shoots;
   drafted.draftOverall = pick.overall;
   if (pick.team === g.user) reactToUserPick(g, prospect, drafted, team);
   team.prospects.push(drafted);

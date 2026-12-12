@@ -1,4 +1,5 @@
 import {hash01,stickSide} from "../engine/handedness";
+import playerMeasurements from "../assets/match-night/player-measurements.json";
 export {hash01};
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -27,6 +28,8 @@ export interface TeamKit {
   pants: string;
   helmet: string;
   socks: string;
+  accent?: string;
+  cut?: "twin"|"yoke"|"hoop"|"stripe";
   /** Club crest image URL for the jersey front (optional). */
   logo?: string;
   /** Club abbreviation, used when the crest image cannot be drawn. */
@@ -85,6 +88,12 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  keeperLook?:number;
+  stroke?:number;
+  bladeAim?:{x:number;z:number;lift:number};
+  windupAge?:number;
+  receiving?:boolean;
+  tracked?:boolean;
   vault?: number;
   x: number;
   z: number;
@@ -100,12 +109,20 @@ export interface RigInput {
   /** Distance to the nearest opponent (puck carrier context). */
   pressure?: number;
   pressureBearing?: number;
+  closing?: number;
+  goalAge?:number;
+  shoulder?:{angle:number;strength:number;carrier:boolean};
+  loadCheck?:{bearing:number;weight:number;receiving:boolean};
+  goalVariant?:number;
   stickObstacles?:readonly {x:number;z:number;goalie?:boolean}[];
   /** Projected separation from the puck carrier a quarter-second ahead. */
   challengeGap?: number;
   expectingPass?: boolean;
   creaseDuel?: boolean;
+  padContact?:{x:number;z:number;load:number;checking:boolean};
+  insideFight?:{angle:number; drive:number; counter:number; lean:number; elbow:number; box:boolean; exitLoad?:number; phase?:number; compression?:number; zone?:'screen'|'puck'|'boards'};
   screened?: boolean;
+  shotThreat?: number;
   leavingDot?: boolean;
   holdingPuck?:boolean;
   challengeBearing?: number;
@@ -116,6 +133,7 @@ export interface RigInput {
   lookZ?: number;
 }
 export interface RigIdentity {
+  shoots?: "L" | "R";
   externalId?: number;
   portraitIndex?: number;
   id: string;
@@ -789,13 +807,16 @@ export class HockeyRig {
   private svx = 0;
   private svz = 0;
   private yaw = 0;
+  private bracedSide = 0;
+  private lastOpponentAngle = 0;
   private turningRate = 0;
   private spPrev = 0;
+  private approachSpeed = 0;
   private phase = 0.37;
   private amp = 0;
   private bank = 0;
   private stopT = 0;
-  private shotOpen = 0;
+  private stickOpen = 0;
   private stopDir = 1;
   private clock = 3.7;
   // Pose layers
@@ -1021,21 +1042,28 @@ export class HockeyRig {
     this.playingClip?.stop();
     this.interrupted = undefined;
     this.stopT = 0;
-    this.shotOpen = 0;
-    this.spPrev = 0;
+    this.stickOpen = 0;
+    this.spPrev = this.approachSpeed = 0;
     this.turningRate=0;
     this.amp = 0;
     this.variety = hash01(id.id, 13);
     // Deterministic per player: stride phase and idle clock from the id.
     this.phase = hash01(id.id, 29);
     this.clock = hash01(id.id, 31) * 10;
-    this.hs = this.hasStick ? stickSide(id.id) : 1;
-    const tall = pos === "D" ? 1.03 : pos === "G" ? 1.02 : pos === "C" ? 1.0 : 0.99;
-    const h = tall * (0.955 + hash01(id.id, 5) * 0.09);
-    const w = 0.95 + hash01(id.id, 7) * 0.12 + (pos === "D" ? 0.05 : 0);
-    // Slightly exaggerated size keeps figures readable at broadcast distance.
-    const scale = this.role === "coach" ? 1.04 : 1.1;
-    this.build.scale.set(w * scale, h * scale, w * scale);
+    this.hs = this.hasStick ? (this.role==="goalie" ? (hash01(id.id,3)<.62 ? 1 : -1) : stickSide(id)) : 1;
+    const nhlId=id.externalId ?? id.id.match(/^nhl-.*-(\d+)$/)?.[1];
+    const bio=(playerMeasurements as Record<string,number[]>)[String(nhlId)];
+    const tall=pos==="D" || pos==="G" ? 1.015 : 1;
+    const h=bio ? bio[0]/73 : tall*(.965+hash01(id.id,5)*.07);
+    // At a given height, body cross-section follows mass, not playing position.
+    const w=bio ? clamp(Math.sqrt(bio[1]/(198*h)),.88,1.14) : h*(.965+hash01(id.id,7)*.07);
+    if(this.role==="skater" || this.role==="goalie")this.build.scale.set(w,h,w);
+    else {
+      const scale=this.role==="coach" ? 1.04 : 1.1;
+      const breadth=(.95+hash01(id.id,7)*.12+(pos==="D"?.05:0))*scale;
+      const height=(pos==="D"?1.03:pos==="G"?1.02:pos==="C"?1:.99)*(.955+hash01(id.id,5)*.09)*scale;
+      this.build.scale.set(breadth,height,breadth);
+    }
     const tone = hash01(id.id, 11);
     const skin = this.factory.skin[tone < 0.5 ? 0 : tone < 0.75 ? 1 : tone < 0.9 ? 2 : tone < 0.97 ? 3 : 4];
     this.skinMesh.forEach((m) => (m.material = skin));
@@ -1143,6 +1171,7 @@ export class HockeyRig {
     this.pz = z;
     this.svx = this.svz = 0;
     this.yaw = yaw;
+    this.bracedSide=0;
     this.turningRate=0;
     this.placed = true;
   }
@@ -1279,13 +1308,18 @@ export class HockeyRig {
       this.pz = inp.z;
       this.svx = inp.vx;
       this.svz = inp.vz;
-      this.spPrev = Math.hypot(inp.vx, inp.vz);
+      this.spPrev = this.approachSpeed = Math.hypot(inp.vx, inp.vz);
       this.stopT = 0;
+      this.stickOpen = 0;
       this.amp = 0;
       if (!this.placed) this.yaw = inp.face ?? Math.atan2(inp.puckX - inp.x, inp.puckZ - inp.z);
       this.placed = true;
     } else {
-      const k = 1 - Math.exp(-dt * 10);
+      // Tracks already interpolate the two skaters. A second full smoothing
+      // interval makes a check land before the shoulders have met.
+      // The arena has already interpolated this pose on the puck clock.
+      // A second low-pass here put the skates almost a metre behind the play.
+      const k = inp.tracked ? 1 : 1 - Math.exp(-dt * (inp.padContact?36:10));
       this.px += (inp.x - this.px) * k;
       this.pz += (inp.z - this.pz) * k;
       const kv = 1 - Math.exp(-dt * 6);
@@ -1304,12 +1338,39 @@ export class HockeyRig {
     else if (this.goalie) {
       const outward = this.px > 0 ? -Math.PI / 2 : Math.PI / 2;
       want = outward + clamp(wrap(toLook - outward), -1.15, 1.15);
+    } else if ((inp.hasPuck||inp.receiving) && inp.bladeAim) {
+      // The legs can still glide across the lane during a reception. Open
+      // the shoulders to the puck before the first full forward stride.
+      const x=(inp.receiving?inp.bladeAim.x:inp.puckX)-this.px;
+      const z=(inp.receiving?inp.bladeAim.z:inp.puckZ)-this.pz;
+      const facing=Math.atan2(x,z)-this.hs*.54;
+      const course=sp>1?heading:this.yaw;
+      const offset=wrap(facing-course);
+      want=Math.hypot(x,z)<.28 ? course :
+        facing-clamp(offset,-.49,.49)*(sp>2?.69:.29);
     } else if (inp.hasPuck) want = sp > 1 ? heading : this.yaw;
     else if (sp < 1.2) want = toLook;
     else if (lookDist < 15 && Math.abs(wrap(heading - toLook)) > 1.75) want = toLook;
     else want = heading;
+    // Keep the body check active, but let the receiver turn into the
+    // passing lane before contact. Otherwise the opponent-facing pose
+    // overrides the anticipatory turn until the puck has already arrived.
+    if(inp.insideFight && inp.face===undefined && !inp.hasPuck && !inp.receiving && !this.goalie){
+      const duel=inp.insideFight;
+      // Keep the same shoulder engaged during a battle. Changing the puck
+      // side should turn the skater's head, not spin him through the defender.
+      const bearing=inp.padContact?Math.atan2(inp.padContact.x-inp.x,inp.padContact.z-inp.z):duel.angle;
+      if(!this.bracedSide || Math.abs(wrap(bearing-this.lastOpponentAngle))>1.3){
+        const side=Math.sin(this.yaw-bearing);
+        this.bracedSide=Math.abs(side)>.50?Math.sign(side):this.hs;
+      }
+      this.lastOpponentAngle=bearing;
+      const angle=bearing+this.bracedSide*(duel.box?1.12:1.28);
+      const open=angle+clamp(wrap(toLook-angle)*.18,-.21,.21);
+      want=open+clamp(wrap(want-open),-.58,.58)*(1-.89*duel.lean);
+    }else this.bracedSide=0;
     const plantedOfficial=this.state==="official-drop";
-    if (this.stopT > 0 && !plantedOfficial) want = this.yaw;
+    if (this.stopT > 0 && !plantedOfficial && !inp.bladeAim) want = this.yaw;
     if(inp.shotFacing!==undefined)want=inp.shotFacing;
     const before = this.yaw;
     const diff = wrap(want - this.yaw);
@@ -1317,9 +1378,10 @@ export class HockeyRig {
       this.yaw=inp.face;
       this.turningRate=0;
     }else{
-      const limit=inp.shotFacing!==undefined?10:this.goalie?5.6:7;
-      const desired=clamp(diff*9,-limit,limit);
-      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*15));
+      const carrying=!!inp.bladeAim;
+      const limit=inp.shotFacing!==undefined?10:this.goalie?5.6:carrying?8.8:inp.padContact?3.7:7;
+      const desired=clamp(diff*(carrying?13:9),-limit,limit);
+      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*(carrying?22:15)));
       const step=this.turningRate*dt;
       this.yaw=wrap(this.yaw+(step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));
     }
@@ -1331,9 +1393,17 @@ export class HockeyRig {
     // --- hockey stop: sharp deceleration from speed
     const decel = dt > 0 ? (this.spPrev - sp) / dt : 0;
     const skating = this.role !== "coach";
-    if (skating && !this.goalie && this.stopT <= 0 && this.spPrev > 3.5 && decel > 5.5) {
+    // Filtering a velocity that turns sharply makes its length shrink even
+    // when the skater is still moving at full pace. Require a real loss of
+    // ground speed before turning the blades across the lane for a stop.
+    const groundSpeed=Math.hypot(inp.vx,inp.vz);
+    this.approachSpeed=Math.max(groundSpeed,this.approachSpeed-dt*(2.1+.17*this.approachSpeed));
+    const slowing=groundSpeed<4.8 || groundSpeed<this.approachSpeed*.53;
+    const commit=this.role!=="skater" || (slowing && this.approachSpeed-groundSpeed>Math.max(.94,.18*this.approachSpeed));
+    if (skating && !this.goalie && commit && this.stopT <= 0 && this.spPrev > 3.5 && decel > 5.5) {
       this.stopT = 0.55;
       this.stopDir = yawRate > 0 ? 1 : -1;
+      this.approachSpeed=groundSpeed;
     }
     this.spPrev = sp;
     if (this.stopT > 0) this.stopT = Math.max(0, this.stopT - animDt);
@@ -1418,8 +1488,14 @@ export class HockeyRig {
     }
 
     // --- root placement
-    this.shotOpen=THREE.MathUtils.damp(this.shotOpen,inp.shotFacing===undefined?0:1,13,animDt);
-    const stopYaw = stop * this.stopDir * 1.2 * (1-this.shotOpen);
+    // Keep an open chest through the catch. A full braking turn here would
+    // add 69 degrees on top of the reach yaw, putting the puck behind the
+    // heels even though the simulation still has it in the forehand lane.
+    // Leave the actual skid, stride and knee loading at full strength.
+    const opening=inp.shotFacing!==undefined ? 1 : inp.bladeAim ? .89 : 0;
+    const open=THREE.MathUtils.damp(this.stickOpen,opening,opening>this.stickOpen?17:8,animDt);
+    this.stickOpen+=clamp(open-this.stickOpen,-4.2*animDt,6.4*animDt);
+    const stopYaw = stop * this.stopDir * 1.2 * (1-this.stickOpen);
     this.root.rotation.y = plantedOfficial ? this.yaw : this.yaw + stopYaw + P.yawOff;
     this.root.position.set(this.px + fx * P.offF, this.root.position.y, this.pz + fz * P.offF);
     // --- ragdoll-style tilt from a hit (spring back with damping)

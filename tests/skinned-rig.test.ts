@@ -81,6 +81,55 @@ test("exported match characters have animated joints, embedded kit textures and 
   }
 });
 
+test("the dressed match models have bilateral limb lengths regardless of their stick-side stance",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  for(const role of ["skater","goalie"]){
+    const bytes=await readFile(new URL(`../src/assets/match-night/${role}.glb`,import.meta.url));
+    const header=bytes.readUInt32LE(12);
+    const glb=JSON.parse(bytes.toString("utf8",20,20+header));
+    const skin=glb.skins[0],view=glb.bufferViews[glb.accessors[skin.inverseBindMatrices].bufferView];
+    const start=28+header+(view.byteOffset??0);
+    const point=(name:string)=>{
+      const j=skin.joints.findIndex((id:number)=>glb.nodes[id].name===name);
+      assert(j>=0);
+      const m=Array.from({length:16},(_,i)=>bytes.readFloatLE(start+j*64+i*4));
+      return new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(m).invert());
+    };
+    for(const [a,b] of [["UpperArm","Forearm"],["Forearm","Hand"],["Thigh","Shin"],["Shin","Foot"]]){
+      const left=point(a+".L").distanceTo(point(b+".L"));
+      const right=point(a+".R").distanceTo(point(b+".R"));
+      assert.ok(Math.abs(left-right)<.0001,`${role} ${a} length ${left} / ${right}`);
+    }
+  }
+});
+
+test("the catch pocket only flexes the glove and all sweater panels can batch both shoulder correctives", async()=>{
+  const {readFile}=await import("node:fs/promises");
+  for(const role of ["goalie","skater"]){
+    const bytes=await readFile(new URL(`../src/assets/match-night/${role}.glb`,import.meta.url));
+    const length=bytes.readUInt32LE(12), glb=JSON.parse(bytes.toString("utf8",20,20+length));
+    const start=28+length;
+    for(const primitive of glb.meshes[0].primitives){
+      const name=glb.materials[primitive.material].name, a=primitive.attributes;
+      if(role==="skater" && name.includes("Cloth ")){
+        for(const key of ["_CHECK_L","_CHECK_R","_CHECK_L_N","_CHECK_R_N"])
+          assert.equal(glb.accessors[a[key]].count,glb.accessors[a.POSITION].count,name+" "+key);
+      }
+      if(name==="goalie Equipment"){
+        const morph=glb.accessors[a._CATCH_FOLD],indices=morph.sparse.indices;
+        const view=glb.bufferViews[indices.bufferView],jointView=glb.bufferViews[glb.accessors[a.JOINTS_0].bufferView];
+        const hand=glb.skins[0].joints.findIndex((j:number)=>glb.nodes[j].name==="Hand.L");
+        assert(morph.sparse.count>100);
+        for(let i=0;i<morph.sparse.count;i++){
+          const vertex=bytes.readUInt16LE(start+view.byteOffset+i*2);
+          const j=start+jointView.byteOffset+vertex*4;
+          assert(bytes.subarray(j,j+4).includes(hand));
+        }
+      }
+    }
+  }
+});
+
 test("distant characters use one shaded draw and release per-identity GPU resources on substitutions", () => {
   const factory=new SkinnedRigFactory();
   const rig=factory.skater({jersey:"#126abc",pants:"#151515",socks:"#145699",helmet:"#102030",trim:"#eeeeee"});

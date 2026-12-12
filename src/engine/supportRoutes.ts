@@ -1,0 +1,147 @@
+import type {SkaterBody} from "./spatialMatch";
+import {insideRink,RINK,type Dot} from "./rink";
+import {clamp} from "./random";
+
+type Move={player:SkaterBody;goal:Dot;intent:Dot;shift:Dot;priority:number};
+const length=Math.hypot;
+
+/** Increase risk in regulation only. Ramp the last shift instead of jolting
+ * the whole formation the instant the clock reaches a threshold. */
+export function scorePressure(elapsed:number,margin:number){
+  if(!margin || elapsed>=3600)return 0;
+  const ramp=Math.min(900,480+210*(Math.abs(margin)-1));
+  const t=clamp(1-(3600-elapsed)/ramp,0,1);
+  return -Math.sign(margin)*t*t*(3-2*t);
+}
+
+/** Rotate the weak point through the circle on a deep cycle. The strong
+ * point slides inside first. Don't pinch until that cover is actually there.
+ * A lead instead pulls both points higher against a quick counter. */
+export function rotatePoints(spots:Map<string,Dot>,defenders:SkaterBody[],puck:Dot,d:number,pressure:number){
+  if(!pressure || defenders.length!==2 || !defenders.every(b=>spots.has(b.id)))return;
+  if(pressure<0){
+    for(const b of defenders){
+      const high=spots.get(b.id)!;
+      high.x+=3.45*pressure*d;
+      high.z*=1+.21*pressure;
+    }
+    return;
+  }
+  const deep=clamp((d*puck.x-18)/4,0,1)*clamp((Math.abs(puck.z)-2)/3.3,0,1);
+  if(!deep)return;
+  const strong=Math.sign(puck.z);
+  const [cover,cut]=spots.get(defenders[0].id)!.z*strong>0 ? defenders : [defenders[1],defenders[0]];
+  const high=spots.get(cover.id)!,low=spots.get(cut.id)!;
+  const shift=deep*pressure;
+  high.z+=(strong*1.35-high.z)*shift;
+  high.x-=d*2.35*shift;
+  const protectedLane=clamp((18.4-cover.x*d)/2,0,1)*clamp((5.9-Math.abs(cover.z))/2.5,0,1);
+  low.x+=(d*21.35-low.x)*protectedLane*shift;
+  low.z+=(-strong*4.7-low.z)*protectedLane*shift;
+}
+
+/** Find a passing window either side of the assigned route. Opponents are
+ * projected to the expected time of the pass, not just their current spot. */
+function passingLane(b:SkaterBody, from:Dot, target:Dot, players:SkaterBody[], last:number){
+  const dx=target.x-from.x,dz=target.z-from.z;
+  const span=length(dx,dz);
+  if(span<3.6 || span>19)return 0;
+  let best=Infinity,move=0;
+  for(const amount of [0,-1.45,1.45,-2.55,2.55]){
+    const x=target.x-dz/span*amount,z=target.z+dx/span*amount;
+    if(Math.abs(z)>11.5 || Math.abs(x)>26.9)continue;
+    const ax=x-from.x,az=z-from.z;
+    let cost=.16*Math.abs(amount)+.22*Math.abs(last-amount);
+    for(const o of players){
+      if(o.goalie||o.id===b.id)continue;
+      if(o.side===b.side){
+        const dist=length(x-o.x-o.vx*.29,z-o.z-o.vz*.29);
+        cost+=Math.max(0,2.9-dist)*.72;
+      }else{
+        const t=clamp(((o.x-from.x)*ax+(o.z-from.z)*az)/(ax*ax+az*az),.08,1);
+        const lead=Math.min(.38,t*span/14);
+        const gap=length(o.x+lead*o.vx-from.x-t*ax,o.z+lead*o.vz-from.z-t*az);
+        cost+=Math.max(0,1.5-gap)*(t<.14?.5:1.55);
+      }
+    }
+    if(cost<best){best=cost;move=amount}
+  }
+  return move;
+}
+
+/** Solve both teams from one pre-skate snapshot. Priority decides which
+ * teammate yields. An opponent is still free to take the body. */
+export class SupportRoutes{
+  private slip=new Map<string,number>();
+  private yields=new Map<string,Dot>();
+  reset(){this.slip.clear();this.yields.clear()}
+  plan(players:SkaterBody[], spots:Map<string,Dot>, puck:Dot, owner:SkaterBody|undefined,
+    receiver:string|undefined, changing:(string|undefined)[], engaged:string[], powerPlay:boolean){
+    const moves:Move[]=[];
+    for(const b of players){
+      if(b.goalie)continue;
+      const goal=spots.get(b.id);
+      if(!goal)continue;
+      const locked=b===owner||b.id===receiver||changing.includes(b.id);
+      const screen=engaged.includes(b.id);
+      const lane={...goal};
+      const offPuck=owner && owner.side===b.side && !locked && !screen && !powerPlay &&
+        Math.hypot(Math.abs(goal.x)-RINK.goalLine,goal.z)>4.1;
+      const prev=this.slip.get(b.id)??0;
+      const amount=offPuck?passingLane(b,puck,goal,players,prev):0;
+      const slip=prev+(amount-prev)*.46;
+      this.slip.set(b.id,slip);
+      if(offPuck){
+        const d=Math.max(1,length(goal.x-puck.x,goal.z-puck.z));
+        lane.x-=slip*(goal.z-puck.z)/d;lane.z+=slip*(goal.x-puck.x)/d;
+        // Don't turn the point man into a premature zone entry.
+        if(Math.abs(goal.x)<RINK.blueLine)lane.x=clamp(lane.x,-RINK.blueLine+.28,RINK.blueLine-.28);
+      }
+      const dx=lane.x-b.x,dz=lane.z-b.z;
+      const factor=Math.min(3,8.8/Math.max(.01,length(dx,dz)));
+      const intent={x:b.vx*.55+dx*factor*.45,z:b.vz*.55+dz*factor*.45};
+      const priority=locked ? 0 : screen ? .11 : length(goal.x-puck.x,goal.z-puck.z)<1.45 ? .19 : 1;
+      moves.push({player:b,goal:lane,priority,intent,shift:{x:0,z:0}});
+    }
+    for(let i=0;i<moves.length;i++)for(let j=i+1;j<moves.length;j++){
+      const a=moves[i],b=moves[j];
+      if(a.player.side!==b.player.side || !(a.priority+b.priority))continue;
+      const x=a.player.x-b.player.x,z=a.player.z-b.player.z;
+      const vx=a.intent.x-b.intent.x,vz=a.intent.z-b.intent.z;
+      const t=clamp(-(x*vx+z*vz)/(.01+vx*vx+vz*vz),0,.51);
+      let nx=x+vx*t,nz=z+vz*t, gap=length(nx,nz);
+      const sx=a.goal.x-b.goal.x,sz=a.goal.z-b.goal.z,converge=length(sx,sz);
+      if(gap>2.65&&converge>3.1)continue;
+      const crowded=Math.abs(puck.x)>17 && Math.abs(a.goal.x)>20 && Math.abs(b.goal.x)>20;
+      const ideal=crowded?2.45:2.14;
+      // Pass shoulder to shoulder on opposing routes. Deterministic side
+      // at a dead centre crossing avoids switching edges back and forth.
+      if(gap<.24){
+        const sign=(z*vx-x*vz)<0?-1:1;
+        nx=-vz*sign;nz=vx*sign;
+        if(length(nx,nz)<.05){nx=x;nz=z||1}
+      }
+      const scale=length(nx,nz)||1;
+      const move=Math.max(0,ideal-gap)*(1.12-.47*t);
+      const away=Math.max(0,ideal+.55-converge)*.86;
+      let fx=nx/scale*move,fz=nz/scale*move;
+      const outward=length(x,z)||1;
+      fx+=away*x/outward;fz+=away*z/outward;
+      const share=a.priority/(a.priority+b.priority);
+      a.shift.x+=fx*share;a.shift.z+=fz*share;
+      b.shift.x-=fx*(1-share);b.shift.z-=fz*(1-share);
+    }
+    for(const {player:b,goal,shift,priority} of moves){
+      if(!priority){this.yields.delete(b.id);continue}
+      const prev=this.yields.get(b.id)??{x:0,z:0};
+      const rate=length(shift.x,shift.z)>.1?.77:.43;
+      const x=prev.x+(shift.x-prev.x)*rate,z=prev.z+(shift.z-prev.z)*rate;
+      const sc=Math.min(1,Math.min(3.25,4.7*priority)/Math.max(.001,length(x,z)));
+      this.yields.set(b.id,{x:x*sc,z:z*sc});
+      // Aim ahead on a long route so the player avoids the collision
+      // before reaching his final station.
+      const k=1+Math.min(1.3,length(b.x-goal.x,b.z-goal.z)*.13);
+      spots.set(b.id,insideRink(goal.x+x*sc*k,goal.z+z*sc*k,.72));
+    }
+  }
+}

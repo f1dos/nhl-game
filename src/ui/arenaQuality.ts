@@ -32,7 +32,9 @@ export function initialArenaQuality():ArenaQuality {
   const query=new URLSearchParams(location.search).get("quality");
   let value=query;
   if(!value)try { value=localStorage.getItem("nhl.arena.quality"); } catch {}
-  return value==="medium" || value==="high" ? value : "low";
+  if(value==="low" || value==="medium" || value==="high")return value;
+  const touch=window.matchMedia?.("(pointer: coarse)").matches;
+  return touch ? "medium" : "high";
 }
 
 /** The static diffuse paths are integrated offline. Moving skaters contribute
@@ -62,88 +64,117 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     detail.magFilter=THREE.LinearFilter;detail.anisotropy=8;detail.needsUpdate=true;
     mat.bumpMap=detail;mat.bumpScale=.011;mat.roughness=quality==="high"?.38:.52;
     const high=quality==="high";
-    mat.opacity=high?.81:.925;
-    if(key){key.position.set(high?-14:-7,31,high?11:6);key.color.set(high?0xffe5c8:0xfff4e7);key.intensity=high?1.50:1.06;}
-    rim=new THREE.DirectionalLight(high?0xaecaff:0xd2e3ff,high?1.18:.45);
-    rim.position.set(9,7,-15);scene.add(rim);
+    mat.opacity=high?.824:.925;
+    if(key){key.position.set(high?-17:-7,31,high?13:6);key.color.set(0xfff6eb);key.intensity=high?2.36:1.06;}
+    rim=new THREE.DirectionalLight(high?0xb5d5ff:0xd2e3ff,high?1.72:.45);
+    rim.position.set(11,5,-18);scene.add(rim);
     probe=new HDRLoader().load(probeUrl,tex=>{
       if(disposed){tex.dispose();return;}
       tex.mapping=THREE.EquirectangularReflectionMapping;
-      scene.environment=tex;scene.environmentIntensity=quality==="high"?.63:.29;
+      scene.environment=tex;scene.environmentIntensity=quality==="high"?.39:.29;
     });
   }
   if(quality==="high"){
     cuts=skateCuts();
     mat.onBeforeCompile=shader=>{
+      shader.uniforms.bladeWear={value:ice.userData.bladeWear};
       shader.uniforms.cutSheet={value:cuts};
       shader.uniforms.onIce={value:bodies};
       shader.uniforms.sweaters={value:colors.map(c=>new THREE.Color(c))};
       shader.vertexShader="varying vec3 sheetWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nsheetWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
-      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet; uniform vec3 onIce[12]; uniform vec3 sweaters[2];
-        float torsoHit(vec3 ray,vec3 relativeCentre){
-          vec3 invRadius=vec3(3.4,1.48,3.65);
-          vec3 origin=-relativeCentre*invRadius,dir=ray*invRadius;
-          float a=dot(dir,dir),b=dot(origin,dir),c=dot(origin,origin)-1.;
-          float h=b*b-a*c;
-          if(h<=0. || b>=0.)return 1e4;
-          return (-b-sqrt(h))/a;
-        }
+      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear; uniform vec3 onIce[12]; uniform vec3 sweaters[2];
+
       `+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
-        vec2 cuts=texture2D(cutSheet,sheetWorld.xz/8.7).rg;
+        vec2 iceUV=sheetWorld.xz/8.7;
+        vec2 cuts=texture2D(cutSheet,iceUV).rg;
+        vec2 crossUV=mat2(.8,.6,-.6,.8)*iceUV*.71+vec2(.31,.17);
+        cuts=max(cuts,.58*texture2D(cutSheet,crossUV).rg);
         float polish=.5+.5*cos(sheetWorld.x*.91+.65*sin(sheetWorld.z*.33));
-        diffuseColor.rgb*=mix(vec3(.73,.84,.92),vec3(.94,.97,1.),polish*.44+.33);
-        diffuseColor.rgb*=1.-.25*cuts.r;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.98,1.),.32*cuts.g);
+        float track=abs(fract(sheetWorld.z*.41+.012*sin(sheetWorld.x*.35))-.50);
+        float frost=smoothstep(.42,.51,track);
+        float poolLight=cos(sheetWorld.x*.339)*cos(sheetWorld.z*.42);
+        // A wear mask in sheet coordinates persists across cuts, clears
+        // at intermission. Fresh turns frost the granular surface.
+        vec4 scuff=texture2D(bladeWear,iceUV*vec2(8.7/61.,-8.7/26.4)+.5);
+        float scraped=scuff.a*(.32+.68*scuff.r);
+        vec2 sideDist=abs(sheetWorld.xz)-vec2(22.,4.7);
+        float railDist=8.5-length(max(sideDist,vec2(0.)));
+        float dust=1.-smoothstep(.07,.53,railDist);
+        vec2 creasePoint=(abs(sheetWorld.xz)-vec2(25.15,.22))*vec2(.80,.68);
+        float crease=exp(-dot(creasePoint,creasePoint));
+        float haze=clamp(.05*frost+.22*dust+.12*crease+.88*scraped,.0,.79);
+        diffuseColor.rgb*=mix(vec3(.87,.916,.97),vec3(1.,.992,1.),polish*.41+.43);
+        diffuseColor.rgb*=1.24+.059*poolLight+.021*frost-.153*cuts.r;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.995,1.05),.37*cuts.g+haze*.67);
+        diffuseColor.rgb*=1.-.24*(1.-smoothstep(.0,.30,railDist));
+      `).replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
+        // The channel and its bank catch opposite sides of the overhead light.
+        // Screen derivatives fade into the mip chain at broadcast distance.
+        float height=.0016*(cuts.g-cuts.r)+.0038*scraped;
+        vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
+        vec3 rx=cross(sy,normal),ry=cross(normal,sx);
+        float area=dot(sx,rx);
+        normal=normalize(normal-sign(area)*(dFdx(height)*rx+dFdy(height)*ry)/max(abs(area),1e-8));
       `).replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
-        roughnessFactor=clamp(.20+.17*polish+.39*cuts.r,.16,.82);
+        roughnessFactor=clamp(.38+.16*polish+.23*cuts.r+.35*haze,.34,.85);
       `).replace("#include <lights_fragment_end>",`#include <lights_fragment_end>
+        // Project the roof strips through the reflected view ray. Their
+        // soft lobes break up at skate cuts instead of sliding with the lens.
+        vec3 eye=normalize(cameraPosition-sheetWorld);
+        vec2 roof=sheetWorld.xz-eye.xz*13./max(.045,eye.y);
+        vec2 bank=vec2(max(0.,abs(roof.x)-23.),abs(abs(roof.y)-8.));
+        float streak=exp(-dot(bank,bank)*.049);
+        float bulbs=.62+.38*cos(roof.x*1.98)*exp(-length(fwidth(roof)));
+        float fresnel=pow(1.-clamp(eye.y,0.,1.),3.);
+        float gloss=(.19+.45*fresnel)*streak*bulbs*(1.-.72*cuts.r);
+        // A separate rail of horizontal lamps reflects at low lenses.
+        vec2 lower=sheetWorld.xz-eye.xz*4.8/max(.085,eye.y);
+        float rail=abs(abs(lower.y)-14.8);
+        gloss+=exp(-rail*rail*.82)*(.18+.21*fresnel)*(.74+.26*cos(lower.x*1.7))*(1.-.84*cuts.r);
+        reflectedLight.indirectSpecular+=vec3(.78,.89,1.)*gloss*(1.-.72*haze);
         vec3 bounce=vec3(0.);
-        vec3 reflected=reflect(normalize(sheetWorld-cameraPosition),vec3(0.,1.,0.));
-        vec3 incoming=vec3(0.);
-        float weights=0.;
-        for(int pathIndex=0;pathIndex<2;pathIndex++){
-          float signX=pathIndex==0 ? -1. : 1.;
-          vec3 ray=normalize(reflected+signX*vec3(.028,.011,-.018));
-          float nearest=8.; int hitTeam=0;
-          for(int j=0;j<12;j++){
-            vec3 centre=vec3(onIce[j].x-sheetWorld.x,.94,onIce[j].z-sheetWorld.z);
-            if(dot(centre.xz,centre.xz)>72.)continue;
-            float hit=torsoHit(ray,centre);
-            if(hit>0. && hit<nearest){nearest=hit;hitTeam=int(onIce[j].y);}
-          }
-          if(nearest<8.){
-            float w=.5*(1.-smoothstep(5.,8.,nearest));
-            incoming+=sweaters[hitTeam]*w;
-            weights+=w;
-          }
-        }
+        // The planar mirror already contains the full animated silhouettes.
+        // Approximate only local occlusion and light returned from the jersey.
+        float contact=0.;
         for(int k=0;k<12;k++){
-          vec2 delta=onIce[k].xz-sheetWorld.xz;
-          if(dot(delta,delta)>6.25)continue;
-          // Four stratified paths to a diffuse torso; solid angle supplies
-          // the distance and projected-area weights of the second vertex.
-          vec3 centre=vec3(delta.x,.92,delta.y);
-          for(int s=0;s<4;s++){
-            vec3 path=centre+vec3((float(s%2)-.5)*.28,(float(s/2)-.5)*.38,0.);
-            float rr=dot(path,path);
-            float form=path.y*.055/(rr*sqrt(rr));
-            bounce+=form*(sweaters[int(onIce[k].y)]*.52-vec3(.47));
-          }
+          vec2 offset=sheetWorld.xz-onIce[k].xz;
+          float d2=dot(offset,offset);
+          float falloff=max(0.,1.-d2*.37);
+          float occ=falloff*falloff/(1.+d2*4.8);
+          bounce+=sweaters[int(onIce[k].y)]*.125*occ;
+          vec2 under=offset-vec2(.17,-.13);
+          float pool=max(0.,1.-dot(under,under)*.69);
+          contact+=occ+.32*pool*pool;
         }
-        reflectedLight.indirectDiffuse=max(vec3(0.),reflectedLight.indirectDiffuse+bounce*diffuseColor.rgb);
-        float fresnel=.025+.12*pow(1.-clamp(reflected.y,0.,1.),4.);
-        reflectedLight.indirectSpecular+=fresnel*incoming;
-        reflectedLight.indirectDiffuse*=1.-weights*fresnel;
+        reflectedLight.indirectDiffuse+=bounce*diffuseColor.rgb;
+        // A curved bank of packed snow and soft occlusion inside
+        // the back of the net anchor the white padding on white ice.
+        vec2 baseNet=(abs(sheetWorld.xz)-vec2(26.,0.))/vec2(1.12,.9144);
+        float skirt=abs(length(baseNet)-1.);
+        float shadeSkirt=(1.-smoothstep(.03,.18,skirt))*smoothstep(-.06,.08,baseNet.x);
+        float ao=1.-min(.67,.46*contact+.58*shadeSkirt);
+        reflectedLight.indirectSpecular*=ao;
+        reflectedLight.directDiffuse*=ao;
+        reflectedLight.indirectDiffuse*=ao;
+        reflectedLight.directSpecular*=.46*ao;
+      `).replace("#include <opaque_fragment>",`
+        // Fresnel fades the moving reflections under a top-down lens.
+        diffuseColor.a=clamp(.935-.215*fresnel+.047*cuts.r+.076*haze,.67,.98);
+        #include <opaque_fragment>
       `);
     };
     mat.needsUpdate=true;
   }
   return {
-    update(players:{side:number;x:number;z:number}[]){
+    update(players:{side:number;x:number;z:number;id:string}[],posed:ReadonlyMap<string,{root:THREE.Object3D}>){
       if(quality!=="high")return;
       for(let i=0;i<bodies.length;i++){
-        const p=players[i];if(p)bodies[i].set(p.x,p.side,p.z);else bodies[i].set(1e4,0,1e4);
+        const p=players[i],rig=p&&posed.get(p.id);
+        if(rig?.root.visible){
+          const pos=rig.root.position;
+          bodies[i].set(pos.x,p.side,pos.z);
+        }else bodies[i].set(1e4,0,1e4);
       }
     },
     dispose(){disposed=true;scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();

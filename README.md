@@ -310,3 +310,17 @@ SV 90,32%; 52,2% домашних побед. Это smoke test диапазон
 окончательного баланса. DOM-сценарий использует happy-dom и fake-indexeddb.
 
 Публичный коммерческий релиз потребует отдельной проверки прав на NHL-брендинг.
+
+## 3D Key Plays
+
+Open [Key Plays](https://f1dos.github.io/nhl-game/key-plays.html) or visit
+`/key-plays.html` on the Vite development server. Add `?home=EDM&away=FLA`
+to change the matchup. The standalone match uses a fresh simulation and does
+not change your career. Choose one of four highlight levels, use the bench
+controls to adjust tactics, or select a logged event for a replay.
+
+The regular build publishes both entry points. Run `npm test` for the
+main suite. For the extended match regression suite run
+`node --import tsx --test "tests/*.mjs" "tests/!(*.test).ts"`
+or run individual checks, e.g. `node --import tsx tests/contactRig.mjs`
+and `node --import tsx tests/slotGames.ts 36`.

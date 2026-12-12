@@ -92,3 +92,14 @@ test("updates landing a frame early or late never freeze the track", () => {
   }
   assert(Math.min(...steps) > 0.02, `frozen frame: ${Math.min(...steps)}`);
 });
+
+test("a lifted shot uses the same presentation time in all three dimensions", () => {
+  const track = new TrackSmoother();
+  track.push(0, 0, 0, 0, .018);
+  track.launch(0, 0, 20, 2, 0, 1, .018, 4);
+  track.sample(50);
+  assert(Math.abs(track.y - .018 - track.x * .2) < 1e-9);
+  track.push(1, 2, .2, 100, .018);
+  track.sample(230);
+  assert(Math.abs(track.y - .018) < 1e-9);
+});

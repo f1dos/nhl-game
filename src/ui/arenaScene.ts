@@ -1,5 +1,5 @@
 import clubCrests from "../assets/scoreboard-crests.json";
-import { installClubBoards } from "./clubBoards";
+import { dressBenchBoards, installClubBoards } from "./clubBoards";
 import { installGoals } from "./goalCage";
 import * as THREE from "three";
 import { buildMatchNight } from "./matchArt";
@@ -132,7 +132,14 @@ function iceTexture(home: Team, scale:number) {
         for (let y = 0; y < H; y += 40) c.fillRect(X(x) - 2, y + 26, 4, 10);
       }
     };
-    line(0, "#c8102e", 0.3, true);
+    // The paint is under several layers of ice. Expose a distinct centre
+    // stripe and its repeating cut-outs on the high broadcast camera.
+    line(0, "#bf1633", 0.3);
+    c.fillStyle="#eff5f8";
+    for(let i=0;i<80;i++){
+      const y=Z(-13.1+i*.335);
+      c.fillRect(X(-.063),y,.126*sx,.179*sz);
+    }
     line(-RINK.blueLine, "#1f5fbf", 0.3);
     line(RINK.blueLine, "#1f5fbf", 0.3);
     line(-RINK.goalLine, "#c8102e", 0.06);
@@ -184,7 +191,10 @@ function iceTexture(home: Team, scale:number) {
       for (const z of [-6.7, 6.7]) {
         ring(x, z, 4.57, "#c8102e");
         dot(x, z, 0.3, "#c8102e");
-        c.fillStyle = "#c8102e";
+        // Parallel white windows on the face-off spot.
+        c.fillStyle="#eff5f8";
+        for(const sign of [-1,1])c.fillRect(X(x-.19),Z(z+sign*.16-.017),.38*sx,.034*sz);
+        c.fillStyle = "#c8102e";c.strokeStyle=c.fillStyle;
         // The four faceoff restraining marks frame the two centres.
         for(const end of [-1,1]) for(const flank of [-1,1]){
           c.beginPath();
@@ -198,21 +208,55 @@ function iceTexture(home: Team, scale:number) {
           for (const dx of [-0.85, 0.85]) c.fillRect(X(x + dx) - 2, Z(z + side * 4.57) - (side > 0 ? 0 : 0.6 * sz), 4, 0.6 * sz);
       }
     for (const x of [1.5 - RINK.blueLine, RINK.blueLine - 1.5]) for (const z of [-6.7, 6.7]) dot(x, z, 0.3, "#c8102e");
+    // A small officials' crease faces the scorer's table.
+    c.strokeStyle="#c8102e";c.lineWidth=.05*sx;
+    c.beginPath();c.arc(X(0),Z(-HALF_Z),3.05*sx,0,Math.PI);c.stroke();
     // Creases and trapezoids.
     for (const side of [-1, 1]) {
-      c.fillStyle = "rgba(90,160,230,0.55)";
+      // Flat sides, tangent arc and the small hashes just inside both posts.
+      // Keep the white interior of the net distinct from the painted crease.
+      c.fillStyle = "rgba(54,151,226,0.62)";
+      const crease=(d:number,z:number)=>[X(side*(RINK.goalLine-d)),Z(z)] as const;
       c.beginPath();
-      c.ellipse(X(side * RINK.goalLine), Z(0), 1.83 * sx, 1.83 * sz, 0, side > 0 ? Math.PI / 2 : -Math.PI / 2, side > 0 ? (Math.PI * 3) / 2 : Math.PI / 2);
+      c.moveTo(...crease(0,-1.22));
+      c.lineTo(...crease(1.37,-1.22));
+      c.bezierCurveTo(...crease(1.99,-.57),...crease(1.99,.57),...crease(1.37,1.22));
+      c.lineTo(...crease(0,1.22));
+      c.closePath();
       c.fill();
       c.strokeStyle = "#c8102e";
       c.lineWidth = 0.05 * sx;
+      c.stroke();
       c.beginPath();
+      for(const wing of [-1,1]){
+        c.moveTo(...crease(1.22,wing*1.22));c.lineTo(...crease(1.22,wing*1.06));
+      }
       c.moveTo(X(side * RINK.goalLine), Z(-3.3));
       c.lineTo(X(side * HALF_X), Z(-4.4));
       c.moveTo(X(side * RINK.goalLine), Z(3.3));
       c.lineTo(X(side * HALF_X), Z(4.4));
       c.stroke();
     }
+    // Frozen-in grooves are denser on the turn at the dots, and in
+    // front of the posts where the goalie repeatedly sets an edge.
+    let grain=14425;
+    const rnd=()=>((grain=(Math.imul(grain,1664525)+1013904223)>>>0)/4294967296);
+    c.save();
+    for(let i=0;i<3200;i++){
+      const stop=i%3===0,side=i%2?1:-1;
+      const x=side*(stop?24.85+(rnd()-.5)*2:12+rnd()*16);
+      const z=stop?(rnd()-.5)*3.2:(rnd()-.5)*22;
+      const angle=stop?1.57+(rnd()-.5)*1.1:6.28*rnd();
+      const len=stop?.15+rnd()*.9:.6+rnd()*4;
+      const dx=len*Math.cos(angle)*sx,dz=len*Math.sin(angle)*sz;
+      const u=X(x)-dx*.5,v=Z(z)-dz*.5;
+      c.lineWidth=.48+1.6*rnd();
+      const curve=.35*(rnd()-.5);
+      c.strokeStyle=stop?"rgba(244,251,255,.19)":i%4?"rgba(255,255,255,.19)":"rgba(98,132,161,.127)";
+      c.beginPath();c.moveTo(u,v);
+      c.quadraticCurveTo(u+dx*.5+curve*dz,v+dz*.5-curve*dx,u+dx,v+dz);c.stroke();
+    }
+    c.restore();
     // Centre-ice logo in the home club's colours.
     const cx = X(0),
       cy = Z(0),
@@ -256,12 +300,12 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
   scene.background = new THREE.Color("#0a1019");
   scene.fog = new THREE.Fog("#0a1019", 75, 150);
   // Lighting: cool fill plus the bright overhead rig of an NHL arena.
-  group.add(new THREE.HemisphereLight(0xcdd7e2,0x171b22,.57));
+  group.add(new THREE.HemisphereLight(0xdee6ef,0x8394ae,.69));
   const key=new THREE.DirectionalLight(0xf6f7ff,.85);
   key.position.set(2,32,1);
   group.add(key,key.target);
   for(const x of [-19,0,19]) for(const z of [-8,8]) {
-    const bank=new THREE.SpotLight(0xf4f5ff,210,48,.9,.6,1.6);
+    const bank=new THREE.SpotLight(0xfffcf8,231,48,.98,.69,1.6);
     bank.position.set(x,13,z); bank.target.position.set(x,0,z*.35);
     group.add(bank,bank.target);
   }
@@ -305,7 +349,8 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     group.add(lamp);
   }
 
-  const venue = buildMatchNight(own);
+  const venue = buildMatchNight(own,home.color,away.color,textureScale>1.45);
+  dressBenchBoards(group,venue.doors,home,away,own);
   group.add(venue.rink, venue.bowl, venue.ceiling, venue.gallery, venue.overhead);
   for(const fixed of [venue.bowl,venue.ceiling,venue.gallery,venue.overhead]){
     fixed.traverse(node=>{node.updateMatrix();node.matrixAutoUpdate=false;});
@@ -466,6 +511,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     setIceScale(scale:number){
       if(scale===textureScale)return;
       textureScale=scale;
+      venue.setCrowdDetail(scale>1.45);
       const previous=icePaint.tex;
       icePaint=iceTexture(home,scale);ice.material.map=icePaint.tex;
       previous.dispose();
@@ -484,7 +530,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
         m.color.set(on ? "#ff4a3a" : "#5a1414");
       });
       if (r.score) drawScore(r.score, r.goalSide !== 0, clock);
-      venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing, r.puckX??0, r.puckZ??0);
+      venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing, r.puckX??0, r.puckZ??0,r.goalSide!==0);
     },
     /** Hide the rafters and scoreboard for cameras that look down from above them. */
     setCeilingVisible(visible: boolean) {

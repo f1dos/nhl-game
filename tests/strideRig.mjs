@@ -1,0 +1,165 @@
+// Run with node --import tsx tests/strideRig.mjs from the Key Plays root.
+// Load the game's actual rig and clips under Node without canvas textures.
+// Browser-only registries live in this isolated test process.
+import {strict as assert} from "node:assert";
+import * as T from "three";
+import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
+import {readFileSync as file} from "node:fs";
+import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
+const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
+globalThis.document={createElement:()=>({getContext:()=>ctx})};
+const factory=new MatchNightFactory(), bytes=file("src/assets/match-night/skater.glb");
+const glb=await new GLTFLoader().register(()=>({name:"skip",loadTexture:()=>Promise.resolve(new T.Texture())})).parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),"");
+factory.models.set("skater",Promise.resolve(glb));
+factory.heads=Promise.resolve(undefined);factory.faces=new T.Texture();
+const kit={jersey:"#dd2211",trim:"#ffffff",pants:"#121212",socks:"#ffffff",helmet:"#080808"};
+const a=factory.skater(kit), b=factory.skater(kit);
+await factory.whenLoaded();await new Promise(r=>setTimeout(r,5));
+const point=(p,n)=>p.bones.get(n).getWorldPosition(new T.Vector3());
+
+// Measure the rendered steel and the shaft in world space, including
+// the mirrored rig and the final forearm twist. This catches problems
+// that inspecting the unmounted GLB animation alone cannot expose.
+function clearance(skater) {
+  return skater.runners.map(({bone,points})=>{
+    bone.updateWorldMatrix(true,false);
+    const m=bone.matrixWorld.elements;
+    let low=Infinity;
+    for(const p of points)low=Math.min(low,p.x*m[1]+p.y*m[5]+p.z*m[9]+m[13]);
+    return low;
+  });
+}
+function handErrors(skater,upper,lower) {
+  const slide=skater.bones.get('StickSlide'), start=slide.getWorldPosition(new T.Vector3());
+  const axis=skater.shaftRest.clone().normalize().applyQuaternion(skater.palmRest.clone().invert());
+  const offset=skater.gripOffset.clone().addScaledVector(axis,-axis.dot(skater.gripOffset));
+  const socket=slide.localToWorld(offset);
+  slide.localToWorld(axis).sub(start).normalize();
+  const off=(p,c)=>{const v=p.clone().sub(c);return v.addScaledVector(axis,-v.dot(axis)).length()};
+  return [off(upper,start),off(lower,socket)];
+}
+const span=v=>Math.max(...v)-Math.min(...v);
+function skateTrack(skater) {
+  const feet=clearance(skater);
+  return skater.runners.map(({bone,points},j)=>{
+    const heel=points[0].clone().applyMatrix4(bone.matrixWorld);
+    const toe=points.at(-1).clone().applyMatrix4(bone.matrixWorld);
+    const mid=heel.clone().lerp(toe,.5);
+    return {mid,direction:toe.sub(heel).normalize(),ground:feet[j]<.008};
+  });
+}
+function lateralSlip(skater,hz,turn,speed) {
+  skater.place(0,0,0);
+  let x=0,z=0,last;
+  const slip=[],rise=[];
+  for(let i=0;i<3*hz;i++){
+    const yaw=turn*i/hz, vx=speed*Math.sin(yaw), vz=speed*Math.cos(yaw);
+    x+=vx/hz;z+=vz/hz;
+    skater.update(1/hz,1/hz,{x,z,vx,vz,face:yaw,tracked:true,hasPuck:false,puckX:x+1,puckZ:z+1});
+    if(i<hz)continue;
+    const feet=skateTrack(skater);
+    rise.push(...clearance(skater));
+    if(last)for(const j of [0,1]){
+      if(!last[j].ground || !feet[j].ground)continue;
+      const step=feet[j].mid.clone().sub(last[j].mid).multiplyScalar(hz);
+      const steel=feet[j].direction.clone().lerp(last[j].direction,.5);
+      slip.push(Math.abs(step.x*steel.z-step.z*steel.x));
+    }
+    last=feet;
+  }
+  assert(slip.length>hz,'must ride a loaded edge');
+  if(speed<0){
+    assert(Math.max(...rise)<.035,'reverse C-cuts must stay close to the ice');
+    assert(skater.edges.reverse>.98,'reverse skating test did not engage');
+  }
+  return slip.sort((a,b)=>a-b)[Math.floor(.95*slip.length)];
+}
+const reports=[];
+for(const hz of [30,60,120])for(const hand of [-1,1]){
+  const skater=hand>0?a:b;
+  const dt=1/hz;
+  skater.driver.hs=hand;
+  for(const carry of [false,true]){
+    skater.place(0,0,0);
+    skater.setState('play');
+    const head=[],strikes=[];
+    let before=0;
+    for(let i=0;i<hz*3;i++){
+      const z=8*i*dt;
+      skater.update(dt,dt,{x:0,z,vx:0,vz:8,face:0,tracked:true,hasPuck:carry,puckX:.52*hand,puckZ:z+.8});
+      if(i<hz)continue;
+      head.push(point(skater,'Head').y);
+      const feet=clearance(skater);
+      assert(Math.abs(Math.min(...feet)-.002)<.0006,'one runner must stay on the ice');
+      const free=feet[0]>.04?1:feet[1]>.04?-1:0;
+      if(free&&free!==before){strikes.push(free);before=free}
+    }
+    assert(strikes.length>=4,'sustained speed must alternate the two edges');
+    assert(span(head)<.074,'moving the hips must not cause a second head bob');
+    reports.push({hz,hand,carry,changes:strikes.length,bob:span(head)});
+  }
+
+  assert(lateralSlip(skater,hz,0,8)<.4,'the planted skate must follow the straight track');
+  assert(lateralSlip(skater,hz,hand*1.3,10)<.9,'the outside runner must not skid into a turn');
+  assert(lateralSlip(skater,hz,0,-6)<.4,'the inside edge must guide a backwards stride');
+  // Carry the stick in one glove on an open chase. A receiver must
+  // have both gloves back on the shaft before the puck reaches him.
+  skater.place(0,0,0);
+  let release=0;
+  for(let i=0;i<2.3*hz;i++){
+    const time=i/hz,z=8*time;
+    const distance=Math.max(.87,9-(time-1)*8);
+    skater.update(dt,dt,{x:0,z,vx:0,vz:8,face:0,tracked:true,puckX:.48*hand,puckZ:z+distance,
+      hasPuck:distance<1,expectingPass:distance<4,receiving:distance<2.3,
+      bladeAim:distance<2.3?{x:.48*hand,z:z+.87,lift:0}:undefined});
+    const [upper,lower]=handErrors(skater,point(skater,'Hand.R'),point(skater,'Hand.L'));
+    assert(upper<.003,'top hand must keep the stick through an open stride');
+    if(time<1)release=Math.max(release,lower);
+    if(distance<1.6)assert(lower<.026,'free hand must be back on the shaft to receive');
+  }
+  assert(release>.29,'the lower hand should be free to swing in open ice');
+  // A fast turn changes the direction but not the speed. Filtering its
+  // velocity vector must not trigger the half-second braking animation.
+  skater.place(0,0,0);
+  for(let i=0;i<2*hz;i++){
+    const t=i*dt, v=t<1?8:0, w=t<1?0:8;
+    skater.update(dt,dt,{x:8*Math.max(0,t-1),z:8*Math.min(t,1),vx:w,vz:v,tracked:true,
+      hasPuck:false,puckX:8,puckZ:8});
+    assert(!skater.driver.skeletonSource().stopping,'turning at speed is not a stop');
+  }
+  for(const [speed,lane] of [[0,0],[8,0],[8,-.85],[8,.66]]){
+    skater.place(0,0,0);
+    let last,releaseStep=0;
+    for(let i=-hz;i<hz*1.12;i++){
+      const t=i*dt,z=speed*t;
+      const smooth=T.MathUtils.smoothstep;
+      const load=smooth(t,0,.3)*(1-smooth(t,.3,.5)), drive=smooth(t,.3,.5);
+      const carrying=t<.5;
+      const x=hand*(.54+.062*load-.07*drive+.069*Math.sin(t*12)*(1-smooth(t,0,.3)));
+      const ahead=z+.827-.423*load+.28*drive+Math.max(0,t-.5)*18;
+      const aim={x:hand*Math.sin(lane),z:Math.cos(lane)};
+      if(i===0)skater.trigger('wrist',aim);
+      if(i===hz/2)skater.releaseWrist(aim);
+      skater.update(dt,dt,{x:0,z,vx:0,vz:speed,face:0,tracked:true,puckX:x,puckZ:ahead,hasPuck:carrying,
+        windupAge:t>=0?Math.min(t,.9):undefined,bladeAim:carrying?{x,z:ahead,lift:0}:undefined});
+      if(t<-.35)continue;
+      const top=point(skater,'Hand.R'),low=point(skater,'Hand.L');
+      assert(top.distanceTo(point(skater,'Head'))>.233,'knob glove must clear the chin');
+      assert(top.distanceTo(low)>.208,'gloves must stay separated');
+      const [knobError,shaftError]=handErrors(skater,top,low);
+      assert(knobError<.003 && shaftError<.026,'lift and roll the blade without detaching the hands');
+      const feet=clearance(skater);
+      if(t>.5 && t<.72)releaseStep=Math.max(releaseStep,...feet);
+      assert(Math.abs(Math.min(...feet)-.002)<.0006,'plant the lead runner before the release');
+      const palms=[top,low].map(p=>p.sub(skater.root.position));
+      if(last)for(const j of [0,1]) {
+        assert(palms[j].distanceTo(last[j])*hz<8.5,'grip must persist through the shot and its last frame');
+      }
+      last=palms;
+    }
+    assert(releaseStep>(speed?.08:.024),'the rear heel follows through after the shot');
+  }
+}
+factory.dispose();
+console.log('Passed',reports.length,'GLB stride and mirrored wrist-shot sequences. Maximum head travel (cm)',
+  (100*Math.max(...reports.map(r=>r.bob))).toFixed(2));
