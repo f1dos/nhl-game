@@ -84,7 +84,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
       shader.vertexShader="varying vec3 sheetWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nsheetWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
       shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear; uniform vec3 onIce[12]; uniform vec3 sweaters[2];
-
+ 
       `+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
         vec2 iceUV=sheetWorld.xz/8.7;
         vec2 cuts=texture2D(cutSheet,iceUV).rg;
