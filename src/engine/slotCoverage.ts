@@ -1,7 +1,15 @@
 import {RINK,insideRink,type Dot} from "./rink";
 import {clamp} from "./random";
 import {ICE_DRAG} from "./puckPhysics";
+import {leaveShootingLane,lowShoulder,padLane,weakSideCut} from "./netFront";
 import type {SkaterBody as Body} from "./spatialMatch";
+
+export interface NetFrontRead {
+  phase:"screen"|"shot"|"rebound";
+  finisher?:string;
+  marker?:string;
+  farPost?:string;
+}
 
 export type SlotRead={
   mode:"carry"|"pass"|"shot"|"rebound";
@@ -18,6 +26,8 @@ export type SlotRead={
   pressers:string[];
   allowScreen:boolean;
   markPlayer?:string;
+  powerPlay?:{net?:string;seam?:string;style?:string};
+  retrievers?:(string|undefined)[];
   isDefender:(id:string)=>boolean;
   isScreen:(id:string)=>boolean;
   unavailable:(b:Body)=>boolean;
@@ -115,10 +125,12 @@ export class SlotCoverage {
   private markers=new Map<string,string>();
   private chase:(string|undefined)[]=[];
   pursuing(id:string){return this.chase.includes(id)}
+  onAttack(side:number){return this.team===side}
+  screening(side:number){return this.team===side?this.screen:undefined}
   reset(){
     this.team=-1;this.screen=undefined;this.markers.clear();this.chase.length=0;
   }
-  plan(c:SlotRead){
+  plan(c:SlotRead):NetFrontRead|undefined{
     const {dir:d,puck,attack,mode,spots,side,flight}=c;
     if(this.team!==attack){this.reset();this.team=attack}
     const keeper=c.players.find(b=>b.side!==attack && b.goalie);
@@ -128,14 +140,22 @@ export class SlotCoverage {
     const available=attackGroup.filter(b=>b.id!==c.owner && b.id!==c.receiver && b.id!==c.wallOutlet);
     const forwards=available.filter(b=>!c.isDefender(b.id) && b.x*d>5);
     const liveShot=mode==="shot",spill=mode==="rebound";
-    const low=net-puck.x*d<4.8;
+    const power=c.powerPlay;
     const reserve=new Set<string>();
     const involved=(p:Body)=>p.x*d>15.5 && p.x*d<net-.35 && Math.abs(p.z)<6.4;
 
     if(spill && flight){
+      // The race planner has already picked one skater per side from
+      // the live trajectory. Don't send another pair after a pad save.
       for(const group of [attackGroup,defence]){
         const team=group[0]?.side;
         if(team===undefined)continue;
+        const racer=group.find(b=>b.id===c.retrievers?.[team]);
+        if(racer){
+          this.chase[team]=racer.id;
+          reserve.add(racer.id);
+          continue;
+        }
         const first=readSpill(group,puck,flight,c.blade,this.chase[team]);
         if(!first)continue;
         this.chase[team]=first.player.id;
@@ -146,35 +166,39 @@ export class SlotCoverage {
 
     // A skater already moving to the crease should finish the route
     // through a D-to-D pass. Do not recall him every time the puck changes sticks.
+    let finisher:Body|undefined;
     if(!liveShot && !spill && keeper && c.allowScreen && forwards.length &&
       attackGroup.filter(b=>b.x*d>5).length>=2){
-      const target=screenRoute(puck,keeper,d,side);
-      const screen=best(forwards,b=>distance(lead(b,.2),target)
+      const owner=attackGroup.find(b=>b.id===c.owner);
+      const target=leaveShootingLane(screenRoute(puck,keeper,d,side),owner,d,side);
+      const screen=power ? available.find(b=>b.id===power.net) : best(forwards,b=>distance(lead(b,.2),target)
         -(b.id===this.screen?2.45:0)-(c.isScreen(b.id)?1.05:0));
       if(screen){
+        finisher=screen;
         this.screen=screen.id;
         spots.set(screen.id,target);
         // Keep the weak winger outside the box-out. Delay above the dots
         // if already covered; cut to the back post only when there is room.
-        for(const other of forwards){
+        const seam=power ? available.find(b=>b.id===power.seam) :
+          best(forwards.filter(b=>b!==screen && side*b.z<-.6),b=>distance(lead(b,.25),{x:d*21.2,z:-side*4}));
+        for(const other of power ? available : forwards){
           if(other===screen)continue;
           const lane=spots.get(other.id);
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;
-          const backdoor=side*other.z<-.6 && Math.abs(puck.z)>4.4 && puck.x*d>16.5;
-          if(!clash && !backdoor)continue;
-          const closed=defence.some(b=>d*b.x>19 && Math.abs(b.z+side*3.2)<1.9);
-          const z=low && Math.abs(puck.z)<4.4?side*4.4:-side*(closed?4.65:3.64);
-          spots.set(other.id,{x:d*(closed?18.7:low?22.1:20.9),z});
+          if(!clash && other!==seam)continue;
+          spots.set(other.id,weakSideCut(lane,target,puck,d,side,defence,clash,power?.style==="possession"));
         }
-      }
+      }else this.screen=undefined;
     }else if(!spill && !liveShot)this.screen=undefined;
 
     if((liveShot || spill) && flight){
+      if(spill)finisher=attackGroup.find(b=>b.id===this.chase[attack]);
       const options=forwards.filter(b=>!reserve.has(b.id) && b.id!==flight.shooter);
       const front=best(options,b=>distance(lead(b,.2),{x:d*23,z:0})
         -(b.id===this.screen?1.65:0)-(b.id===flight.tipTarget?12:0));
       if(front){
+        if(!spill)finisher=front;
         const wing=Math.sign(puck.z+flight.vz*.15 || side);
         if(front.id===flight.tipTarget){
           // Present the blade instead of crossing the very pass being tipped.
@@ -185,29 +209,67 @@ export class SlotCoverage {
       }
     }
 
-    // One defender contests the recovery, another takes the next stick.
-    // Preserve user matchups, first pressure and the penalty-kill box.
-    if(c.markPlayer || !keeper || !liveShot && !spill && defence.length<4)return;
+    if(!keeper)return;
+    // On a rush the centre who wins the inside lane becomes the
+    // screener, even before a wide forward can get to his station.
+    if(!finisher && !spill)
+      finisher=best(available.filter(b=>involved(b) && b.id!==flight?.shooter),
+        b=>distance(lead(b,.16),{x:d*23,z:0}));
+    if(finisher && (finisher.x*d<17 || Math.abs(finisher.z)>7.1 ||
+        spill && distance(finisher,puck)>6.4))finisher=undefined;
+    const read:NetFrontRead={phase:spill?"rebound":liveShot?"shot":"screen",finisher:finisher?.id};
+    // A user matchup takes precedence. A three-man kill keeps its high
+    // man above the dots unless the puck has actually come off the pads.
+    if(c.markPlayer || !liveShot && !spill && !power && defence.length<4)
+      return finisher?read:undefined;
     const availableD=defence.filter(b=>!reserve.has(b.id) && !c.pressers.includes(b.id)
       && b.x*d>12);
-    const dangers=attackGroup.filter(a=>a.id!==c.owner && !reserve.has(a.id) && involved(a));
+    const dangers=attackGroup.filter(a=>a.id!==c.owner && !reserve.has(a.id) && involved(a) &&
+      a.x*d>(power && !spill?18.8:16));
     const next=new Map<string,string>();
-    for(let n=0;n<2 && availableD.length && dangers.length;n++){
-      const threat=best(dangers,b=>distance(lead(b,.18),{x:d*23,z:0})
-        -(b.id===this.screen?1.8:0)-(b.id===c.receiver?2:0)-(b.z*puck.z<0?.65:0))!;
+    const limit=power && defence.length<=3 && !spill?1:2;
+    const racer=defence.find(b=>b.id===this.chase[b.side]);
+    if(spill && racer && finisher && distance(racer,finisher)<5)read.marker=racer.id;
+    for(let n=0;n<limit && availableD.length && dangers.length;n++){
+      // Take the greatest danger first. If a second cut is coming,
+      // don't spend the spare defender on a high or strong-side stick.
+      const cuts=n?dangers.filter(b=>b.x*d>17.5 && b.z*side<-.4 && Math.abs(b.z)<6.25):dangers;
+      const threat=best(cuts,b=>distance(lead(b,.18),{x:d*23,z:0})
+        -(b===finisher?2.45:0)-(b.id===c.receiver?2:0)-(b.z*puck.z<0?.65:0));
+      if(!threat)break;
       dangers.splice(dangers.indexOf(threat),1);
-      const target=lead(threat,.17);
-      if(n && (target.x*d<18.4 || target.z*side>0 || Math.abs(target.z)>5.6))continue;
-      const inner=clamp(target.x*d+.8,19.5,net-1.42);
-      const depth=Math.abs(target.z)<1.55?Math.min(inner,keeper.x*d-.68):inner;
-      const cover={x:d*depth,z:clamp(target.z*.78+puck.z*.029,-3.45,3.45)};
+      const cover=lowShoulder(threat,keeper,puck,d,side,threat.id===c.receiver);
       const guard=best(availableD,b=>distance(lead(b,.2),cover)
-        -(b.id===this.markers.get(threat.id)?1.43:0)-(c.isDefender(b.id)?1:0))!;
-      if(distance(guard,cover)>7.1)continue;
+        -(b.id===this.markers.get(threat.id)?1.65:0)-(c.isDefender(b.id)?1.16:0))!;
+      if(distance(guard,cover)>(power?8.6:7.1))continue;
       availableD.splice(availableD.indexOf(guard),1);
       spots.set(guard.id,cover);
       next.set(threat.id,guard.id);
+      if(threat===finisher && distance(threat,guard)<4.4)read.marker=guard.id;
+      else if(guard.x*d>18 && threat.z*side<-.55)read.farPost=guard.id;
+    }
+    if(liveShot && flight && flight.vx*d>0 && availableD.length){
+      const lane=padLane(puck,flight,keeper,d);
+      const cover=best(availableD,b=>distance(lead(b,.16),lane)-(c.isDefender(b.id)?.88:0));
+      if(cover && distance(cover,lane)<5.4 &&
+          ![...next.values()].some(id=>distance(spots.get(id)!,lane)<1.86))
+        spots.set(cover.id,lane);
+    }
+    // On a low cycle the back defender has to start sliding before a
+    // weak-side winger is actually at the post. Stay out of a teammate's
+    // box-out and never abandon the last high penalty killer.
+    if(limit===2 && !read.farPost && availableD.length && next.size<2 && Math.abs(puck.z)>4.4 &&
+        d*puck.x>17 && !liveShot && attackGroup.some(b=>b.id!==c.owner && b!==finisher &&
+          b.x*d>16 && b.z*side< -2 && Math.abs(b.z)<8.6 && !reserve.has(b.id))){
+      const hold={x:d*22.2,z:-side*2.7};
+      const low=best(availableD.filter(b=>c.isDefender(b.id) && b.x*d>17),
+        b=>distance(lead(b,.2),hold));
+      if(low && distance(low,hold)<6.6){
+        spots.set(low.id,hold);
+        read.farPost=low.id;
+      }
     }
     this.markers=next;
+    return read.finisher || read.farPost ? read:undefined;
   }
 }

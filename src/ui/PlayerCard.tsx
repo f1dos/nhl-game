@@ -4,7 +4,7 @@ import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
 import { annualContracts, retainedOnPlayer } from "../data/annual-contracts";
 import { playerTrades, tradeRoute } from "../engine/playerTrades";
 import { portraitUrl } from "./portrait";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -241,7 +241,9 @@ export function recentForm(game: Game, player: Player, limit = 6) {
   for (const result of results) {
     const rating = result.ratings?.[player.id];
     if (rating === undefined) continue;
-    const home = club ? result.home === club.id : true;
+    // Older saves had ratings but did not record the two rosters.
+    const home = result.ratedHomeIds ? result.ratedHomeIds.includes(player.id)
+      : result.home === (result.events.find(e=>e.playerId===player.id)?.team ?? club?.id ?? result.home);
     const opponentId = home ? result.away : result.home;
     const side = home ? 0 : 1;
     games.push({
@@ -361,6 +363,22 @@ export default function PlayerCard({
     D: ["Защитник", "Defenceman"],
     G: ["Вратарь", "Goaltender"],
   };
+  const cardRef=useRef<HTMLElement>(null);
+  const jump=(anchor:string)=>{
+    const root=cardRef.current;
+    const target=root?.querySelector<HTMLElement>('[data-player-section="'+anchor+'"]');
+    if(!target||!root)return;
+    const offset=root.querySelector(".pc-jumps")?.clientHeight??0;
+    const top=target.getBoundingClientRect().top-root.getBoundingClientRect().top+root.scrollTop-offset-16;
+    target.focus({preventScroll:true});
+    root.scrollTo({top:Math.max(0,top),behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+  };
+  useEffect(()=>{
+    const root=cardRef.current;
+    if(!root)return;
+    root.scrollTop=0;
+    root.focus({preventScroll:true});
+  },[p.id]);
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -373,6 +391,8 @@ export default function PlayerCard({
     <div className="modal-backdrop player-profile-backdrop" onClick={onClose}>
       <section
         className="player-card"
+        ref={cardRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={p.name}
@@ -381,14 +401,14 @@ export default function PlayerCard({
       >
         <button
           className="modal-close icon-button"
-          aria-label="Close"
+          aria-label={tr("Закрыть","Close")}
           onClick={onClose}
         >
           <X size={22} />
         </button>
 
         {/* ---------------- Header ---------------- */}
-        <header className="pc-hero">
+        <header className="pc-hero" data-player-section="top" tabIndex={-1}>
           <div className="pc-hero-stripes" aria-hidden="true" />
           {club && (
             <span className="pc-hero-crest" aria-hidden="true">
@@ -512,10 +532,18 @@ export default function PlayerCard({
           </div>
         </div>}
 
+        <div className="pc-jumps" role="navigation" aria-label={tr("Карточка игрока","Player profile")}>
+          <button onClick={()=>jump("top")} title={tr("В начало","Back to top")}><span>↑</span>{p.name}</button>
+          <button onClick={()=>jump("attributes")}>{tr("Навыки","Skills")}</button>
+          <button onClick={()=>jump("transactions")}>{tr("Сделки","Transactions")}</button>
+          <button onClick={()=>jump("stats")}>{tr("Статистика","Stats")}</button>
+          <button onClick={()=>jump("development")}>{tr("Развитие","Development")}</button>
+          {!retirement&&<button onClick={()=>jump("talks")}>{tr("Беседа","Talks")}</button>}
+        </div>
         <div className="pc-body">
           <div className="pc-main">
             {/* ---------------- Attributes ---------------- */}
-            <section className="pc-section">
+            <section className="pc-section" tabIndex={-1} data-player-section="attributes">
               <h2>{tr("Атрибуты", "Attributes")}</h2>
               <div className="attribute-sections pc-attributes">
                 {groups.map(([titleRu, titleEn, keys]) => {
@@ -554,7 +582,7 @@ export default function PlayerCard({
               </div>
             </section>
 
-            <section className="pc-section">
+            <section className="pc-section" tabIndex={-1} data-player-section="transactions">
               <h2>{tr("Обмены и контракты", "Trades and contracts")}</h2>
               {(() => {
                 const contracts = (game.contractHistory ?? []).filter(h => h.playerId ? h.playerId === p.id : h.player === p.name);
@@ -578,7 +606,7 @@ export default function PlayerCard({
               })()}
             </section>
             {/* ---------------- Season stats & history ---------------- */}
-            <section className="pc-section">
+            <section className="pc-section" tabIndex={-1} data-player-section="stats">
               <h2>{tr("Статистика по сезонам", "Season statistics")}</h2>
               <div className="table-scroll">
                 <table className="pc-table">
@@ -724,7 +752,7 @@ export default function PlayerCard({
             )}
 
             {/* ---------------- Development ---------------- */}
-            <section className="pc-section">
+            <section className="pc-section" tabIndex={-1} data-player-section="development">
               <h2>{tr("Развитие", "Development")}</h2>
               <p className="pc-pot-note">
                 <PotentialStars stars={pot.stars} />
@@ -835,7 +863,8 @@ export default function PlayerCard({
                       )}
                       <small>
                         {item.home ? tr("дома", "home") : tr("в гостях", "away")} ·{" "}
-                        {item.result.goals.join(":")}
+                        {item.result.goals[item.home?0:1]}:{item.result.goals[item.home?1:0]}
+                        {item.result.so?tr(" БУЛ"," SO"):item.result.ot?" OT":""}
                       </small>
                       {item.star > 0 && (
                         <span className="pc-star" title={`★${item.star}`}>
@@ -975,7 +1004,7 @@ export default function PlayerCard({
             {!retirement && !external && <PlayerRequestsBox game={game} player={p} />}
 
             {/* ---------------- Conversation ---------------- */}
-            {!retirement && <section className="pc-box pc-talks">
+            {!retirement && <section className="pc-box pc-talks" tabIndex={-1} data-player-section="talks">
               <h3>
                 <MessageSquare size={14} />{" "}
                 {tr("РАЗГОВОРЫ С ИГРОКОМ", "PLAYER TALKS")}

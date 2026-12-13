@@ -54,7 +54,8 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   assert(document.querySelector(".crest.official img"));
   assert(document.querySelector(".top-club-record"));
   assert(screen.getAllByText("РАБОЧИЙ СТОЛ").length > 0);
-  assert(screen.getByText("Штаб генерального менеджера"));
+  assert(document.querySelector(".club-briefing .fixture-stage"));
+  assert(screen.getByText("В центре внимания"));
   fireEvent.click(screen.getByText("Матч-центр", { selector: "nav *" }));
   assert(screen.getByText("Сегодня у клуба нет матча"));
   assert.equal(screen.queryByRole("button", { name: "Пропустить матч и получить результат" }), null);
@@ -130,7 +131,8 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   });
   fireEvent.click(screen.getByText("Продолжить"));
   assert.equal(useGame.getState().game?.round, 0);
-  assert(screen.getByText("Последние решения перед вбрасыванием"));
+  assert.equal(document.querySelectorAll(".prep-highlights button").length,4);
+  assert(screen.getByText("Моменты в 3D"));
   const quickResult = "Пропустить матч и получить результат";
   assert.equal((screen.getByRole("button", { name: quickResult }) as HTMLButtonElement).disabled, true);
   fireEvent.click(screen.getByRole("button", { name: "Выбрать капитана" }));
@@ -155,9 +157,12 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
     3,
   );
   fireEvent.click(screen.getByText("Начать матч"));
-  assert(screen.getByText(/^МАТЧ В РЕАЛЬНОМ ВРЕМЕНИ/));
-  // The live match opens as a full-screen broadcast with its own controls.
-  assert(screen.getByRole("combobox", { name: "Скорость матча" }));
+  // The match starts on the tactics board without loading a full-game renderer.
+  const picker = screen.getByRole("button", { name: "Частота показа моментов" });
+  fireEvent.click(picker);
+  assert.equal(document.querySelectorAll(".kg-options button").length, 4);
+  assert.equal(document.querySelectorAll(".keygame canvas, .broadcast-window").length, 0);
+  assert(screen.getByRole("button",{name:"До конца периода"}));
   fireEvent.click(screen.getByText("Обзор клуба"));
   fireEvent.click(screen.getByText("Продолжить"));
   const matchDate = useGame.getState().game?.calendar?.date;
@@ -230,9 +235,10 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   assert.match(document.querySelector(".lobby-club strong")!.textContent!, /Toronto Maple Leafs/);
   assert.equal(screen.queryByRole("combobox"), null);
   fireEvent.click(await screen.findByRole("button",{name:/Continue career/}));
-  await waitFor(() =>
-    assert(screen.getByText("A new day. A new opportunity.")),
-  );
+  await waitFor(() => assert(screen.getByText("On your desk")));
+  assert.equal(useGame.getState().game?.id, g.id);
+  assert.equal(useGame.getState().game?.calendar?.date, g.calendar?.date);
+  assert.match(document.querySelector(".fixture-stage")!.textContent!, /Maple Leafs/);
   assert.equal(useGame.getState().game?.round, 0);
   cleanup();
 });

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RINK } from "../engine/rink";
 import type { SkaterBody, SpatialFrame, SpatialStoppage } from "../engine/spatialMatch";
 import type { CameraMode } from "./cameraModes";
 
@@ -76,7 +77,7 @@ export class BroadcastDirector {
   private shotSince = 0;
   private drawCloseUntil = 0;
   private clock = 0;
-  private started = false;
+  private lastMode?: CameraMode;
   private history: Snapshot[] = [];
   private lastTick = -1;
   private seenRecordedCue=0;
@@ -174,8 +175,10 @@ export class BroadcastDirector {
   update(dt: number, mode: CameraMode, frame: SpatialFrame | undefined, puck: THREE.Vector3, now: number, find: (id: string) => { x: number; z: number } | undefined, aspect = 16/9): CameraOut {
     this.clock += dt;
     const s = frame?.stoppage;
-    let cut = !this.started;
-    this.started = true;
+    // A user-selected lens is a hard cut. A spring cannot advance at
+    // dt=0, so waiting for it to catch up leaves the old view on pause.
+    let cut = this.lastMode !== mode;
+    this.lastMode = mode;
     if (s && (s.phase === "review" || (s.kind === "goal" && s.phase === "celebrate") || (s.kind==="penalty" && s.phase==="whistle")) && mode === "broadcast") this.maybeReplay(s, now);
     if (this.replay && (this.replay.t >= this.replay.length || !s || s.phase === "drop" || (s.review && (s.phase !== "review" || s.t >= 5.6)))) this.replay = undefined;
     const want = new THREE.Vector3(), lookAt = new THREE.Vector3();
@@ -213,7 +216,7 @@ export class BroadcastDirector {
       dof = want.distanceTo(lookAt);
       smooth = 0.35;
     } else if(s?.kind==="penalty" && s.phase==="whistle" && mode==="broadcast") {
-      shot="referee";cut=this.lastShot!=="referee"; const ref=find("official-1");
+      shot="referee";cut ||= this.lastShot!=="referee"; const ref=find("official-1");
       const x=ref?.x??0,z=ref?.z??0;want.set(x+.65,1.65,z+3.8);lookAt.set(x,1.12,z);fov=35;smooth=.20;
     } else if (s?.phase === "review" && mode === "broadcast") {
       if (s.t<1.5) {
@@ -240,6 +243,10 @@ export class BroadcastDirector {
       lookAt.set(-2,5,-2);
       fov = 56;
     } else if (mode === "overhead") {
+      // Keep both end boards and the benches visible in a narrow viewport.
+      // Widen the lens instead of moving beyond the renderer's far plane.
+      const halfHeight = Math.max(RINK.boardsZ + 6.5, (RINK.boardsX + 2.4) / Math.max(.15, aspect));
+      fov = 2 * THREE.MathUtils.radToDeg(Math.atan(halfHeight / 62));
       want.set(0, 62, 0.1);
       lookAt.set(0, 0, 0);
       shot = "main";
@@ -349,7 +356,10 @@ export class BroadcastDirector {
       this.pos.step(want, smooth, dt, 40);
       this.look.step(lookAt, lookSmooth, dt, 40);
     }
-    if (dof !== undefined) this.focus.step(_f.set(dof, 0, 0), 0.3, dt);
+    if (dof !== undefined) {
+      if (cut) this.focus.snap(_f.set(dof, 0, 0));
+      else this.focus.step(_f.set(dof, 0, 0), 0.3, dt);
+    }
     return { pos: this.pos.value, look: this.look.value, fov, dof: dof !== undefined ? this.focus.value.x : undefined, cut, shot };
   }
   private lastShot: Shot = "intro";

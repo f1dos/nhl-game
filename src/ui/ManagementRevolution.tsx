@@ -1,7 +1,8 @@
+import {dailyAgenda,expiredNotice,needsDecision} from "../engine/agenda";
 import ScoringSummary from "./ScoringSummary";
 import { nextClubFixture } from "../engine/careerMatch";
 import {InboxWork} from "./CareerDesk";
-import {canDelegate,deadlineGroup} from "../engine/careerDesk";
+import {canDelegate,deadlineGroup,delegateReport} from "../engine/careerDesk";
 import { isBreakDay, tournamentOnDate } from "../engine/tournaments";
 import { useMemo, useState } from "react";
 import {
@@ -132,15 +133,7 @@ export function DailyHeadquarters({
   const team = game.teams.find((club) => club.id === game.user)!;
   const condition = readiness(team);
   const ru = game.language === "ru";
-  const agenda = game
-    .events!.filter(
-      (event) => !event.resolved && event.date <= game.calendar!.date,
-    )
-    .sort((a, b) => {
-      const score = { critical: 4, high: 3, normal: 2, low: 1 };
-      return score[b.priority] - score[a.priority];
-    })
-    .slice(0, 4);
+  const {items:agenda,count}=dailyAgenda(game);
   const recommendations = advisorRecommendations(game);
   return (
     <>
@@ -152,16 +145,13 @@ export function DailyHeadquarters({
             </span>
             <h2>
               {ru
-                ? "Штаб генерального менеджера"
-                : "General Manager Headquarters"}
+                ? "В центре внимания"
+                : "On your desk"}
             </h2>
           </div>
-          <span className="readiness-score">
-            {agenda.filter((event) => event.requiresResponse).length}
-            <small>
-              {ru ? "решений требуют ответа" : "decisions need a response"}
-            </small>
-          </span>
+          <button className="agenda-count" onClick={()=>go(count?"decisions":"inbox")}>
+           <Mail size={16}/> {ru?"Ждут решения":"Needs action"} <b>{count}</b><ArrowUpRight size={14}/>
+          </button>
         </div>
         <div className="agenda-list">
           {agenda.length ? (
@@ -188,13 +178,7 @@ export function DailyHeadquarters({
           )}
         </div>
         <div className="club-pulse">
-          <button
-            onClick={() =>
-              edit((g) =>
-                autoLines(g.teams.find((club) => club.id === g.user)!),
-              )
-            }
-          >
+          <button onClick={()=>go("tactics")}>
             <strong>{condition.condition}%</strong>
             <span>{ru ? "готовность состава" : "lineup readiness"}</span>
           </button>
@@ -267,13 +251,14 @@ function AgendaRow({
   game?: Game;
   onTalk?: TalkHandler;
 }) {
-  const unread = !event.read && !event.resolved;
+  const expired=!!game?.calendar && expiredNotice(event,game.calendar.date);
+  const unread = !event.read && !event.resolved && !expired;
   const request = game ? requestForEvent(game, event.id) : undefined;
   const title = event.i18n ? event.i18n.title[ru ? "ru" : "en"] : event.title;
   const body = event.i18n ? event.i18n.body[ru ? "ru" : "en"] : event.body;
   return (
     <div
-      className={`agenda-row ${event.priority}${focused ? " focused" : ""}${unread ? " unread" : ""}`}
+      className={`agenda-row ${expired?"archived":event.priority}${focused ? " focused" : ""}${unread ? " unread" : ""}`}
       data-event-id={event.id}
     >
       <span className="agenda-priority">
@@ -304,7 +289,8 @@ function AgendaRow({
         ) : (
           <p>{body}</p>
         )}
-        {game && <InboxWork game={game} edit={edit} event={event}/>}
+        {expired&&<small className="expired-notice">{ru?"Срок ответа истёк":"Response window closed"} · {event.responseDue}</small>}
+        {!expired && game && <InboxWork game={game} edit={edit} event={event}/>}
         {!request && <EventLinks
           playerId={event.playerId}
           teamId={event.teamId}
@@ -336,12 +322,12 @@ function AgendaRow({
         )}
       </div>
       <div className="agenda-actions">
-        {event.responseDue && (!request || request.status === "open") && (
+        {!expired && event.responseDue && (!request || request.status === "open") && (
           <small>
             <Clock3 size={12} /> {event.responseDue}
           </small>
         )}
-        {event.action && (
+        {!expired && event.action && (
           <button
             onClick={() => {
               if (unread) edit((g) => markEventsRead(g, [event.id]));
@@ -352,7 +338,7 @@ function AgendaRow({
             <ArrowUpRight size={14} />
           </button>
         )}
-        {request?.status !== "open" && !(event.replies && !event.replyId) && (
+        {!expired && !event.resolved && request?.status !== "open" && !(event.replies && !event.replyId) && (
           <button
             className="icon-button"
             aria-label="Resolve"
@@ -900,6 +886,7 @@ export function DailyCalendar({ game }: { game: Game }) {
 
 /** Why Continue stopped and which messages caused it. */
 export interface InboxFocus {
+  decisionsOnly?:boolean;
   ids: string[];
   from: string;
   to: string;
@@ -926,7 +913,8 @@ export function DecisionInbox({
   ensureManagementState(game);
   const ru = game.language === "ru";
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState(focus && !focus.allEvents ? "important" : "all");
+  const [visible,showMore]=useState(24);
+  const [filter, setFilter] = useState(focus?.decisionsOnly ? "open" : focus && !focus.allEvents ? "important" : "all");
   const focused = useMemo(() => new Set(focus?.ids ?? []), [focus]);
   const matchToday=nextClubFixture(game)?.date===game.calendar!.date;
   const counts = useMemo(() => {
@@ -935,16 +923,17 @@ export function DecisionInbox({
       important: open.filter(
         (event) => !event.read && isImportantEvent(game, event),
       ).length,
-      open: open.length,
+      open: open.filter(e=>needsDecision(e,game.calendar!.date)).length,
     };
   }, [game]);
   const events = useMemo(() => {
     const list = game.events!.filter(
       (event) =>
         (filter === "all" ||
+          (filter==="archive" && (event.resolved||expiredNotice(event,game.calendar!.date))) ||
           (filter==="today"&&deadlineGroup(event,game.calendar!.date,matchToday)===0) || (filter==="week"&&deadlineGroup(event,game.calendar!.date,matchToday)===1) || (filter==="assistant"&&canDelegate(event)) ||
           (filter === "important" && isImportantEvent(game, event)) ||
-          (filter === "open" && !event.resolved) ||
+          (filter === "open" && needsDecision(event,game.calendar!.date)) ||
           (filter === "players" && !!requestForEvent(game, event.id)) ||
           event.category === filter) &&
         `${event.title} ${event.body}`
@@ -961,11 +950,11 @@ export function DecisionInbox({
           : 2;
     return list
       .map((event, index) => ({ event, index }))
-      .sort((a, b) => rank(a.event) - rank(b.event) || deadlineGroup(a.event,game.calendar!.date,matchToday)-deadlineGroup(b.event,game.calendar!.date,matchToday) || (a.event.responseDue??"9999").localeCompare(b.event.responseDue??"9999") || a.index - b.index)
+      .sort((a, b) => rank(a.event) - rank(b.event) || (filter==="all"||filter==="archive"?0:deadlineGroup(a.event,game.calendar!.date,matchToday)-deadlineGroup(b.event,game.calendar!.date,matchToday)) || a.index - b.index)
       .map(({ event }) => event);
   }, [game, filter, query, focused,matchToday]);
   const unreadVisible = events.filter(
-    (event) => !event.read && !event.resolved,
+    (event) => !event.read && !event.resolved && !expiredNotice(event,game.calendar!.date),
   );
   return (
     <>
@@ -1018,13 +1007,13 @@ export function DecisionInbox({
       )}
       <div className="inbox-toolbar">
         <div className="tabs">
-          {["all", "important", "today", "week", "assistant","open", "players", "trade", "contract", "medical"].map(
+          {["all", "important", "today", "week", "assistant","open", "players", "trade", "contract", "medical","archive"].map(
             (item) => (
               <button
                 key={item}
                 className={filter === item ? "active" : ""}
                 aria-pressed={filter === item}
-                onClick={() => setFilter(item)}
+                onClick={() => {setFilter(item);showMore(24)}}
               >
                 {item === "all"
                   ? ru
@@ -1042,7 +1031,7 @@ export function DecisionInbox({
                         ? ru
                           ? "Игроки"
                           : "Players"
-                        : item==="today"?(ru?"Сегодня":"Today"):item==="week"?(ru?"На неделе":"This week"):item==="assistant"?(ru?"Помощнику":"Delegable"):categoryNames[item]?.[ru ? 0 : 1]}
+                        : item==="archive"?(ru?"Архив":"Archive"):item==="today"?(ru?"Сегодня":"Today"):item==="week"?(ru?"На неделе":"This week"):item==="assistant"?(ru?"Помощнику":"Delegable"):categoryNames[item]?.[ru ? 0 : 1]}
                 {item === "important" && counts.important > 0 && (
                   <em
                     className="tab-count important"
@@ -1059,6 +1048,10 @@ export function DecisionInbox({
           )}
         </div>
         <div className="inbox-toolbar-actions">
+          {filter==="assistant"&&events.length>0&&<button className="text-button"
+            onClick={()=>edit(g=>events.forEach(e=>delegateReport(g,e.id)))}>
+            <Check size={14}/>{ru?"Передать отчёты помощнику":"Delegate reports"} · {events.length}
+          </button>}
           {unreadVisible.length > 0 && (
             <button
               className="text-button"
@@ -1079,7 +1072,7 @@ export function DecisionInbox({
             <Search size={15} />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {setQuery(event.target.value);showMore(24)}}
               placeholder={ru ? "Поиск сообщений…" : "Search messages…"}
             />
           </label>
@@ -1091,7 +1084,7 @@ export function DecisionInbox({
       )}
       <Panel title={`${ru ? "СООБЩЕНИЯ" : "MESSAGES"} · ${events.length}`}>
         <div className="decision-inbox">
-          {events.map((event) => (
+          {events.slice(0,visible).map((event) => (
             <AgendaRow
               key={event.id}
               event={event}
@@ -1103,6 +1096,7 @@ export function DecisionInbox({
               onTalk={onTalk}
             />
           ))}
+          {events.length>visible&&<button className="more-letters" onClick={()=>showMore(n=>n+24)}>{ru?"Показать ещё":"Show more"} · {events.length-visible}</button>}
           {!events.length && (
             <div className="agenda-empty">
               <Mail size={24} />

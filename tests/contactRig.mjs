@@ -7,6 +7,7 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {readFileSync as file} from "node:fs";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
 import {PadSeparation} from "../src/ui/padSeparation.ts";
+import {RINK} from "../src/engine/rink.ts";
 const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
 globalThis.document={createElement:()=>({getContext:()=>ctx})};
 const factory=new MatchNightFactory(), bytes=file("src/assets/match-night/skater.glb");
@@ -172,5 +173,86 @@ for(let i=0;i<shifts*168;i++){
 }
 assert(lowestHead>1 && lowestHips>.54,"a replaced skater inherited a bent or submerged pose");
 console.log(shifts,"line changes, lowest helmet/hip (m)",lowestHead.toFixed(3),lowestHips.toFixed(3));
+// A lane change at the boards used to take the shortest arc behind
+// the skater. Check the actual shaft against the full length of each
+// shin and the curved blade against both kick plates as he pivots.
+const shaftGap=p=>{
+  const knob=point(p,"Hand.R");
+  const axis=p.shaftRest.clone().applyQuaternion(p.palmRest.clone().invert());
+  const ray=new T.Ray(knob,p.bones.get("StickSlide").localToWorld(axis).sub(knob).normalize());
+  let closest=Infinity;
+  for(const side of ["L","R"]){
+    const gap=ray.distanceSqToSegment(point(p,"Shin."+side),point(p,"Foot."+side));
+    closest=Math.min(closest,Math.sqrt(Math.max(0,gap)));
+  }
+  return closest;
+};
+let shinGap=Infinity,wallGap=Infinity;
+for(const hz of [30,60,120])for(const hand of [1,-1])for(const z of [-12.65,12.41,12.65]){
+  const dt=1/hz;
+  b.setIdentity({id:"rail-"+hand,name:"Test Player",number:22,shoots:hand>0?"L":"R"},"D");
+  b.driver.hs=hand;
+  b.place(-15,z,Math.PI*.5);b.setState("play");
+  let x=-15;
+  for(let i=-hz/2;i<5.4*hz;i++){
+    const t=i/hz;
+    const vx=t<0?0:t<1?8*t:t<1.6?8:t<2.2?Math.max(0,8-14*(t-1.6)):Math.min((t-2.2)*8,6);
+    const face=Math.PI*.5+(z<0?2*t:z>12.5?.93*Math.sin(t*5.2):t<3.12?0:t<4.64?Math.PI:0);
+    x+=dt*vx;
+    b.update(dt,dt,{x,z,vx,vz:0,tracked:true,face,hasPuck:false,puckX:x+7,puckZ:z-2,
+      stickObstacles:[{x:x+.78,z:z+.25},{x:x+.29,z:z-1.11}]});
+    if(t<0)continue;
+    const heel=new T.Vector3(),toe=new T.Vector3();
+    assert(b.bladeEnds(heel,toe));
+    wallGap=Math.min(wallGap,RINK.boardsZ-Math.max(Math.abs(heel.z),Math.abs(toe.z)));
+    shinGap=Math.min(shinGap,shaftGap(b));
+  }
+}
+console.log("Board pivots, minimum shin and wall clearances (m)",shinGap.toFixed(3),wallGap.toFixed(3));
+assert(shinGap>.115,"shaft crossed the skater's shin");
+assert(wallGap>-.015,"the free blade must stay inside the boards");
+// Sweep across both skates. The engine's puck slides beyond the stroke
+// between touches. Guide the actual taped edge to the stroke without
+// attaching the puck or measuring the blade only at its midpoint.
+const bladeDistance=(heel,toe,x,z)=>{
+  const ray=toe.clone().sub(heel),wanted=new T.Vector3(x,0,z).sub(heel);
+  ray.y=wanted.y=0;
+  const f=T.MathUtils.clamp(ray.dot(wanted)/ray.lengthSq(),0,1);
+  return wanted.addScaledVector(ray,-f).length();
+};
+const quantile=(arr,f)=>arr.sort((a,b)=>a-b)[Math.round(f*(arr.length-1))];
+for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
+  p.driver.hs=hand;p.place(0,0,0);p.setState("play");
+  let prev,dragGap=Infinity,dragSpeed=0;
+  const miss=[],glide=[],gaps=[];
+  const dt=1/hz;
+  for(let i=-Math.floor(hz/3);i<6*hz;i++){
+    const t=i/hz,z=2.5*t;
+    const x=hand*.62*Math.cos(5.1*t),ahead=z+.28+.18*Math.sin(t*2.73);
+    const puckZ=ahead+.24*Math.max(0,Math.sin(t*5.1));
+    p.update(dt,dt,{x:0,z,vx:0,vz:2.5,tracked:true,face:0,
+      hasPuck:true,puckX:x,puckZ,bladeAim:{x,z:ahead,lift:0}});
+    if(i<0)continue;
+    const heel=new T.Vector3(),toe=new T.Vector3();
+    assert(p.bladeEnds(heel,toe));
+    dragGap=Math.min(dragGap,shaftGap(p));
+    if(prev)dragSpeed=Math.max(dragSpeed,toe.distanceTo(prev)*hz);
+    prev=toe;
+    miss.push(bladeDistance(heel,toe,x,ahead));
+    if(puckZ-ahead>.21)glide.push(bladeDistance(heel,toe,x,puckZ));
+    const grip=p.bones.get("StickSlide").localToWorld(p.gripOffset.clone());
+    const axis=p.shaftRest.clone().applyQuaternion(p.palmRest.clone().invert());
+    const shaft=p.bones.get("StickSlide").localToWorld(axis).sub(point(p,"Hand.R")).normalize();
+    const diff=point(p,"Hand.L").sub(grip);
+    gaps.push(diff.addScaledVector(shaft,-diff.dot(shaft)).length());
+  }
+  const label=`toe drag ${hz} Hz, grip ${hand}`;
+  console.log(label,"shin / peak speed / stroke p90 / glove p90 / glide median",
+    [dragGap,dragSpeed,quantile(miss,.9),quantile(gaps,.9),quantile(glide,.5)].map(v=>v.toFixed(3)));
+  assert(dragGap>.107 && dragSpeed<13,label+" crossed the pad or snapped across the body");
+  assert(quantile(miss,.9)<.10,label+" missed the requested stroke");
+  assert(quantile(gaps,.9)<.019,label+" left the lower glove off the shaft");
+  assert(quantile(glide,.5)>.15,label+" pursued the puck past the end of the stroke");
+}
 factory.dispose();
 console.log(pack.length,"GLB shoulder and planted edge checks passed");

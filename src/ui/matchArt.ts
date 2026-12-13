@@ -1,6 +1,7 @@
 import { strFromU8, unzlibSync } from "fflate";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { PanelResponse } from "./panelResponse";
 import { BENCH, RINK } from "../engine/rink";
 import {crowdDetail,crowdColours,crowdPortraits,rinksideFan} from "./rinksideFans";
 import bowlData from "../assets/match-night.json";
@@ -27,6 +28,7 @@ export function buildMatchNight(
   homeColor:string,awayColor:string,high:boolean,
 ) {
   const data = unpack<Venue>(bowlData);
+  const panelsInPlay=new PanelResponse();
   const shell = (batch: Batch, name: string, units = 100, layer = 1) => {
     const group = new THREE.Group();
     group.name = name;
@@ -76,14 +78,27 @@ export function buildMatchNight(
         material.side=THREE.FrontSide;
         material.roughness=.29;
         material.color.setRGB(.37,.465,.52);
-        material.opacity=.108;
+        material.opacity=.118;
         material.onBeforeCompile=shader=>{
-          shader.vertexShader="varying vec3 paneAt;\n"+shader.vertexShader.replace(
-            "#include <begin_vertex>","#include <begin_vertex>\npaneAt=position;");
-          shader.fragmentShader="varying vec3 paneAt;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+          shader.uniforms.panelKick=panelsInPlay.flex;
+          const header="varying vec3 paneAt; uniform vec4 panelKick;\n";
+          shader.vertexShader=header+shader.vertexShader.replace(
+            "#include <begin_vertex>",`#include <begin_vertex>
+            paneAt=position;
+            if(panelKick.z!=0.){
+              vec2 radial=position.xz-clamp(position.xz,-vec2(22.0,4.7),vec2(22.0,4.7));
+              float weight=1.-smoothstep(.0,panelKick.w,length(position.xz-panelKick.xy));
+              transformed.xz+=radial*(1./max(length(radial),.1))*panelKick.z*weight*smoothstep(1.02,2.52,position.y);
+            }`);
+          shader.fragmentShader=header+shader.fragmentShader.replace("#include <opaque_fragment>",`
             vec3 seen=normalize(vViewPosition);
             float f=1.-abs(dot(normal,seen));
             vec3 ray=inverseTransformDirection(reflect(-seen,normal),viewMatrix);
+            // The changing slope of the pane moves the reflections.
+            if(panelKick.z!=0.){
+              float falloff=1.-smoothstep(.0,panelKick.w,length(paneAt.xz-panelKick.xy));
+              ray.y+=falloff*panelKick.z*2.7*smoothstep(.94,1.51,paneAt.y);
+            }
             // Reflected strips from the balcony. The marks just above the
             // dasher stay on the pane instead of travelling with the lens.
             vec2 around=vec2(dot(paneAt.xz,vec2(.839,.831)),paneAt.y);
@@ -96,7 +111,18 @@ export function buildMatchNight(
             float buffed=(lower+.036)*(1.+smear*.12+wipeMarks*.23);
             outgoingLight=mix(outgoingLight,vec3(.46,.79,1.02),.44*f);
             outgoingLight+=vec3(.875,.939,1.)*(2.5*edgeLight+1.3*band+.8*rim+.25*buffed);
-            diffuseColor.a+=.052*buffed+.21*rim+.16*f*f+.081*edgeLight+.046*band;
+            // View from the camera side of the glass remains clear. On
+            // the opposite pane the dark bowl reflects skyboxes and ice.
+            vec3 outward=normalize(vec3(paneAt.x,0.,paneAt.z));
+            vec3 toLens=normalize(cameraPosition-paneAt);
+            float across=1.-smoothstep(-.30,.04,dot(outward,toLens));
+            float lowerIce=1.-smoothstep(-.33,.012,ray.y);
+            float railGlare=exp(-18.*abs(ray.y-.045));
+            float panelEdge=1.-smoothstep(.002,.016,abs(fract(around.x*.51)-.5));
+            outgoingLight=mix(outgoingLight,vec3(.117,.173,.216)+vec3(.153,.199,.23)*lowerIce,across*.56);
+            outgoingLight+=across*(.55*edgeLight+.56*band+.16*railGlare+.29*panelEdge);
+            diffuseColor.a+=.054*buffed+.21*rim+.143*f*f+.081*edgeLight+.046*band+
+              across*(.077+.037*lowerIce+.17*panelEdge);
             #include <opaque_fragment>
           `);
         };
@@ -248,7 +274,7 @@ export function buildMatchNight(
       });
     }
   }
-  const risers = new THREE.InstancedMesh(own(new THREE.BoxGeometry()),own(new THREE.MeshStandardMaterial({color:0x454951,roughness:.96})),decks.length);
+  const risers = new THREE.InstancedMesh(own(new THREE.BoxGeometry()),own(new THREE.MeshStandardMaterial({color:0x292f39,roughness:.96})),decks.length);
   decks.forEach((m,i)=>risers.setMatrixAt(i,m));
   risers.layers.set(1);
   bowl.add(risers);
@@ -289,13 +315,28 @@ export function buildMatchNight(
     }
   }
   const nearMat = own(
-    new THREE.MeshStandardMaterial({vertexColors:true,color:0xbcb8b8,roughness:.89}),
+    new THREE.MeshStandardMaterial({vertexColors:true,color:0xaca8a5,roughness:.92}),
   );
   const portraits=own(crowdPortraits());
+  // One shared two-tile print for the entire lower bowl. No per-seat
+  // textures or material variants when a club crest becomes available.
+  const print=document.createElement("canvas");
+  print.width=256;print.height=128;
+  const emblems=own(new THREE.CanvasTexture(print));
+  emblems.colorSpace=THREE.SRGBColorSpace;
+  function setFanCrest(road:boolean,image:HTMLImageElement){
+    const c=print.getContext("2d");
+    if(!c||!image.naturalWidth||!image.naturalHeight)return;
+    const k=119/Math.max(image.naturalWidth,image.naturalHeight);
+    const w=image.naturalWidth*k,h=image.naturalHeight*k,offset=road?128:0;
+    c.clearRect(offset,0,128,128);
+    c.drawImage(image,offset+64-w/2,64-h/2,w,h);
+    emblems.needsUpdate=true;
+  }
   nearMat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       crowdRise:reaction,crowdVisitors:visitors,crowdFocus:attention,crowdClock:phase,crowdWave:wave,
-      crowdPrint:{value:portraits},crowdHome:{value:new THREE.Color(homeColor)},crowdRoad:{value:new THREE.Color(awayColor)},
+      crowdPrint:{value:portraits},crowdEmblems:{value:emblems},crowdHome:{value:new THREE.Color(homeColor)},crowdRoad:{value:new THREE.Color(awayColor)},
     });
     crowdDetail(shader);
   };
@@ -304,8 +345,8 @@ export function buildMatchNight(
     for(const matrix of matrices){
       const e=matrix.elements;
       const seed=THREE.MathUtils.euclideanModulo(e[12]*1.6963+e[14]*.9731,1);
-      const width=.945+.107*seed;
-      matrix.scale(fanScale.set(width,.947+.109*THREE.MathUtils.euclideanModulo(seed*6.79,1),width));
+      const width=.906+.173*seed;
+      matrix.scale(fanScale.set(width,.921+.151*THREE.MathUtils.euclideanModulo(seed*6.79,1),width));
     }
     const compact=own(rinksideFan(i,homeColor,awayColor,false));
     const full=own(rinksideFan(i,homeColor,awayColor));
@@ -330,7 +371,7 @@ export function buildMatchNight(
   );
   chair.setIndex(data.chair[1]);
   chair.computeVertexNormals();
-  const chairMaterial=own(new THREE.MeshStandardMaterial({color:"#273e5a",roughness:.9}));
+  const chairMaterial=own(new THREE.MeshStandardMaterial({color:"#162237",roughness:.9}));
   const emptySeats:THREE.Matrix4[]=[];
   for (let i = 0; i < data.seat.length; i += 4) {
     const x = data.seat[i],
@@ -442,7 +483,7 @@ export function buildMatchNight(
     (name==="soffit" || name==="luminaires" ? overhead : gallery).add(mesh);
   }
   return {
-    doors, overhead, gallery,
+    doors, overhead, gallery, panelsInPlay, setFanCrest,
     setCrowdDetail(high:boolean){
       for(const {mesh,simple,detail} of detailGroups){
         // Bounds include the raised arms and the difference between levels.

@@ -65,9 +65,9 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     mat.bumpMap=detail;mat.bumpScale=.011;mat.roughness=quality==="high"?.38:.52;
     const high=quality==="high";
     mat.opacity=high?.824:.925;
-    if(key){key.position.set(high?-17:-7,31,high?13:6);key.color.set(0xfff6eb);key.intensity=high?2.36:1.06;}
-    rim=new THREE.DirectionalLight(high?0xb5d5ff:0xd2e3ff,high?1.72:.45);
-    rim.position.set(11,5,-18);scene.add(rim);
+    if(key){key.position.set(high?-12:-7,31,high?10:6);key.color.set(0xfff6eb);key.intensity=high?2.76:1.06;}
+    rim=new THREE.DirectionalLight(high?0xc2dcff:0xd2e3ff,high?1.83:.45);
+    rim.position.set(10,4,-18);scene.add(rim);
     probe=new HDRLoader().load(probeUrl,tex=>{
       if(disposed){tex.dispose();return;}
       tex.mapping=THREE.EquirectangularReflectionMapping;
@@ -93,7 +93,13 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         float polish=.5+.5*cos(sheetWorld.x*.91+.65*sin(sheetWorld.z*.33));
         float track=abs(fract(sheetWorld.z*.41+.012*sin(sheetWorld.x*.35))-.50);
         float frost=smoothstep(.42,.51,track);
-        float poolLight=cos(sheetWorld.x*.339)*cos(sheetWorld.z*.42);
+        // Overlapping cones of the actual six truss banks plus the
+        // diffuse field. Keep the centre logo and both creases in light.
+        vec2 bankAxis=abs(sheetWorld.xz);
+        vec2 fromLamp=vec2(min(bankAxis.x,abs(bankAxis.x-19.)),bankAxis.y-4.8);
+        float poolLight=exp(-dot(fromLamp,fromLamp)*.021);
+        float wingShade=smoothstep(7.5,13.4,bankAxis.y);
+        float endShade=smoothstep(24.,30.6,bankAxis.x);
         // A wear mask in sheet coordinates persists across cuts, clears
         // at intermission. Fresh turns frost the granular surface.
         vec4 scuff=texture2D(bladeWear,iceUV*vec2(8.7/61.,-8.7/26.4)+.5);
@@ -105,9 +111,14 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         float crease=exp(-dot(creasePoint,creasePoint));
         float haze=clamp(.05*frost+.22*dust+.12*crease+.88*scraped,.0,.79);
         diffuseColor.rgb*=mix(vec3(.87,.916,.97),vec3(1.,.992,1.),polish*.41+.43);
-        diffuseColor.rgb*=1.24+.059*poolLight+.021*frost-.153*cuts.r;
+        diffuseColor.rgb*=1.036+.209*poolLight+.027*frost-.195*cuts.r;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.69,.768,.88),max(wingShade,endShade));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.995,1.05),.37*cuts.g+haze*.67);
-        diffuseColor.rgb*=1.-.24*(1.-smoothstep(.0,.30,railDist));
+        diffuseColor.rgb*=1.-.34*(1.-smoothstep(.0,.52,railDist));
+        // Fine, feathered edges of the resurfacer passes. Never mask a line.
+        float grain=texture2D(cutSheet,iceUV*4.2).g;
+        float scar=sin(49.*sheetWorld.z+sin(sheetWorld.x*.84)*.5);
+        diffuseColor.rgb*=1.+(.016*scar*frost-.11*grain)*(1.-haze);
       `).replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
         // The channel and its bank catch opposite sides of the overhead light.
         // Screen derivatives fade into the mip chain at broadcast distance.
@@ -127,7 +138,13 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         float streak=exp(-dot(bank,bank)*.049);
         float bulbs=.62+.38*cos(roof.x*1.98)*exp(-length(fwidth(roof)));
         float fresnel=pow(1.-clamp(eye.y,0.,1.),3.);
-        float gloss=(.19+.45*fresnel)*streak*bulbs*(1.-.72*cuts.r);
+        float gloss=(.255+.54*fresnel)*streak*bulbs*(1.-.72*cuts.r);
+        // Long lens reflections of the lower dasher lighting, broken by
+        // the roughness lobes of the skates (at grazing angles only).
+        vec2 railHit=sheetWorld.xz-eye.xz*1.12/max(.05,eye.y);
+        vec2 excess=max(abs(railHit)-vec2(22.,4.7),vec2(0.));
+        float dasher=abs(length(excess)-8.5);
+        gloss+=.68*fresnel*exp(-dasher*dasher*1.03)*(.84-.50*cuts.r);
         // A separate rail of horizontal lamps reflects at low lenses.
         vec2 lower=sheetWorld.xz-eye.xz*4.8/max(.085,eye.y);
         float rail=abs(abs(lower.y)-14.8);
@@ -153,14 +170,14 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         vec2 baseNet=(abs(sheetWorld.xz)-vec2(26.,0.))/vec2(1.12,.9144);
         float skirt=abs(length(baseNet)-1.);
         float shadeSkirt=(1.-smoothstep(.03,.18,skirt))*smoothstep(-.06,.08,baseNet.x);
-        float ao=1.-min(.67,.46*contact+.58*shadeSkirt);
+        float ao=1.-min(.71,.55*contact+.66*shadeSkirt);
         reflectedLight.indirectSpecular*=ao;
         reflectedLight.directDiffuse*=ao;
         reflectedLight.indirectDiffuse*=ao;
         reflectedLight.directSpecular*=.46*ao;
       `).replace("#include <opaque_fragment>",`
         // Fresnel fades the moving reflections under a top-down lens.
-        diffuseColor.a=clamp(.935-.215*fresnel+.047*cuts.r+.076*haze,.67,.98);
+        diffuseColor.a=clamp(.904-.24*fresnel+.059*cuts.r+.089*haze,.65,.98);
         #include <opaque_fragment>
       `);
     };

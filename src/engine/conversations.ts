@@ -24,6 +24,7 @@ import {
   REPLY_CORES,
   REPLY_LEADS,
   followUpManagerLines,
+  leadingRole,
   render,
   type ConversationCtx,
   type ConversationMood,
@@ -317,6 +318,7 @@ export function conversationContext(
     name: player.name,
     first: player.name.split(" ")[0],
     goalie,
+    topUnit: !onFarm && (goalie ? starter : defense ? pairIndex===0 : lineIndex===0),
     defense,
     age: player.age,
     veteran: player.age >= 31,
@@ -391,6 +393,7 @@ function openingLine(
   if (!player) return render(variants[0], placeholderCtx);
   const team = game ? findPlayer(game, player.id)?.team : undefined;
   const ctx = conversationContext(player, team, game);
+  if(topic==="role" && ctx.topUnit)return leadingRole(ctx,tone);
   return render(
     pickBy(variants, seedFor(game, player, "open", topic, tone)),
     ctx,
@@ -583,7 +586,15 @@ function playerReply(
     hashText(`${seed}:lead`) % 4 !== 0
       ? pickBy(REPLY_LEADS[mood], `${seed}:lead-pick`)
       : undefined;
-  const core = render(pickBy(REPLY_CORES[topic][mood], `${seed}:core`), ctx);
+  const core = topic==="role" && ctx.topUnit
+    ? mood==="negative"
+      ? {ru:"Я понимаю, чего вы от меня ждёте. Но давайте обсуждать конкретные смены, а не только результат.",en:"I know what you expect. Let's go over the film together instead of just looking at the result."}
+      : mood==="neutral"
+      ? {ru:"Я готов. Только давайте договоримся со всем штабом, чтобы все требовали одного и того же.",en:"I can do that. Can we get the whole staff on the same page?"}
+      : ctx.goalie
+      ? {ru:"Договорились. На тренировке ещё поговорю с защитниками про игру на пятаке.",en:"I'm in. I'll talk to our defence about the crease at practice."}
+      : {ru:"На меня можно рассчитывать. Обсужу это с партнёрами перед раскаткой.",en:"You can count on me. I'll talk it over with the guys before warmups."}
+    : render(pickBy(REPLY_CORES[topic][mood], `${seed}:core`), ctx);
   const persona = personaOf(ctx, topic);
   const tail =
     persona && hashText(`${seed}:tail`) % 3 !== 1

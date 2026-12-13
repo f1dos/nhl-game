@@ -185,8 +185,11 @@ export class BladeCarry {
         }
         // Controlled carries cannot produce an unadjudicated goal.
         const side=Math.sign(p.x),edge=RINK.goalLine-PUCK_RADIUS;
-        if(Math.abs(p.z)<GOAL_HALF_WIDTH && side*p.x>edge && side*prev.x<=edge){
-          p.x=side*edge;this.vx*=-.22;
+        // A receiving blade can trap a loose puck while it straddles the
+        // paint. In that case the leading rim has already passed 'edge'.
+        if(Math.abs(p.z)<GOAL_HALF_WIDTH && side*p.x>edge && side*prev.x<=RINK.goalLine+PUCK_RADIUS){
+          p.x=side*edge;
+          if(side*this.vx>0)this.vx*=-.22;
         }
       }
       this.lift=lift;

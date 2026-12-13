@@ -100,6 +100,7 @@ export function archiveMatch(res: Result, own: boolean, date?: string): Result {
     date: res.date ?? date,
     events,
     ratings: own ? res.ratings : undefined,
+    ratedHomeIds: own ? res.ratedHomeIds : undefined,
   };
 }
 export function standings(teams: Team[]) {

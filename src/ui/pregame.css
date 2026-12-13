@@ -1,0 +1,72 @@
+.matchday-window{background:radial-gradient(ellipse at 60% 0%,#282833,#18191e 70vh);color:#f0edf5}
+.matchday-window>.matchday-top{height:62px;background:#1a1b21;border-color:#393841}
+.matchday-top>div:nth-child(2)>b>span{font-size:13px;letter-spacing:0;color:#e0ddea}
+.matchday-window>.matchday-nav{height:54px;gap:6px;align-items:center;padding:0 3vw;background:#1a1b21}
+.matchday-window>.matchday-nav button{max-width:230px;min-height:36px;border:0;border-radius:8px;font-size:13px;justify-content:center;line-height:1.2}
+.matchday-window>.matchday-nav button.active{background:#ccb9fa1c;box-shadow:none;color:#eee0ff}
+.matchday-window>.matchday-nav button:hover{background:#ffffff0b}
+.matchday-content>.matchday-brief{grid-template-columns:minmax(0, .8fr) minmax(0,1.5fr);gap:16px}
+.matchday-content>.matchday-brief>*{min-width:0;margin:0}
+.pregame-cover{display:grid;grid-template-columns:1fr .46fr 1fr;border:1px solid #ffffff1a;border-radius:16px;padding:22px clamp(20px,4vw,70px);gap:14px;align-items:center;background:radial-gradient(circle at center,transparent 58px,#ffffff0d 59px 60px,transparent 61px),linear-gradient(112deg,color-mix(in srgb,var(--team-ink) 44%,#232530),#23232e 47%,#24232d 54%,color-mix(in srgb,var(--rival) 42%,#232530))}
+.pregame-cover>div{display:flex;align-items:center;gap:16px}
+.pregame-cover>div:last-child{flex-direction:row-reverse;text-align:right}
+.pregame-cover>div:nth-child(2){flex-direction:column;gap:4px;text-align:center}
+.pregame-cover img{width:clamp(64px,6.6vw,108px);height:clamp(64px,6.6vw,108px);object-fit:contain;filter:drop-shadow(0 6px 6px #0005)}
+.pregame-cover small,.pregame-cover span{color:#d8d1e5;font-size:13px;font-weight:550}
+.pregame-cover strong{font:800 italic 38px/1 "Barlow Condensed",Arial,sans-serif}
+.matchday-brief .pregame-cover h1{font-size:clamp(22px,2.4vw,38px);letter-spacing:-.04em;line-height:1.1;margin:4px 0}
+.pregame-cover b{font-size:13px;font-weight:550}
+.prep-highlights{grid-column:1/-1;padding:14px 0 6px}
+.prep-highlights>div:first-child,.prep-highlights b,.scout-feature{display:flex;align-items:center;gap:10px}
+.prep-highlights>div:first-child{margin-bottom:13px}
+.prep-highlights h3{margin:0;font-size:16px}
+.prep-highlights span{font-size:12px;line-height:1.48;color:#b9b5c8;font-weight:450}
+.prep-highlights>div:first-child span{margin-left:auto}
+.prep-highlights>div:last-child{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.prep-highlights button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;min-width:0;text-align:left;background:#23232b;border:1px solid #3c3b46;border-radius:12px;padding:15px 16px;white-space:normal}
+.prep-highlights b{font-size:14px;justify-content:space-between}
+.prep-highlights button[aria-pressed=true]{background:linear-gradient(125deg,#473856,#302d3e);border-color:#b9a2d8;color:#f8f2ff}
+.prep-highlights button[aria-pressed=true] span{color:#e0d8ec}
+.matchday-brief>.coach-report,.matchday-brief>.prep-desk,.matchday-brief>.brief-checklist{border:1px solid #3b3946;background:#212129;border-radius:14px;overflow:hidden}
+.matchday-brief>.coach-report{padding:20px;align-self:start}
+.scout-feature{padding:0 0 14px;border-bottom:1px solid #ffffff12}
+.scout-feature img{width:68px;height:68px;border-radius:50%;object-fit:cover;background:linear-gradient(#393447,#25242c)}
+.scout-feature h3{font-size:18px;letter-spacing:-.03em;margin:4px 0 0}
+.scout-feature>b{margin-left:auto;text-align:center;font-size:23px}
+.scout-feature small{font-weight:550;color:#cbbacc;display:block;font-size:11px}
+.matchday-brief .coach-report p,.matchday-brief .prep-desk p{color:#c6c0d0;line-height:1.55;font-size:13px}
+.matchday-brief .prep-desk{grid-column:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
+.matchday-brief .prep-desk>header{grid-column:1/-1;padding:14px 18px;background:#ffffff03}
+.matchday-brief .prep-desk>article{padding:16px 18px;border:1px solid #ffffff09;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.matchday-brief .prep-desk :is(h4,p){margin:0}
+.matchday-brief .prep-desk>article>button{margin-top:auto}
+.matchday-brief :is(.prep-desk,.coach-report) button[aria-pressed=true]{background:#d2c0ed;color:#211b2c}
+.matchday-brief>.brief-checklist{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-around;align-items:center;gap:8px;padding:4px 14px}
+.matchday-brief>.brief-checklist p{margin:0;border:0}
+.matchday-window>.matchday-footer{height:auto;min-height:70px;gap:12px;padding:12px 2vw;flex-wrap:wrap}
+.matchday-window>.matchday-footer span{font-size:12px;flex:1}
+.matchday-window>.matchday-footer button{font-size:12px;border-radius:9px}
+.matchday-window>.matchday-footer button.press-skip:last-of-type,.matchday-window>.matchday-footer .press-skip+.press-skip{color:#cdc5dd;background:none;border-color:#56505f}
+.matchday-window>.matchday-footer button.primary{font-size:13px}
+@media(max-width:980px){
+  .matchday-window>.matchday-footer span,.matchday-top .matchday-clubs{display:none}
+  .matchday-window>.matchday-nav button{padding-inline:6px}
+  .matchday-content>.matchday-brief{grid-template-columns:minmax(0,1fr)}
+  .matchday-window>.matchday-content{padding:18px 16px 150px}
+  .prep-highlights>div:last-child{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .matchday-window>.matchday-top{grid-template-columns:auto 1fr}
+  .pregame-cover>div{flex-direction:column!important;gap:6px;text-align:center!important}
+}
+@media(max-width:640px){
+  .matchday-window>.matchday-nav{overflow-x:auto;justify-content:flex-start}
+  .matchday-window>.matchday-nav button{min-width:96px}
+  .matchday-brief .prep-desk{display:block}
+  .pregame-cover{gap:4px;padding-inline:6px}
+  .matchday-brief .pregame-cover h1{font-size:17px}
+  .pregame-cover span,.pregame-cover small{font-size:11px}
+  .prep-highlights>div:first-child span{display:none}
+  .matchday-window>.matchday-footer{gap:5px}
+  .matchday-window>.matchday-footer button{font-size:11px}
+  .matchday-window>.matchday-top{padding:0 10px}
+  .matchday-window>.matchday-content{padding-bottom:185px}
+}

@@ -1,3 +1,4 @@
+import {expiredNotice} from "./agenda";
 /**
  * Generated inbox messages for the user's club — the "assistant manager"
  * layer that turns real game state into Football-Manager-style messages:
@@ -50,6 +51,7 @@ function concernsUser(g: Game, event: ManagementEvent) {
  * for the managed club.
  */
 export function isImportantEvent(g: Game, event: ManagementEvent) {
+  if (g.calendar && expiredNotice(event,g.calendar.date)) return false;
   if (event.priority === "critical") return true;
   if (event.requiresResponse) return true;
   if (event.priority === "high")

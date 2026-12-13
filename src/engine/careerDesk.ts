@@ -1,3 +1,4 @@
+import {expiredNotice} from "./agenda";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
 import type { Game, ManagementEvent, Player, Result, Team } from "./types";
@@ -350,7 +351,7 @@ export function deadlineGroup(
   today: string,
   matchToday = false,
 ) {
-  if (e.resolved) return 3;
+  if (e.resolved || expiredNotice(e,today)) return 3;
   if (
     matchToday &&
     (e.requiresResponse || e.priority === "high") &&

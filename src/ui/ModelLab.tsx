@@ -182,6 +182,8 @@ export default function ModelLab() {
       actors.push({ rig, ...a });
     };
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
+    // Use the same near-camera equipment layer as the match.
+    camera.layers.enable(1);
     const look = new THREE.Vector3(0, 1.0, 0);
     let closed = false;
     let studyReady = view !== "skater27";

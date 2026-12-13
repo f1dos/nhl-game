@@ -1,5 +1,14 @@
 import type { Event } from "../engine/types";
 
+export function scoringTime(e:Event,ru:boolean){
+  if(e.type==="shootout")return ru?"БУЛ":"SO";
+  const seconds=Math.max(0,Math.floor(e.time));
+  const period=Math.max(1,Math.ceil(seconds/1200));
+  const elapsed=seconds-(period-1)*1200;
+  const phase=period<=3?period:period===4?"OT":(period-3)+"OT";
+  return phase+" · "+Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
+}
+
 export default function ScoringSummary({
   events,
   ru,
@@ -15,24 +24,11 @@ export default function ScoringSummary({
     <details className="calendar-protocol">
       <summary>{ru ? "Протокол голов" : "Scoring summary"}</summary>
       {goals.map((e, i) => {
-        const seconds = Math.floor(e.time);
-        const period =
-          seconds <= 3600
-            ? String(Math.min(3, Math.max(1, Math.ceil(seconds / 1200))))
-            : "OT";
-        const elapsed = seconds > 0 ? ((seconds - 1) % 1200) + 1 : 0;
-        const time =
-          e.type === "shootout"
-            ? "SO"
-            : period +
-              " · " +
-              Math.floor(elapsed / 60) +
-              ":" +
-              String(elapsed % 60).padStart(2, "0");
+        const time=scoringTime(e,ru);
         return (
           <p key={i}>
             <b>
-              {e.score.join("–")} · {e.team}
+              {e.score[1]}–{e.score[0]} · {e.team}
             </b>
             <br />
             {time} · {e.player}

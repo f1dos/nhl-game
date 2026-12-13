@@ -485,6 +485,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     void loadLogo(clubCrests[t.id as keyof typeof clubCrests] ?? t.logoUrl).then((img) => {
       if (img && !disposed) {
         logos.set(t.id, img);
+        venue.setFanCrest(t.id===away.id,img);
         lastText = "";
       }
     });
@@ -519,6 +520,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     },
     preset,
     doors: venue.doors,
+    panelsInPlay: venue.panelsInPlay,
     goals,
     update(dt: number, r: ArenaReactions) {
       clock += dt;

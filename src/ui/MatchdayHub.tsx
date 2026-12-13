@@ -1,3 +1,6 @@
+import GameReport from "./GameReport";
+import {HighlightChoice} from "./HighlightChoice";
+import {badgeFor} from "./ClubBriefing";
 import MatchPreparation from "./MatchPreparation";
 import { MatchupReport, OpponentBrief } from "./CoachBench";
 import TacticalCenter from "./TacticalCenter";
@@ -141,7 +144,7 @@ export default function MatchdayHub({
   }
   if (stage === "post" || stage === "result")
     return (
-      <div className="matchday-window">
+      <div className="matchday-window report-page">
         <header className="matchday-top">
           <button onClick={onExit}>
             <ArrowLeft size={17} />{" "}
@@ -156,7 +159,9 @@ export default function MatchdayHub({
               {game.last?.home}
             </b>
           </div>
+          {stage==="post"&&<button className="primary" onClick={()=>document.querySelector(".matchday-press-stage")?.scrollIntoView({block:"start"})}>{ru?"К прессе":"Media room"} <MessageCircle size={15}/></button>}
         </header>
+        {game.last&&<GameReport game={game} result={game.last}/>}
         {game.last && <MatchupReport result={game.last} tr={(a,b)=>ru?a:b}/>}
         {game.last && <MatchRatingsPanel game={game} result={game.last} />}
         {stage === "post" && (
@@ -215,14 +220,14 @@ export default function MatchdayHub({
           )}
         </div>
       </header>
-      <nav className="matchday-nav">
+      <nav className="matchday-nav" aria-label={ru?"Подготовка к матчу":"Match preparation"}>
         {(
           ["briefing", "lineup", "special", "tactics", "press"] as MatchdayTab[]
         ).map((value) => (
           <button
             key={value}
             className={tab === value ? "active" : ""}
-            onClick={() => setTab(value)}
+            aria-pressed={tab===value} onClick={e => {setTab(value);e.currentTarget.closest(".matchday-window")?.scrollTo?.(0,0)}}
           >
             {value === "briefing"
               ? ru
@@ -260,48 +265,19 @@ export default function MatchdayHub({
         )}
         {tab === "briefing" && (
           <section className="matchday-brief">
-            <div>
-              <span className="eyebrow">
-                {ru ? "ПОДГОТОВКА К МАТЧУ" : "MATCH PREPARATION"}
-              </span>
-              <h1>
-                {ru
-                  ? "Последние решения перед вбрасыванием"
-                  : "Final decisions before puck drop"}
-              </h1>
-              <p>
-                {preseason
-                  ? ru
-                    ? "Предсезонный матч не влияет на таблицу: проверьте сочетания и специальные бригады."
-                    : "A preseason game does not count in the standings: test your combinations and special teams."
-                  : ru
-                    ? "Состав, тактика и публичные ожидания фиксируются до начала игры."
-                    : "Lineup, tactics and public expectations are locked in before the game."}
-              </p>
+            <div className="pregame-cover" style={{"--rival":opponent?.color,"--team-ink":team.color} as React.CSSProperties}>
+              <div><img src={badgeFor(team.id)} alt=""/><div><small>{team.city}</small><h1>{team.name}</h1><b>{team.record.w}–{team.record.l}–{team.record.otl}</b></div></div>
+              <div><small>{preseason?(ru?"Предсезонка":"Preseason"):fixture?.home===team.id?(ru?"Домашний матч":"Home ice"):(ru?"Гостевой матч":"Away game")}</small>
+              <strong>VS</strong><span>{matchDate}</span></div>
+              {opponent&&<div><img src={badgeFor(opponent.id)} alt=""/><div><small>{opponent.city}</small><h1>{opponent.name}</h1><b>{opponent.record.w}–{opponent.record.l}–{opponent.record.otl}</b></div></div>}
             </div>
+            <HighlightChoice ru={ru}/>
             {opponent && fixture && <OpponentBrief opponent={opponent} tr={(a,b)=>ru?a:b}
               marked={game.matchCoverage?.date===matchDate ? game.matchCoverage.target : undefined}
               change={target=>edit(current=>{current.matchCoverage=target?{target,date:matchDate,opponent:opponent.id}:undefined;})}/>}
             {opponent && fixture && <MatchPreparation opponent={opponent} ru={ru}
               prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
               save={p=>edit(current=>{current.matchPreparation=p})}/>}
-            <div className="matchup-card">
-              <ClubLink team={team} crest={72}>
-                {""}
-              </ClubLink>
-              <b>
-                {team.record.w}-{team.record.l}-{team.record.otl}
-              </b>
-              <span>{ru ? "против" : "versus"}</span>
-              <b>
-                {opponent?.record.w}-{opponent?.record.l}-{opponent?.record.otl}
-              </b>
-              {opponent && (
-                <ClubLink team={opponent} crest={72}>
-                  {""}
-                </ClubLink>
-              )}
-            </div>
             <div className="brief-checklist">
               <p>
                 <CheckCircle2 /> {ru ? "Состав" : "Lineup"}:{" "}
@@ -325,7 +301,7 @@ export default function MatchdayHub({
               </p>
               <p>
                 <MessageCircle /> {ru ? "Пресса" : "Press"}:{" "}
-                {preDone
+                {prePressSkipped ? (ru?"отказались":"declined") : preDone
                   ? ru
                     ? "ответы даны"
                     : "answered"

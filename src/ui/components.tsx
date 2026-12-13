@@ -1,4 +1,5 @@
 import { portraitUrl } from "./portrait";
+import crests from "../assets/scoreboard-crests.json";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Team, Player } from "../engine/types";
@@ -10,7 +11,8 @@ import { PotentialCell, PotentialLegend, potentialSortValue } from "./Potential"
 import Select from "./Select";
 export function Crest({ team, size = 44 }: { team: Team; size?: number }) {
   const [logoFailed, setLogoFailed] = useState(false);
-  const official = Boolean(team.logoUrl && !logoFailed);
+  const logo = crests[team.id as keyof typeof crests] ?? team.logoUrl;
+  const official = Boolean(logo && !logoFailed);
   return (
     <span
       className={`crest ${official ? "official" : ""}`}
@@ -24,7 +26,7 @@ export function Crest({ team, size = 44 }: { team: Team; size?: number }) {
     >
       {official ? (
         <img
-          src={team.logoUrl}
+          src={logo}
           alt={`${team.city} ${team.name}`}
           onError={() => setLogoFailed(true)}
         />

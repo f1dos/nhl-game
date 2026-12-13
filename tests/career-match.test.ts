@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
 import { advanceDay, ensureManagementState, fixtureDate } from "../src/engine/management";
-import { nextClubFixture, clubMatchTeams, createClubMatch, quickClubMatch } from "../src/engine/careerMatch";
+import { nextClubFixture, upcomingClubFixtures, clubMatchTeams, createClubMatch, quickClubMatch } from "../src/engine/careerMatch";
 
 test("club calendar resolves off days, exhibitions, league games and playoff home ice", () => {
   const g = newGame("TOR", 41);
@@ -10,6 +10,11 @@ test("club calendar resolves off days, exhibitions, league games and playoff hom
   const first = nextClubFixture(g)!;
   assert.ok(first.date > g.calendar!.date);
   assert.equal(first.kind, "preseason");
+  const agenda=upcomingClubFixtures(g,12);
+  assert.equal(agenda.length,12);
+  assert.deepEqual(agenda[0],first);
+  assert.deepEqual(agenda.map(f=>f.date),agenda.map(f=>f.date).sort());
+  assert.ok(agenda.some(f=>f.kind==="regular"));
   g.calendar!.date = first.date;
   advanceDay(g);
   assert.equal(g.last?.date, first.date);
@@ -31,6 +36,11 @@ test("club calendar resolves off days, exhibitions, league games and playoff hom
   assert.ok(next.date > g.calendar!.date);
   assert.equal(next.home, "MTL");
   assert.equal(next.away, "TOR");
+  assert.deepEqual(upcomingClubFixtures(g),[next]);
+  g.bracket[0][0].winner="MTL";
+  assert.deepEqual(upcomingClubFixtures(g),[]);
+  g.phase="offseason";
+  assert.deepEqual(upcomingClubFixtures(g),[]);
 });
 
 test("quick and broadcast produce the same events, shots, special teams and player stats", () => {

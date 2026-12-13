@@ -1,9 +1,178 @@
 import * as THREE from 'three';
+import {fitGauntlets,closeBlocker,stripGloveCards} from './gauntletFit';
 import {neckBinding} from './neckBinding';
+
+// The original upper wraps were baked in a different shaft frame from
+// the composite handle. Work on the shared bind geometry once. Keep the
+// blade tape, stick grip, collision points and skin weights untouched.
+function alignHandleTape(mesh:THREE.SkinnedMesh, keeper:boolean){
+  const g=mesh.geometry;
+  if(g.userData.alignedWrap)return;
+  const {position:p,skinIndex:s,color}=g.attributes;
+  const joint=mesh.skeleton.bones.findIndex(b=>(b.userData.name??b.name).replace(".","")===(keeper?"HandR":"StickSlide"));
+  if(!s || !color || joint<0)return;
+  const wrap:number[]=[];
+  const linen=new THREE.Color(0xeae6d3);
+  for(let i=0;i<p.count;i++){
+    if(p.getY(i)<(keeper?1.255:1.17) || s.getX(i)!==joint)continue;
+    if(keeper && Math.abs(color.getX(i)-linen.r)>.001)continue;
+    wrap.push(i);
+  }
+  // Reject other layouts, in particular a re-export with the wrap fixed.
+  if(wrap.length!==(keeper?1377:165))return;
+  const xyz=new THREE.Vector3();
+  if(keeper){
+    // The top ring is already seated. Remove increasing sideways shear
+    // along the thread in the two directions normal to the paddle.
+    const axis=new THREE.Vector3(.526,-1.303,.044).normalize();
+    const u=new THREE.Vector3(-axis.y,axis.x,0).normalize(),v=axis.clone().cross(u);
+    for(const i of wrap){
+      xyz.fromBufferAttribute(p,i);
+      const drift=Math.max(0,xyz.dot(axis)+1.467);
+      xyz.addScaledVector(u,-.361*drift).addScaledVector(v,.113*drift);
+      p.setXYZ(i,xyz.x,xyz.y,xyz.z);
+    }
+  }else{
+    if(wrap.some(i=>p.getZ(i)>.344))return;
+    for(const i of wrap)p.setXYZ(i,p.getX(i)-.0047,p.getY(i)-.0026,p.getZ(i)+.02835);
+  }
+  g.userData.alignedWrap=true;
+  p.needsUpdate=true;
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+}
+
+// The imported rig assigns weights in narrow rings. A 4 mm edge could
+// move 2 cm at the elbow on a reach. Work once per shared cut. Diffuse
+// across the sewn mesh, never across the air gap under the arm.
+type SweaterJoint={name:string;at:THREE.Vector3};
+function relaxArmholes(g:THREE.BufferGeometry,ids:number[],points:THREE.Vector3[],neighbors:Set<number>[],
+  joints:SweaterJoint[]){
+  const {skinIndex:j,skinWeight:w,uv,clothPrint,sleeveCut}=g.attributes;
+  const bone=(name:string)=>joints.findIndex(b=>b.name===name);
+  const chest=bone("Chest"),spine=bone("Spine");
+  const arms=[bone("UpperArmL"),bone("UpperArmR")];
+  const elbows=[bone("ForearmL"),bone("ForearmR")];
+  if(!g.index || Math.min(chest,spine,...arms,...elbows)<0)return;
+  const count=points.length;
+  const arm=new Int8Array(count).fill(-1);
+  const fraction=new Float32Array(count),trunk=new Float32Array(count);
+  const freedom=new Float32Array(count);
+  const ease=THREE.MathUtils.smoothstep;
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i],height=uv.getY(i)*.2,width=Math.abs(clothPrint.getX(i)+.035);
+    if(height<1.09 || height>1.55 || width<.092)continue;
+    const side=points[id].x>-.037?0:1;
+    let a=0,c=0,s=0,f=0;
+    for(let k=0;k<4;k++){
+      const index=j.getComponent(i,k),weight=w.getComponent(i,k);
+      if(index===arms[side])a+=weight;
+      else if(index===elbows[side])f+=weight;
+      else if(index===chest)c+=weight;
+      else if(index===spine)s+=weight;
+    }
+    if(a+c+s+f<.99999)continue;
+    arm[id]=side;
+    // 0 is the trunk, 1 the upper sleeve, 2 the cuff. A scalar field
+    // prevents the wrist pulling directly on the player's chest.
+    fraction[id]=a+2*f;
+    trunk[id]=s;
+    const wrist=f>0?ease(sleeveCut.getW(i),.138,.231):1;
+    freedom[id]=wrist*ease(height,1.103,1.193)*(1-ease(height,1.46,1.54))*ease(width,.095,.152);
+  }
+  const t=g.index.array;
+  for(let i=0;i<t.length;i++){
+    const a=ids[t[i]],b=ids[t[i%3===2?i-2:i+1]];
+    if(arm[a]<0 || arm[a]!==arm[b])continue;
+    neighbors[a].add(b);neighbors[b].add(a);
+  }
+  const rings:Array<{id:number;links:Array<[number,number]>;sum:number}>=[];
+  const from:number[]=[],to:number[]=[],limit:number[]=[];
+  for(let id=0;id<count;id++){
+    if(arm[id]<0)continue;
+    const links:Array<[number,number]>=[];
+    let sum=0;
+    for(const n of neighbors[id]){
+      if(arm[n]!==arm[id])continue;
+      const d2=points[n].distanceToSquared(points[id]);
+      const weight=1/(.000018+d2);
+      links.push([n,weight]);sum+=weight;
+      if(n<=id)continue;
+      const pivot=joints[(fraction[id]+fraction[n]>2?elbows:arms)[arm[id]]].at;
+      const lever=.5*(points[id].distanceTo(pivot)+points[n].distanceTo(pivot));
+      from.push(id);to.push(n);
+      // A vertex twice as far from the hinge can only change its
+      // influence half as quickly before the seam gets pulled apart.
+      limit.push(Math.sqrt(d2)*THREE.MathUtils.clamp(.71/lever,3.24,7.15));
+    }
+    if(links.length>=2)rings.push({id,links,sum});
+  }
+  let now=fraction.slice(),next=fraction.slice();
+  for(let k=0;k<14;k++){
+    for(const {id,links,sum} of rings){
+      let avg=0;
+      for(const [n,weight] of links)avg+=now[n]*weight;
+      next[id]=now[id]+freedom[id]*(.762*(avg/sum-now[id])+.009*(fraction[id]-now[id]));
+    }
+    const temp=now;now=next;next=temp;
+  }
+  // Absorb a hard elbow flex across the stitched elbow panel. The
+  // imported corrective has a 7 mm jump between vertices 5 mm apart.
+  const source=new Int32Array(count);
+  for(let i=0;i<ids.length;i++)source[ids[i]]=i;
+  for(const [side,key] of ["_pad_l","_pad_r"].entries()){
+    const pad=g.getAttribute(key);
+    if(!pad)continue;
+    const offsets=new Float32Array(count*3);
+    for(const {id,links,sum} of rings){
+      if(arm[id]!==side || fraction[id]<.89)continue;
+      const i=source[id],blend=freedom[id]*ease(fraction[id],.89,1.11);
+      for(const [n,weight] of links){
+        const scale=weight*blend/sum;
+        offsets[id*3]+=(pad.getX(source[n])-pad.getX(i))*scale;
+        offsets[id*3+1]+=(pad.getY(source[n])-pad.getY(i))*scale;
+        offsets[id*3+2]+=(pad.getZ(source[n])-pad.getZ(i))*scale;
+      }
+    }
+    for(let i=0;i<ids.length;i++){
+      const n=ids[i]*3;
+      pad.setXYZ(i,pad.getX(i)+offsets[n],pad.getY(i)+offsets[n+1],pad.getZ(i)+offsets[n+2]);
+    }
+  }
+  // Diffusion leaves steep steps on short triangles. Propagate both
+  // feasible slope envelopes through the cloth. Their midpoint obeys
+  // the same bound, without a direction bias from the triangle order.
+  const lo=now.slice(),hi=now.slice();
+  for(let pass=0;pass<38;pass++){
+    let changed=false;
+    for(let k=0;k<from.length;k++){
+      const a=from[k],b=to[k],d=limit[k]+1e-6;
+      if(lo[b]-lo[a]>d){lo[a]=lo[b]-limit[k];changed=true;}
+      else if(lo[a]-lo[b]>d){lo[b]=lo[a]-limit[k];changed=true;}
+      if(hi[b]-hi[a]>d){hi[b]=hi[a]+limit[k];changed=true;}
+      else if(hi[a]-hi[b]>d){hi[a]=hi[b]+limit[k];changed=true;}
+    }
+    if(!changed)break;
+  }
+  for(const {id} of rings)now[id]+=(.5*(lo[id]+hi[id])-now[id])*freedom[id];
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i],side=arm[id];
+    if(side<0 || Math.abs(now[id]-fraction[id])<.00001)continue;
+    const f=Math.max(0,now[id]-1),body=Math.max(0,1-now[id]);
+    const s=Math.min(body,trunk[id]);
+    if(body>.5){
+      j.setXYZW(i,chest,arms[side],spine,elbows[side]);
+      w.setXYZW(i,body-s,1-f-body,s,f);
+    }else{
+      j.setXYZW(i,arms[side],elbows[side],chest,spine);
+      w.setXYZW(i,1-f-body,f,body-s,s);
+    }
+  }
+}
 
 // Weld coincident material boundaries for this pass only. The original UVs,
 // weights and panel markings remain independent. Work once per shared kit.
-function relaxFabric(g:THREE.BufferGeometry){
+function relaxFabric(g:THREE.BufferGeometry,joints:SweaterJoint[]){
   const p=g.attributes.position,n=g.attributes.normal;
   const ids=new Map<string,number>(),map:number[]=[],neighbors:Set<number>[]=[];
   let points:THREE.Vector3[]=[],normals:THREE.Vector3[]=[];
@@ -43,6 +212,7 @@ function relaxFabric(g:THREE.BufferGeometry){
     if(base[id].y<1.515)p.setXYZ(i,a.x,a.y,a.z);
     n.setXYZ(i,v.x,v.y,v.z);
   }
+  relaxArmholes(g,map,points,neighbors,joints);
   return map;
 }
 
@@ -131,11 +301,35 @@ function turnBindings(g:THREE.BufferGeometry,ids:number[]){
       // Wrap the cuff back towards the forearm to hide its open rim
       // during supination. This retains the original roll at full reach.
       v.addScaledVector(n,-.017);
+      finish?.setZ(k+1,1);
     }
     position.setXYZ(k+1,v.x,v.y,v.z);
     finish?.setX(k,finish.getX(i)*.86);
     finish?.setX(k+1,finish.getX(i)*.68);
   }
+}
+
+// The jersey is tailored around the pads after its original UVs were laid
+// out. Lay the badge on the new bib instead: follow the chest pitch, unwrap
+// the shallow cross-section and keep one physical scale along both axes.
+// The badge and its border still move with their sewn vertices.
+function chestChart(g:THREE.BufferGeometry,keeper:boolean){
+  const p=g.attributes.position;
+  const chart=new Float32Array(p.count*2);
+  const midZ=keeper?.332:.294;
+  const size=keeper?.307:.300;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i)+.035;
+    const y=p.getY(i)-1.305;
+    const z=p.getZ(i)-midZ-.109*x;
+    // The fitted central bib slopes by 36 degrees and wraps around the
+    // chest with a radius near .30 m. The final shear corrects the
+    // slight roll of the bind pose caused by the two-handed stick grip.
+    const v=.808*(y+.027*x)+.589*(z+1.64*x*x);
+    chart[2*i]=(x+.048*v)/size;
+    chart[2*i+1]=v/size;
+  }
+  g.setAttribute("crestArc",new THREE.BufferAttribute(chart,2));
 }
 
 // The breezers have a continuous foundation and several unbound
@@ -198,19 +392,27 @@ function seatHipPanels(g:THREE.BufferGeometry,thighs:Set<number>){
  */
 export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=false){
   if(Array.isArray(mesh.material))return;
+  if(mesh.material.name.endsWith(keeper?' Equipment':' Blade tape'))alignHandleTape(mesh,keeper);
+  if(keeper && mesh.material.name.endsWith(' Jersey'))return stripGloveCards(mesh);
   if(mesh.material.name.endsWith('Knit collar'))return neckBinding(mesh,keeper);
   const cloth=mesh.material.name.includes('Cloth ');
   const gear=mesh.material.name.endsWith(' Equipment');
   const g=mesh.geometry;
   const sock=mesh.material.name.endsWith(' Sock');
-  if((!cloth&&!gear&&!sock)||g.userData.proFit)return;
+  const lining=!keeper && mesh.material.name.endsWith(' Wrist gusset');
+  if((!cloth&&!gear&&!sock&&!lining)||g.userData.proFit)return;
   g.userData.proFit=true;
   const {position:p,skinIndex:ids,skinWeight:weights,normal,_relief:finish,_shell_cut:cut}=g.attributes;
   const joints=mesh.skeleton.bones.map((b,i)=>({
     name:(b.userData.name??b.name).replace('.',''),
     at:new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[i].clone().invert().premultiply(mesh.bindMatrix.clone().invert()))
   }));
-  if(gear && !keeper)seatHipPanels(g,new Set(joints.flatMap((j,i)=>j.name.startsWith("Thigh")?[i]:[])));
+  if(lining){
+    fitGauntlets(g,joints,true);
+    g.computeVertexNormals();g.computeBoundingSphere();g.computeBoundingBox();
+    return;
+  }
+  if(gear)seatHipPanels(g,new Set(joints.flatMap((j,i)=>j.name.startsWith("Thigh")?[i]:[])));
   const torso=['Pelvis','Spine','Chest'].map(name=>joints.findIndex(j=>j.name===name));
   const chestIndex=torso[2];
   const at=(name:string)=>joints.find(j=>j.name===name)!.at;
@@ -276,6 +478,15 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
       // actual face of the leg pads which rotate over them.
       const id=ids.getX(i),joint=joints[id],name=joint.name;
       const side=Math.sign(joint.at.x);
+      // The baked front rivets were above the visor in empty space. Seat
+      // their entire cylinders in the new bracket, even at the far LOD.
+      if(!keeper && name==="Head" && point.y>1.73 && point.y<1.743 &&
+         point.z>.318 && point.z<.336 && Math.abs(point.x+.0388)>.106 &&
+         Math.abs(g.attributes.color.getX(i)-.451)<.002){
+        offset.x=-Math.sign(point.x+.0388)*.005;
+        offset.y=-.0126;
+        offset.z=-.003;
+      }
       if(name.startsWith("Pad")){
         finish.setY(i,side*(point.x-joint.at.x));
         finish.setZ(i,point.y-joint.at.y);
@@ -394,25 +605,6 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
         const boot=ease(point.y,.106,.205);
         offset.x+=w*side*.021*outer*boot;
         offset.z+=w*.026*face*boot;
-      }else if(!keeper && gear && joint.name.startsWith("Hand")){
-        // Taper the rigid rear flare back towards the forearm. The palm
-        // centre, knuckle pads and the shaft socket stay in the authored grip.
-        const left=joint.name==="HandL";
-        const arm=forearms.get(left?"L":"R")!;
-        radial.subVectors(point,joint.at);
-        const t=-radial.dot(arm.axis);
-        const rim=ease(t,left?.039:.078,left?.092:.15)*w;
-        offset.x+=rim*(left?-.022:.015);
-        offset.y+=rim*(left?.013:-.040);
-        offset.z-=rim*(left?.044:.039);
-        // Keep the leather palm just under the segmented dorsal pads.
-        // Leave the central grip tunnel and all socket transforms intact.
-        const hide=Math.abs(g.attributes.color.getZ(i)-.32)<.004;
-        if(hide){
-          radial.addScaledVector(arm.axis,t);
-          const roll=ease(radial.length(),.029,.058)*(1-ease(t,.075,.126));
-          offset.addScaledVector(radial,w*.078*roll);
-        }
       }else if(link && !link.shin && link.arm===cloth){
         radial.subVectors(point,joint.at);
         const t=radial.dot(link.axis)/link.length;
@@ -502,6 +694,17 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
       const peak=1.531-.137*(width-.085)-.046*ease(width,.166,.286)+(keeper?.014:0);
       offset.y+=.68*crown*THREE.MathUtils.clamp(peak-point.y-offset.y,-.017,.02);
       offset.y+=.015*ease(level,1.392,1.534)*rear;
+      // Roll the shoulder pad into the raised binding. The nape needs a
+      // wider saddle than the V, where the chest has to clear the chin.
+      const rise=ease(level,1.385,1.516)*(1-ease(width,.081,.235));
+      const nape=1-ease(point.z,.17,.315);
+      offset.y+=rise*(.004+.0105*nape);
+      offset.z-=rise*.006*nape;
+      // The shoulder cap rests on the acromion mount below the neckline.
+      // Keep a shallow, broad saddle until the sleeve turns downwards.
+      const saddle=ease(width,.083,.194)*(1-ease(width,.242,.337))*ease(level,1.314,1.473);
+      offset.y+=saddle*(keeper?.022:.027);
+      offset.x+=side*saddle*(keeper?.004:.010);
       offset.z-=.007*shoulder*rear;
       offset.x+=side*(keeper?.016:.009)*crown;
       const armpit=ease(width,.086,.164)*(1-ease(width,.205,.283))
@@ -537,11 +740,13 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
       normal.setXYZ(i,radial.x,radial.y,radial.z);
     }
   }
+  if(gear && !keeper)fitGauntlets(g,joints);
+  if(gear && keeper)closeBlocker(g);
   if(shinChart)g.setAttribute("shinChart",new THREE.BufferAttribute(shinChart,3));
   if(clothPrint){
     g.setAttribute("clothPrint",new THREE.BufferAttribute(clothPrint,2));
     g.setAttribute("sleeveCut",new THREE.BufferAttribute(sleeveCut!,4));
-    const seam=relaxFabric(g);
+    const seam=relaxFabric(g,joints);
     // Rebuild the smooth drape normals after fitting. Reflected light must
     // follow the cloth and no longer trace the original anatomical shape.
     const soft=g.attributes.normal.clone();
@@ -574,6 +779,7 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
     }
     bindSeams(g,seam);
     if(joined)turnBindings(g,seam);
+    chestChart(g,keeper);
   }
   g.computeBoundingSphere();g.computeBoundingBox();
 }

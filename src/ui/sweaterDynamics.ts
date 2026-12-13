@@ -3,10 +3,10 @@ import * as THREE from 'three';
 // Four independent springs in shirt space. The hem carries velocity after
 // the skater brakes, the side panels gather and release against the pads.
 export class SweaterDynamics {
-  uniform={value:new THREE.Vector4()};
+  uniform={value:new THREE.Vector4(0,0,0,0)};
   // Delayed motion of the tail, in the skater's heading space. Components
   // are cross-flow, fore/aft flow, lift from the slipstream and wave phase.
-  wake={value:new THREE.Vector4()};
+  wake={value:new THREE.Vector4(0,0,0,0)};
   private lastV?:{x:number;z:number};
   private flutter=[0,0,0];
   airflow(dt:number,vx:number,vz:number,yaw:number,side:number,hit:number){
@@ -34,15 +34,15 @@ export class SweaterDynamics {
   }
   // Left/right arm lift and shoulder compression have different release
   // times. An elbow above the shoulder pulls the armpit and the side seam up.
-  tension={value:new THREE.Vector4()};
+  tension={value:new THREE.Vector4(0,0,0,0)};
   // Posed endpoints in the sweater draw's local space.
   legs={value:[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()]};
   arms={value:Array.from({length:4},()=>new THREE.Vector3())};
   wrists={value:[new THREE.Vector3(),new THREE.Vector3()]};
   // Elbow flexion and inward sweep, read from the final IK pose. Both
   // forearms compress their own sleeves, including when a hand is free.
-  flex={value:new THREE.Vector4()};
-  private flexTarget=new THREE.Vector4();
+  flex={value:new THREE.Vector4(0,0,0,0)};
+  private flexTarget=new THREE.Vector4(0,0,0,0);
   // Independent floating pads. Forward reach lifts the edge over the
   // upper arm, while twisting the whole body leaves both offsets unchanged.
   yokes={value:[new THREE.Vector3(),new THREE.Vector3()]};
@@ -52,6 +52,39 @@ export class SweaterDynamics {
   private forward=new THREE.Vector3();
   private upper=new THREE.Vector3();
   private lower=new THREE.Vector3();
+  // Track the weighted centre of each sleeve in the shoulder frame.
+  // A hard reach pulls the fabric behind the pad and a quick stop lets it
+  // settle independently of the cuff. No per-frame allocations.
+  sleeveSlip={value:[new THREE.Vector3(),new THREE.Vector3()]};
+  private sleeveHistory=[0,1].map(()=>({
+    target:new THREE.Vector3(), previous:new THREE.Vector3(),
+    position:new THREE.Vector3(), velocity:new THREE.Vector3(), ready:false,
+  }));
+  private anchor=new THREE.Vector3();
+  private settleSleeves(dt:number){
+    for(let i=0;i<2;i++){
+      const state=this.sleeveHistory[i],{target,previous,position,velocity}=state;
+      const slip=this.sleeveSlip.value[i];
+      if(!state.ready || dt>.15){
+        position.copy(target);previous.copy(target);velocity.setScalar(0);
+        slip.setScalar(0);state.ready=true;
+        continue;
+      }
+      if(dt<=0)continue;
+      const steps=Math.ceil(144*dt),h=dt/steps;
+      for(let k=0;k<steps;k++){
+        this.anchor.lerpVectors(previous,target,(k+.5)/steps).sub(position);
+        velocity.multiplyScalar(1-29*h).addScaledVector(this.anchor,880*h);
+        position.addScaledVector(velocity,h);
+      }
+      previous.copy(target);
+      this.anchor.subVectors(position,target);
+      const pressure=this.tension.value.getComponent(i+2);
+      slip.copy(this.across).multiplyScalar(this.anchor.x)
+        .addScaledVector(this.up,this.anchor.y).addScaledVector(this.forward,this.anchor.z)
+        .multiplyScalar(.24*(1-.65*pressure)).clampLength(0,.015);
+    }
+  }
   private inverse=new THREE.Matrix4();
   fitHem(mesh:THREE.SkinnedMesh,bones:Map<string,THREE.Object3D>){
     mesh.updateWorldMatrix(true,false);
@@ -76,6 +109,8 @@ export class SweaterDynamics {
       const elbow=this.arms.value[2*i+1];
       this.upper.subVectors(elbow,this.arms.value[2*i]).normalize();
       this.lower.subVectors(this.wrists.value[i],elbow).normalize();
+      this.anchor.lerpVectors(elbow,this.wrists.value[i],.26).sub(this.arms.value[2*i]);
+      this.sleeveHistory[i].target.set(this.across.dot(this.anchor),this.up.dot(this.anchor),this.forward.dot(this.anchor));
       // Closed elbow: opposed bone directions. Straight arm: parallel.
       const bend=1-THREE.MathUtils.smoothstep(this.upper.dot(this.lower),-.65,.94);
       this.flexTarget.setComponent(i,bend);
@@ -97,14 +132,55 @@ export class SweaterDynamics {
       t.setComponent(i,THREE.MathUtils.damp(old,THREE.MathUtils.clamp(desired,0,1),desired>old?18:8,dt));
     }
   }
+  // A sudden shoulder load first gathers the fabric near the pad and a
+  // moment later tugs the side seam. Track the *change* in extension to
+  // avoid a standing ripple under a sustained hit or a held shooting pose.
+  ripple={value:new THREE.Vector4(0,0,0,0)};
+  private span=[0,0];
+  private measured=false;
+  private gather(dt:number,turn:number){
+    const strain=this.tension.value,wave=this.ripple.value;
+    if(dt<=0)return;
+    const reset=!this.measured || dt>.15;
+    // Exact integration for a linearly changing input. The first pair
+    // decays at 16/s, the delayed pair follows it at 9/s. Both time
+    // constants stay in seconds at high playback and variable frame rates.
+    const fast=Math.exp(-16*dt),slow=Math.exp(-9*dt);
+    const lag=9*(slow-fast)/7;
+    for(let i=0;i<2;i++){
+      const target=this.sleeveHistory[i].target;
+      const along=(i?-1:1)*THREE.MathUtils.clamp(turn,-1,1);
+      const span=.84*target.z+.38*target.y+.48*strain.getComponent(i)
+        -.85*strain.getComponent(i+2)+.32*along;
+      if(!reset){
+        const rate=(span-this.span[i])/(16*dt);
+        const first=wave.getComponent(i);
+        const last=wave.getComponent(i+2);
+        wave.setComponent(i,first*fast+(1-fast)*rate);
+        wave.setComponent(i+2,last*slow+lag*first+(1-slow-lag)*rate);
+      }
+      this.span[i]=span;
+    }
+    if(reset)wave.setScalar(0);
+    this.measured=true;
+  }
   private speeds=[0,0,0,0];
   reset(){
     this.uniform.value.setScalar(0);this.tension.value.setScalar(0);this.speeds.fill(0);
+    this.measured=false;this.ripple.value.setScalar(0);
     this.flex.value.setScalar(0);this.flexTarget.setScalar(0);
     for(let i=0;i<2;i++){this.yokes.value[i].setScalar(0);this.yokeTarget[i].setScalar(0)}
+    for(const axis of this.legs.value)axis.setScalar(0);
+    for(const axis of this.arms.value)axis.setScalar(0);
+    for(let i=0;i<2;i++){
+      this.sleeveHistory[i].ready=false;this.sleeveSlip.value[i].setScalar(0);
+      this.wrists.value[i].setScalar(0);
+    }
     this.lastV=undefined;this.flutter.fill(0);this.wake.value.setScalar(0);
   }
   step(dt:number,left:number,right:number,twist:number,drag:number){
+    this.settleSleeves(dt);
+    this.gather(dt,twist);
     const sleeveBlend=1-Math.exp(-22*Math.max(0,dt));
     this.flex.value.lerp(this.flexTarget,sleeveBlend);
     for(let j=0;j<2;j++)this.yokes.value[j].lerp(this.yokeTarget[j],sleeveBlend);
@@ -125,13 +201,16 @@ export class SweaterDynamics {
   install(shader:THREE.WebGLProgramParametersWithUniforms){
     shader.uniforms.fabricForces=this.uniform;
     shader.uniforms.fabricWake=this.wake;
+    shader.uniforms.fabricRipple=this.ripple;
     shader.uniforms.sleeveTension=this.tension;
     shader.uniforms.legAxes=this.legs;
     shader.uniforms.armAxes=this.arms;
     shader.uniforms.sleeveFlex=this.flex;
     shader.uniforms.yokeTravel=this.yokes;
+    shader.uniforms.padUp={value:this.up};
+    shader.uniforms.sleeveSlip=this.sleeveSlip;
     shader.uniforms.wristAxes=this.wrists;
-    shader.vertexShader='uniform vec4 fabricForces,sleeveTension,fabricWake,sleeveFlex; varying float valley;\n'+shader.vertexShader
+    shader.vertexShader='uniform vec4 fabricForces,sleeveTension,fabricWake,sleeveFlex,fabricRipple; varying float valley;\n'+shader.vertexShader
     .replace('#include <beginnormal_vertex>',`
       #include <beginnormal_vertex>
       // Bound to stable pattern coordinates, so the weave and the ink travel
@@ -145,7 +224,9 @@ export class SweaterDynamics {
       float pressJ=mix(sleeveTension.w,sleeveTension.z,sideMix);
       float flexJ=mix(sleeveFlex.y,sleeveFlex.x,sideMix);
       float crossJ=mix(sleeveFlex.w,sleeveFlex.z,sideMix);
-      float ribJ=smoothstep(.058,.192,abs(sideJ));
+      float ribJ=smoothstep(.038,.211,abs(sideJ));
+      vec2 impulseJ=clamp(mix(fabricRipple.yw,fabricRipple.xz,sideMix)*vec2(2.4,4.2),-1.,1.);
+      float trailJ=mix(impulseJ.y,impulseJ.x,smoothstep(.98,1.31,levelJ));
       float waistJ=1.-smoothstep(.97,1.31,levelJ);
       float hemJ=1.-smoothstep(.85,1.02,levelJ);
       float torsoJ=torsoWeight*(1.-smoothstep(1.33,1.435,levelJ));
@@ -165,7 +246,7 @@ export class SweaterDynamics {
       // line follows the pelvis turn, then travels up the raised side.
       float hangJ=sideJ*43.+clothPrint.y*21.+levelJ*(3.+fabricForces.z*5.)+1.6*loadJ;
       float rowJ=levelJ-1.046+.083*clothPrint.y+sideJ*(.116+.24*fabricForces.z)
-                +.013*sin(19.*sideJ)-.033*loadJ-.045*raiseJ*ribJ;
+                +.013*sin(19.*sideJ)-.033*loadJ-(.045*raiseJ+.025*trailJ)*ribJ;
       float bunchJ=exp(-rowJ*rowJ*554.);
       float pocketJ=exp(-(rowJ+.048)*(rowJ+.048)*902.);
       float slackJ=torsoJ*(.78+.22*ribJ)*(1.-.44*backJ)*(.76+.59*loadJ);
@@ -178,10 +259,10 @@ export class SweaterDynamics {
         -vec3(.267,.021,.093)*freePanel*cos(pleatPhase);
       // A loaded shoulder fans creases diagonally into the gusset.
       // Let the seam pull the free side, leaving the rigid chest mark flat.
-      float ridgeJ=(levelJ-1.25)*54.-abs(sideJ)*32.+clothPrint.y*8.-raiseJ*1.35;
-      float armpitJ=gussetJ*(.25+.41*raiseJ+.38*pressJ+.27*flexJ);
-      float fanJ=(levelJ-abs(sideJ)*.63-.15*clothPrint.y-.027*raiseJ)*77.;
-      float tuckJ=seamJ*(.22+.43*loadJ+.58*pressJ+.47*raiseJ);
+      float ridgeJ=(levelJ-1.25)*54.-abs(sideJ)*32.+clothPrint.y*8.-raiseJ*1.35-1.6*impulseJ.x;
+      float armpitJ=gussetJ*(.21+.41*raiseJ+.38*pressJ+.27*flexJ+.4*abs(impulseJ.x));
+      float fanJ=(levelJ-abs(sideJ)*.63-.15*clothPrint.y-.027*raiseJ-.022*trailJ)*77.;
+      float tuckJ=seamJ*(.18+.43*loadJ+.58*pressJ+.47*raiseJ+.45*abs(trailJ));
       drapeJ+=.008*armpitJ*sin(ridgeJ)+.007*tuckJ*sin(fanJ)+.006*capJ*(1.-.84*pressJ);
       tiltJ-=vec3(-.156*signJ,.26,.061)*armpitJ*cos(ridgeJ)
         +vec3(-.206*signJ,.31,-.053)*tuckJ*cos(fanJ);
@@ -191,10 +272,11 @@ export class SweaterDynamics {
       // settles when the skater holds a pose, even with the clock running.
       float elbowJ=sleeveJ*(1.-smoothstep(.035,.156,abs(sleeveCut.w-.281)));
       float crushJ=elbowJ*(.19+.81*flexJ)*(.75-.25*sleeveCut.z);
+      vec3 slipJ=mix(sleeveSlip[1],sleeveSlip[0],sideMix);
       float rollJ=(sleeveCut.w-.278+.024*crossJ+.018*sleeveCut.z)*89.
-        +1.31*sleeveCut.x+1.1*pressJ;
+        +1.31*sleeveCut.x+1.1*pressJ-57.*slipJ.y;
       float ridgeRoll=sin(rollJ)+.36*sin(1.82*rollJ+.35);
-      drapeJ+=crushJ*.009*ridgeRoll;
+
       tiltJ-=vec3(-.154*signJ,.302,.13)*crushJ*(cos(rollJ)+.54*cos(1.82*rollJ+.35));
 
       float waveJ=37.*sideJ+14.*clothPrint.y+1.5*fabricWake.x+10.*levelJ;
@@ -217,17 +299,17 @@ export class SweaterDynamics {
       #include <morphtarget_vertex>
       transformed+=normal*drapeJ;
       transformed.y+=hemJ*(.011*pullJ+.005*sin(hangJ)*loadJ);
-      transformed.y+=seamJ*(.024*raiseJ-.011*pressJ);
+      transformed.y+=seamJ*(.024*raiseJ-.011*pressJ+.014*trailJ);
       transformed.x+=signJ*(.014*raiseJ*seamJ-.011*pressJ*sleeveJ);
       transformed.y+=torsoJ*ribJ*(.016*loadJ+.008*hemJ*signJ*fabricForces.z);
-      transformed.z+=hemJ*torsoJ*(.039*sideJ*fabricForces.z-.012*fabricForces.w);
+      transformed.z+=hemJ*torsoJ*(.039*sideJ*fabricForces.z-.012*fabricForces.w+.014*impulseJ.y*ribJ);
       transformed.x+=.021*hemJ*torsoJ*fabricWake.x;
       transformed.y+=flyJ*(.009+.006*tailJ)+hemJ*torsoJ*(.010*signJ*fabricWake.x);
       transformed.z+=.015*hemJ*torsoJ*fabricWake.y-.003*flyJ;
       transformed.x+=hemJ*torsoJ*.009*fabricForces.z;
       transformed.y-=sleeveJ*.006*(1.-loadJ);
     `);
-    shader.vertexShader="uniform vec3 legAxes[4],armAxes[4],wristAxes[2],yokeTravel[2]; varying float armShade;\n"+shader.vertexShader.replace("#include <skinning_vertex>",`
+    shader.vertexShader="uniform vec3 padUp,legAxes[4],armAxes[4],wristAxes[2],yokeTravel[2],sleeveSlip[2]; varying float armShade;\n"+shader.vertexShader.replace("#include <skinning_vertex>",`
       #include <skinning_vertex>
       // Let the front edge ride up over the thigh pads in a deep crouch.
       // The trailing edge can hang lower, with the printed stripes intact.
@@ -235,6 +317,7 @@ export class SweaterDynamics {
       // Gravity acts after skinning, along the ice normal regardless of
       // trunk pitch. Let a raised arm pick up its own side of the skirt.
       transformed.y-=sleeveJ*(.012-.007*raiseJ)*(1.-.6*pressJ);
+      transformed+=slipJ*sleeveJ*(1.-smoothstep(.321,.523,sleeveCut.w));
       // In the posed frame the yoke follows the high shoulder while the
       // inner sleeve spans the distance to the pad, even above the head.
       vec3 travel=mix(yokeTravel[1],yokeTravel[0],sideMix);
@@ -254,33 +337,46 @@ export class SweaterDynamics {
       float raisedJ=smoothstep(.35,.91,raiseJ);
       float forwardJ=smoothstep(.006,.038,length(travel));
       float reachJ=max(raisedJ,.72*forwardJ)*smoothstep(.091,.186,abs(sideJ))*
-        smoothstep(1.109,1.238,levelJ)*(1.-smoothstep(1.427,1.508,levelJ));
+        smoothstep(1.109,1.238,levelJ)*(1.-smoothstep(1.427,1.508,levelJ))*smoothstep(.234,.387,sleeveCut.w);
       if(reachJ>.001){
         int j=sideJ>0.?0:2;
         vec3 axis=armAxes[j+1]-armAxes[j];
         vec3 local=transformed-armAxes[j];
+        // Keep the outside of the cap in one continuous arch when
+        // the raised arm pulls the seam over a stationary shoulder pad.
+        float saddle=4.*torsoWeight*(1.-torsoWeight);
+        float crown=raisedJ*saddle*smoothstep(1.295,1.441,levelJ)*smoothstep(.02,.33,reachJ);
+        vec3 crest=padUp*(.022*crown);
+        local+=crest;transformed+=crest;
         float u=clamp(dot(axis,local)/max(.001,dot(axis,axis)),.0,.97);
         vec3 radial=local-u*axis;
         float r=length(radial);
         vec3 outward=radial/max(.0001,r);
-        float support=reachJ*(1.-smoothstep(.54,.91,u))*(1.-smoothstep(.124,.185,r))*smoothstep(.01,.057,r);
+        float support=reachJ*(1.-smoothstep(.53,.9,u))*(1.-smoothstep(.108,.203,r));
         float padding=.114-.019*smoothstep(.13,.74,u)+.004*cos(ridgeJ)-.01*pressJ;
         // The fitted cap sits over the deltoid. At large elevation the
         // diagonal cloth panel goes taut between the chest and elbow.
         // Limit its outward ballooning without pulling the chest with it.
-        float outer=reachJ*(1.-smoothstep(.19,.62,torsoWeight))*
-          smoothstep(.015,.23,u)*(1.-smoothstep(.149,.212,r));
-        transformed+=outward*(min(.036,max(0.,padding-r))*support
-          -min(.029,max(0.,r-padding-.012))*outer);
+        // A radial spring vanishes continuously on the centreline.
+        // Clamping a fixed offset here sent adjacent vertices to
+        // opposite sides of the bone when the arm was raised.
+        float lift=max(0.,padding-r);
+        float fill=lift*r/max(.081,padding);
+        float outer=reachJ*(1.-smoothstep(.18,.7,torsoWeight))*
+          smoothstep(.015,.31,u)*(1.-smoothstep(.13,.236,r));
+        transformed+=outward*(.31*fill*support-.31*max(0.,r-padding-.012)*outer);
         #ifndef FLAT_SHADED
           vec3 supported=normalize(normalMatrix*outward+vec3(0.,1e-6,0.));
           vNormal=normalize(mix(vNormal,supported,.61*support));
+          vNormal=normalize(mix(vNormal,normalMatrix*padUp,.34*crown));
         #endif
       }
-      // Linear skinning loses radius on a folded elbow. Stop each
-      // sleeve on the nearer of its two moving guard segments. The
-      // normal spring preserves a crease instead of cutting a sharp hole.
-      if(elbowJ>.001 && flexJ>.01){
+      // The sleeve must clear both sections of the elbow pad while the
+      // turned binding at the wrist sits *inside* the padded glove roll.
+      // Measure again after all skinning, elbow morphs and cloth slip.
+      armShade=0.;
+      float lowerJ=(1.-torsoWeight)*(1.-smoothstep(.387,.462,sleeveCut.w));
+      if(lowerJ>.001 && dot(armAxes[0]-armAxes[2],armAxes[0]-armAxes[2])>.01){
         int j=sideJ>0.?0:2;
         vec3 elbow=armAxes[j+1];
         vec3 p=transformed-elbow;
@@ -289,23 +385,56 @@ export class SweaterDynamics {
         float da=clamp(dot(a,p)/max(.001,dot(a,a)),0.,1.);
         float db=clamp(dot(b,p)/max(.001,dot(b,b)),0.,1.);
         vec3 rA=p-a*da,rB=p-b*db;
-        vec3 radial=mix(rA,rB,smoothstep(-.0014,.0014,dot(rA,rA)-dot(rB,rB)));
+        // Smooth the hinge, with less correction on the folded inside
+        // where the two sections of sleeve are meant to overlap.
+        float inside=smoothstep(-.006,.006,dot(rA,rA)-dot(rB,rB));
+        float distanceJ=length(b)*(1.-db);
+        // The upper grip seats its floating roll farther up the arm.
+        float insetJ=.025*(1.-sideMix);
+        float cuffJ=(1.-smoothstep(.149+insetJ,.242,distanceJ))*(1.-smoothstep(.18+insetJ,.279,sleeveCut.w));
+        // In a loaded wrist shot the forearm can lie next to the bicep.
+        // Keep the cuff on its own axis and spread the blend across the
+        // inside of the elbow, rather than snapping it onto the nearer bone.
+        float foreJ=1.-smoothstep(.184,.299,sleeveCut.w);
+        vec3 radial=mix(rA,rB,mix(inside,1.,foreJ));
         float r=length(radial);
-        float fill=elbowJ*flexJ*smoothstep(.016,.049,r)*(1.-smoothstep(.073,.094,r));
-        transformed+=radial*(min(.022,max(0.,.082-r))*fill/max(.02,r));
+        float keeper=smoothstep(.246,.309,length(legAxes[0]-legAxes[2]));
+        float opening=.057+.010*keeper+.033*smoothstep(.141+insetJ,.195+insetJ,distanceJ);
+        // Leave depth for the turned cuff, even inside a glove roll.
+        float roll=opening-.016*_relief.z-r;
+        float pad=.093+.009*keeper+.003*ridgeRoll;
+        float lock=smoothstep(.12,.38,da)*smoothstep(.12,.38,db);
+        // The elbow's inner fold sits in the shadow of both sleeve
+        // segments. Only the side facing the adjacent pad darkens,
+        // with no baked black crease when the elbow straightens.
+        float foldCover=smoothstep(.011,.19,min(da,db))*
+          (1.-smoothstep(.105,.18,max(length(rA),length(rB))));
+        armShade=lowerJ*(.33+.18*flexJ)*foldCover;
+        float cap=clamp(pad-r,-.025,.023)*(.55+.09*flexJ)*(1.-lock*.8);
+        float smoothPad=smoothstep(.011,.045,r);
+        // Give folds their height in the posed frame, so the two
+        // sides of a hard piping crease cannot ripple in opposite directions.
+        float relief=.0055*crushJ*ridgeRoll;
+        float resistance=(cap+relief)*r/max(.079,r);
+        transformed+=radial*(mix(resistance,roll*smoothPad,cuffJ)*lowerJ/max(.012,r));
         #ifndef FLAT_SHADED
           // At full flexion the interpolated normals of the two bones can
           // nearly cancel. Light the outside of the pad as one rounded cap
           // and leave a narrow crease where the two inner folds meet.
           vec3 guardN=normalize(normalMatrix*radial+vec3(0.,1e-6,0.));
-          float fair=elbowJ*smoothstep(.031,.084,r)*
-            smoothstep(-.38,.22,dot(vNormal,guardN))*(.36+.32*flexJ);
-          vNormal=normalize(mix(vNormal,guardN,fair));
+          float aligned=dot(vNormal,guardN);
+          float padWeight=lowerJ*smoothstep(.022,.071,r);
+          float fair=padWeight*(1.-lock*.45)*(.46+.32*flexJ);
+          // A deeply folded sleeve can turn the *shading* normal
+          // backwards on a front-facing triangle. Bind the outside of
+          // the fold to the elbow-pad normal before it reaches grazing.
+          float flipped=(1.-smoothstep(-.52,.23,aligned))*padWeight;
+          fair=mix(fair,.965,flipped);
+          vNormal=normalize(mix(vNormal,guardN,fair)+vec3(0.,1.e-6,0.));
         #endif
       }
       // Sample ambient occlusion against the actual moving forearm and
       // cuff. Only the torso receives this shadow, never the casting sleeve.
-      armShade=0.;
       if(torsoWeight>.02){
         for(int j=0;j<2;j++){
           vec3 fromElbow=transformed-armAxes[j*2+1];
@@ -318,51 +447,81 @@ export class SweaterDynamics {
           armShade=max(armShade,torsoWeight*(.39*cuff+.24*under));
         }
       }
-      // When one knee is up (post seal or deep lateral crossover), the
-      // front hem folds over the top of that thigh. A radial push alone
-      // can push the edge through the underside and leave it trapped.
-      float apronJ=torsoWeight*(1.-smoothstep(.936,1.197,levelJ));
+      // The waistband spans both hips. A free vertex has one escape
+      // direction in the pelvis frame, even when both thighs are under it.
+      // Exit both swept pad capsules in that direction, without pushing the
+      // cloth alternately through the opposite thigh on a crossover.
+      vec3 hipLine=legAxes[0]-legAxes[2];
+      float apronJ=torsoWeight*smoothstep(.03,.14,length(hipLine))*(1.-smoothstep(.946,1.139,levelJ));
       if(apronJ>.001){
-        int j=sideJ>0.?0:2;
-        vec3 axis=legAxes[j+1]-legAxes[j];
-        vec3 local=transformed-legAxes[j];
-        float kneeUp=smoothstep(-.30,-.066,axis.y);
-        float t=clamp(dot(axis.xz,local.xz)/max(.002,dot(axis.xz,axis.xz)),.0,.78);
-        vec2 lateral=local.xz-t*axis.xz;
-        float gap=length(lateral);
-        float rise=smoothstep(.015,.245,t)*(1.-smoothstep(.117,.257,gap));
-        float crown=.124-.083*smoothstep(.043,.16,gap);
-        float catchUp=clamp(t*axis.y+crown-local.y,.0,.184);
-        float load=apronJ*rise*kneeUp*smoothstep(.003,.084,abs(sideJ));
-        transformed.y+=load*(.67*catchUp+.013);
-        transformed.xz-=axis.xz*(.071*load);
-        // Under a steep fold the inside welt rolls back against the pad,
-        // closing the view through to the gap behind the raised thigh.
-        transformed.y-=.046*load*_relief.w;
-        transformed.xz-=axis.xz*(.108*load*_relief.w);
-      }
-      if(freeSkirt>.001){
+        float keeperJ=smoothstep(.246,.309,length(hipLine));
+        vec3 hipX=normalize(vec3(hipLine.x+.00001,0.,hipLine.z));
+        vec3 hipZ=vec3(-hipX.z,0.,hipX.x);
+
+        vec3 outward=sideJ*hipX+(clothPrint.y+.089)*hipZ;
+        float frontHem=smoothstep(-.11,.09,clothPrint.y);
+        float catchHem=0.;
         for(int i=0;i<4;i+=2){
-          vec3 axis=legAxes[i+1]-legAxes[i];
-          vec3 local=transformed-legAxes[i];
-          float t=clamp(dot(axis,local)/max(.001,dot(axis,axis)),.0,.74);
-          vec3 span=local-axis*t;
-          float lift=smoothstep(-.43,-.11,axis.y)*smoothstep(.02,.24,local.z);
-          float radius=.161+.015*smoothstep(.04,.31,t);
-          float sink=max(0.,radius-length(span));
-          // Never push a hem point down through a raised thigh.
-          vec3 escapeJ=span+vec3(0.,.043+.123*lift,.024);
-          escapeJ.y=max(escapeJ.y,.013*lift);
-          vec3 dir=escapeJ/max(.001,length(escapeJ));
-          transformed+=freeSkirt*min(sink,.087)*dir;
-          transformed.y+=freeSkirt*lift*.023*(1.-smoothstep(.135,.335,length(span)));
+          vec3 a=legAxes[i+1]-legAxes[i];
+          vec3 p=transformed-legAxes[i];
+          float t=clamp(dot(a.xz,p.xz)/max(.002,dot(a.xz,a.xz)),0.,.77);
+          float gap=length(p.xz-t*a.xz);
+          float crown=.115-.063*smoothstep(.026,.204,gap);
+          float up=smoothstep(-.45,-.107,a.y)*smoothstep(.0,.32,t)*(1.-smoothstep(.096,.298,gap));
+          float catchOne=up*clamp(t*a.y+crown-p.y,0.,.17);
+          catchHem=max(catchHem,catchOne);
         }
+        // A loaded panel slides over the kneecap and lifts the adjacent
+        // cloth instead of pinning one half at the centre of the shirt.
+        transformed.y+=frontHem*apronJ*.86*catchHem;
+        vec3 escapeJ=normalize(outward+vec3(0.,.024+.096*frontHem+.49*catchHem,0.));
+        // A strip of loose fabric spans both loaded pads. Project the
+        // centre of this strip onto the ruled surface between the thighs,
+        // so the stripe does not kink into the gap on a wide stride.
+        vec3 mid=.5*(legAxes[0]+legAxes[2]);
+        vec3 run=.5*(legAxes[1]+legAxes[3])-mid;
+        float reach=clamp(dot(transformed-mid,run)/max(.002,dot(run,run)),0.,.72);
+        vec3 width=mix(hipLine,legAxes[1]-legAxes[3],reach);
+        float fill=.5+dot(transformed-mid-run*reach,width)/max(.007,dot(width,width));
+        float taut=frontHem*smoothstep(.01,.27,min(fill,1.-fill));
+        float pullOut=0.;
+        for(int i=0;i<3;i++){
+          float side=i==0?1.:i==1?0.:fill;
+          if(i==2 && taut<.001)break;
+          vec3 thigh=mix(legAxes[2],legAxes[0],side);
+          vec3 axis=mix(legAxes[3],legAxes[1],side)-thigh;
+          vec3 local=transformed-thigh;
+          float inv=1./max(.002,dot(axis,axis));
+          float t=clamp(inv*dot(axis,local),.0,.76);
+          vec3 span=local-axis*t;
+          vec3 liftDir=escapeJ-axis*(dot(axis,escapeJ)*inv);
+          float radius=.157+.021*smoothstep(.065,.34,t)+keeperJ*.026;
+          float d2=max(.17,dot(liftDir,liftDir));
+          float h=dot(span,liftDir);
+          float depth=radius*radius-dot(span,span);
+          float move=(sqrt(max(0.,h*h+d2*depth))-h)/d2;
+          float contact=smoothstep(-.014,.004,depth)*smoothstep(-.09,.076,t);
+          float response=contact*clamp(move,0.,.172);
+          if(i==2)response=mix(pullOut,response,.85*taut);
+          pullOut=max(pullOut,response);
+        }
+        transformed+=escapeJ*apronJ*pullOut;
+        // The folded binding turns beneath the lip. Give it depth even
+        // at full stretch when it is projected onto the front of a thigh.
+        transformed-=apronJ*_relief.w*(.018*escapeJ+vec3(0.,.007,0.));
       }
     `);
     shader.fragmentShader='varying float valley, armShade;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       diffuseColor.rgb*=(1.-.23*valley)*(1.-armShade);
-      roughnessFactor=min(1.,roughnessFactor+.1*valley);
+      // Only a glimpse through the turned hem is dark lining. A folded
+      // sleeve reverses some triangles as it compresses against the pad,
+      // but those are still the same dyed fabric under softer ambient light.
+      if(!gl_FrontFacing){
+        float lining=bodyPanel*(1.-smoothstep(.885,.975,patternPoint.y));
+        diffuseColor.rgb*=mix(.66,.21,lining);
+      }
+      roughnessFactor=min(1.,roughnessFactor+.1*valley+.08*armShade);
     `);
   }
 }

@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-body{background:#12131a;color:#f1eff4;font-family:"Segoe UI",Arial,sans-serif}
+body:has(>.keygame),.keygame{background:#12131a;color:#f1eff4;font-family:"Segoe UI",Arial,sans-serif}
 .keygame{height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden;background:radial-gradient(ellipse at 29% 56%,#272939,#17171f 66%);font-variant-numeric:tabular-nums}
 .keygame button,.keygame select{font:600 14px "Segoe UI",sans-serif;border:1px solid #ffffff26;color:#f3f1fa;background:#282933;border-radius:9px;min-height:42px;padding:0 16px;cursor:pointer;display:flex;gap:8px;align-items:center}
 .keygame button:hover,.keygame select:hover{border-color:#c8b7e5;background:#3d394b}
@@ -27,7 +27,7 @@ body{background:#12131a;color:#f1eff4;font-family:"Segoe UI",Arial,sans-serif}
 .kg-player{color:#c4b8db}
 .kg-teamline b{font-size:15px;gap:8px}
 .kg-teamline b:last-child{flex-direction:row-reverse}
-.dot{transition:transform 65ms linear}
+.kg-dot{transition:transform 65ms linear}
 .keygame aside{justify-content:flex-start;border-left:1px solid #ffffff18;padding-left:2.4vw}
 .keygame h2{font-size:clamp(16px,1.35vw,25px);letter-spacing:-.035em;margin:0 0 15px}
 .kg-stat{margin-bottom:18px}
@@ -43,21 +43,29 @@ body{background:#12131a;color:#f1eff4;font-family:"Segoe UI",Arial,sans-serif}
 .kg-log button>span{min-width:0;overflow-wrap:anywhere}
 .kg-log button strong+svg{margin-left:2px}
 .keygame .kg-log button.scored{color:#ffda8c}
-@media(max-width:670px){.live footer{flex-wrap:wrap}.keygame .kg-log button{padding:9px 0}.kg-title h1{font-size:20px}}
+@media(max-width:670px){.keygame.live footer{flex-wrap:wrap}.keygame .kg-log button{padding:9px 0}.kg-title h1{font-size:20px}}
 .kg-log time{font-size:11px;min-width:66px}
 .kg-log b{display:block;margin-top:3px;color:#f1eff4;font-size:15px}
 .kg-log strong{margin-left:auto;white-space:nowrap}
+.keygame .kg-log-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px;gap:6px;flex-wrap:wrap}
+.keygame .kg-log-head h2{margin:0}
+.keygame .kg-log-head button{padding:5px 10px;min-height:0;font-size:12px;border-radius:20px;white-space:nowrap;color:#c9bddc}
+.keygame .kg-log-head button[aria-pressed=true]{color:#ffe0a2;background:#483a27;border-color:#967744}
+.kg-log time img{width:24px;height:24px;object-fit:contain;display:block;margin:0 auto 3px}
+.kg-log time{text-align:center}
+.kg-score>div{text-shadow:0 1px 5px #090912cc}
+@media(max-height:580px){.kg-log time img{display:none}}
 .kg-log .scored,.kg-log .scored b{color:#ffda8c}
 .keygame footer{margin-top:auto;border-top:1px solid #ffffff14}
 .keygame footer label,.keygame footer b{gap:12px;font-size:13px;color:#bab7c7}
 .kg-space{flex:1}
-.arena-wrap,.match-arena{position:absolute;inset:0}
+.kg-arena,.kg-arena .match-arena{position:absolute;inset:0}
 .arena-quality{position:absolute;top:88px;right:3vw;z-index:2;display:flex;font-size:12px;gap:9px;align-items:center;padding:5px 10px;background:#14151ddd;border-radius:8px}
 .arena-quality select{min-height:28px;padding:0 5px}
-.live header,.live footer{border:0;pointer-events:none;background:linear-gradient(#10121991,transparent)}
-.live footer{background:linear-gradient(transparent,#101219bc)}
-.live footer button,.live footer label{pointer-events:auto}
-.live footer label,.live .kg-mode,.kg-badge{background:#161720ed;border-radius:9px;padding:8px 12px;color:white}
+.keygame.live header,.keygame.live footer{border:0;pointer-events:none;background:linear-gradient(#10121991,transparent)}
+.keygame.live footer{background:linear-gradient(transparent,#101219bc)}
+.keygame.live footer button,.keygame.live footer label{pointer-events:auto}
+.keygame.live footer label,.keygame.live .kg-mode,.kg-badge{background:#161720ed;border-radius:9px;padding:8px 12px;color:white}
 .kg-badge{position:absolute;bottom:112px;left:3vw;padding:14px 22px;box-shadow:inset 4px 0 #f3cf83}
 .kg-badge strong{display:block;font-size:23px}
 @media(max-width:850px){.keygame main{gap:14px;grid-template-columns:minmax(0,1fr) 225px}.kg-teamline b{font-size:12px}.kg-mode{letter-spacing:.7px;font-size:10px}.kg-score>div{padding:5px 8px;gap:6px}.keygame footer label{font-size:0;gap:0}.keygame .kg-log button{gap:4px}.kg-log b{font-size:13px}}

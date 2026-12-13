@@ -21,25 +21,25 @@ function build(){
       part(geo.translate(x(w),y,z),col);
     };
     // visor bracket and steel washers
-    part(new THREE.BoxGeometry(.005,.017,.041).rotateX(-.055).translate(x(.111),1.724,.312),rubber);
-    part(new THREE.BoxGeometry(.004,.012,.038).rotateX(-.055).translate(x(.113),1.724,.313),grey);
+    part(new THREE.BoxGeometry(.009,.017,.041).rotateX(-.055).translate(x(.106),1.724,.312),rubber);
+    part(new THREE.BoxGeometry(.003,.012,.038).rotateX(-.055).translate(x(.1105),1.724,.313),grey);
     for(const z of [.301,.324]){
-      stud(.116,1.724,z,.0068,.0022,0x353942);
-      stud(.1175,1.724,z,.005,.0028,fastener);
-      stud(.1189,1.724,z,.002,.0012,0x222326);
+      stud(.1124,1.724,z,.0068,.0022,0x353942);
+      stud(.1139,1.724,z,.005,.0028,fastener);
+      stud(.1153,1.724,z,.002,.0012,0x222326);
     }
     // Raised rim of the ear opening, moulded strap slider and rivet.
     const arc:THREE.Vector3[]=[];
     for(let i=0;i<17;i++){
       const a=i/16*Math.PI*1.72-.93;
-      arc.push(new THREE.Vector3(x(.103),1.673+.03*Math.sin(a),.28+.029*Math.cos(a)));
+      arc.push(new THREE.Vector3(x(.102),1.681+.029*Math.sin(a),.279+.026*Math.cos(a)));
     }
-    part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc),18,.0038,6,false),pearl);
-    part(new THREE.BoxGeometry(.005,.024,.017).rotateX(-.32).translate(x(.102),1.65,.304),grey);
-    part(new THREE.BoxGeometry(.004,.019,.012).rotateX(-.32).translate(x(.105),1.65,.304),rubber);
+    part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc),18,.0024,6,false),grey);
+    part(new THREE.BoxGeometry(.005,.024,.017).rotateX(-.32).translate(x(.101),1.657,.303),grey);
+    part(new THREE.BoxGeometry(.004,.019,.012).rotateX(-.32).translate(x(.104),1.657,.303),rubber);
     stud(.105,1.668,.303,.005,.005,pearl);
     stud(.108,1.668,.303,.0028,.001,grey);
-    for(const [w,y,z] of [[.105,1.727,.226],[.108,1.745,.254]]){
+    for(const [w,y,z] of [[.099,1.727,.226],[.104,1.745,.254]]){
       stud(w,y,z,.0058,.004,0x38393d);
       stud(w+.0025,y,z,.0042,.0027,fastener);
       stud(w+.004,y,z,.0019,.0006,rubber);

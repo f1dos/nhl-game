@@ -1,25 +1,35 @@
-import {useEffect,useLayoutEffect,useState,useRef} from "react";
+import {useEffect,useLayoutEffect,useMemo,useState,useRef} from "react";
 import {flushSync} from "react-dom";
 import {Clapperboard, ChevronDown, Check, SlidersHorizontal, Pause, Play, SkipForward, RotateCcw, Maximize, Minimize, ArrowRight} from "lucide-react";
-import {createClubMatch} from "../engine/careerMatch";
+import type {SpatialMatch} from "../engine/spatialMatch";
+import {CAMERA_MODES,type CameraMode} from "./cameraModes";
+import {BreakTalk, MatchSplits} from "./PlayReport";
+import {useMatchText} from "./playLanguage";
 import {KeyPlays,type Frequency,type Sample,type Play as Action} from "../engine/keyPlays";
 import type {Team} from "../engine/types";
 import logos from "../assets/scoreboard-crests.json";
-import Arena from "./MatchArena3D";
-import "./keyMatch.css";
+import {Component,lazy,Suspense,type ReactNode} from "react";
+const Arena = lazy(()=>import("./MatchArena3D"));
 import KeyBench from "./KeyBench";
-import "./keyBench.css";
-import "./frequency.css";
 import {RINK} from "../engine/rink";
 
 const mark=(team:Team)=>logos[team.id as keyof typeof logos];
+
+// Keep the game and its result if the optional WebGL chunk cannot load.
+class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true}}
+  componentDidCatch(){this.props.failed()}
+  render(){return this.state.failed?null:this.props.children}
+}
 const labels:Record<Action,string>={penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
 function eventTitle(row:Sample){
   if(row.event==="penalty")return row.frame.stoppage?.infraction==="holding"?"2 мин · задержка":"2 мин · грубость";
   if(row.event==="save")return row.frame.cues.find(c=>c.kind==="save")?.saveOutcome==="rebound"?"Сейв · отскок":"Сейв · фиксация";
   return labels[row.event!];
 }
-function Decision({row,current}:{row:Sample;current:Sample}){
+function Decision({row,current,ru}:{row:Sample;current:Sample;ru:boolean}){
+  const t=useMatchText(ru);
   if(row.event!=="goal"&&row.event!=="save")return null;
   const goal=row.event==="goal",c=row.frame.cues.find(c=>c.kind===row.event);
   const p=row.frame.puck;
@@ -33,7 +43,7 @@ function Decision({row,current}:{row:Sample;current:Sample}){
   const dotX=X(goal?current.frame.puck.z:z),dotY=Y(depth);
   const spill=c?.reboundDirection;
   if(!goal&&current.seq-row.seq>15 || goal&&current.seq-row.seq>9)return null;
-  return <div className={"kg-decision "+(goal?"good":"denied")} aria-label="Вид сверху на линию ворот">
+  return <div className={"kg-decision "+(goal?"good":"denied")} aria-label={t("Вид сверху на линию ворот")}>
     <svg viewBox="0 0 218 144" aria-hidden="true">
      <defs><pattern id="twine" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M4 0H0V4" stroke="#506782" fill="none" opacity=".55"/></pattern></defs>
      <path d="M40 47a69 69 0 0 0 138 0" fill="#bad7eb" stroke="#cf5061"/>
@@ -43,17 +53,25 @@ function Decision({row,current}:{row:Sample;current:Sample}){
      {spill&&<path d={"M"+dotX+" "+dotY+"l"+(spill.z*36)+" "+(-side*spill.x*36)} stroke="#324765" strokeWidth="2.5" strokeDasharray="4 3"/>}
      <circle cx={dotX} cy={dotY} r="7" stroke="#fff" strokeWidth="2" fill="#101620"/>
     </svg>
-    <div>{goal?"Гол · за линией":spill?"Отбил в сторону":"Шайба у вратаря"}</div>
+    <div>{goal?t("Гол · за линией"):spill?t("Отбил в сторону"):t("Шайба у вратаря")}</div>
   </div>
 }
 function clock(s:Sample){
-  const remaining=Math.ceil(Math.max(0,(s.period>3?3900:s.period*1200)-s.time));
+  const remaining=Math.ceil(Math.max(0,(s.period>3?s.overtimeEnd??3900:s.period*1200)-s.time));
   return Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0");
 }
 
-function Rink({s,teams}:{s:Sample;teams:Team[]}){
+// Keep the clock counting down on air, but use elapsed time in the log
+// so the same shot has the same timestamp as in the post-game report.
+function playTime(s:Sample){
+  const elapsed=Math.max(0,Math.round(s.time)-(s.period-1)*1200);
+  return Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
+}
+
+function Rink({s,teams,ru}:{s:Sample;teams:Team[];ru:boolean}){
+  const t=useMatchText(ru);
   const p=s.frame.puck;
-  return <svg viewBox="-315 -142 630 284" role="img" aria-label="Тактическая схема матча">
+  return <svg viewBox="-315 -142 630 284" role="img" aria-label={t("Тактическая схема матча")}>
     <defs>
       <linearGradient id="sheet" x1="0" x2="0" y1="0" y2="1">
         <stop stopColor="#f4f8fc"/><stop offset="1" stopColor="#c6d6e7"/>
@@ -78,34 +96,36 @@ function Rink({s,teams}:{s:Sample;teams:Team[]}){
       const player=teams[b.side].players.find(x=>x.id===b.id);
       const carrier=s.frame.carrierId===b.id;
       const color=teams[b.side].color;
-      return <g key={b.id} className="dot" style={{transform:"translate("+b.x*10+"px,"+b.z*10+"px)"}}>
+      return <g key={b.id} className="kg-dot" style={{transform:"translate("+b.x*10+"px,"+b.z*10+"px)"}}>
         {carrier && <circle r="15" stroke="#bd8018" fill="#ffbf3b" fillOpacity=".42" strokeWidth="1.6"/>}
         <circle cy="1" r="10.6" fill="#172030" opacity=".3"/>
         <circle r="10" fill={b.side?"#fff":color} stroke={b.side?color:"#fff"} strokeWidth="1.7"/>
-        <text textAnchor="middle" y="3.3" fontSize="9.4" fontWeight="800" fill={b.side?"#161720":"#fff"}>{player?.number}</text>
+        <text textAnchor="middle" y="3.3" fontSize="9.4" fontWeight="800" fill={b.side?"#161720":"#fff"} stroke={b.side?"none":"#1c2035bb"} strokeWidth="1.7" paintOrder="stroke">{player?.number}</text>
       </g>
     })}
-    <circle className="dot" r="4.3" fill="#11111a" stroke="#ffcd5f" strokeWidth="1.5" style={{transform:"translate("+p.x*10+"px,"+p.z*10+"px)"}}/>
+    <circle className="kg-dot" r="4.3" fill="#11111a" stroke="#ffcd5f" strokeWidth="1.5" style={{transform:"translate("+p.x*10+"px,"+p.z*10+"px)"}}/>
   </svg>
 }
 
-const modes=[
-  [1,"Только голы","Все голевые атаки, голы и празднования."],
-  [2,"Опасные моменты","Плюс выходы на ворота, подставления и сложные сейвы."],
-  [3,"Расширенный обзор","Плюс позиционные атаки, обычные броски и блоки."],
-  [4,"Все события","Плюс борьба на пятаке, удаления и силовые приёмы."]
-] as const;
-function stream(home:Team,away:Team,seed:number){
-  const source=new KeyPlays(createClubMatch(home,away,seed,false,false));
-  const first=source.next();
-  return {source,first};
-}
-export default function KeyMatch({home,away,seed,again}:{home:Team;away:Team;seed:number;again:()=>void}){
-  const [{source,first}]=useState(()=>stream(home,away,seed));
+import {modes,highlightPreference,rememberFrequency} from "./HighlightChoice";
+export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishLabel}:{
+    createMatch:()=>SpatialMatch;side?:0|1;ru?:boolean;again:(match:SpatialMatch)=>void;error?:string;finishLabel?:string
+}){
+  const t=useMatchText(ru);
+  const [{source,first}]=useState(()=>{
+    const source=new KeyPlays(createMatch());
+    source.setFrequency(highlightPreference());
+    return {source,first:source.next()};
+  });
+  const match=source.match;
+  const [skipping,skipPeriod]=useState(false);
+  const [periods,record]=useState<Sample[]>([]);
   const [live,draw]=useState(first);
   const [replay,replayAt]=useState<{clip:Sample[];at:number;resume:boolean}>();
   const s=replay?.clip[replay.at]??live;
   const teams=source.match.teams;
+  const roster=useMemo(()=>new Map(teams.flatMap(team=>team.players.map(player=>
+    [player.id,{player,team}] as const))),[teams]);
   const [speed,pace]=useState(48);
   const nextIceTick=useRef(0);
   // Keep the 100 ms physics step intact. Match the camera feed, animation
@@ -114,11 +134,11 @@ export default function KeyMatch({home,away,seed,again}:{home:Team;away:Team;see
   const [running,play]=useState(false);
   const [seek,skip]=useState(false);
   const [bench,openBench]=useState(false);
-  const [frequency,choose]=useState<Frequency>(2);
+  const [frequency,choose]=useState<Frequency>(source.frequency);
   const [list,showList]=useState(false);
   const picker=useRef<HTMLDivElement>(null);
   const chooseMode=(mode:Frequency)=>{
-    source.setFrequency(mode);choose(mode);showList(false);
+    source.setFrequency(mode);rememberFrequency(mode);choose(mode);showList(false);
     picker.current?.querySelector("button")?.focus();
   };
   useEffect(()=>{
@@ -139,40 +159,67 @@ export default function KeyMatch({home,away,seed,again}:{home:Team;away:Team;see
   const [failed,unavailable]=useState(false);
   const [started,mount]=useState(false);
   const [ready,setReady]=useState(false);
-  const [camera,angle]=useState<"close"|"broadcast">("close");
+  const [camera,angle]=useState<CameraMode>("close");
   const ack=useRef(-1);
   const controls=useRef<HTMLDivElement>(null);
   const [log,setLog]=useState<Sample[]>([]);
+  const [goalsOnly,filterGoals]=useState(false);
+  const logged=goalsOnly?log.filter(row=>row.event==="goal"||row.event==="shootout"):log;
   const [lastBadge,showBadge]=useState<Sample>();
   const badge=replay?replay.clip.slice(0,replay.at+1).reverse().find(x=>x.event):lastBadge;
   const returnToGame=()=>{play(replay?.resume??false);replayAt(undefined)};
   const replayClip=(clip:Sample[])=>{
-    if(!clip.length || failed)return;
+    if(!clip.length || failed || skipping)return;
+    mount(true);
     ack.current=-1;setReady(false);skip(false);
     replayAt({clip,at:0,resume:running});play(true);
   };
-  const theatre=s.show && !failed;
-  const label=(sample:Sample)=>teams.flatMap(t=>t.players).find(p=>p.id===sample.actor)?.name;
+  const theatre=s.show && !failed && !skipping && !s.final && !s.pause;
+  // Cancelling a fast-forward or switching tabs can land inside the first
+  // cut without going through advance()'s regular mount branch.
+  useLayoutEffect(()=>{if(theatre&&!started)mount(true)},[theatre,started]);
+  const overtime=(period:number)=>(period>4?String(period-3):"")+t("ОТ");
+  const manpower=[0,1].map(side=>s.frame.bodies.filter(b=>b.side===side&&!b.goalie).length);
+  const penalty=s.frame.penaltyBox.reduce((left,p)=>Math.min(left,p.until-s.time),Infinity);
+  const label=(sample:Sample)=>roster.get(sample.actor??"")?.player.name;
   useEffect(()=>{
     const onFull=()=>expand(!!document.fullscreenElement);
-    const onHidden=()=>{if(document.hidden)play(false)};
+    const onHidden=()=>{if(document.hidden){play(false);skipPeriod(false)}};
     document.addEventListener("fullscreenchange",onFull);
     document.addEventListener("visibilitychange",onHidden);
     return ()=>{document.removeEventListener("fullscreenchange",onFull);document.removeEventListener("visibilitychange",onHidden)};
   },[]);
   useLayoutEffect(()=>{
-    if(!running || s.final){nextIceTick.current=0;return}
+    if((!running&&!skipping) || s.final){nextIceTick.current=0;return}
     const advance=()=>{
+      if(skipping){
+        const events:Sample[]=[];
+        let next=s;
+        const stopAt=performance.now()+12;
+        do {
+          next=source.next();
+          if(next.event)events.unshift(next);
+        }while(!next.pause&&!next.final&&performance.now()<stopAt);
+        if(events.length)setLog(l=>[...events,...l]);
+        if(next.pause||next.final){
+          record(previous=>[...previous,next]);
+          skipPeriod(false);play(false);
+        }
+        draw(next);
+        return;
+      }
       if(replay){
         if(replay.at+1>=replay.clip.length || failed)return returnToGame();
         replayAt({...replay,at:replay.at+1});
         return;
       }
       let next=s;
-      const count=theatre?1:seek?150:Math.ceil(speed/2);
+      // One career step advances .2 game seconds. At 50 ms a tick, the
+      // tactical board used to run at double the selected clock speed.
+      const count=theatre?1:seek?150:speed/4;
       for(let i=0;i<count;i++){
         next=source.next();
-        if(next.show||next.pause||next.final)break;
+        if(next.show||next.event||next.pause||next.final)break;
       }
       if(next.show){
         if(!s.show){mount(true);setReady(false);showBadge(undefined)}
@@ -182,7 +229,7 @@ export default function KeyMatch({home,away,seed,again}:{home:Team;away:Team;see
         showBadge(next);
         setLog(l=>[next,...l]);
       }
-      if(next.final || next.pause){play(false);skip(false)}
+      if(next.final || next.pause){record(previous=>[...previous,next]);play(false);skip(false)}
       draw(next);
     };
     // Keep a deadline across ticks. A delayed commit must not add another
@@ -195,84 +242,103 @@ export default function KeyMatch({home,away,seed,again}:{home:Team;away:Team;see
     };
     const now=performance.now();
     nextIceTick.current=theatre?Math.max(now+iceStepMs*.45,Math.min(now+iceStepMs,(nextIceTick.current||now)+iceStepMs)):0;
-    let timer=window.setTimeout(tick,theatre?nextIceTick.current-now:seek?8:50);
+    let timer=window.setTimeout(tick,theatre?nextIceTick.current-now:skipping?0:seek?8:50);
     return ()=>window.clearTimeout(timer);
-  },[s,running,speed,theatre,seek,source,replay,failed,iceStepMs]);
+  },[s,running,speed,theatre,seek,source,replay,failed,iceStepMs,skipping]);
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(bench||list||skipping||e.repeat||e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement)?.tagName))return;
+      if(e.key==="Escape"&&replay)return returnToGame();
+      if(e.code==="Space"&&!s.final&&(e.target as HTMLElement)?.tagName!=="BUTTON"){e.preventDefault();play(v=>!v)}
+      if(/^[1-5]$/.test(e.key))angle(CAMERA_MODES[+e.key-1].value);
+    }
+    window.addEventListener("keydown",key);
+    return ()=>window.removeEventListener("keydown",key);
+  },[bench,list,skipping,s.final,replay]);
   const end=s.final||s.pause&&!running;
   const board=!theatre || !ready || end;
   const leader=s.score[1]>s.score[0]?1:0;
   const who=s.frame.bodies.find(b=>b.id===s.frame.carrierId);
-  const player=who && teams[who.side].players.find(p=>p.id===who.id);
+  const player=who && roster.get(who.id)?.player;
   return <div ref={controls} className={"keygame "+(board?"flat":"live")} data-phase={replay?"replay":s.final?"final":s.pause?"break":theatre?"ice":"tactics"} data-tick={s.seq} data-score={s.score.join("-")}>
-    {bench&&<KeyBench source={source} s={s} close={close} logo={mark(teams[0])}/>}
-    {started&&!failed&&<div className="arena-wrap" style={{visibility:board?"hidden":"visible"}}>
-      <Arena home={teams[0]} away={teams[1]} running={running} visible={theatre&&!end}
-        camera={camera} spatial={s.frame} height="100%" cutEnd={s.attackEnd} sequence={s.seq} playback={100/iceStepMs}
+    {bench&&<KeyBench source={source} s={s} side={side} ru={ru} close={close} logo={mark(teams[side])}/>}
+    {started&&!failed&&<div className="kg-arena" style={{visibility:board?"hidden":"visible"}}>
+      <ArenaBoundary failed={()=>unavailable(true)}><Suspense fallback={null}><Arena home={teams[0]} away={teams[1]} running={running} visible={theatre&&!end}
+        language={ru?"ru":"en"} camera={camera} spatial={s.frame} height="100%" cutEnd={s.attackEnd} sequence={s.seq} playback={100/iceStepMs}
         presented={n=>{ack.current=n;if(!ready)setReady(true)}} onFailure={()=>unavailable(true)}
-        scoreboard={{home:s.score[0],away:s.score[1],clock:clock(s),period:"P"+s.period}}/>
+        scoreboard={{home:s.score[0],away:s.score[1],clock:clock(s),period:s.period>=4?overtime(s.period):"P"+s.period}}/></Suspense></ArenaBoundary>
     </div>}
     <header>
-      <div className="kg-score">{[1,0].map(side=><div key={side}><img src={mark(teams[side])}/><b>{teams[side].id}</b><strong>{s.score[side]}</strong></div>)}
-        <span>{s.final?"ИТОГ":s.period===4?"ОТ":s.period+" ПЕР."} <b>{s.final?"":clock(s)}</b></span>
+      <div className="kg-score">{[1,0].map(side=><div key={side} style={{background:`linear-gradient(108deg,${teams[side].color},${teams[side].color}77)`}}><img src={mark(teams[side])}/><b>{teams[side].id}</b><strong>{s.score[side]}</strong></div>)}
+        <span>{s.final?t("ИТОГ"):s.period>=4?overtime(s.period):s.period+t(" ПЕР.")} <b>{s.final?"":clock(s)}</b></span>
       </div>
       {!s.final&&!replay&&<div className="kg-picker" ref={picker}>
-        <button className="kg-choice" aria-expanded={list} aria-label="Частота показа моментов" onClick={()=>showList(!list)}>
-          <Clapperboard/><span>{modes[frequency-1][1]}</span><ChevronDown/>
+        <button className="kg-choice" aria-expanded={list} aria-label={t("Частота показа моментов")} onClick={()=>showList(!list)}>
+          <Clapperboard/><span>{t(modes[frequency-1][1])}</span><ChevronDown/>
         </button>
-        {list&&<div className="kg-options" role="group" aria-label="Моменты в 3D">
-          <small>Что показывать в 3D</small>
+        {list&&<div className="kg-options" role="group" aria-label={t("Моменты в 3D")}>
+          <small>{t("Что показывать в 3D")}</small>
           {modes.map(([id,name,detail])=><button key={id} aria-pressed={id===frequency} onClick={()=>chooseMode(id)}>
             <span className="kg-level">{[1,2,3,4].map(v=><i key={v} style={{height:4+4*v,opacity:v<=id?1:.18}}/>)}</span>
-            <span>{name}<em>{detail}</em></span>{id===frequency&&<Check/>}
+            <span>{t(name)}<em>{t(detail)}</em></span>{id===frequency&&<Check/>}
           </button>)}
-          <p>Остальное пройдёт на схеме. Смена режима не прерывает текущий эпизод.</p>
+          <p>{t("Остальное пройдёт на схеме. Смена режима не прерывает текущий эпизод.")}</p>
         </div>}
       </div>}
-      <div className="kg-mode"><i/>{s.final?"Матч завершён":s.pause&&!running?"Перерыв":theatre?ready?replay?"Повтор · 3D":"В эфире · 3D":"Подготовка арены":failed?"Тактика · 2D":"Тактическая симуляция"}</div>
+      {!s.final&&manpower[0]!==manpower[1]&&<b className="kg-power">{manpower[1]} × {manpower[0]} {Number.isFinite(penalty)&&new Date(Math.max(0,Math.ceil(penalty))*1000).toISOString().slice(14,19)}</b>}<div className="kg-mode"><i/>{s.final?t("Матч завершён"):s.pause&&!running?t("Перерыв"):theatre?ready?replay?t("Повтор · 3D"):t("В эфире · 3D"):t("Подготовка арены"):failed?t("Тактика · 2D"):t("Тактическая симуляция")}</div>
     </header>
-    {!board&&badge&&s.seq-badge.seq<25&&<Decision row={badge} current={s}/>}
+    {!board&&badge&&s.seq-badge.seq<25&&<Decision ru={ru} row={badge} current={s}/>}
     {board?<main>
       <section>
-        <div className="kg-title"><div><small>{s.final?s.event==="shootout"?"Победитель по буллитам":"Победитель":!s.seq?"Ключевые моменты":s.pause&&!running?"Перерыв":"Трансляция"}</small>
-          <h1>{s.final?teams[leader].name:!s.seq?teams[1].name+" — "+teams[0].name:s.pause&&!running?"Итоги периода":s.frame.stoppage?"Остановка игры":Math.abs(s.frame.puck.x)<8?"Средняя зона":"Игра в зоне"}</h1></div>
+        <div className="kg-title"><div><small>{s.final?s.event==="shootout"?t("Победитель по буллитам"):t("Победитель"):!s.seq?t("Ключевые моменты"):s.pause&&!running?t("Перерыв"):t("Трансляция")}</small>
+          <h1>{s.final?teams[leader].name:!s.seq?teams[1].name+" — "+teams[0].name:s.pause&&!running?t("Итоги периода"):s.frame.stoppage?t("Остановка игры"):Math.abs(s.frame.puck.x)<8?t("Средняя зона"):t("Игра в зоне")}</h1></div>
           {player&&!end&&<b className="kg-player">{teams[who!.side].id} · #{player.number}</b>}
         </div>
-        <Rink s={s} teams={teams}/>
+        {end?<MatchSplits periods={periods} teams={teams} ru={ru}/>:<Rink ru={ru} s={s} teams={teams}/>}
+        {s.pause&&!running&&!s.final&&<BreakTalk key={s.period} match={match} side={side} ru={ru}/>}
+        {error&&<p role="alert">{error}</p>}
         <div className="kg-teamline">{[1,0].map(id=><b key={id}><img src={mark(teams[id])}/>{teams[id].name}</b>)}</div>
       </section>
       <aside>
-        <h2>Статистика матча</h2>
-        {([["Броски в створ",s.shots],["Ожидаемые голы",s.xg]] as const).map(([name,v])=><div className="kg-stat" key={name}>
-          <div><b>{name==="Броски в створ"?v[1]:v[1].toFixed(2)}</b>{name}<b>{name==="Броски в створ"?v[0]:v[0].toFixed(2)}</b></div>
+        <h2>{t("Статистика матча")}</h2>
+        {([[t("Броски в створ"),s.shots],[t("Ожидаемые голы"),s.xg]] as const).map(([name,v])=><div className="kg-stat" key={name}>
+          <div><b>{name===t("Броски в створ")?v[1]:v[1].toFixed(2)}</b>{name}<b>{name===t("Броски в створ")?v[0]:v[0].toFixed(2)}</b></div>
           <div className="kg-bars">{[1,0].map(id=><i key={id} style={{flex:v[0]+v[1]?v[id]:1,background:teams[id].color}}/>)}</div>
         </div>)}
-        <h2>Ключевые моменты</h2>
-        <div className="kg-log">{log.length===0&&<p>{modes[frequency-1][1]} · 3D на скорости 1×. {frequency===1?"Если голов не будет, матч пройдёт на схеме.":"Остальная игра пройдёт на схеме."}</p>}
-        {log.map(row=>{
+        <div className="kg-log-head">
+          <h2>{t("Ключевые моменты")}</h2>
+          {log.length>0&&<button aria-pressed={goalsOnly} onClick={()=>filterGoals(!goalsOnly)}>{ru?"Голы":"Goals"} · {s.score[0]+s.score[1]}</button>}
+        </div>
+        <div className="kg-log">{log.length===0&&<p>{t(modes[frequency-1][1])}{t(" · 3D на скорости 1×. ")}{frequency===1?t("Если голов не будет, матч пройдёт на схеме."):t("Остальная игра пройдёт на схеме.")}</p>}
+        {!!log.length&&!logged.length&&<p>{ru?"Заброшенных шайб пока нет.":"No goals yet."}</p>}
+        {logged.map(row=>{
           const clip=source.clips.get(row.seq);
-          const canView=!!clip && !theatre && !failed;
-          return <button key={row.seq} disabled={!canView} title={canView?"Смотреть повтор":undefined}
+          const canView=!!clip && !theatre && !failed && !skipping;
+          const team=roster.get(row.actor??"")?.team;
+          return <button key={row.seq} disabled={!canView} title={canView?t("Смотреть повтор"):undefined}
             className={row.event==="goal"?"scored":""} onClick={()=>clip&&replayClip(clip)}>
-            <time>{row.period===4?"ОТ":row.period+"П"} · {clock(row)}</time>
-            <span>{eventTitle(row)}<b>{label(row)}</b></span>
-            {row.event==="goal"&&<strong>{row.score[1]} : {row.score[0]}</strong>}
+            <time>{team&&<img src={mark(team)} alt={team.id}/>}{row.event==="shootout"?(ru?"БУЛ":"SO"):
+              (row.period>=4?overtime(row.period):ru?row.period+"П":"P"+row.period)+" · "+playTime(row)}</time>
+            <span>{t(eventTitle(row))}<b>{label(row)}</b></span>
+            {(row.event==="goal"||row.event==="shootout")&&<strong>{row.score[1]} : {row.score[0]}</strong>}
             {canView&&<Play/>}
           </button>
         })}</div>
       </aside>
-    </main>:badge&&s.seq-badge.seq<33?<div className={"kg-badge kg-"+badge.event}><small>{eventTitle(badge)}</small><strong>{label(badge)}</strong></div>:null}
+    </main>:badge&&s.seq-badge.seq<33?<div className={"kg-badge kg-"+badge.event}><small>{t(eventTitle(badge))}</small><strong>{label(badge)}</strong></div>:null}
     <footer>
-      {s.final?<button className="kg-primary" onClick={again}><RotateCcw/>Ещё матч</button>:<button className="kg-primary" onClick={()=>play(!running)}>{running?<Pause/>:<Play/>}{running?"Пауза":s.pause?"Следующий период":s.seq?"Продолжить":"Начать матч"}</button>}
-      {!s.final&&!replay&&source.canCoach&&<button className="kg-coach" onClick={edit}><SlidersHorizontal/>Пульт</button>}
-      {!s.final&&!theatre&&!s.pause&&<button disabled={seek} onClick={()=>{skip(true);play(true)}}><SkipForward/>{seek?"Поиск…":"К моменту"}</button>}
-      {!s.final&&theatre&&<button onClick={()=>angle(camera==="close"?"broadcast":"close")}>{camera==="close"?"Крупный план":"Трансляция"}<ArrowRight/></button>}
-      {replay&&<button className="back-live" onClick={returnToGame}>К матчу</button>}
+      {skipping?<button className="kg-primary" onClick={()=>{skipPeriod(false);play(false)}}><Pause/>{t("Остановить")}</button>:s.final?<button className="kg-primary" onClick={()=>again(match)}>{finishLabel?<ArrowRight/>:<RotateCcw/>}{finishLabel??t("Ещё матч")}</button>:<button className="kg-primary" onClick={()=>play(!running)}>{running?<Pause/>:<Play/>}{running?t("Пауза"):s.pause?t("Следующий период"):s.seq?t("Продолжить"):t("Начать матч")}</button>}
+      {!skipping&&!s.final&&!replay&&source.canCoach&&<button className="kg-coach" onClick={edit}><SlidersHorizontal/>{t("Пульт")}</button>}
+      {!skipping&&!s.final&&!theatre&&!s.pause&&<button disabled={seek} onClick={()=>{skip(true);play(true)}}><SkipForward/>{seek?t("Поиск…"):t("К моменту")}</button>}
+      {!skipping&&!s.final&&!replay&&(!s.pause||running)&&<button className="kg-skip" onClick={()=>{skip(false);skipPeriod(true);setReady(false);play(true)}}>{s.period>3&&!match.playoffs?t("До конца матча"):t("До конца периода")}</button>}
+      {theatre&&<select aria-label={t("Камера")} value={camera} onChange={e=>angle(e.target.value as CameraMode)}>{CAMERA_MODES.map(c=><option key={c.value} value={c.value}>{ru?c.ru:c.en}</option>)}</select>}
+      {replay&&<button className="back-live" onClick={returnToGame}>{t("К матчу")}</button>}
       <div className="kg-space"/>
-      {source.frequency!==frequency&&!replay&&<span className="kg-queued">Со следующего эпизода</span>}
-      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?"План передан · "+Math.ceil((accepted-s.seq)/10)+" с":source.match.pullGoalie[0]?"Пустые ворота":teams[0].id+" · "+teams[0].tactics.forecheck}</span>}
-      {!theatre&&!s.final&&<label>Скорость схемы<select value={speed} onChange={e=>pace(+e.target.value)}>{[12,24,48,96].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>}
-      {s.final&&<b>{source.totals.clips} эпизодов · {(100*source.totals.sim/(s.seq+1)).toFixed(1)}% матча на схеме</b>}
-      <button aria-label="Полный экран" onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>
+      {source.frequency!==frequency&&!replay&&<span className="kg-queued">{t("Со следующего эпизода")}</span>}
+      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?t("План передан · ")+Math.ceil((accepted-s.seq)/10)+t(" с"):source.match.pullGoalie[side]?t("Пустые ворота"):teams[side].id+" · "+teams[side].tactics.forecheck}</span>}
+      {!theatre&&!s.final&&<label>{t("Скорость схемы")}<select value={speed} onChange={e=>pace(+e.target.value)}>{[12,24,48,96].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>}
+      {s.final&&<b>{source.totals.clips} {t("эпизодов · ")}{(100*source.totals.sim/(s.seq+1)).toFixed(1)}{t("% матча на схеме")}</b>}
+      <button aria-label={t("Полный экран")} onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>
     </footer>
   </div>
 }

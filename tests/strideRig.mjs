@@ -160,6 +160,56 @@ for(const hz of [30,60,120])for(const hand of [-1,1]){
     assert(releaseStep>(speed?.08:.024),'the rear heel follows through after the shot');
   }
 }
+// Keep the torso open to a pass, stop, then transition onto the back edges.
+// The GLB is needed here: a planted ankle does not imply planted steel if
+// the boot has been rolled or the pelvis is pulling a leg past its reach.
+const records=[];
+for(const hz of [30,60,120])for(const hand of [-1,1]){
+  const skater=hand>0?a:b;
+  const dt=1/hz;
+  skater.driver.hs=hand;
+  skater.place(0,0,0);skater.setState('play');
+  let z=0,last,peakStop=0,stopSamples=0,peakTwist=0,angular=0;
+  const slip=[],pivot=[];
+  for(let i=0;i<6*hz;i++){
+    const t=i/hz;
+    const vz=t<2?8:t<3?Math.max(0,8-14*(t-2)):Math.min(5,(t-3)*9);
+    const face=t<1.6?.98:t<4.2?0:Math.PI;
+    z+=dt*vz;
+    skater.update(dt,dt,{x:0,z,vx:0,vz,face,tracked:true,hasPuck:false,puckX:2,puckZ:z+7});
+    const feet=skateTrack(skater),height=clearance(skater);
+    assert(Math.abs(Math.min(...height)-.002)<.0006,'support edge left the ice');
+    if(t>2.42&&t<2.75){
+      stopSamples++;
+      peakStop=Math.max(peakStop,...height);
+    }
+    if(last&&t>.54)for(const j of [0,1]){
+      const {mid,direction,ground}=feet[j],side=skater.runners[j].side;
+      angular=Math.max(angular,direction.angleTo(last[j].direction)*hz);
+      if(t<1.56&&ground&&last[j].ground){
+        const step=mid.clone().sub(last[j].mid).multiplyScalar(hz);
+        const steel=direction.clone().lerp(last[j].direction,.5);
+        slip.push(Math.abs(step.x*steel.z-step.z*steel.x));
+      }
+      if(t>4.24&&t<4.67&&height[j]>.042&&pivot.at(-1)!==side)pivot.push(side);
+      if(t>1.6&&t<4.1)continue;
+      const hip=point(skater,'Thigh.'+side);
+      const axis=point(skater,'Foot.'+side).sub(hip).normalize();
+      const knee=point(skater,'Shin.'+side).sub(hip).projectOnPlane(axis);
+      const steel=direction.clone().projectOnPlane(axis);
+      peakTwist=Math.max(peakTwist,knee.angleTo(steel)*180/Math.PI);
+    }
+    last=feet;
+  }
+  const slipMean=slip.reduce((a,b)=>a+b,0)/slip.length;
+  records.push({hz,hand,slipMean,peakStop,peakTwist,angular,pivot});
+  assert(slip.length>hz*.8&&slipMean<.21,'the skates must glide along the path while the torso is open');
+  assert(peakStop<.018&&stopSamples>.24*hz,'both skates should bite in a hockey stop');
+  assert(new Set(pivot).size===2,'a transition must lift both feet in turn');
+  assert(peakTwist<26,'a loaded knee must follow the toe');
+  assert(angular<24,'a pivot must not snap through a half turn in one frame');
+}
+console.table(records);
 factory.dispose();
 console.log('Passed',reports.length,'GLB stride and mirrored wrist-shot sequences. Maximum head travel (cm)',
   (100*Math.max(...reports.map(r=>r.bob))).toFixed(2));

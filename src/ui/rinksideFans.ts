@@ -51,7 +51,7 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
         const a=j*Math.PI*2/n;
         const front=Math.cos(a);
         // Keep the nose on the centre line, below the cap peak.
-        const nose=part===2 && j===0 && r===2 ? .017 : 0;
+        const nose=part===2 && j===0 && Math.abs(y-headY+.023)<.002 ? .017 : 0;
         const under=part===2 && r===0?.73:part===1 && r===0?.67:1;
         vertex(x+w*Math.sin(a),y,z+d*front+nose,color,part,0,pivot,under*(.9+.1*front));
       }
@@ -62,7 +62,7 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
     const from=new THREE.Vector3(...a),dir=new THREE.Vector3(...b).sub(from);
     const u=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(1,0,0)).normalize();
     const v=new THREE.Vector3().crossVectors(dir,u).normalize(),p=new THREE.Vector3();
-    const n=detail?6:4;
+    const n=detail?(part===5 || part===6?8:6):4;
     for(const [k,[t,radius,dye]] of rings.entries()){
       const first=pos.length/3;
       if(!radius){
@@ -90,14 +90,35 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
   section([[neck-.024,.107,.079,.077],[neck+.066,headZ,.065,.067]],skin,detail?7:5,4);
   if(hood)section([[neck-.092,.041,.163,.108],[neck-.019,.028,.156,.148],[neck+.012,.052,.120,.081]],shirt,detail?7:5,4);
   const brow=small?.092:.099;
-  section([[headY-.116,headZ+.042,.041,.045],[headY-.081,headZ+.025,.076,.079],
+  const jaw=small?.067:.075;
+  // Taper the jaw towards the chin and seat the cheeks below the
+  // temples. The cap and ears pivot about the same point as the face.
+  const face:Ring[]=[
+    [headY-.115,headZ+.056,.034,.045],[headY-.081,headZ+.027,jaw,.071],
     [headY-.023,headZ+.005,brow,.105],[headY+.043,headZ,brow,.109],
-    [headY+.093,headZ-.01,.074,.081]],skin,detail?10:6,2,base);
+    [headY+.093,headZ-.01,.074,.081]];
+  if(detail){
+    face.splice(2,0,[headY-.054,headZ+.016,brow*.85,.087]);
+    face.splice(4,0,[headY+.003,headZ+.004,brow*.98,.097]);
+    for(const s of [-1,1])section([[headY-.055,headZ-.006,.008,.01],
+      [headY-.02,headZ-.003,.016,.018],[headY+.01,headZ,.007,.012]],skin,5,2,base,s*brow*.94);
+  }
+  section(face,skin,detail?12:6,2,base);
   const crown:Ring[]=detail?
     [[headY+.046,headZ-.008,.101,.118],[headY+.087,headZ-.01,.097,.112],
      [headY+.124,headZ-.013,.066,.079],[headY+.143,headZ-.014,0,0]]:
     [[headY+.044,headZ-.008,.103,.119],[headY+.104,headZ-.01,.091,.105],[headY+.146,headZ-.01,0,0]];
-  section(crown,cap||beanie?club:hair,detail?9:6,3,base);
+  section(crown,cap||beanie?club:hair,detail?11:6,3,base);
+  if(detail){
+    if(!hood)section([[neck-.04,.103,.119,.109],[neck-.022,.106,.114,.104],
+      [neck+.008,.108,.089,.083]],trim,9,4);
+    // Cloth caps need a band. The rear hairline falls well below the
+    // temple, avoiding the flat equator of the original skull cap.
+    if(cap||beanie)section([[headY+.038,headZ-.005,.104,.118],
+      [headY+.061,headZ-.005,.106,.121]],cap?club:trim,9,3,base);
+    else section([[headY-.062,headZ-.071,.067,.039],[headY+.019,headZ-.05,.098,.069],
+      [headY+.085,headZ-.028,.09,.079]],hair,8,3,base);
+  }
   if(cap)section([[headY+.049,headZ+.100,.091,.068],[headY+.062,headZ+.103,.095,.072],
     [headY+.064,headZ+.100,0,0]],club,detail?7:5,3,base);
   if(beanie)section([[headY+.031,headZ-.011,.104,.122],[headY+.063,headZ-.009,.109,.127]],trim,detail?8:6,3,base);
@@ -112,12 +133,15 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
     const shoulder:V=[s*.181*width,neck-.082,.088];
     const elbow:V=[shoulder[0]+s*.035,shoulder[1]-.236,.195];
     const palm:V=[s*.063,elbow[1]-.02,.407];
-    tube(shoulder,elbow,[[-.14,.091,shirt],[1.13,.073,shirt]],5,s,shoulder);
+    const sleeve:SleeveRing[]=detail?
+      [[-.282,.036,shirt],[-.131,.088,shirt],[.21,.096,shirt],[.93,.079,shirt],[1.13,.065,shirt]]:
+      [[-.14,.091,shirt],[1.13,.073,shirt]];
+    tube(shoulder,elbow,sleeve,5,s,shoulder);
     const forearm:SleeveRing[]=detail?
-      [[-.19,.078,shirt],[.58,.066,shirt],[.98,.053,shirt]]:
+      [[-.19,.068,shirt],[.12,.085,shirt],[.58,.073,shirt],[.86,.066,shirt],[.94,.054,shirt]]:
       [[-.17,.078,shirt],[.98,.054,shirt]];
     tube(elbow,palm,forearm,6,s,shoulder);
-    tube(elbow,palm,[[.876,.05,skin],[1.088,.053,skin],[1.25,0,skin]],7,s,shoulder);
+    tube(elbow,palm,[[.876,.038,skin],[1.063,.055,skin],[1.186,.042,skin],[1.245,0,skin]],7,s,shoulder);
   }
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
   geometry.setAttribute("color",new THREE.Float32BufferAttribute(tint,3));
@@ -237,7 +261,11 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
       vec2 seat=instanceMatrix[3].xz;
       float outfit=fanRig.z;
       float part=fanRig.y;
-      float seed=fract(dot(seat,vec2(.1437,1.197))+outfit*.3981);
+      // Break up evenly spaced rows; vary clothes and reactions by seat,
+      // including two people wearing the same cut of jersey.
+      vec3 ticket=fract(instanceMatrix[3].xyz*vec3(.1307,.1471,.1559));
+      ticket+=dot(ticket,ticket.yzx+19.19);
+      float seed=fract((ticket.x+ticket.y)*ticket.z);
       float mood=fract(seed*18.317+instanceMatrix[3].y*.187);
       float side=fanRig.x;
       float rhythm=seed*31.+crowdClock*(1.29+seed*.96);
@@ -253,8 +281,10 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
       float cheer=max(riseWave,smoothstep(.48+.19*mood,.84+.1*mood,support));
       float stand=cheer*smoothstep(.027,.32,seed);
       fanSurface=vec4(position-fanJoint,part);
-      if(part==6.)fanSurface.z=fanRig.w;
-      fanTraits=vec4(outfit,seed,max(tension*.39,cheer),.62+.38*smoothstep(.43,1.20,position.y));
+      if(part==5.||part==6.)fanSurface.z=fanRig.w;
+      float bowl=1.-.52*smoothstep(.3,4.7,instanceMatrix[3].y);
+      float section=.83+.17*cos(1.38*seat.x+.77*seat.y);
+      fanTraits=vec4(outfit,seed,max(tension*.39,cheer),bowl*section*(.43+.57*smoothstep(.43,1.20,position.y)));
       if(part>4.5){
         vec3 elbow=fanJoint+vec3(.035*side,-.236,.107);
         float clap=.5+.5*cos(rhythm*6.7);
@@ -309,7 +339,7 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
     .replace("#include <begin_vertex>","#include <begin_vertex>\n transformed=fanVertex;");
   shader.fragmentShader=`
     varying vec4 fanSurface,fanTraits;
-    uniform sampler2D crowdPrint;
+    uniform sampler2D crowdPrint,crowdEmblems;
     uniform vec3 crowdHome,crowdRoad;
   `+shader.fragmentShader
     .replace("#include <color_fragment>",`#include <color_fragment>
@@ -322,7 +352,9 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
         vec2 tile=vec2(outfit,step(.49,seed));
         vec4 portrait=texture2D(crowdPrint,(faceUV+tile)/vec2(8.,2.));
         vec3 tone=portrait.rgb*(255./175.)*(1.-.84*fanTraits.z*portrait.a);
-        float front=smoothstep(.007,.071,p.z);
+        float front=smoothstep(.022,.077,p.z);
+        float fringe=(1.-smoothstep(-.003,.016,p.y-.047+.031*smoothstep(.055,.105,abs(p.x))));
+        tone*=.87+.13*fringe;
         float hair=smoothstep(-.068,.011,p.z-.026*max(0.,p.y));
         diffuseColor.rgb*=mix(vec3(.24+.76*hair),tone,front);
       }else if(part>5.5 && part<6.5 && outfit!=3. && outfit!=7.){
@@ -341,8 +373,39 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
         chevron*=smoothstep(.14,.196,p.z)*(1.-smoothstep(.081,.102,abs(p.x)));
         float pipingWeight=step(.48,seed);
         float trim=max(band,max(chevron,piping*pipingWeight));
-        diffuseColor.rgb=mix(diffuseColor.rgb,trimColor*.55,trim*.91);
+        float collar=1.-smoothstep(.007,.014,abs(p.y-1.026-.48*abs(p.x)));
+        float panel=smoothstep(.979,1.008,p.y-.068*abs(p.x));
+        float hem=.97+.06*cos(105.*p.x+18.*p.y+6.*sin(26.*p.y));
+        diffuseColor.rgb*=hem*(1.-.33*panel);
+        diffuseColor.rgb=mix(diffuseColor.rgb,trimColor*.55,max(collar,trim)*.91);
       }
-      diffuseColor.rgb*=(.67+.53*seed)*fanTraits.w;
+      float wardrobe=fract(seed*21.73+.173);
+      bool clothes=abs(part-1.)<.1 || abs(part-5.5)<.59;
+      if(clothes){
+        // Worn sweaters amongst the saturated new ones, winter coats,
+        // hoodies and neutral layers. Keep arms and chest a single outfit.
+        float l=dot(diffuseColor.rgb,vec3(.29,.57,.14));
+        vec3 fleece=mix(vec3(.021,.026,.036),vec3(.094,.085,.078),fract(seed*5.61));
+        if(wardrobe<.215)diffuseColor.rgb=fleece*(.82+.6*l);
+        else diffuseColor.rgb=mix(diffuseColor.rgb,vec3(l),.08+.31*fract(seed*12.23));
+      }
+      bool visitor=outfit==6.;
+      if(abs(part-3.)<.1)diffuseColor.rgb*=.61+.62*wardrobe;
+      if(abs(part-5.)<.1 && outfit!=3. && outfit!=7. && wardrobe>.215){
+        float stripe=1.-smoothstep(.048,.075,abs(p.z-.47));
+        float roll=1.-smoothstep(.018,.035,abs(p.z-.61));
+        vec3 sleeveTape=outfit==1.||outfit==5.?crowdHome:vec3(.76,.735,.709);
+        diffuseColor.rgb=mix(diffuseColor.rgb,sleeveTape*.49,max(stripe,roll*.72));
+      }
+      bool cap=abs(part-3.)<.1 && (outfit==0.||outfit==3.||visitor);
+      bool sweater=abs(part-1.)<.1 && wardrobe>.215;
+      if((cap && p.z>.067) || (sweater && p.z>.1)){
+        vec2 uvMark=cap?vec2(p.x/.074,(p.y-.093)/.066):vec2(p.x/.252,(p.y-.866)/.252);
+        vec2 safe=clamp(uvMark+.5,.003,.997);
+        vec4 mark=texture2D(crowdEmblems,vec2((safe.x+float(visitor))*.5,safe.y));
+        float edgeFade=1.-smoothstep(.44,.49,max(abs(uvMark.x),abs(uvMark.y)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,.47*mark.rgb,mark.a*edgeFade);
+      }
+      diffuseColor.rgb*=(.52+.58*seed)*fanTraits.w;
     `);
 }

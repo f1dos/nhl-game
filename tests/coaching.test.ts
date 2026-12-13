@@ -47,6 +47,10 @@ test("a line receives its order on deployment and review frames preserve complet
   }
   const applied = m.orders[0].get(1)!;
   assert.ok(applied.at > 0);
+  m.orderLine(0,1,"1-3-1");
+  m.clearLineOrder(0,1);
+  assert.equal(m.pendingOrders[0].has(1),false);
+  assert.equal(m.orders[0].has(1),false);
   const shifts = m.shifts.filter((s) => s.side === 0 && s.line === 1);
   assert.ok(shifts.length >= 5);
   assert.ok(
