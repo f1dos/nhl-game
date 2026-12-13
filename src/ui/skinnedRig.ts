@@ -975,7 +975,7 @@ export interface RigLike {
   receivePuck?(vx:number,vz:number,contact:"trap"|"deflection"|"body"):void;
   contactJoint?(name:string,target:THREE.Vector3):boolean;
   eyeLine?(position:THREE.Vector3,direction:THREE.Vector3):boolean;
-  skateContact?(side:"L"|"R",target:THREE.Vector3):boolean;
+  skateContact?(side:"L"|"R",target:THREE.Vector3,direction?:THREE.Vector3):boolean;
   setIceShadows?(quality:"low"|"medium"|"high"):void;
   signalLine?():void;
   prepareForShot?(path?:{x:number;z:number;y:number;ticks:number;goal:boolean},screened?:boolean):void;

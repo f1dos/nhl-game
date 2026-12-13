@@ -25,7 +25,7 @@ export default function BroadcastDemo() {
     game.teams.find((t) => t.id !== homeTeam.id)!;
   return (
     <SpatialMatchCenter
-      key={round}
+      key={round} exhibition
       game={game}
       home={homeTeam}
       away={awayTeam}

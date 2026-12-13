@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
 import { SpatialMatch } from "../src/engine/spatialMatch";
 
-for (const contact of [true, false]) {
+for (const scenario of ["drive","screen","wide"] as const) {
+  const contact=scenario==="drive";
   test(
-    "A screened goal is reviewed: " +
-      (contact ? "attacker drives into goalie" : "clear view of legal screen"),
+    "Crease review distinguishes contact, legal screens and passing wide · "+scenario,
     () => {
       const game = newGame();
       const m = new SpatialMatch(game.teams[0], game.teams[1], 12, false, {
@@ -24,7 +24,7 @@ for (const contact of [true, false]) {
       Object.assign(goalie, { x: 25.3, z: 0 });
       Object.assign(team[1], {
         x: contact ? 24.65 : 23.9,
-        z: 0,
+        z: scenario==="wide" ? 1.05 : 0,
         vx: contact ? 4 : 0,
         vz: 0,
       });
@@ -41,10 +41,10 @@ for (const contact of [true, false]) {
         distance: 4,
       };
       m.step();
-      assert.equal(m.frame.stoppage?.phase, "review");
+      assert.equal(m.frame.stoppage?.phase, scenario==="wide"?"celebrate":"review");
       assert.equal(
         m.frame.stoppage.review,
-        contact ? "interference" : "confirmed",
+        contact ? "interference" : scenario==="wide"?undefined:"confirmed",
       );
       assert.equal(m.result.goals[0], contact ? 0 : 1);
       assert.equal(

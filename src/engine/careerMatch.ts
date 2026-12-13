@@ -12,29 +12,41 @@ interface ClubFixture {
 }
 
 export function nextClubFixture(g: Game): ClubFixture | undefined {
+  return upcomingClubFixtures(g,1)[0];
+}
+
+// The dashboard, briefing and match entry must agree about the next game.
+// Only announce a playoff fixture once the opponent and venue are known.
+export function upcomingClubFixtures(g: Game, limit=5):ClubFixture[] {
   const calendar = g.calendar;
-  if (!calendar || g.phase === "offseason") return;
+  if (!calendar || g.phase === "offseason" || limit<=0) return [];
   const involvesClub = (f: { home: string; away: string }) =>
     f.home === g.user || f.away === g.user;
   if (g.phase === "playoffs") {
     const series = g.bracket[g.playoffRound]?.find(s =>
       !s.winner && (s.a === g.user || s.b === g.user));
-    if (!series) return;
+    if (!series) return [];
     const homeFirst = [0, 1, 4, 6].includes(series.wins[0] + series.wins[1]);
     const date = new Date(calendar.date + "T00:00:00Z");
     date.setUTCDate(date.getUTCDate() + calendar.day % 2);
-    return { home: homeFirst ? series.a : series.b, away: homeFirst ? series.b : series.a,
-      date: date.toISOString().slice(0, 10), kind: "playoffs", eliminationRules: true };
+    return [{ home: homeFirst ? series.a : series.b, away: homeFirst ? series.b : series.a,
+      date: date.toISOString().slice(0, 10), kind: "playoffs", eliminationRules: true }];
   }
-  const camp = g.preseasonFixtures?.filter(f => !f.result && involvesClub(f) && f.date >= calendar.date)
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
-  const regular = g.schedule.find(f => f.round >= g.round && !f.result && involvesClub(f));
-  const date = regular && dateForRound(g, regular.round).toISOString().slice(0, 10);
-  if (camp && (!date || camp.date <= date))
-    return { home: camp.home, away: camp.away, date: camp.date, kind: "preseason",
-      eliminationRules: camp.stage === "third" || camp.stage === "final" };
-  if (regular && date && date >= calendar.date)
-    return { home: regular.home, away: regular.away, date, kind: "regular", eliminationRules: false };
+  const games:ClubFixture[]=[];
+  for(const f of g.preseasonFixtures??[]){
+    if(f.result || !involvesClub(f) || f.date<calendar.date)continue;
+    games.push({home:f.home,away:f.away,date:f.date,kind:"preseason",
+      eliminationRules:f.stage==="third"||f.stage==="final"});
+  }
+  let regular=0;
+  for(const f of g.schedule){
+    if(f.round<g.round || f.result || !involvesClub(f))continue;
+    const date=dateForRound(g,f.round).toISOString().slice(0,10);
+    if(date<calendar.date)continue;
+    games.push({home:f.home,away:f.away,date,kind:"regular",eliminationRules:false});
+    if(++regular===limit)break;
+  }
+  return games.sort((a,b)=>a.date.localeCompare(b.date)).slice(0,limit);
 }
 
 export function clubMatchTeams(g: Game, fixture: ClubFixture): [Team, Team] {

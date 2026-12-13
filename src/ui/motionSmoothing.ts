@@ -1,12 +1,10 @@
 /**
  * Smooth presentation of positions that the simulation only publishes in coarse
- * steps (every 100 ms of real time, several simulated steps at once at high
- * playback speed).
+ * steps (typically every 92–100 ms at normal playback speed).
  *
- * Each track glides, in constant-velocity segments, from where it is *drawn*
- * right now to the newest published position, over slightly more than the
- * measured interval between publications. Position is therefore always continuous (no snapping, no
- * stutter between steps) and the picture trails the simulation by one interval.
+ * Glide from the current pose to the latest published one, retaining
+ * the skater's incoming velocity and the puck's exact impact point.
+ * On the shared match clock, account for updates landing between frames.
  * Large jumps (faceoff resets, line changes) snap instead of sliding across the ice.
  */
 export class TrackSmoother {
@@ -25,6 +23,9 @@ export class TrackSmoother {
   private toZ = 0;
   private t0 = 0;
   private gap = 100;
+  private jitter = 0;
+  private phase = 0;
+  private lastGap = 0;
   private dur = 125;
   private lastTick = Number.NaN;
   private lastArrival = 0;
@@ -48,12 +49,36 @@ export class TrackSmoother {
     const gap = now - this.lastArrival;
     this.lastArrival = now;
     // Smoothed publication interval; ignore pauses and tab-switch gaps.
-    if (gap > 20 && gap < 400) this.gap += (gap - this.gap) * 0.25;
+    if (gap > 20 && gap < 400) {
+      const error=gap-this.gap;
+      // Two matching intervals well outside the old cadence are a
+      // playback rate change, not timing noise to carry into the next play.
+      if(lockedClock && Math.abs(error)>Math.max(28,.32*this.gap) && Math.abs(gap-this.lastGap)<.1*gap){
+        this.gap=gap;
+        this.phase=this.jitter=0;
+      }else{
+        this.gap+=error*.25;
+        // Difference between the actual and filtered arrival clocks.
+        // An early publication has more time to travel, a late one less.
+        this.phase=Math.abs(error)>44 ? 0 : .75*(this.phase+error);
+        this.jitter=Math.max(Math.min(Math.abs(this.phase),24),this.jitter*.978);
+      }
+      this.lastGap=gap;
+    }else if(gap>=400){
+      this.phase=this.jitter=this.lastGap=0;
+    }
     // Segments last a little longer than the interval: an update that lands a
     // frame late then finds the track still moving instead of waiting (a hold of
     // even one frame reads as a stutter), and an on-time one simply cuts in.
     this.sample(now);
-    this.dur = this.gap * (lockedClock || impact ? 1 : smooth?1.12:1.25);
+    // At 60 Hz a 92 ms publication alternates five and six render frames.
+    // Landing exactly at the average interval makes every other edge coast
+    // to a halt just before the new data. Reserve a small part of a frame
+    // for the jitter actually measured. Puck and players use the same
+    // margin. No extrapolation beyond the next authoritative point.
+    const margin=Math.min(21,.24*this.gap,1.8*this.jitter);
+    const late=Math.max(-margin,Math.min(margin,this.phase*1.35));
+    this.dur = impact ? this.gap : lockedClock ? this.gap+margin-late : this.gap*(smooth?1.12:1.25);
     this.impact=impact;
     this.smooth=smooth;
     // Match incoming velocity without overshooting a stop or a check.

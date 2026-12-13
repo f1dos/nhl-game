@@ -14,7 +14,9 @@ await build({ configFile: false,
   logLevel: "warn",
   build: {
     outDir: out,
-    assetsInlineLimit: file => /manager-(icon|banner)\.jpg$/.test(file) || file.endsWith("player-faces.webp") || file.endsWith("player-heads.bin") || /\.(glb|wav|hdr)$/i.test(file) || undefined,
+    // Both previews move outside dist. Include the lobby photo and any new
+    // imported artwork as well as the arena and audio.
+    assetsInlineLimit: 100_000_000,
     emptyOutDir: true,
     chunkSizeWarningLimit: 6000,
     rollupOptions: { output: { inlineDynamicImports: true } },
@@ -30,6 +32,12 @@ html = html.replace(/<link[^>]+href="([^"]+\.css)"[^>]*>/g, (_, src) =>
   "<style>" + fs.readFileSync(path.join(out, src), "utf8") + "</style>",
 );
 const downloads = path.join(root, "dist", "downloads");
+// Vite emits index.html favicons even with a high inline limit. The same
+// reference can be reused by new URL(..., import.meta.url) in the app.
+const icon=html.match(/<link rel="icon"[^>]*href="(\.\/assets\/manager-icon-[^"]+\.jpg)"/)?.[1];
+if(icon)html=html.replaceAll(icon,"data:image/jpeg;base64,"+fs.readFileSync(path.join(out,icon)).toString("base64"));
+const loose=html.match(/\.\/assets\/[\w-]+\.(?:png|webp|jpg|glb|hdr|wav|bin|woff2?)/i);
+if(loose)throw Error("Offline game still references "+loose[0]);
 fs.mkdirSync(downloads, { recursive: true });
 fs.writeFileSync(path.join(downloads, "NHL-Manager-27-preview.html"), html);
 fs.writeFileSync(

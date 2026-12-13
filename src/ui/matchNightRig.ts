@@ -1,13 +1,17 @@
+import {LanePosture} from "./lanePosture";
+import {CreasePose} from "./creaseMotion";
 import {attachHelmetFittings} from "./helmetHardware";
-import {clearLane,type LaneBody} from "./stickLane";
-import {SkatingEdges,SkatingStroke,type RunnerPose} from "./skatingEdges";
+import {celebrationLane,clearLane,type LaneBody} from "./stickLane";
+import {SkatingEdges,SkatingStroke} from "./skatingEdges";
 import {battleBase, checkResponse, ContactGuard, padShift, type ContactBase} from "./contactStance";
 import {SweaterDynamics} from "./sweaterDynamics";
 import {fitEquipment} from "./equipmentFit";
 import {makeCuff,WristFit} from "./gloveFit";
+import {gauntletStitch,positionUnderCuff} from "./gauntletFit";
 import {loadHeadSurfaces, PlayerHead, type HeadSurfaces} from "./playerHead";
 import clubCrests from "../assets/scoreboard-crests.json";
 import {WRIST_LOAD,WRIST_RELEASE,WRIST_END} from "../engine/wristShot";
+import {paintMask} from "./maskPaint";
 import {readFlight,saveMotion,type KeeperFlight,type SaveMotion} from "./goalieSave";
 import {boardEdge,RINK} from "../engine/rink";
 import {GOAL_HALF_WIDTH,GOAL_HEIGHT,POST_RADIUS} from "../engine/goalGeometry";
@@ -56,9 +60,10 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
   material.color.set(0xffffff);
   material.roughness=.91;
   material.normalScale.set(.195,.195);
-  // The actual inside hem is sewn into the mesh. Cull the reverse of
-  // the outer layer so a bent sleeve never flashes an inverted normal.
-  material.side=THREE.FrontSide;
+  // The skirt flares over both thigh pads. From ice level its underside
+  // must occlude the rink. SweaterDynamics shades the reverse as lining.
+  material.side=THREE.DoubleSide;
+  material.shadowSide=THREE.BackSide;
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       knitFinish:finish,
@@ -66,7 +71,10 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       clubEdge:{value:new THREE.Color(kit.trim)},
       clubAccent:{value:new THREE.Color(kit.accent??kit.trim)},
       clubCut:{value:kit.cut==="hoop"?2:kit.cut==="yoke"?1:kit.cut==="twin"?3:0},
-      clubYoke:{value:new THREE.Color(kit.jersey).lerp(new THREE.Color(kit.pants),.18)},
+      // Mixing unrelated pants and sweater colours made blue yokes purple.
+      // Keep the tonal panel in the fabric dye, even under the arena rim.
+      clubYoke:{value:new THREE.Color(kit.jersey).multiplyScalar(.92)},
+      roadWhite:{value:kit.helmet==="#e8ecee"?1:0},
       hemStripe:{value:kit.abbr==="TOR" ? 1 : 0},
       roadYoke:{value:kit.abbr==="MTL" && new THREE.Color(kit.jersey).getHSL({h:0,s:0,l:0}).l>.65?1:0},
     });
@@ -87,26 +95,10 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       reflectedLight.indirectDiffuse+=nap*knitFinish*sewnAO*(1.-.88*armhole)*(.014+.24*diffuseColor.rgb)*(.37+.85*topLight);
     `);
     shader.vertexShader="attribute vec4 sleeveCut; varying vec4 cut; attribute vec2 clothPrint; attribute float torsoWeight; varying float bodyPanel; varying vec3 patternPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\npatternPoint=position; patternPoint.xz=clothPrint; patternPoint.y=uv.y*.2; bodyPanel=torsoWeight; cut=sleeveCut;");
-    // Skinning with linearly blended rotation matrices loses cross-section
-    // on a lifted arm. Recover only the compressed radius around the shoulder.
-    shader.vertexShader=shader.vertexShader.replace("#include <skinning_vertex>",`
-      #include <skinning_vertex>
-      #ifdef USE_SKINNING
-        float blendZone=smoothstep(.04,.31,bodyPanel)*(1.-smoothstep(.72,.99,bodyPanel));
-        if(blendZone>.001){
-          vec3 joint=position.x>0.?vec3(.153,1.424,.149):vec3(-.239,1.424,.199);
-          vec3 radius=position-joint;
-          float span=length(radius);
-          vec4 r=bindMatrix*vec4(radius,0.);
-          vec3 bent=(bindMatrixInverse*(boneMatX*r*skinWeight.x+boneMatY*r*skinWeight.y+
-                     boneMatZ*r*skinWeight.z+boneMatW*r*skinWeight.w)).xyz;
-          float compressed=length(bent);
-          float add=min(.038,max(0.,span-compressed))*(1.-smoothstep(.13,.25,span));
-          transformed+=bent*(add/max(.026,compressed))*blendZone;
-        }
-      #endif
-    `);
-    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubBody,clubEdge,clubYoke,clubAccent;uniform float hemStripe,clubCut,roadYoke;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
+    // Shoulder volume is recovered once, inside SweaterDynamics, in the
+    // frame of the posed pad. A second expansion after the arm solve
+    // pulls apart the underarm seam as soon as the elbow rises.
+    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubBody,clubEdge,clubYoke,clubAccent;uniform float hemStripe,clubCut,roadYoke,roadWhite;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       // Old vertex tints included tight shadows around both deltoids.
       // Preserve weave contrast without baking the previous fit into it.
@@ -118,21 +110,34 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       // The waist and cuff occupy independent pieces of the sewing pattern.
       float band=cut.w-.096;
       if(bodyPanel>.5)band=hem;
-      vec3 dye=mix(clubBody,clubYoke,smoothstep(1.465,1.469,patternPoint.y+.24*lateral));
+      // Pattern-space join of the shoulder yoke, even over a bent arm.
+      float yokeLine=patternPoint.y+.24*lateral-1.467;
+      if(clubCut==1.)yokeLine=patternPoint.y+.28*lateral-1.483;
+      if(roadYoke>.5)yokeLine=patternPoint.y+.082*lateral+.014*smoothstep(.05,.18,abs(patternPoint.z-.17))-1.4135;
+      vec3 dye=mix(clubBody,clubYoke,smoothstep(-.002,.002,yokeLine));
       float edge=smoothstep(.033,.037,band)*(1.-smoothstep(.133,.137,band));
       float inset=smoothstep(.051,.055,band)*(1.-smoothstep(.108,.112,band));
       dye=mix(dye,clubEdge,edge);
-      dye=mix(dye,mix(mix(vec3(.87),clubYoke,.16),clubBody,hemStripe),inset);
-      if(clubCut==1.)dye=mix(dye,clubEdge,smoothstep(1.48,1.486,patternPoint.y+.28*lateral));
+      // Road cuffs need their contrast colour against a white sleeve.
+      vec3 stripeInk=mix(vec3(.85,.876,.89),clubAccent,roadWhite);
+      dye=mix(dye,mix(stripeInk,clubBody,hemStripe),inset);
+      float bandAA=clamp(fwidth(band),.00065,.016);
+      float cord=1.-smoothstep(.002,.003+bandAA,abs(abs(band-.085)-.058));
+      if(clubCut==0.)dye=mix(dye,clubEdge,cord*.84);
+      if(clubCut==1.)dye=mix(dye,clubEdge,smoothstep(-.003,.003,yokeLine));
       if(clubCut==2.){
         float level=bodyPanel>.5?patternPoint.y-1.305:cut.w-.23;
         dye=mix(dye,clubAccent,1.-smoothstep(.067,.071,abs(level)));
         dye=mix(dye,clubEdge,1.-smoothstep(.055,.058,abs(level)));
       }
-      if(clubCut==3.)dye=mix(dye,clubBody,inset);
+      if(clubCut==3.){
+        dye=mix(dye,clubBody,inset);
+        // Keep the two bars broad enough to read at television distance.
+        float bars=1.-smoothstep(.013,.015+bandAA,abs(abs(band-.085)-.034));
+        dye=mix(clubBody,clubEdge,bars);
+      }
       if(roadYoke>.5){
-        float arc=patternPoint.y+.082*lateral+.014*smoothstep(.05,.18,abs(patternPoint.z-.17));
-        float top=smoothstep(1.411,1.416,arc);
+        float top=smoothstep(-.0025,.0025,yokeLine);
         float wrist=1.-smoothstep(.165,.171,cut.w);
         float hoop=1.-smoothstep(.049,.053,abs(hem-.083));
         float trim=1.-smoothstep(.027,.031,abs(hem-.083));
@@ -147,9 +152,16 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
     shader.fragmentShader="uniform float knitFinish;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
       if(knitFinish>0.){
         vec2 cloth=vec2(patternPoint.x+patternPoint.z*.54,patternPoint.y);
-        // Raglan seam arcs from the neck to the armpit over the shoulder panel.
-        float raglan=patternPoint.y+.43*abs(patternPoint.x+.03)-1.492;
-        float seam=1.-smoothstep(.0012,.004+fwidth(raglan),abs(raglan));
+        // One pattern outline drives the team colour, binding and the
+        // raised welt. Snap each twin row to this curve, so a moving
+        // shoulder cannot expose a second seam across the club crest.
+        float trimAA=clamp(fwidth(yokeLine),.00055,.009);
+        float threadFade=1.-smoothstep(.0016,.0065,trimAA);
+        float topThread=.58+.42*cos(688.*(patternPoint.x+.27*patternPoint.z));
+        float twillLine=sin(756.*cloth.x+375.*yokeLine);
+        float panel=smoothstep(-trimAA,trimAA,yokeLine);
+        float lace=1.-smoothstep(.0011,.003+trimAA,abs(yokeLine));
+        float darts=1.-smoothstep(.00052,.0012+trimAA*.52,abs(abs(yokeLine)-.0058));
         float hemStitch=1.-smoothstep(.0008,.0026+min(.003,fwidth(band)),abs(band-.022));
         float stitch=.5+.5*cos(500.*cloth.x);
         // A fine honeycomb interlock that disappears below one pixel.
@@ -163,21 +175,14 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
         float neckShadow=(1.-smoothstep(.055,.185,sternum))*smoothstep(1.37,1.53,patternPoint.y);
         float underarm=smoothstep(.13,.21,sternum)*(1.-smoothstep(.20,.29,sternum))*
           (1.-smoothstep(.03,.16,abs(patternPoint.y-1.24)));
-        float shoulderSeam=abs(patternPoint.y+.21*sternum-1.48);
-        float shoulderBinding=1.-smoothstep(.002,.003+fwidth(shoulderSeam),shoulderSeam);
-        // A separate twill yoke wraps over the top of the pads. Keep its
-        // piping and bartacks registered to the pattern under deformation.
-        float bridge=patternPoint.y-1.45+.23*sternum-.016*cos(sternum*17.);
-        float trimAA=clamp(fwidth(bridge),.00055,.009);
-        float panel=smoothstep(-trimAA,trimAA,bridge);
-        float ribbing=sin(756.*(patternPoint.x+.52*patternPoint.z)+375.*bridge);
-        float lace=1.-smoothstep(.0012,.004+trimAA,abs(bridge));
-        float darts=1.-smoothstep(.00054,.0012+trimAA*.52,abs(abs(bridge)-.0058));
-        float twill=1.-smoothstep(.0016,.0065,trimAA);
-        float topThread=.58+.42*cos(688.*(patternPoint.x+.27*patternPoint.z));
-        dye*=1.+knitFinish*(panel*(.067*ribbing*twill-.077)-.26*lace+
-          .32*twill*darts*topThread+.046*panel*topThread*twill);
-        dye*=1.+knitFinish*(.136*knit+.027*fold*(.18+.82*belly)-.23*neckShadow-.125*underarm-.09*shoulderBinding);
+        // A radial pad seam joins the yoke to the fitted upper sleeve;
+        // it stops at the armpit, well short of the cuff numbers.
+        float joinJ=sternum-.185+.47*(1.404-patternPoint.y);
+        float lockJ=smoothstep(1.285,1.422,patternPoint.y);
+        float seam=lockJ*(1.-smoothstep(.001,.0035+trimAA,abs(joinJ)));
+        dye*=1.+knitFinish*(panel*(.078*twillLine*threadFade-.061)-.32*lace+
+          .36*threadFade*darts*topThread+.036*panel*topThread*threadFade);
+        dye*=1.+knitFinish*(.152*knit+.03*fold*(.18+.82*belly)-.3*neckShadow-.152*underarm);
         float cuffEdge=abs(band-.136);
         float piping=1.-smoothstep(.0012,.0045+fwidth(cuffEdge)*.45,cuffEdge);
         float sleevePanel=sleeve*(1.-smoothstep(.001,.0035+fwidth(cut.y),abs(cut.y-.104)));
@@ -197,20 +202,30 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
         dye*=1.-knitFinish*.115*sleeve*(1.-smoothstep(.003,.012,padEdge));
         float welt=1.-smoothstep(.0012,.005,abs(band-.013));
         dye*=1.-knitFinish*.22*welt;
-        // Short twill placket stitched under the ribbed collar.
+        // Two pairs of laces pass through the placket. Fade the brass
+        // eyelets and thread shadow together when the camera pulls back.
         if(patternPoint.z>.23 && bodyPanel>.9){
-          vec2 pq=vec2(patternPoint.x+.041,patternPoint.y-1.472);
-          float facing=abs(pq.x)-.026-pq.y*.15;
-          float aa=clamp(fwidth(pq.x)+fwidth(pq.y),.0008,.006);
-          float top=smoothstep(-.032,-.029,pq.y)*(1.-smoothstep(.056,.076,pq.y));
+          vec2 pq=vec2(patternPoint.x+.041,patternPoint.y-1.468);
+          float aa=clamp(bandAA,.0008,.006);
+          float facing=abs(pq.x)-.031-pq.y*.11;
+          float top=smoothstep(-.039,-.033,pq.y)*(1.-smoothstep(.056,.076,pq.y));
           float strip=top*(1.-smoothstep(-aa,aa,facing));
           float thread=1.-smoothstep(.0006,.0011+aa,abs(facing+.005));
-          float crosses=abs(abs(pq.x*.47)-abs(pq.y-.002+.0015*sin(145.*pq.x)));
-          float cords=1.-smoothstep(.0008,.00195+aa,crosses);
-          float hole=length(abs(pq-vec2(0.,.002))-vec2(.018,.009));
-          float eyelet=1.-smoothstep(.003,.004+aa,hole);
-          dye*=1.-(.10+.35*thread+.8*eyelet)*strip;
-          dye=mix(dye,vec3(.69),strip*cords*(1.-smoothstep(.017,.021,abs(pq.x))));
+          float opening=1.-smoothstep(.001,.0035+aa,abs(pq.x)-.09*pq.y);
+          float row=abs(pq.y-.002)-.012;
+          float across=pq.x*.47+.001*sin(145.*pq.x);
+          float crosses=abs(row+across);
+          float under=abs(row-across);
+          float cords=1.-smoothstep(.0014,.00255+aa,min(crosses,under));
+          float hole=length(vec2(abs(pq.x)-.019,abs(row)-.009));
+          float eyelet=1.-smoothstep(.0029,.004+aa,hole);
+          float lip=1.-smoothstep(.0005,.0013+aa,abs(hole-.004));
+          float knot=strip*(1.-smoothstep(.018,.021,abs(pq.x)));
+          dye*=1.-min(.92,.10+.29*thread+.49*opening+.77*eyelet)*strip;
+          dye+=vec3(.17)*strip*lip*threadFade;
+          dye*=1.-.39*knot*(1.-smoothstep(.002,.006+aa,min(crosses,under)));
+          float shade=1.-smoothstep(.001,.003+aa,crosses);
+          dye=mix(dye,vec3(.51+.31*shade-.15*knit),knot*cords);
         }
       }
       diffuseColor.rgb*=dye;`);
@@ -219,7 +234,7 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       if(knitFinish>0.){
         float u=patternPoint.x+patternPoint.z*.54;
         float waist=1.-smoothstep(.88,1.30,patternPoint.y);
-        float seam=patternPoint.y+.43*abs(patternPoint.x+.03)-1.492;
+        float seam=yokeLine;
         // Short diagonal compression wrinkles below the sleeve seam.
         // Derive fine normals from the deformed cloth so they bend with it.
         float sleeveV=cut.w-.281;
@@ -234,7 +249,7 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
           +.0021*fan*(sin(dragLine)+.41*sin(dragLine*1.68))
           +.0011*(.18+.82*waist)*sin(46.*patternPoint.y+3.*sin(13.*u)+19.*u)
           +.00095*exp(-abs(band-.132)*260.)
-          +.0013*exp(-abs(seam)*170.));
+          +.0017*exp(-abs(seam)*164.));
         vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
         vec3 rx=cross(sy,normal),ry=cross(normal,sx);
         float det=dot(sx,rx);
@@ -244,9 +259,10 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       }`);
     if(crest){
       shader.uniforms.clubCrest={value:crest};
-      shader.fragmentShader="uniform sampler2D clubCrest;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
+      shader.vertexShader="attribute vec2 crestArc; varying vec2 badgePoint;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nbadgePoint=crestArc;");
+      shader.fragmentShader="uniform sampler2D clubCrest; varying vec2 badgePoint;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
         diffuseColor.rgb*=dye;
-        vec2 crestUV=vec2(.5+(patternPoint.x+.03)/.29,.5+(patternPoint.y-1.298)/.291);
+        vec2 crestUV=.5+badgePoint*vec2(readDirection,1.);
         if(bodyPanel>.5 && patternPoint.z>.025+.68*(patternPoint.y-1.22) && all(greaterThan(crestUV,vec2(0.))) && all(lessThan(crestUV,vec2(1.)))){
           vec4 badge=texture2D(clubCrest,crestUV);
           float thread=(1.-smoothstep(.004,.019,length(fwidth(crestUV))))*sin(crestUV.x*503.+crestUV.y*232.);
@@ -434,6 +450,58 @@ function jointRadii(mesh: THREE.SkinnedMesh) {
   return radii;
 }
 
+// The cloth at the waistband moves with the hips, not the stride. Both
+// trouser legs were rigidly weighted up to the waist, punching through
+// the stripes when a referee changed edge or stopped for an announcement.
+function fitOfficialTrousers(mesh:THREE.SkinnedMesh){
+  const pelvis=mesh.skeleton.bones.findIndex(b=>b.name==="Pelvis");
+  if(pelvis<0)return;
+  const g=mesh.geometry=mesh.geometry.clone();
+  const {position,skinWeight,skinIndex}=g.attributes;
+  for(let i=0;i<position.count;i++){
+    const y=position.getY(i);
+    const fit=THREE.MathUtils.smoothstep(y,.688,.928);
+    if(!fit)continue;
+    const x=position.getX(i), z=position.getZ(i);
+    const thigh=skinIndex.getX(i);
+    position.setXYZ(i,x*(1-.18*fit),y,-.09+(z+.09)*(1-.29*fit));
+    skinIndex.setXYZW(i,thigh,pelvis,0,0);
+    skinWeight.setXYZW(i,1-fit,fit,0,0);
+  }
+  g.computeVertexNormals();
+}
+
+// Bring the striped cuffs down over the forearms. Fit each arm in its
+// own bind space: the official was authored holding the puck in one hand.
+function fitOfficialSleeves(mesh:THREE.SkinnedMesh){
+  const g=mesh.geometry=mesh.geometry.clone();
+  const {position,skinIndex}=g.attributes;
+  const cuff=new Float32Array(position.count),p=new THREE.Vector3();
+  for(const side of ["L","R"]){
+    const find=(name:string)=>mesh.skeleton.bones.findIndex(b=>b.name===name+side);
+    const arm=find("Forearm"),hand=find("Hand");
+    if(arm<0||hand<0)continue;
+    const origin=(j:number)=>new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[j].clone().invert())
+      .applyMatrix4(mesh.bindMatrix.clone().invert());
+    const from=origin(arm),axis=origin(hand).sub(from),length=axis.length();
+    axis.normalize();
+    let end=0;
+    for(let i=0;i<position.count;i++)if(skinIndex.getX(i)===arm)
+      end=Math.max(end,p.fromBufferAttribute(position,i).sub(from).dot(axis));
+    if(end<=0)continue;
+    for(let i=0;i<position.count;i++)if(skinIndex.getX(i)===arm){
+      const along=p.fromBufferAttribute(position,i).sub(from).dot(axis);
+      const taper=THREE.MathUtils.smoothstep(along,end*.29,end);
+      p.addScaledVector(axis,-along).multiplyScalar(1-.334*taper);
+      p.add(from).addScaledVector(axis,along+taper*(length-.021-end));
+      position.setXYZ(i,p.x,p.y,p.z);
+      cuff[i]=taper;
+    }
+  }
+  g.setAttribute("refCuff",new THREE.BufferAttribute(cuff,1));
+  g.computeVertexNormals();
+}
+
 // Batch only parts authored with the same shading and motion. Do this on the
 // template so all lineup slots and bench players reuse the packed buffers.
 function batchMatchModel(model:GLTF,role:Role){
@@ -441,6 +509,8 @@ function batchMatchModel(model:GLTF,role:Role){
   model.scene.traverse(node=>{
     if(!(node instanceof THREE.Mesh) || !node.parent || Array.isArray(node.material))return;
     const mat=node.material as THREE.MeshStandardMaterial;
+    if(role==="official" && node instanceof THREE.SkinnedMesh && mat.name==="Official | twill trousers")fitOfficialTrousers(node);
+    if(role==="official" && node instanceof THREE.SkinnedMesh && mat.name==="official Official stripes")fitOfficialSleeves(node);
     const cloth=node instanceof THREE.SkinnedMesh && mat.name.startsWith(role+" Cloth ");
     const rigid=role==="coach" && /^(Finger|Thumb|Palm|Pocket welt|Horn jacket button|Notched lapel|Trouser leg|Derby)/.test(node.name);
     if(!cloth && !rigid)return;
@@ -509,15 +579,16 @@ export class MatchNightFactory {
       // Scoreboard crests have only a viewBox. Give WebGL a concrete raster
       // of fixed size on first upload, including on offline file:// builds.
       const canvas=document.createElement("canvas");
-      canvas.width=canvas.height=256;
+      const size=512;
+      canvas.width=canvas.height=size;
       const tex=new THREE.CanvasTexture(canvas);
       tex.colorSpace=THREE.SRGBColorSpace;
       this.crests.set(mark,tex);
-      const svg=atob(mark.slice(mark.indexOf(",")+1)).replace("<svg ","<svg width='256' height='256' ");
+      const svg=atob(mark.slice(mark.indexOf(",")+1)).replace("<svg ",`<svg width='${size}' height='${size}' `);
       const image=new Image();
       image.onload=()=>{
         if(this.disposed)return;
-        canvas.getContext("2d")?.drawImage(image,0,0,256,256);
+        canvas.getContext("2d")?.drawImage(image,0,0,size,size);
         tex.needsUpdate=true;
       };
       image.src="data:image/svg+xml;base64,"+btoa(svg);
@@ -582,6 +653,7 @@ class MatchNightPlayer implements RigLike {
   private hemDrag=0;
   private hemTurn=0;
   setIceShadows(quality:"low"|"medium"|"high") {
+    if(quality==="low" && this.iceShadows!=="low")this.sweater.reset();
     this.iceShadows=quality;
     this.visual?.traverse(node=>{
       if(!(node instanceof THREE.Mesh))return;
@@ -629,7 +701,6 @@ class MatchNightPlayer implements RigLike {
   private edgeLean = 0;
   private readonly edges=new SkatingEdges();
   private readonly stroke=new SkatingStroke();
-  private readonly runnerPose:RunnerPose={x:0,z:0,lift:0,pitch:0,yaw:0,roll:0,knee:0};
   private readonly skateRest=new Map<THREE.Object3D,THREE.Quaternion>();
   private readonly edgeTransform=new THREE.Matrix4();
   private previousSpeed = 0;
@@ -644,6 +715,7 @@ class MatchNightPlayer implements RigLike {
   private shieldLean=0;
   private reactionAge=0;
   private reactionState="";
+  private outsideStickYaw?:number;
   private reactionTime=0;
   private brace=0;
   private leadShoulder=0;
@@ -651,6 +723,8 @@ class MatchNightPlayer implements RigLike {
   private sweater=new SweaterDynamics();
   private gripRetreat=new THREE.Vector2();
   private previousTop?:THREE.Vector3;
+  private readonly shinOffset=new THREE.Vector3();
+  private lastDrag?:THREE.Vector3;
   private lastSlide=0;
   private freeArm=0;
   private openStrideTime=0;
@@ -667,11 +741,15 @@ class MatchNightPlayer implements RigLike {
   private boardWeight=0;
   private clearGripHistory(){
     this.upperGrip=undefined;
+    this.lanePosture.reset();
+    this.slotPose.reset();
     this.gripBearing=undefined;
     this.gripTurnRate=0;
     this.shaftRoll=undefined;
     this.gripRetreat.set(0,0);
     this.previousTop=undefined;
+    this.shinOffset.set(0,0,0);
+    this.lastDrag=undefined;
     this.lastSlide=0;
     this.freeArm=0;
     this.openStrideTime=0;
@@ -696,6 +774,8 @@ class MatchNightPlayer implements RigLike {
   private spill=0;
   private slipSide=1;
   private readonly gathered:{mesh:THREE.SkinnedMesh;index:number;side:number}[]=[];
+  private lanePosture=new LanePosture();
+  private slotPose=new CreasePose();
   private challengeWeight=0;
   private challengeSide=0;
   private stickCycle=0;
@@ -728,9 +808,16 @@ class MatchNightPlayer implements RigLike {
     this.beatenAge=2;
     this.maskYaw=this.maskPitch=0;
     this.catchClosed=false;
+    const glove=this.catcher;
+    if(glove && glove.mesh.morphTargetInfluences){
+      const shape=glove.mesh.morphTargetInfluences;
+      shape[glove.index]=0;
+      if(glove.curve!==undefined)shape[glove.curve]=0;
+    }
   }
   private saveHeight=0;
   private officialRelease=0;
+  private announceTime=0;
   private palmSocket?:THREE.Vector3;
   private palmSurface:{mesh:THREE.SkinnedMesh;points:number[]}|undefined;
   private palmSample=new THREE.Vector3();
@@ -834,7 +921,7 @@ class MatchNightPlayer implements RigLike {
   private butterflyWeight=0;
   private readonly legPads:{bone:THREE.Bone;points:THREE.Vector3[]}[]=[];
   private readonly compressible:{mesh:THREE.SkinnedMesh;index:number;side:number}[]=[];
-  private catcher?:{mesh:THREE.SkinnedMesh;index:number};
+  private catcher?:{mesh:THREE.SkinnedMesh;index:number;curve?:number};
   private catchClosed=false;
   private coverAge=1;
   private readonly goaliePalmBasis=new Map<string,THREE.Quaternion>();
@@ -860,6 +947,7 @@ class MatchNightPlayer implements RigLike {
   private head?: PlayerHead;
   private hasSurface={value:0};
   private cheekColor=new THREE.Color();
+  private strapDrop={value:0};
 
   private personalMaterials:THREE.Material[]=[];
   private jerseyInk:{value:THREE.Texture|null}={value:null};
@@ -902,7 +990,7 @@ class MatchNightPlayer implements RigLike {
     bone.getWorldPosition(target);
     return true;
   }
-  skateContact(side:"L"|"R",target:THREE.Vector3){
+  skateContact(side:"L"|"R",target:THREE.Vector3,direction?:THREE.Vector3){
     const runner=this.runners.find(r=>r.side===side);
     if(!runner)return false;
     runner.bone.updateWorldMatrix(true,false);
@@ -919,6 +1007,7 @@ class MatchNightPlayer implements RigLike {
     }
     if(total<=0)return false;
     target.divideScalar(total);
+    if(direction)direction.subVectors(runner.points[runner.points.length-1],runner.points[0]).transformDirection(matrix);
     return true;
   }
   private gripOffset?:THREE.Vector3;
@@ -1116,7 +1205,7 @@ class MatchNightPlayer implements RigLike {
             let slots=contactMorphs.get(g);
             if(!slots){
               slots=new Map();
-              for(const key of ["_check_l","_check_r","_catch_fold","_zone_l","_zone_r"]){
+              for(const key of ["_check_l","_check_r","_catch_fold","_catch_curve","_zone_l","_zone_r"]){
                 if(!g.hasAttribute(key))continue;
                 g.morphTargetsRelative=true;
                 slots.set(key,(g.morphAttributes.position??=[]).length);
@@ -1128,7 +1217,8 @@ class MatchNightPlayer implements RigLike {
             }
             if(slots.size)o.updateMorphTargets();
             for(const [key,index] of slots){
-              if(key==="_catch_fold")this.catcher={mesh:o,index};
+              if(key==="_catch_fold")this.catcher={mesh:o,index,curve:slots.get("_catch_curve")};
+              else if(key==="_catch_curve")continue;
               else if(key.startsWith("_zone"))this.gathered.push({mesh:o,index,side:key.endsWith("l")?0:1});
               else this.compressible.push({mesh:o,index,side:key==="_check_l"?0:1});
             }
@@ -1205,7 +1295,7 @@ class MatchNightPlayer implements RigLike {
                       float light=.67*bars+.16*ribbon+.19*lower+.17*strip;
                       outgoingLight=vec3(.11,.161,.20)+vec3(.90,.975,1.)*
                         (.88*edge+light*1.6+.78*bevel);
-                      diffuseColor.a=clamp(.055+.40*edge+.50*bevel+.20*light,.04,.68);
+                      diffuseColor.a=clamp(.048+.39*edge+.26*bevel+.24*light,.04,.61);
                       #include <opaque_fragment>
                     `);
                 };
@@ -1221,9 +1311,11 @@ class MatchNightPlayer implements RigLike {
                     diffuseColor.rgb*=.82+.14*cos(yarn)*(1.-smoothstep(.6,3.,fwidth(yarn)));
                   `);
                   const redYoke=kit.abbr==="MTL" && new THREE.Color(kit.jersey).getHSL({h:0,s:0,l:0}).l>.65;
-                  shader.uniforms.neckBinding={value:new THREE.Color(redYoke?kit.trim:kit.jersey).lerp(new THREE.Color(kit.pants),.39)};
+                  // A darkened jersey knit. Mixing in pant dye turned a blue
+                  // sweater purple when the shorts used a contrasting red.
+                  shader.uniforms.neckBinding={value:new THREE.Color(redYoke?kit.trim:kit.jersey).multiplyScalar(.92)};
                   shader.uniforms.neckPiping={value:new THREE.Color(redYoke?kit.jersey:kit.trim)};
-                  shader.vertexShader="uniform vec3 neckBinding,neckPiping;\n"+shader.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\nvColor.rgb=color.r<0.?vec3(.024,.027,.035):mix(neckBinding,neckPiping,color.r);");
+                  shader.vertexShader="uniform vec3 neckBinding,neckPiping;\n"+shader.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\nvColor.rgb=color.r<0.?vec3(.024,.027,.035):mix(neckBinding,neckPiping,step(.5,color.r));");
                 };
               }
               if (m.name.endsWith("Jersey")) local.color.set(kit.jersey);
@@ -1295,6 +1387,7 @@ class MatchNightPlayer implements RigLike {
                         float detail=1.-smoothstep(.001,.006,length(fwidth(bindPoint)));
                         diffuseColor.rgb*=.94+.10*grain*detail-.47*piping;
                         diffuseColor.rgb+=vec3(.15)*thread*detail*(.59+.41*sin(780.*gearMap.z));
+                        ${gauntletStitch}
                       }
                       // Articulated pad faces, pocket and blocker. Map into
                       // the piece's own rest frame so the stitches stay on a
@@ -1424,7 +1517,7 @@ class MatchNightPlayer implements RigLike {
                     .replace("#include <roughnessmap_fragment>",`
                       #include <roughnessmap_fragment>
                       roughnessFactor=mix(roughnessFactor,.88,step(.5,pantCut.z));
-                      roughnessFactor=mix(roughnessFactor,.174,shellSurface.x);
+                      roughnessFactor=mix(roughnessFactor,${role==="goalie"&&faces?"mix(.272,.86,liner)":".272"},shellSurface.x);
                       roughnessFactor=mix(roughnessFactor,.35,shellSurface.y);
                       if(gloveLeather>0.)roughnessFactor=.48+.31*gloveLeather;
                       if(abs(gearMap.w-2.)<.1)roughnessFactor=.52;
@@ -1442,13 +1535,19 @@ class MatchNightPlayer implements RigLike {
                       vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
                       vec3 roofRay=ray/max(.12,ray.y);
                       float strip=abs(abs(roofRay.z)-.64);
-                      float widthLamp=.047+min(.24,fwidth(strip));
+                      float spread=min(.3,fwidth(strip));
+                      float widthLamp=.117+spread;
                       float bar=(1.-smoothstep(.0,widthLamp,strip))*smoothstep(.22,.6,ray.y);
-                      float cells=.7+.3*cos(22.*roofRay.x)*exp(-9.*fwidth(roofRay.x));
+                      float cells=.59+.41*cos(16.*roofRay.x)*exp(-5.*fwidth(roofRay.x));
                       float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
                     float crossBank=abs(abs(roofRay.x)-1.12);
                     float sideStrip=(1.-smoothstep(.0,.046+min(.19,fwidth(crossBank)),crossBank))*smoothstep(.20,.6,ray.y);
-                    outgoingLight+=vec3(.78,.89,1.)*shellSurface.x*(1.15*bar*cells+.20*grazing+.55*sideStrip);
+                    // Finite light banks on painted polycarbonate. Reduce the peak of
+                    // a sub-pixel reflection as its filter footprint expands.
+                    float falloff=1.-smoothstep(.46,2.1,abs(roofRay.x));
+                    float lamps=bar*(.11+.42*falloff*cells)*(.12/(.12+spread));
+                    float boxLight=smoothstep(.35,.76,ray.y)*exp(-abs(roofRay.z)*3.1);
+                    outgoingLight+=vec3(.78,.89,1.)*shellSurface.x*${role==="goalie"&&faces?"(1.-liner)*":""}(lamps+.105*grazing+.078*sideStrip+.104*boxLight);
                       outgoingLight+=vec3(.065,.078,.099)*gloveLeather*grazing;
                       if(abs(gearMap.w-2.)<.1)outgoingLight+=vec3(.056,.064,.071)*(grazing+.32*bar);
                       if(abs(gearMap.w-7.)<.1){
@@ -1472,13 +1571,16 @@ class MatchNightPlayer implements RigLike {
                   `);
                 };
               }
+              if(m.name.endsWith("twill trousers")){
+                local.color.set("#262931");local.metalness=0;local.roughness=.91;
+              }
               if(m.name.endsWith("Ref shell")){local.color.set("#15191d");local.roughness=.44;}
               if(m.name.endsWith("Official stripes")){
                 local.color.set(0xffffff);
                 local.onBeforeCompile=shader=>{
                   shader.uniforms.armband={value:new THREE.Color(kit.trim)};
-                  shader.vertexShader="varying vec3 refereePanel;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nrefereePanel=position;");
-                  shader.fragmentShader="varying vec3 refereePanel;uniform vec3 armband;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
+                  shader.vertexShader="attribute float refCuff;varying float cuff;varying vec3 refereePanel;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nrefereePanel=position;cuff=refCuff;");
+                  shader.fragmentShader="varying float cuff;varying vec3 refereePanel;uniform vec3 armband;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
                     #include <color_fragment>
                     float seam=refereePanel.x+.0026*sin(refereePanel.y*52.+refereePanel.x*24.);
                     float stripe=.5+.5*clamp(-sin(seam*138.23)/max(.165,fwidth(seam)*98.),-1.,1.);
@@ -1487,7 +1589,10 @@ class MatchNightPlayer implements RigLike {
                     cloth*=.94+.08*fold;
                     float sleeve=smoothstep(.22,.27,abs(refereePanel.x));
                     float band=smoothstep(1.23,1.24,refereePanel.y)*(1.-smoothstep(1.35,1.36,refereePanel.y));
-                    diffuseColor.rgb*=mix(cloth,armband,sleeve*band);
+                    float collar=smoothstep(1.523,1.535,refereePanel.y-.83*pow(abs(refereePanel.x+.04),1.46));
+                    float rib=max(collar,smoothstep(.72,.76,cuff));
+                    vec3 edge=vec3(.014,.017,.023)*(.94+.14*fold);
+                    diffuseColor.rgb*=mix(mix(cloth,armband,sleeve*band),edge,rib);
                   `);
                 };
               }
@@ -1514,6 +1619,18 @@ class MatchNightPlayer implements RigLike {
                     float wrap=1.-smoothstep(.006,.009+fwidth(tape),tape);
                     float elastic=.065*crease*(ankle+padSide*.47)+.067*patella;
                     diffuseColor.rgb*=1.+yarn*.085*woven+elastic-.083*padSide-.165*thread-.053*wrap;
+                    // Overlapping transparent shin tape holds the sock to the
+                    // pad. Both tape and crease shading travel on the chart.
+                    float arc=stockingPoint.y+.117*stockingPoint.x+.018*stockingPoint.z;
+                    float over=abs(arc-.157),under=abs(arc-.276-.063*stockingPoint.x);
+                    float roll=min(over,under);
+                    float aa=clamp(fwidth(roll),.0004,.013);
+                    float vinyl=1.-smoothstep(.010,.011+aa,roll);
+                    float rim=1.-smoothstep(.0006,.0012+aa,abs(roll-.009));
+                    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.805,.854),.054*vinyl+.04*rim*woven);
+                  `).replace("#include <roughnessmap_fragment>",`
+                    #include <roughnessmap_fragment>
+                    roughnessFactor=mix(.89,.34,vinyl);
                   `);
                 };
               }
@@ -1547,7 +1664,6 @@ class MatchNightPlayer implements RigLike {
                 this.sweater.install(shader);
                 shader.uniforms.rosterInk=this.jerseyInk;
                 shader.uniforms.readDirection=this.inkMirror;
-                shader.fragmentShader=shader.fragmentShader.replace("(patternPoint.x+.03)/.29","(patternPoint.x+.03)*readDirection/.29");
                 shader.fragmentShader="uniform sampler2D rosterInk; uniform float readDirection;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
                   diffuseColor.rgb*=dye;
                   // Unroll around the outer biceps in bind space. Avoid
@@ -1616,6 +1732,7 @@ class MatchNightPlayer implements RigLike {
               material.customProgramCacheKey=()=>"head-underlay-"+role;
               material.onBeforeCompile=(shader,renderer)=>{
                 base(shader,renderer);
+                if(role==="goalie")paintMask(shader,this.jerseyInk,crest);
                 if(role==="skater"){
                   shader.uniforms.helmetDigits=this.jerseyInk;
                   shader.uniforms.digitDirection=this.inkMirror;
@@ -1648,13 +1765,14 @@ class MatchNightPlayer implements RigLike {
                 }
                 shader.uniforms.cheekColor={value:this.cheekColor};
                 shader.uniforms.hasSurface=this.hasSurface;
+                shader.uniforms.strapDrop=this.strapDrop;
                 // Officials share the bind pose, but don't have the painted
                 // blocker and skate relief channels of the two playing rigs.
                 if(role==="official"){
                   shader.vertexShader="varying vec3 bindPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nbindPoint=position;");
                   shader.fragmentShader="varying vec3 bindPoint;\n"+shader.fragmentShader;
                 }
-                shader.vertexShader="uniform float hasSurface; varying float skinSide;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+                shader.vertexShader="uniform float hasSurface,strapDrop; varying float skinSide;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
                   #include <begin_vertex>
                   float skin=float(color.r>color.g*1.16 && color.g>color.b*1.035);
                   float x=abs(position.x+.037);
@@ -1667,6 +1785,17 @@ class MatchNightPlayer implements RigLike {
                     *(1.-smoothstep(1.737,1.763,position.y))*hasSurface;
                   transformed.z-=.067*front;
                   transformed.x-=(position.x+.037)*.21*front;
+                  ${role==="skater"?`
+                  // The black chin strap is part of the shared equipment.
+                  // Leave the rivet fixed and clear the moving mandible.
+                  float tape=1.-step(.004,distance(color.rgb,vec3(.01229,.01681,.02315)));
+                  tape*=smoothstep(.255,.293,position.z)*smoothstep(1.562,1.575,position.y)*
+                    (1.-smoothstep(1.628,1.66,position.y))*hasSurface;
+                  float under=smoothstep(.29,.348,position.z);
+                  transformed.x+=tape*.004*clamp((position.x+.039)/.056,-1.,1.);
+                  transformed.y-=tape*(.0038+under*(.0011+strapDrop*.8));
+                  transformed.z+=tape*.002*under;
+                  `:""}
                 `);
                 shader.fragmentShader="uniform vec3 cheekColor; varying float skinSide;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
                   #include <color_fragment>
@@ -1753,13 +1882,15 @@ class MatchNightPlayer implements RigLike {
             if(role==="goalie" && hand){
               const rest=this.modelRotation(hand);
               this.goaliePalmBasis.set(side,rest);
-              if(side==="L")this.catcherSocket=new THREE.Vector3(.055,.105,.094).applyQuaternion(rest.clone().invert());
+              // Palm coordinates of the web between the two pocket stays.
+              if(side==="L")this.catcherSocket=new THREE.Vector3(.022,.119,.065).applyQuaternion(rest.clone().invert());
             }
             if(fore && hand?.parent===fore){
               const shell=this.cuff?this.cuff.clone():(this.cuff=makeCuff(kit.jersey,kit.trim,role==="goalie"));
               shell.name="Floating glove cuff "+side;
               shell.position.copy(hand.position);
               shell.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),hand.position.clone().normalize());
+              if(role==="skater")positionUnderCuff(shell,side==="L");
               fore.add(shell);
             }
             if(fore && hand?.parent===fore)this.wristLinks.push({
@@ -1991,6 +2122,23 @@ class MatchNightPlayer implements RigLike {
       hand.z+=this.engagement*(.102-.15*this.protect);
     }
     hand.y-=.036*this.offerBlade;
+    // The authored arm rotations are reset above to solve the two hands
+    // together. Apply the lane read to the top palm itself, before IK.
+    const laneHands=!faceoff && !carry && !input.receiving && !input.padContact &&
+      !input.insideFight && this.shotTime<=0 && this.passTime<=0 && age>=WRIST_END && this.pokeTime<=0;
+    const read=this.lanePosture;
+    if(laneHands){
+      hand.y-=.089*read.reach+.031*read.offer;
+      hand.z+=.099*read.reach+.032*read.offer;
+      hand.x+=.083*read.side;
+    }
+    if(!faceoff && !carry && !input.receiving && !input.bladeAim && this.shotTime<=0 &&
+       this.passTime<=0 && age>=WRIST_END && this.pokeTime<=0 && this.impact<=0){
+      const slot=this.slotPose;
+      hand.y-=.034*slot.load+.057*slot.reach+.022*slot.post;
+      hand.z+=.101*slot.reach+.036*slot.block-.052*slot.seal;
+      hand.x+=.061*slot.turn+.129*slot.sweep-.044*slot.slip;
+    }
     // Load the pass in the upper glove, drive through the lower and let
     // both wrists settle before the next skating cycle takes over.
     if(this.passTime>0 && !faceoff){
@@ -2211,7 +2359,8 @@ class MatchNightPlayer implements RigLike {
     // limited arc, keeping the forehand lane during a sharp change of edge.
     const carryLane=.78+.12*this.edgeLean*visual.scale.x/Math.abs(visual.scale.x);
     const targetBearing=input.hasPuck && !faceoff ? carryLane+.28*THREE.MathUtils.clamp(puckBearing-carryLane,-.44,.44) : puckBearing;
-    const aim=THREE.MathUtils.lerp(.55,targetBearing,faceoff?1:this.carryBlend);
+    const waiting=laneHands?.55-.47*read.weight+.72*read.side+.21*read.offer:.55;
+    const aim=THREE.MathUtils.lerp(waiting,targetBearing,faceoff?1:this.carryBlend);
     // Draw the heel outside the rear hip, then sweep through the shooting lane.
     const skatingBearing=THREE.MathUtils.lerp(aim,.134,strideReach)+(faceoff?0:sweep*.16)+
       brace*(input.hasPuck ? .24*shield : .28*(puckBearing-aim));
@@ -2234,9 +2383,13 @@ class MatchNightPlayer implements RigLike {
     }
     if(!faceoff && (age>=WRIST_END||follow) && (this.drawTime<=0 || wonDraw)){
       if(follow){
-        const lane=Math.atan2(local.x-palm.x,Math.max(-.12,local.z-palm.z));
+        // Keep a shallow forehand arc as a toe drag crosses behind the
+        // upper hand. A straight atan2 there can flip the stick by pi.
+        const pull=freeGrip ? (1-ease(Math.hypot(local.x,local.z),.27,.55))*
+          (1-ease(local.z,-.04,.32))*ease(palm.z-local.z,.11,.41) : 0;
+        const lane=Math.atan2(local.x-palm.x+.18*pull,Math.max(-.12-.31*pull,local.z-palm.z));
         desired=THREE.MathUtils.lerp(THREE.MathUtils.clamp(desired,.48,1.8),
-          THREE.MathUtils.clamp(lane,-1.03,1.98),follow);
+          THREE.MathUtils.clamp(lane,-1.03,1.98+.50*pull),follow);
       }
       const crowded:LaneBody[]=[];
       for(const b of input.stickObstacles??[]){
@@ -2249,7 +2402,10 @@ class MatchNightPlayer implements RigLike {
       }
       const world=visual.localToWorld(palm.clone());
       const edge=boardEdge(world.x,world.z),m=visual.matrixWorld.elements;
-      const wall=edge.distance<1.85?{x:m[0]*edge.nx+m[2]*edge.nz,z:m[8]*edge.nx+m[10]*edge.nz,r:edge.distance-.165}:undefined;
+      const freeLane=freeGrip&&!carry&&!input.receiving;
+      // Allow for the curved toe beyond the line through the shaft.
+      const wall=edge.distance<1.85?{x:m[0]*edge.nx+m[2]*edge.nz,z:m[8]*edge.nx+m[10]*edge.nz,
+        r:edge.distance-(freeLane?.245:.165)}:undefined;
       const extent=Math.sqrt(Math.max(.12,this.shaftRest.lengthSq()-(palm.y-local.y-lift)**2));
       if(freeGrip){
         desired=THREE.MathUtils.lerp(desired,puckBearing,.81*poke);
@@ -2257,11 +2413,17 @@ class MatchNightPlayer implements RigLike {
         if(!input.hasPuck)lift+=.082*this.shove+.046*this.contactTuck;
         if(!follow && !carry)desired=this.guard.lane(desired);
       }
-      const clear=clearLane(desired,this.gripBearing??desired,extent+(freeGrip&&!follow?.17:.08),crowded,wall);
+      // When the hands are free, reserve room for the leading knee on
+      // both sides while scoring the lanes, including at the boards.
+      const safeArc=freeLane ? 1.32 : 2.05;
+      const clear=clearLane(desired,this.gripBearing??desired,extent+(freeGrip&&!follow?.17:.08),crowded,wall,safeArc);
       desired=follow?desired+THREE.MathUtils.clamp(clear-desired,-.27,.27):clear;
     }
     const prev=this.gripBearing??desired;
-    const delta=Math.atan2(Math.sin(desired-prev),Math.cos(desired-prev));
+    // At the boards, switching between opposite open lanes may exceed
+    // half a turn. Wrapping through the shorter arc would sweep the
+    // shaft behind the skater and through both shin pads.
+    const delta=desired-prev;
     // Critically damp angle and angular velocity together when the lane changes.
     const rate=faceoff?32:follow?76:age<WRIST_END || this.passTime>0 || this.shotTime>0 ? 38 : 17+8*this.contactTuck;
     const decay=Math.exp(-rate*dt);
@@ -2282,7 +2444,20 @@ class MatchNightPlayer implements RigLike {
     // Choking up to receive a close puck can put the knob well above
     // the glove. Give it time to slide back after the puck departs.
     const remaining=!faceoff && !follow ? Math.max(0,this.lastSlide-1.6*dt) : 0;
-    const shortest=full-Math.max(remaining,.262+.095*follow*(1-ease(Math.hypot(local.x,local.z),.49,.78)));
+    // The projected lever arm collapses as the puck crosses under the glove.
+    // Use the glove-to-puck gap as well as the distance to the skates:
+    // on a backhand these can differ by half a metre. Avoid forcing the
+    // elbow straight, especially while switching to the forehand.
+    const underHands=follow*(1-ease(Math.hypot(shaftGap.x,shaftGap.z),.29,.68));
+    // A close backhand needs a shorter lever. Gradually return to full
+    // shooting leverage during the drive, without snapping at WRIST_LOAD.
+    const handling=freeGrip?1:1-ease(age,WRIST_LOAD+.045,WRIST_RELEASE-.036);
+    const dragLimit=full-.56;
+    const maxSlide=.262+.095*follow*(1-ease(Math.hypot(local.x,local.z),.49,.78))+
+      (.096+.132*handling)*underHands;
+    // Reserve the final four centimetres for the grounded correction,
+    // where a nearly upright shaft can otherwise pass through the knee.
+    let shortest=Math.max(dragLimit+.04,full-Math.max(remaining,maxSlide));
     const requested=slider ? follow ? THREE.MathUtils.clamp(shaftGap.length(),shortest,full) :
       Math.min(full,Math.max(input.hasPuck?full:local.distanceTo(palm),flatLength,full-.065)) : full;
     const length=Math.min(requested,Math.max(full-remaining,palm.y-local.y-lift+.012));
@@ -2327,6 +2502,11 @@ class MatchNightPlayer implements RigLike {
         correction.y=0;
         correction.clampLength(0,.192).multiplyScalar(follow*.85);
         const wrist=palm.clone().add(correction);
+        // Make room for the bottom hand before the blade passes under
+        // the knob. Use the same lateral limit on the next wrist fit.
+        const littleRoom=handling*(1-ease(Math.hypot(shaftGap.x,shaftGap.z),.22,.47))*ease(local.x,-.19,.12);
+        const across=local.x-.39;
+        wrist.x-=Math.max(0,wrist.x-across)*littleRoom;
         wrist.z=Math.max(wrist.z,origin.z+.13-.115*tuck);
         clearKnob?.(wrist);
         this.reachArm("R",wrist,pole.clone());
@@ -2351,9 +2531,10 @@ class MatchNightPlayer implements RigLike {
             const adjusted=visual.worldToLocal(top.getWorldPosition(new THREE.Vector3()));
             const allowed=.068*follow*THREE.MathUtils.smoothstep(error,.037,.157);
             adjusted.addScaledVector(gap,Math.min(.6,allowed/error));
+            adjusted.x-=Math.max(0,adjusted.x-across)*littleRoom;
             adjusted.z=Math.max(adjusted.z,origin.z+.13-.115*tuck);
-          clearKnob?.(adjusted);
-          this.reachArm("R",adjusted,pole.clone());
+            clearKnob?.(adjusted);
+            this.reachArm("R",adjusted,pole.clone());
             top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn).multiply(this.palmRest));
           }
         }
@@ -2387,9 +2568,12 @@ class MatchNightPlayer implements RigLike {
         top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn).multiply(this.palmRest));
       }
     }
-    this.followShaft(pole,follow?local:undefined,clearKnob);
-    this.previousTop=clearKnob?visual.worldToLocal(top.getWorldPosition(new THREE.Vector3())):undefined;
-    if(slider?.parent===top && this.profile){
+    const handleDrag=follow>0 && handling>0;
+    if(!handleDrag){this.shinOffset.set(0,0,0);this.lastDrag=undefined;}
+    this.followShaft(handleDrag?pole.clone():pole,follow?local:undefined,clearKnob);
+    // On a very close drag the shaft, not just the blade, can cross the
+    // leading leg. Re-fit both gloves and the sole after a correction.
+    for(let pass=0;pass<2 && slider?.parent===top && this.profile;pass++){
       slider.updateWorldMatrix(true,false);
       const floor=lowestContact(this.profile.sole,slider.matrixWorld);
       const sole=.001+follow*(input.bladeAim?.lift??0);
@@ -2418,6 +2602,14 @@ class MatchNightPlayer implements RigLike {
           delta=sole-lowestContact(this.profile.sole,slider.matrixWorld);
         }
       }
+      if(pass || !handleDrag || !this.clearShins(top,slider,full,dragLimit,dt,local,lift,handling))break;
+      shortest=dragLimit;
+      this.followShaft(pole,undefined,clearKnob);
+    }
+    this.previousTop=clearKnob?visual.worldToLocal(top.getWorldPosition(new THREE.Vector3())):undefined;
+    if(handleDrag && this.bladeEnds(this.lipA,this.bladeToe)){
+      this.lastDrag??=new THREE.Vector3();
+      this.lastDrag.copy(visual.worldToLocal(this.lipA.lerp(this.bladeToe,.55)));
     }
     this.lastSlide=slider?.position.length()??0;
     if(strideReach>0 && lowerShoulder && lowerPalm){
@@ -2426,14 +2618,99 @@ class MatchNightPlayer implements RigLike {
       const shoulder=visual.worldToLocal(lowerShoulder.getWorldPosition(new THREE.Vector3()));
       const from=visual.worldToLocal(lowerPalm.getWorldPosition(new THREE.Vector3()));
       const pump=-this.upperFollow;
-      const arm=new THREE.Vector3(.232-.043*pump,-.401+.094*pump*pump,.03+.363*pump).add(shoulder);
+      // The return stroke passes the hip before coming up in front of the ribs.
+      // Keep the elbow behind the wrist throughout the recovery, even part way
+      // between the shaft and a full swing. A lateral pole flares the sleeve.
+      const arm=new THREE.Vector3(.101-.039*pump,-.481+.072*pump*pump,.123+.345*pump).add(shoulder);
       from.lerp(arm,strideReach);
-      from.x+=.105*4*strideReach*(1-strideReach);
-      const pole=shoulder.add(new THREE.Vector3(.331,-.156,-.177+.064*pump));
+      from.x+=.066*4*strideReach*(1-strideReach);
+      const pole=shoulder.add(new THREE.Vector3(.083,-.308,-.46+.092*pump));
       this.reachArm("L",from,pole);
       const neutral=this.armRest.get(lowerPalm);
       if(neutral)lowerPalm.quaternion.slerp(neutral,strideReach);
     }
+  }
+  /** Steer the shaft around the posed shin, then let the existing sole
+   * and glove constraints do the final fit. All axes are in rig space,
+   * so the same clearance applies to left and right shots. */
+  private clearShins(top:THREE.Object3D,slider:THREE.Object3D,full:number,dragLimit:number,dt:number,
+    goal:THREE.Vector3,lift:number,handling:number){
+    if(!this.bladeEnds(this.lipA,this.bladeToe))return false;
+    const visual=this.visual!;
+    const parent=this.modelRotation(top.parent!);
+    const handle=this.shaftRest!.clone().normalize().applyQuaternion(this.palmRest!.clone().invert());
+    const dir=handle.clone().applyQuaternion(top.quaternion).applyQuaternion(parent);
+    const length=full+slider.position.dot(handle);
+    const offset=this.shinOffset;
+
+    // Grounding can rotate a steeply pitched blade away from the simulated
+    // stroke. Find the nearest point on its edge, favouring the end on the
+    // ice. A puck gliding ahead of the stick is never used as a target.
+    const heel=visual.worldToLocal(this.lipA),edge=visual.worldToLocal(this.bladeToe).sub(heel);
+    const push=goal.clone().sub(heel);
+    push.y+=lift;
+    const along=THREE.MathUtils.clamp((push.dot(edge)+1.2*push.y*edge.y)/Math.max(.0001,edge.lengthSq()+1.2*edge.y*edge.y),0,1);
+    push.addScaledVector(edge,-along);
+    push.y=0;
+    push.multiplyScalar(.88*handling*THREE.MathUtils.smoothstep(push.length(),.016,.06));
+    push.clampLength(0,.27).sub(offset).clampLength(0,6.4*dt).add(offset);
+    if(this.lastDrag && goal.z<.6){
+      // A crossing puck may switch the nearest side within one frame.
+      // Bound the sweep of the blade in the skater's frame, not world speed.
+      const travel=heel.addScaledVector(edge,.55).sub(this.lastDrag).add(push);
+      travel.y=0;
+      const excess=travel.length()-9.2*dt;
+      if(excess>0)push.sub(travel.setLength(excess*(1-THREE.MathUtils.smoothstep(goal.z,.38,.6))));
+    }
+    push.clampLength(0,.29).sub(offset).clampLength(0,7.5*dt).add(offset);
+
+    // Test the reachable shaft *after* speed limits. Applying the limits
+    // after separation lets the shaft cut through a pad during reversals.
+    const next=new THREE.Vector3();
+    const fit=()=>{
+      next.copy(dir).multiplyScalar(length).add(push);
+      const reach=THREE.MathUtils.clamp(next.length(),dragLimit,full);
+      const y=next.y;
+      next.y=0;
+      next.setLength(Math.sqrt(Math.max(.001,reach*reach-y*y)));
+      next.y=y;
+      next.normalize();
+      return reach;
+    };
+    let reach=fit();
+    if(next.z<.28 && next.y<-.36){
+      const knob=visual.worldToLocal(top.getWorldPosition(new THREE.Vector3()));
+      const shaft=new THREE.Ray(knob,next),hit=new THREE.Vector3(),pad=new THREE.Vector3();
+      const radius=.14;
+      for(const side of ["L","R"]){
+        const shin=this.bones.get("Shin."+side),foot=this.bones.get("Foot."+side);
+        if(!shin || !foot)continue;
+        const knee=visual.worldToLocal(shin.getWorldPosition(new THREE.Vector3()));
+        const ankle=visual.worldToLocal(foot.getWorldPosition(new THREE.Vector3()));
+        // The lever can reach its shortest length mid-correction. Re-test
+        // the resulting shaft once before fitting both hands to it.
+        for(let pass=0;pass<2;pass++){
+          const d2=shaft.distanceSqToSegment(knee,ankle,hit,pad);
+          if(d2>=radius*radius)break;
+          const leverage=Math.max(.26,hit.distanceTo(knob)/length);
+          hit.sub(pad);hit.y=0;
+          hit.z+=.05*(1-THREE.MathUtils.smoothstep(d2,.0002,.0049));
+          const depth=radius-Math.sqrt(Math.max(0,d2));
+          push.add(hit.setLength(Math.min((pass?4.8:10.4)*dt,1.15*depth/leverage)));
+          reach=fit();
+        }
+      }
+    }
+    if(push.lengthSq()>.39*.39){
+      push.setLength(.39);
+      reach=fit();
+    }
+    offset.copy(push);
+    if(offset.lengthSq()<1e-6)return false;
+    const pivot=new THREE.Quaternion().setFromUnitVectors(dir,next);
+    top.quaternion.premultiply(parent.clone().invert().multiply(pivot).multiply(parent));
+    slider.position.copy(handle).multiplyScalar(reach-full);
+    return true;
   }
   private followShaft(topPole:THREE.Vector3,bladeGoal?:THREE.Vector3,clearKnob?:(p:THREE.Vector3)=>void) {
     const top=this.bones.get("Hand.R"),lower=this.bones.get("Hand.L"),elbow=this.bones.get("Forearm.L");
@@ -2485,18 +2762,24 @@ class MatchNightPlayer implements RigLike {
       target.addScaledVector(axis,span-gap);
     }
     const point=(bone:THREE.Object3D)=>this.visual!.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
-    if(target.distanceToSquared(point(lower))>.000025){
+    if(bladeGoal || target.distanceToSquared(point(lower))>.000025){
       const pole=upper?point(upper).add(new THREE.Vector3(.19+.05*this.contactTuck,-.27,-.075)):point(elbow);
       this.reachArm("L",target.clone(),pole.clone());
       // When the lower arm reaches its limit, move the knob with it. Both
       // gloves belong to a single rigid shaft throughout the loading phase.
       const error=point(lower).sub(target);
-      if(error.lengthSq()>.000064 && top.parent){
+      // Only a reaching arm needs to move the knob. Aiming the blade
+      // must work on both sides of that threshold, or a few millimetres
+      // of glove drift switch the entire wrist pivot on and off.
+      const extend=error.lengthSq()>.000064;
+      if((extend || bladeGoal) && top.parent){
         const rotation=this.modelRotation(top),start=point(top);
-        const corrected=start.clone().add(error);
-        clearKnob?.(corrected);
-        this.reachArm("R",corrected,topPole);
-        top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
+        if(extend){
+          const corrected=start.clone().add(error);
+          clearKnob?.(corrected);
+          this.reachArm("R",corrected,topPole);
+          top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
+        }
         const newTop=point(top);
         target.add(newTop.clone().sub(start));
         // Let the handle pivot in the top glove when the low hand reaches
@@ -2506,10 +2789,14 @@ class MatchNightPlayer implements RigLike {
           const oldRay=this.visual.worldToLocal(end).sub(newTop);
           const newRay=bladeGoal.clone().sub(newTop);
           newRay.y=oldRay.y;
-          if(oldRay.distanceToSquared(newRay)>.0025){
+          const mismatch=oldRay.distanceTo(newRay);
+          if(mismatch>.018){
             const arc=new THREE.Quaternion().setFromUnitVectors(oldRay.normalize(),newRay.normalize());
             const limit=.157/Math.max(.001,2*Math.acos(Math.min(1,arc.w)));
-            const pivot=new THREE.Quaternion().slerp(arc,Math.min(.94,limit));
+            // Behind the boot the knee-safe route takes precedence.
+            const sweep=THREE.MathUtils.smoothstep(mismatch,.018,.062)*
+              THREE.MathUtils.smoothstep(bladeGoal.z,.012,.108);
+            const pivot=new THREE.Quaternion().slerp(arc,Math.min(.94,limit)*sweep);
             target.sub(newTop).applyQuaternion(pivot).add(newTop);
             rotation.premultiply(pivot);
             top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
@@ -2779,7 +3066,7 @@ class MatchNightPlayer implements RigLike {
         const sole=this.runners.find(r=>r.bone===foot);
         const rest=this.skateRest.get(foot);
         if(sole && rest){
-          const step=this.stroke.runner(sign,this.runnerPose);
+          const step=this.stroke.runner(sign);
           this.poseAngles.set(step.pitch,step.yaw,step.roll,"YXZ");
           const q=this.poseRotation.setFromEuler(this.poseAngles).multiply(rest);
           edge.slerp(q,stride);
@@ -2791,7 +3078,9 @@ class MatchNightPlayer implements RigLike {
           const soleY=(.002+step.lift-floor)/Math.max(.5,basis.matrixWorld.elements[5]);
           ankle.y=THREE.MathUtils.lerp(ankle.y,soleY,stride);
           // The knee follows the edge, never the rotating upper body.
-          kneePole.lerp(new THREE.Vector3(step.knee,0,1).multiplyScalar(.24),stride);
+          const free=this.stroke.hipYaw+Math.atan(step.knee);
+          const steer=step.yaw+THREE.MathUtils.clamp((free-step.yaw)*.53,-.196,.196);
+          kneePole.lerp(new THREE.Vector3(Math.sin(steer),0,Math.cos(steer)).multiplyScalar(.24),stride);
         }
       }
       if(base && plantedY!==undefined){
@@ -3169,6 +3458,8 @@ class MatchNightPlayer implements RigLike {
     this.overlay=undefined;
     this.shotTime = this.busy = this.catchTime = this.passTime = this.glide = 0;
     this.edgeLean = this.supportSide = this.upperFollow = this.driveWeight = this.maskPitch = 0;
+    this.lanePosture.reset();
+    this.slotPose.reset();
     this.brace=this.leadShoulder=this.challengeWeight=this.challengeSide=0;
     this.reactionAge=this.reactionTime=0;this.reactionState="";
     this.sideLoad=this.engagement=this.protect=0;
@@ -3439,7 +3730,8 @@ class MatchNightPlayer implements RigLike {
     }
     const onEdge=this.role==="skater" && this.currentState==="play";
     if(onEdge)this.edges.advance(input.vx,input.vz,source.yaw,source.hs,source.stopping,
-      Math.min(1,Math.max(this.edgeSet,this.press,input.padContact?.load??0)),animDt);
+      Math.min(1,Math.max(this.edgeSet,this.press,input.padContact?.load??0)),animDt,
+      this.root.rotation.y,input.tracked?input:undefined);
     else this.edges.reset();
     const retreat=onEdge?this.edges.reverse:0;
     // Filter the load on the edges, independently from the playback phase.
@@ -3482,7 +3774,7 @@ class MatchNightPlayer implements RigLike {
               ? "Goal point"
               : state === "official-arm"
                 ? "Signal"
-                : source.speed > 0.5
+                : (state==="play" || state==="official-drop") && source.speed > 0.5
                   ? "Stride"
                   : "";
       }
@@ -3495,7 +3787,6 @@ class MatchNightPlayer implements RigLike {
         else if (state === "bench-cheer" || state === "bench-stand")
           clip = "Rise at goal";
         else if (state === "faceoff-stance" || drawing) clip = "Brace";
-        else if (state === "play" && source.stopping) clip = "Brake";
         // During live play the runners are solved against the ice after
         // filtering the torso. Do not layer the baked stride over that path.
       }
@@ -3544,9 +3835,6 @@ class MatchNightPlayer implements RigLike {
     const gazeX=(input.lookX??input.puckX)-input.x,gazeZ=(input.lookZ??input.puckZ)-input.z;
     const gazeBearing=wrist ? this.wristAim : Math.atan2(gazeX,gazeZ);
     const attending=this.currentState==="play" || this.currentState==="faceoff-stance";
-    const gazeError=gazeBearing-this.root.rotation.y-this.gazeTurn*(this.role==="skater"?source.hs:1);
-    const eyesDown=attending && !wrist && input.lookX===undefined ?
-      1-THREE.MathUtils.smoothstep(Math.hypot(gazeX,gazeZ),.8,5) : 0;
     // The immediate exhale and the call back to the bench are separate.
     // Decay to a grin as the line catches up with the scorer.
     const goalTime=input.goalAge??this.reactionAge;
@@ -3556,9 +3844,6 @@ class MatchNightPlayer implements RigLike {
       this.currentState==="hug"?.45:this.currentState==="bench-cheer"?.65:0;
     const braceFace=Math.max(this.shove*.65,this.recoil,this.impact>0?this.contactWeight:0,
       (input.loadCheck?.weight??0)*(input.loadCheck?.receiving?.64:.42));
-    const lowLook=input.hasPuck && !input.insideFight ? .18*eyesDown:eyesDown;
-    this.head?.update(this.motionTime,Math.max(effort,.56*this.press),
-      attending ? Math.sin(gazeError)*1.32 : 0,-lowLook,joy,braceFace);
     const pose=(name:string,x:number,y:number,z:number)=>{
       const bone=this.bones.get(name);
       if(!bone || (x===0 && y===0 && z===0))return;
@@ -3756,10 +4041,10 @@ class MatchNightPlayer implements RigLike {
       pose("Chest",.045*this.offerBlade,.14*lane*this.offerBlade,0);
     }
     const st=this.currentState;
-    if(st!==this.reactionState){this.reactionState=st;this.reactionAge=0}
+    if(st!==this.reactionState){this.reactionState=st;this.reactionAge=0;this.outsideStickYaw=undefined}
     this.reactionAge+=animDt;
     this.reactionTime=input.goalAge===undefined?0:THREE.MathUtils.clamp(this.reactionTime+animDt,input.goalAge,input.goalAge+.1);
-    const reaction=this.reactionTime;
+    const reaction=input.goalAge===undefined?this.reactionAge:this.reactionTime;
     const variant=input.goalVariant??.5;
     const celebrating=st==="celebrate" || st==="hug";
     const punch=ease(reaction,.31,.74)*(1-ease(reaction,1.26,2.18));
@@ -3798,8 +4083,18 @@ class MatchNightPlayer implements RigLike {
     if(this.role==="goalie" && st==="goalie-beaten"){
       const back=ease(reaction,.1,.56)*(1-ease(reaction,1.5,2.7));
       const side=this.beatenSide;
-      pose("Chest",.095*back,.24*side*back,0);
-      pose("Head",.18*ease(reaction,.49,1.78),.61*side*back,0);
+      pose("Chest",.095*back,0,0);
+      // The base clip can finish a push on either edge. Turn the rib cage
+      // towards the scoring side from the *current* twist, then the mask
+      // can look over that shoulder without corkscrewing the neck.
+      const chest=this.bones.get("Chest");
+      if(chest?.parent && this.chestBindInverse && back>0){
+        const aim=new THREE.Vector3(0,0,1).applyQuaternion(this.modelRotation(chest).multiply(this.chestBindInverse));
+        const rotate=THREE.MathUtils.clamp(side*.39-Math.atan2(aim.x,aim.z),-.71,.71);
+        const up=new THREE.Vector3(0,1,0).applyQuaternion(this.modelRotation(chest.parent).invert());
+        chest.quaternion.premultiply(this.poseRotation.setFromAxisAngle(up,rotate*back));
+      }
+      pose("Head",.12*ease(reaction,.49,1.78),.25*side*back,0);
     }
     if(this.blockTime>0 && st==="play"){
       const age=.98-this.blockTime;
@@ -3827,19 +4122,15 @@ class MatchNightPlayer implements RigLike {
         pose("Pelvis",.048*load,.215*side*load,.093*side*load);
         pose("Chest",.045*load,-.235*side*load,-.11*side*load);
         pose("Head",-.034*load,.075*side*load,.06*side*load);
-        for(const leg of ["L","R"]){
-          const w=.82+(leg==="L"?1:-1)*.18*side;
-          pose("Thigh."+leg,-.16*load*w,.13*side*load,0);
-          pose("Shin."+leg,.24*load*w,0,0);
-          pose("Foot."+leg,-.08*load*w,.24*side*load,-.165*side*load);
-        }
+        // The leg solve below owns both runners all the way through the
+        // skid. Fading to the baked stop here lifted the outside foot.
       }
       const bracing=Math.max(input.insideFight?.lean??0,this.engagement,this.brace);
       this.edgeSet=THREE.MathUtils.damp(this.edgeSet,bracing,bracing>this.edgeSet?18:8,animDt);
       const lateral=(input.vx*Math.cos(source.yaw)-input.vz*Math.sin(source.yaw))*source.hs;
       const slip=lateral/Math.max(1.6,source.speed);
       const pressure=Math.max(this.edgeSet,this.press,input.padContact?.load??0);
-      const open=source.stopping&&!wrist?0:1-ease(pressure,.25,.94);
+      const open=1-ease(pressure,.25,.94);
       this.stroke.advance(source.speed,this.plantedLoad,slip,this.glide,this.edges,
         open,shotBase,wrist?load:0,shotFinish,animDt);
       edgeWeight=this.stroke.weight;
@@ -3858,7 +4149,11 @@ class MatchNightPlayer implements RigLike {
         const sink=stroke*this.stroke.bend;
         const sprint=edgeWeight*ease(source.speed,3.4,8.3)*(1-.66*retreat);
         const riding=1-.78*shotBase;
-        skateDepth+=riding*(.029*this.glide-.035*stroke-.054*Math.abs(this.edgeLean)
+        const steer=this.stroke.hipYaw;
+        pose("Pelvis",0,steer,0);
+        pose("Spine",0,-steer*.64,0);
+        pose("Chest",0,-steer*.30,0);
+        skateDepth+=riding*(.029*this.glide-.035*stroke-.054*Math.abs(this.edgeLean)-.047*this.edges.plant
           -.044*brakeLoad-.026*pushLoad-.073*ready-.047*sprint-.019*sink);
         skateWidth=(ready+.45*Math.abs(skid))*(1-edgeWeight);
         pose("Pelvis",(.055*stroke+.076*ready+.172*sprint)*riding,-.119*hips,.028*hips);
@@ -3888,6 +4183,40 @@ class MatchNightPlayer implements RigLike {
     // Read the carrier's projected lane. Load the inside edge before contact,
     // then extend the stick while the opposite shoulder counterbalances.
     const free=this.role==="skater" && st==="play" && this.busy<=0 && !handling && lift<.001;
+    const slot=this.slotPose;
+    const mayRead=free && !input.hasPuck && !input.receiving && !input.bladeAim &&
+      this.impact<=0 && this.drawTime<=0 && !input.loadCheck && !input.shoulder;
+    slot.advance(mayRead?input.slotRead:undefined,input,input.puckX,input.puckZ,source.yaw,source.hs,animDt);
+    if(mayRead && (slot.load>.008 || slot.reach>.008)){
+      // Sink onto the inside edges before the shot. Screeners open the
+      // forehand, markers lead with their shoulder and keep the stick low.
+      // During a full tie the contact solver already owns the hip depth.
+      const loose=1-.78*this.press;
+      const dip=(.037*slot.load+.044*slot.slip+.043*slot.reach)*loose;
+      const expose=(slot.load-slot.block-.48*slot.post)*.13+.16*slot.slip;
+      const turn=.24*slot.turn+.11*slot.sweep;
+      const lead=.095*slot.block+.052*slot.seal;
+      skateDepth-=dip;
+      skateWidth=Math.max(skateWidth,.45*slot.load*loose);
+      pose("Pelvis",.014*slot.load,-.41*turn-.54*expose,0);
+      pose("Spine",.028*slot.block+.081*slot.slip+.055*slot.reach,.6*turn+.46*expose,-.064*slot.sweep);
+      pose("Chest",.068*slot.reach-.026*slot.post,.86*turn+expose-lead,-.093*slot.slip-.074*slot.turn);
+      pose("Neck",-.067*slot.slip-.048*slot.reach,-.39*turn,.042*slot.turn);
+      pose("Head",-.034*slot.slip,-.25*turn,.025*slot.turn);
+    }
+    const lanePose=this.lanePosture;
+    const available=free && !input.hasPuck && !input.receiving && !input.loadCheck &&
+      !input.insideFight && !input.padContact && this.impact<=0 && this.drawTime<=0;
+    lanePose.advance(available?input.laneRead:undefined,input,source.yaw,source.hs,animDt);
+    if(available && lanePose.weight>.008){
+      // A receiver opens his shoulders to the pass. On defence lower
+      // the stick into the seam, with the head still tracking the carrier.
+      const turn=.23*lanePose.side;
+      pose("Spine",.061*lanePose.reach,.35*turn,0);
+      pose("Chest",.04*lanePose.offer,.65*turn,-.055*lanePose.side);
+      pose("Neck",-.037*lanePose.reach,-.41*turn,0);
+      pose("Head",-.021*lanePose.reach,-.37*turn,0);
+    }
     const angle=(input.challengeBearing??source.yaw)-source.yaw;
     const close=1-ease(input.challengeGap??8,.95,4.4);
     const facing=ease(Math.cos(angle),-.35,.65);
@@ -4093,6 +4422,8 @@ class MatchNightPlayer implements RigLike {
         pose("Head",-.051*drive+.018*back,.16*padTurn-.087*hipTurn,.22*roll);
       }
     }
+    const announcing=st==="official-holding" || st==="official-roughing";
+    this.announceTime=announcing?Math.min(.6,this.announceTime+animDt):0;
     if(this.role==="official" && st==="play"){
       this.refRetreat=THREE.MathUtils.damp(this.refRetreat,input.leavingDot?1:0,7,animDt);
       const bearing=Math.atan2(input.puckX-input.x,input.puckZ-input.z)-source.yaw;
@@ -4198,11 +4529,22 @@ class MatchNightPlayer implements RigLike {
         pose("UpperArm.R",-.27*sweep,0,0);pose("Hand.R",0,.22*sweep,0);
       }
     }
-    if(st==="official-holding" || st==="official-roughing"){
+    if(announcing){
       const holding=st==="official-holding";
-      this.reachArm("R",new THREE.Vector3(holding?-.035:-.17,holding?1.28:1.54,.43),new THREE.Vector3(-.50,1.09,.32));
-      if(holding)this.reachArm("L",new THREE.Vector3(.046,1.26,.42),new THREE.Vector3(.48,1.07,.31));
-      pose("Head",.035*Math.sin(this.motionTime*5),0,0);
+      const move=(side:"L"|"R",goal:THREE.Vector3,pole:THREE.Vector3,start:number)=>{
+        const palm=this.bones.get("Hand."+side);
+        if(!palm || !this.visual)return;
+        const t=THREE.MathUtils.smoothstep(this.announceTime,start,start+.25);
+        const point=this.visual.worldToLocal(palm.getWorldPosition(new THREE.Vector3()));
+        point.lerp(goal,t);point.z+=.088*4*t*(1-t);
+        this.reachArm(side,point,pole);
+      };
+      // Settle the right hand over the left wrist from above. Starting
+      // with the opposite arm leaves the two sets of fingers clear.
+      move("R",new THREE.Vector3(holding?-.018:-.22,holding?1.306:1.51,.477),new THREE.Vector3(-.46,1.18,.345),.048);
+      if(holding)move("L",new THREE.Vector3(-.02,1.234,.43),new THREE.Vector3(.43,1.189,.343),0);
+      else move("L",new THREE.Vector3(.246,.93,.295),new THREE.Vector3(.41,1.05,.125),.02);
+      pose("Head",.028*Math.sin(this.motionTime*4),.072*Math.sin(this.motionTime*2),0);
     } else if(st==="official-drop" || input.holdingPuck || st==="faceoff-stance" || drawing){
       if(st==="official-drop" || input.holdingPuck){
         pose("Spine",st==="official-drop"?.23:.04,0,-.045);
@@ -4480,6 +4822,23 @@ class MatchNightPlayer implements RigLike {
         // Roll the blade out away from the embrace. Pointing the shaft
         // straight forward drove the stick through the next player's knees.
         const desired=new THREE.Vector3(-.75-.10*salute,-.58+.10*salute,.52-.65*meet-.12*salute).normalize();
+        if(input.goalGroup){
+          const palm=top.getWorldPosition(new THREE.Vector3());
+          const edge=boardEdge(palm.x,palm.z),m=this.visual.matrixWorld.elements;
+          this.visual.worldToLocal(palm);
+          const legs:LaneBody[]=[];
+          for(const mate of input.goalGroup){
+            const body=this.visual.worldToLocal(new THREE.Vector3(mate.x,.55,mate.z));
+            legs.push({x:body.x-palm.x,z:body.z-palm.z,r:.48});
+          }
+          const wall=edge.distance<1.88?{x:m[0]*edge.nx+m[2]*edge.nz,z:m[8]*edge.nx+m[10]*edge.nz,
+            r:edge.distance-.18}:undefined;
+          const radius=Math.hypot(desired.x,desired.z);
+          const yaw=celebrationLane(Math.atan2(desired.x,desired.z),this.outsideStickYaw,
+            this.shaftRest.length()*radius+.12,legs,wall,animDt);
+          this.outsideStickYaw=yaw;
+          desired.set(radius*Math.sin(yaw),desired.y,radius*Math.cos(yaw));
+        }
         const turn=new THREE.Quaternion().setFromUnitVectors(axis,desired);
         const q=this.modelRotation(top.parent).invert().multiply(turn).multiply(this.palmRest);
         this.saveRotation(top);
@@ -4505,11 +4864,17 @@ class MatchNightPlayer implements RigLike {
         if(Number.isFinite(floor))this.visual.position.y+=.002-floor;
       }
       if(this.catcher?.mesh.morphTargetInfluences){
-        const {mesh,index}=this.catcher;
-        const hold=this.catchClosed && (this.coverAge<.62 || st==="goalie-hold") &&
-          (this.saveHeight>=.35 || this.coverAge>.14);
+        const {mesh,index,curve}=this.catcher;
+        const high=this.saveHeight>=.35;
+        const hold=this.catchClosed && (this.coverAge<.62 || st==="goalie-hold");
         const w=mesh.morphTargetInfluences!;
-        w[index]=THREE.MathUtils.damp(w[index],hold?.95:0,hold?18:7,animDt);
+        // Clamp the web around a high catch. For a low smother the heel
+        // must stay open until the palm is over the puck on the ice.
+        const close=high?THREE.MathUtils.smoothstep(this.coverAge,.006,.136):
+          .39*THREE.MathUtils.smoothstep(this.coverAge,.145,.29);
+        const fraction=hold?Math.max(close,w[index]*Math.exp(-24*animDt)):w[index]*Math.exp(-10*animDt);
+        w[index]=fraction<.0005?0:fraction;
+        if(curve!==undefined)w[curve]=4*w[index]*(1-w[index]);
       }
     }
     if(this.savePose && (st==="play" || st==="faceoff-ready" || st==="goalie-hold" || st==="goalie-beaten"))
@@ -4565,7 +4930,7 @@ class MatchNightPlayer implements RigLike {
       const angle=Math.atan2(Math.sin(look),Math.cos(look));
       let turn=input.hasPuck && input.lookX===undefined && !wrist ? 0 : angle*source.hs*(wrist?1:scan);
       const chest=this.bones.get("Chest");
-      if(chest && this.chestBindInverse && (wrist || this.offerBlade>.1 || this.press>.06)){
+      if(chest && this.chestBindInverse && (wrist || this.offerBlade>.1 || this.press>.06 || slot.load>.03)){
         const forward=new THREE.Vector3(0,0,1).applyQuaternion(this.modelRotation(chest).multiply(this.chestBindInverse));
         turn-=Math.atan2(forward.x,forward.z);
       }
@@ -4589,6 +4954,29 @@ class MatchNightPlayer implements RigLike {
           joint.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,fix*(joint===neck?.39:.61)));
         }
       }
+    }
+    if(this.head){
+      // Resolve the eyes after the final helmet rotation. A nominal neck
+      // angle misses the chest twist in a screen and the tilt of a save.
+      // The face atlas is unmirrored even when the skeleton shoots left.
+      const bone=this.bones.get("Head");
+      let lateral=0,vertical=0;
+      if(attending && bone && this.gazeBind){
+        const face=this.gazeBind.clone().applyQuaternion(this.modelRotation(bone));
+        const hs=this.role==="skater"?source.hs:1;
+        const yaw=this.root.rotation.y+hs*Math.atan2(face.x,face.z);
+        const error=gazeBearing-yaw;
+        const pitch=Math.asin(THREE.MathUtils.clamp(face.y,-1,1));
+        const carrying=input.hasPuck && !input.insideFight && input.lookX===undefined;
+        const nearEye=this.role==="goalie"?1.43-.45*this.butterflyWeight:1.55;
+        const targetY=wrist?.64:input.lookX!==undefined?1.18:(input.puckY??.018);
+        const desired=carrying?-.22:Math.atan2(targetY-nearEye,Math.max(.4,Math.hypot(gazeX,gazeZ)));
+        const lock=carrying?.36:1;
+        lateral=Math.sin(error)*1.62*lock;
+        vertical=THREE.MathUtils.clamp((desired-pitch)*1.7,-.82,.54);
+      }
+      this.head.update(this.motionTime,Math.max(effort,.56*this.press),lateral,vertical,joy,braceFace);
+      if(this.role==="skater")this.strapDrop.value=this.head.chinDrop;
     }
     // Secondary clips (a poke, a check or an embrace) can move the wrists
     // after the normal grip solve. Rotate about the top glove rather than

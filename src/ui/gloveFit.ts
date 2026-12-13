@@ -12,7 +12,20 @@ export function makeCuff(team:string,trim:string,keeper=false){
   const cord=twill.clone().lerp(new THREE.Color(.32,.33,.36),.26);
   const rim=ink.clone().lerp(new THREE.Color(.56,.58,.61),.65);
   // Height from hand centre, roll radius, material, padding depth.
-  const profile:[number,number,THREE.Color,number][]=[
+  // The keeper's gauntlet has a broad leather cuff under the trapper
+  // and blocker. Keep the team's colour in the inset and binding.
+  const foam=new THREE.Color(0xe4e9e9);
+  const piping=new THREE.Color(0x78838b);
+  const profile:[number,number,THREE.Color,number][]=keeper?[
+    [-.152,.044,dark,0],[-.147,.064,dark,0],[-.141,.07,piping,.1],
+    [-.136,.072,foam,.2],[-.132,.074,foam,.3],[-.128,.074,piping,.3],
+    [-.125,.074,ink,.3],[-.115,.075,ink,.36],[-.112,.075,foam,.4],
+    [-.106,.075,foam,.45],[-.074,.073,foam,.44],[-.068,.072,foam,.35],
+    [-.064,.07,piping,.28],[-.061,.068,dark,.24],[-.059,.067,piping,.18],
+    [-.056,.067,foam,.2],[-.031,.066,foam,.25],[-.024,.065,piping,.2],
+    [-.017,.06,dark,0],[.008,.055,dark,0],[.035,.035,dark,0],
+    [.039,.001,dark,0]
+  ]:[
     [-.165,.026,dark,0],[-.153,.063,dark,0],[-.147,.071,nylon,0],
     [-.138,.075,twill,.3],[-.132,.077,cord,.7],[-.129,.077,twill,1],
     [-.119,.077,twill,1],[-.115,.075,nylon,.7],[-.112,.074,dark,.35],

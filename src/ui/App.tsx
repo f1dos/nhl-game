@@ -1,6 +1,9 @@
+import ClubBriefing,{badgeFor} from "./ClubBriefing";
+import OfficeSearch from "./OfficeSearch";
+import {expiredNotice} from "../engine/agenda";
 import { portraitUrl } from "./portrait";
 import { resolveIceTime, normalizeShares } from "../engine/iceTime";
-import ScoringSummary from "./ScoringSummary";
+import ClubResults from "./ClubResults";
 import { rosterCharge } from "../engine/cap";
 import {CapStudio,DevelopmentDesk} from "./CareerDesk";
 import LeagueStandings from "./LeagueStandings";
@@ -50,7 +53,10 @@ import {
   applyOfficialInjurySnapshot,
   applyMinorLeagueSnapshot,
 } from "../engine/database";
-import { nextSeason, standings, dateForRound } from "../engine/season";
+import { nextSeason, standings } from "../engine/season";
+import { upcomingClubFixtures } from "../engine/careerMatch";
+import PlayoffRace from "./PlayoffRace";
+import {divisionNames} from "./LeagueStandings";
 import { listGames, exportGame, validateSave, saveGame } from "../engine/saves";
 import { PotentialCell } from "./Potential";
 import type { Game, Team, Player } from "../engine/types";
@@ -175,20 +181,20 @@ const nav = [
     groupEn: "TEAM",
   },
   {
-    key: "leagues",
-    ru: "Юниоры и лиги",
-    en: "Junior & European leagues",
-    Icon: Search,
-    groupRu: "СКАУТИНГ",
-    groupEn: "SCOUTING",
-  },
-  {
     key: "injuries",
     ru: "Лазарет",
     en: "Injury reserve",
     Icon: Activity,
     groupRu: "КОМАНДА",
     groupEn: "TEAM",
+  },
+  {
+    key: "leagues",
+    ru: "Юниоры и лиги",
+    en: "Junior & European leagues",
+    Icon: Search,
+    groupRu: "СКАУТИНГ",
+    groupEn: "SCOUTING",
   },
   {
     key: "strategy",
@@ -350,6 +356,7 @@ export default function App() {
       urgent: boolean;
     }>(),
     [inboxFocus, setInboxFocus] = useState<InboxFocus | null>(null),
+    [resultDate, setResultDate] = useState<string>(),
     [standingsOpen, setStandingsOpen] = useState(false),
     [selectedClub, setSelectedClub] = useState<string>();
   const [atTitle,setAtTitle] = useState(!g);
@@ -408,11 +415,18 @@ export default function App() {
     const t = setTimeout(() => setNotice(""), 4500);
     return () => clearTimeout(t);
   }, [notice]);
+  useEffect(()=>{
+    document.querySelector(".sidebar button.active")?.scrollIntoView?.({block:"nearest"});
+    const main=document.querySelector(".app>.sidebar+main");
+    main?.scrollTo?.(0,0);
+    if(document.scrollingElement) document.scrollingElement.scrollTop=0;
+  },[page,atTitle]);
   const go = (p: string) => {
-    setPage(p);
+    setResultDate(undefined);
+    setPage(p==="decisions"?"inbox":p);
     setSearch("");
     setFilter("all");
-    setInboxFocus(null);
+    setInboxFocus(p==="decisions"?{decisionsOnly:true,ids:[],days:0,matchday:false,from:"",to:""}:null);
   };
   const talkAbout = (player: Player, request: PlayerRequest) => {
     setTalkTopic(talkTopicFor(request.type));
@@ -811,23 +825,15 @@ export default function App() {
   const conference = standings(
     g.teams.filter((t) => t.conference === team.conference),
   );
-  const fixture = g.schedule.find(
-    (f) => f.round === g.round && [f.home, f.away].includes(g.user),
-  );
-  const opponent = fixture
-    ? g.teams.find(
-        (t) => t.id === (fixture.home === g.user ? fixture.away : fixture.home),
-      )
-    : undefined;
   const title = nav.find((n) => n.key === page)!;
-  const salary = rosterCharge(team.players);
+  const salary = rosterCharge(team.players)+(team.retainedSalary??0);
   const roster = team.players.filter(
     (p) =>
       (filter === "all" || p.pos === filter) &&
       p.name.toLowerCase().includes(search.toLowerCase()),
   );
   const leader = [...team.players].sort(
-    (a, b) => b.stats.g + b.stats.a - a.stats.g - a.stats.a,
+    (a, b) => b.stats.g + b.stats.a - a.stats.g - a.stats.a || b.stats.g-a.stats.g || b.ovr-a.ovr,
   )[0];
   const teamTable = (teams: Team[], compact = false) => (
     <div className="table-scroll">
@@ -857,10 +863,10 @@ export default function App() {
               <td className="muted">{i + 1}</td>
               <td>
                 <div className="team-cell">
-                  <ClubLink team={t} crest={28} className="team-link">
+                  <ClubLink team={t} crest={27} className="team-link office-mark">
                     <strong>{compact ? t.id : `${t.city} ${t.name}`}</strong>
                   </ClubLink>
-                  {t.id === g.user && <span className="you">YOU</span>}
+                  {t.id === g.user && <span className="you">{tr("ВЫ","YOU")}</span>}
                 </div>
               </td>
               <td>{t.record.gp}</td>
@@ -890,45 +896,35 @@ export default function App() {
       </table>
     </div>
   );
-  const scheduleRows = (count = g.schedule.length/16) =>
-    g.schedule
-      .filter((f) => [f.home, f.away].includes(g.user))
-      .slice(
-        count === g.schedule.length/16 ? 0 : Math.max(0, g.round - 1),
-        count === g.schedule.length/16 ? count : g.round + count - 1,
-      )
-      .map((f) => {
+  const scheduleRows = (count:number) => {
+    const games=upcomingClubFixtures(g,count);
+    if (!games.length) return <p className="calendar-idle">{g.phase==="playoffs" && g.bracket[g.playoffRound]?.some(s=>s.winner===g.user)
+      ? tr("Ждём соперника по следующему раунду","Waiting for our next opponent")
+      : tr("Ближайших матчей нет","No upcoming games")}</p>;
+    return games.map((f,i) => {
         const opp = g.teams.find(
           (t) => t.id === (f.home === g.user ? f.away : f.home),
         )!;
         return (
-          <div key={f.id} className="fixture-row">
+          <div key={f.date+opp.id} className="fixture-row upcoming-game">
             <time>
-              {dateForRound(g, f.round).toLocaleDateString(
+              {new Date(f.date).toLocaleDateString(
                 ru ? "ru-RU" : "en-GB",
-                { day: "2-digit", month: "short" },
+                { day: "2-digit", month: "short", timeZone:"UTC" },
               )}
             </time>
-            <span className="venue">{f.home === g.user ? "H" : "A"}</span>
-            <ClubLink team={opp} crest={28}>
+            <span className="venue">{f.home === g.user ? tr("Д","H") : tr("Г","A")}</span>
+            <ClubLink team={opp} crest={28} className="office-mark">
               <strong>
                 {opp.city} {opp.name}
               </strong>
             </ClubLink>
-            {f.result ? (
-              <b>
-                {f.result.goals[f.home === g.user ? 0 : 1]} –{" "}
-                {f.result.goals[f.home === g.user ? 1 : 0]}{" "}
-                {f.result.so ? "SO" : f.result.ot ? "OT" : ""}
-              </b>
-            ) : (
-              <span className="muted">
-                {f.round === g.round ? tr("СЛЕДУЮЩИЙ", "UP NEXT") : "19:00"}
-              </span>
-            )}
+            <span className="muted">{i===0?(f.date===g.calendar?.date?tr("Сегодня","Today"):tr("Далее","Up next")):
+              f.kind==="preseason"?tr("Предсезонка","Preseason"):opp.record.w+"–"+opp.record.l+"–"+opp.record.otl}</span>
           </div>
         );
       });
+  };
   let content: ReactNode;
   if (page === "development") content = <><TrainingCenter game={g} edit={edit} /><DevelopmentDesk game={g} edit={edit}/></>;
   else if (page === "leagues")
@@ -959,36 +955,7 @@ export default function App() {
   else if (page === "overview")
     content = (
       <>
-        <div className="page-intro">
-          <div>
-            <span className="eyebrow">
-              {tr("КАБИНЕТ ГЕНЕРАЛЬНОГО МЕНЕДЖЕРА", "GENERAL MANAGER’S OFFICE")}
-            </span>
-            <h1>
-              {tr(
-                "Новый день. Новые возможности.",
-                "A new day. A new opportunity.",
-              )}
-            </h1>
-            <p>
-              {tr(
-                "Сводка на сегодня.",
-                "Today's briefing.",
-              )}
-            </p>
-          </div>
-          <span className="season-tag">
-            {g.year} / {String(g.year + 1).slice(2)}
-            <small>
-              {g.phase === "regular"
-                ? tr("РЕГУЛЯРНЫЙ СЕЗОН", "REGULAR SEASON")
-                : g.phase === "playoffs"
-                  ? "PLAYOFFS"
-                  : tr("МЕЖСЕЗОНЬЕ", "OFFSEASON")}
-            </small>
-          </span>
-        </div>
-        <DailyHeadquarters game={g} edit={edit} go={go} onPlayer={setProfile} onTalk={talkAbout} />
+        <ClubBriefing game={g} team={team} go={go} openResult={date=>{go("history");setResultDate(date)}}/>
         <div className="metrics">
           <Metric
             label={tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
@@ -1018,70 +985,10 @@ export default function App() {
             detail={`${tr("Потолок", "Cap")} $${g.rules.cap.toFixed(1)}M · ${tr("демо-правила", "demo rules")}`}
           />
         </div>
+        <DailyHeadquarters game={g} edit={edit} go={go} onPlayer={setProfile} onTalk={talkAbout} />
         <div className="overview-grid">
           <div className="main-column">
-            <section className="next-game">
-              <div className="panel-title">
-                <h3>{tr("СЛЕДУЮЩИЙ МАТЧ", "NEXT MATCH")}</h3>
-                <span className="live-dot">
-                  {tr("ГОТОВЫ К ИГРЕ", "READY TO PLAY")}
-                </span>
-              </div>
-              <div className="next-content">
-                <div>
-                  <ClubLink team={team} crest={80} className="next-club">
-                    <h2>
-                      {team.city}
-                      <small>{team.name}</small>
-                    </h2>
-                  </ClubLink>
-                </div>
-                <div className="versus">
-                  <span>
-                    {fixture
-                      ? dateForRound(g).toLocaleDateString(
-                          ru ? "ru-RU" : "en-GB",
-                          { day: "numeric", month: "long" },
-                        )
-                      : g.phase === "offseason"
-                        ? tr("Сезон завершён", "Season complete")
-                        : "PLAYOFFS"}
-                  </span>
-                  <b>VS</b>
-                  <small>
-                    {fixture
-                      ? fixture.home === g.user
-                        ? tr("ДОМАШНЯЯ ПЛОЩАДКА", "HOME ICE")
-                        : tr("ВЫЕЗДНОЙ МАТЧ", "AWAY GAME")
-                      : tr("Борьба за Кубок", "The road to the Cup")}
-                  </small>
-                </div>
-                <div>
-                  {opponent ? (
-                    <>
-                      <ClubLink team={opponent} crest={80} className="next-club">
-                        <h2>
-                          {opponent.city}
-                          <small>{opponent.name}</small>
-                        </h2>
-                      </ClubLink>
-                    </>
-                  ) : (
-                    <Trophy size={74} color="#baa775" />
-                  )}
-                </div>
-              </div>
-              <div className="next-bottom">
-                <span>
-                  <i className="status-dot" />
-                  {tr("Состав готов", "Lineup ready")} · {teamOverall(team)} OVR
-                </span>
-                <button onClick={() => go("tactics")}>
-                  {tr("Подготовить команду", "Prepare team")}
-                  <ArrowUpRight size={16} />
-                </button>
-              </div>
-            </section>
+
             <Panel
               title={tr("КАЛЕНДАРЬ КОМАНДЫ", "TEAM SCHEDULE")}
               extra={
@@ -1093,28 +1000,9 @@ export default function App() {
             >
               {scheduleRows(5)}
             </Panel>
-            <Panel title={tr("ИЗ КАБИНЕТА ТРЕНЕРА", "FROM THE COACH’S OFFICE")}>
-              <div className="coach-note">
-                <span className="avatar">AC</span>
-                <div>
-                  <strong>
-                    {tr(
-                      "Сыгранность начинается со звеньев",
-                      "Chemistry starts with your lines",
-                    )}
-                  </strong>
-                  <p>
-                    {tr(
-                      "Первые два звена получают больше игрового времени. Сильный пас и командная игра повышают качество моментов. Проверьте готовность вратаря перед матчем.",
-                      "Your top two lines get more ice time. Passing and teamwork improve chance quality. Check your goalie’s condition before the game.",
-                    )}
-                  </p>
-                  <button className="text-button" onClick={() => go("tactics")}>
-                    {tr("Перейти к тактике", "Review tactics")}
-                    <ArrowUpRight size={14} />
-                  </button>
-                </div>
-              </div>
+            <Panel title={g.phase==="regular"?tr("Гонка за плей-офф","Playoff race"):tr("Кубок Стэнли","Stanley Cup")}
+              extra={<button className="text-button" onClick={()=>go("league")}>{tr("Таблица и сетка","Standings & bracket")}<ArrowUpRight size={14}/></button>}>
+              <PlayoffRace game={g} team={team}/>
             </Panel>
           </div>
           <div className="side-column">
@@ -1131,31 +1019,32 @@ export default function App() {
               }
             >
               <div className="subheading">
-                {team.division.toUpperCase()} DIVISION
+                {ru?(divisionNames[team.division]??team.division)+" дивизион":team.division+" division"}
               </div>
               {teamTable(
                 standings(g.teams.filter((t) => t.division === team.division)),
                 true,
               )}
             </Panel>
-            <Panel title={tr("В ЦЕНТРЕ ВНИМАНИЯ", "PLAYER SPOTLIGHT")}>
-              <button className="spotlight" onClick={() => setProfile(leader)}>
-                <span
-                  className="jersey"
-                  style={{ "--club": team.color } as React.CSSProperties}
-                >
-                  {leader.number}
+            <Panel title={tr("ИГРОК В ФОКУСЕ", "PLAYER SPOTLIGHT")}>
+              <button className="spotlight office-star" onClick={() => setProfile(leader)}>
+                <span className="star-portrait">
+                  <img src={badgeFor(team.id)} alt=""/>
+                  {portraitUrl(leader)&&<img key={leader.id} src={portraitUrl(leader)} alt="" decoding="async"
+                    onLoad={e=>e.currentTarget.dataset.ready="true"}
+                    onError={e=>delete e.currentTarget.dataset.ready}/>}
                 </span>
                 <div>
                   <small>
-                    {leader.pos} · {leader.nation}
+                    #{leader.number} · {leader.pos} · {leader.nation}
                   </small>
                   <h3>
-                    <PlayerLink player={leader} />
+                    {leader.name}
                   </h3>
                   <span>
-                    {leader.stats.g} G <i>·</i> {leader.stats.a} A <i>·</i>{" "}
-                    {leader.stats.g + leader.stats.a} PTS
+                    {leader.pos==="G"?leader.stats.wins+tr(" побед"," W"):
+                      <>{leader.stats.g} G <i>·</i> {leader.stats.a} A <i>·</i>{" "}
+                    {leader.stats.g + leader.stats.a} PTS</>}
                   </span>
                 </div>
                 <Rating value={leader.ovr} />
@@ -1580,7 +1469,7 @@ export default function App() {
   else if (page === "inbox")
     content = (
       <DecisionInbox
-        key={inboxFocus?.ids.join() ?? "inbox"}
+        key={inboxFocus?.decisionsOnly?"decisions":inboxFocus?.ids.join() ?? "inbox"}
         game={g}
         edit={edit}
         go={go}
@@ -1596,6 +1485,11 @@ export default function App() {
           title={tr("Ваша история", "Your legacy")}
           sub={`${team.city} ${team.name}`}
         />
+        {!!g.clubMatchHistory?.length && (
+          <Panel title={tr("Матчи клуба", "Club results")}>
+            <ClubResults game={g} ru={ru} initialDate={resultDate}/>
+          </Panel>
+        )}
         <Panel title={tr("ЗАЛ СЛАВЫ КАРЬЕРЫ", "CAREER RECORD")}>
           {!g.history.length ? (
             <div className="empty">
@@ -1630,16 +1524,6 @@ export default function App() {
             ))
           )}
         </Panel>
-        {!!g.clubMatchHistory?.length && (
-          <Panel title={tr("Матчи клуба", "Club results")}>
-            {g.clubMatchHistory.slice().reverse().map(m => (
-              <div className="fixture-row" key={m.date + m.away + m.home}>
-                <b>{m.date}</b><ClubLink id={m.away} /><strong>{m.goals[1]} : {m.goals[0]}</strong>
-                <ClubLink id={m.home} /><span>{m.so ? "SO" : m.ot ? "OT" : ""}</span><ScoringSummary events={m.events} ru={ru}/>
-              </div>
-            ))}
-          </Panel>
-        )}
         {!!g.awards?.length && (
           <Panel title={tr("НАГРАДЫ ЛИГИ", "LEAGUE AWARDS")}>
             <AwardHistory game={g} awards={g.awards} />
@@ -1792,17 +1676,18 @@ export default function App() {
         openClub,
       }}
     >
-    <div className="app">
+    <div className="app" data-view={page} style={{"--team-ink":team.color} as React.CSSProperties}>
       <aside className="sidebar">
         <Brand />
         <div className="club-identity">
-          <Crest team={team} size={42} />
+          <img className="office-mark" width="46" height="46" src={badgeFor(team.id)} alt=""/>
           <div>
             <strong>{team.city}</strong>
             <small>{team.name}</small>
           </div>
           <span className="status-dot" />
         </div>
+        <OfficeSearch game={g} nav={nav} go={go} viewPlayer={setProfile} viewClub={openClub}/>
         <nav>
           {nav.map(
             ({ key, ru: labelRu, en: labelEn, Icon, groupRu, groupEn }, i) => (
@@ -1811,7 +1696,7 @@ export default function App() {
                   <div className="nav-label">{ru ? groupRu : groupEn}</div>
                 )}
                 <button
-                  className={page === key ? "active" : ""}
+                  className={page === key ? "active" : ""} aria-current={page===key?"page":undefined}
                   onClick={() => go(key)}
                 >
                   <Icon size={17} />
@@ -1819,7 +1704,7 @@ export default function App() {
                   {key === "inbox" && (
                     <em>
                       {g.events?.filter(
-                        (event) => !event.read && !event.resolved,
+                        (event) => !event.read && !event.resolved && !expiredNotice(event,g.calendar!.date),
                       ).length ?? g.news.length}
                     </em>
                   )}
@@ -1828,7 +1713,7 @@ export default function App() {
                       className="important-count"
                       title={tr("Непрочитанные важные", "Unread important")}
                     >
-                      !{importantUnread}
+                      {importantUnread}
                     </em>
                   )}
                 </button>
@@ -1881,6 +1766,7 @@ export default function App() {
                 ? new Date(`${gameDate(g)}T00:00:00Z`).toLocaleDateString(
                     ru ? "ru-RU" : "en-GB",
                     {
+                      timeZone:"UTC",
                       day: "numeric",
                       month: "short",
                       year: "numeric",

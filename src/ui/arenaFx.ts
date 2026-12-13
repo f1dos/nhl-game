@@ -297,7 +297,9 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
           base*=1.-min(.46,.104*shade)*nearWeight;
         }
         if(optics.w<=0.)return base;
-        float blur=smoothstep(.22,.80,1.-optics.z/max(.1,z))*optics.w;
+        // Circle of confusion in screen pixels. Leave a deep field around
+        // the play, with a gentler falloff in the first few rows of seats.
+        float blur=smoothstep(.16,.71,1.-optics.z/max(.1,z))*optics.w;
         // Reject samples in front of the focal plane so arena lamps cannot
         // spread helmet colours into the crowd. All ice action stays sharp.
         if(blur>.025){
@@ -321,8 +323,9 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       vec3 film=AgXToneMapping(gl_FragColor.rgb);
       float luminance=dot(film,vec3(.2126,.7152,.0722));
       // Shoulder-roll preserves helmet highlights and colour in deep shade.
-      film=mix(vec3(luminance),film,1.23-.12*smoothstep(.55,.96,luminance));
-      film+=.048*smoothstep(.34,.83,luminance)*(1.-smoothstep(.88,1.,luminance));
+      film=mix(vec3(luminance),film,1.29-.22*smoothstep(.54,.97,luminance));
+      film+=.04*smoothstep(.34,.83,luminance)*(1.-smoothstep(.84,1.,luminance));
+      film*=mix(vec3(.944,.964,.983),vec3(1.012,1.005,.993),smoothstep(.11,.68,luminance));
       film=mix(film,film*vec3(.977,1.,1.031),.65*(1.-smoothstep(.035,.23,luminance)));
       gl_FragColor.rgb=clamp(film+.098*(film-.255),.001,1.);
     `);
@@ -347,7 +350,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       if(!on||!f){focus=0;optics.value.w=0;return;}
       focus=focus && Math.abs(f-focus)<2.4 ? focus+(f-focus)*.18:f;
       optics.value.set(camera.near,camera.far,focus,
-        renderer.toneMapping===THREE.AgXToneMapping ? (focus<6?5.4:2.9) : 0);
+        renderer.toneMapping===THREE.AgXToneMapping ? THREE.MathUtils.lerp(6.6,3.8,THREE.MathUtils.smoothstep(focus,4.8,11.4))*THREE.MathUtils.clamp(composer.readBuffer.height/890,.82,1.35) : 0);
     },
     dispose() {
       composer.dispose();

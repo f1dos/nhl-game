@@ -1,4 +1,7 @@
 import {hash01,stickSide} from "../engine/handedness";
+import type {LaneIntent} from "./lanePosture";
+import {openToLane,type CreaseRead} from "./creaseMotion";
+import {railFacing} from "./stickLane";
 import playerMeasurements from "../assets/match-night/player-measurements.json";
 export {hash01};
 import * as THREE from "three";
@@ -101,6 +104,7 @@ export interface RigInput {
   vz: number;
   puckX: number;
   puckZ: number;
+  puckY?:number;
   hasPuck: boolean;
   /** Desired body yaw (radians, 0 = +z). Overrides the automatic facing. */
   face?: number;
@@ -111,12 +115,15 @@ export interface RigInput {
   pressureBearing?: number;
   closing?: number;
   goalAge?:number;
+  goalGroup?:readonly {x:number;z:number}[];
   shoulder?:{angle:number;strength:number;carrier:boolean};
   loadCheck?:{bearing:number;weight:number;receiving:boolean};
   goalVariant?:number;
   stickObstacles?:readonly {x:number;z:number;goalie?:boolean}[];
   /** Projected separation from the puck carrier a quarter-second ahead. */
   challengeGap?: number;
+  laneRead?: LaneIntent;
+  slotRead?:CreaseRead;
   expectingPass?: boolean;
   creaseDuel?: boolean;
   padContact?:{x:number;z:number;load:number;checking:boolean};
@@ -1170,6 +1177,9 @@ export class HockeyRig {
     this.px = x;
     this.pz = z;
     this.svx = this.svz = 0;
+    // A cut to a stationary faceoff is not a deceleration. Discard
+    // momentum from the previous shift along with the velocity.
+    if(this.role==="skater")this.spPrev=this.approachSpeed=this.stopT=this.amp=this.bank=0;
     this.yaw = yaw;
     this.bracedSide=0;
     this.turningRate=0;
@@ -1352,23 +1362,35 @@ export class HockeyRig {
     else if (sp < 1.2) want = toLook;
     else if (lookDist < 15 && Math.abs(wrap(heading - toLook)) > 1.75) want = toLook;
     else want = heading;
+    const slot=inp.slotRead;
+    if(slot && !inp.hasPuck && !inp.receiving && !inp.bladeAim && !this.goalie)
+      want=openToLane(slot,inp,want,this.hs,sp);
     // Keep the body check active, but let the receiver turn into the
     // passing lane before contact. Otherwise the opponent-facing pose
     // overrides the anticipatory turn until the puck has already arrived.
-    if(inp.insideFight && inp.face===undefined && !inp.hasPuck && !inp.receiving && !this.goalie){
+    if(inp.insideFight && (inp.face===undefined || slot) && !inp.hasPuck && !inp.receiving && !this.goalie){
       const duel=inp.insideFight;
       // Keep the same shoulder engaged during a battle. Changing the puck
       // side should turn the skater's head, not spin him through the defender.
       const bearing=inp.padContact?Math.atan2(inp.padContact.x-inp.x,inp.padContact.z-inp.z):duel.angle;
       if(!this.bracedSide || Math.abs(wrap(bearing-this.lastOpponentAngle))>1.3){
         const side=Math.sin(this.yaw-bearing);
-        this.bracedSide=Math.abs(side)>.50?Math.sign(side):this.hs;
+        const readSide=slot&&duel.zone==="screen"?Math.sin(want-bearing):0;
+        this.bracedSide=Math.abs(readSide)>.30?Math.sign(readSide):Math.abs(side)>.50?Math.sign(side):this.hs;
       }
       this.lastOpponentAngle=bearing;
       const angle=bearing+this.bracedSide*(duel.box?1.12:1.28);
       const open=angle+clamp(wrap(toLook-angle)*.18,-.21,.21);
       want=open+clamp(wrap(want-open),-.58,.58)*(1-.89*duel.lean);
     }else this.bracedSide=0;
+    // The live rink supplies an obstacle list even on an empty lane.
+    // A standalone model study has no walls and may use an endless track.
+    const rail=(inp.stickObstacles || inp.nearBoards) && this.role==="skater" &&
+      this.state==="play" && inp.tracked && !this.action &&
+      !inp.hasPuck && !inp.receiving && !inp.bladeAim && !inp.insideFight && !inp.padContact &&
+      inp.vault===undefined && inp.shotFacing===undefined
+      ? railFacing(this.px,this.pz,inp.vx,inp.vz,this.yaw,want) : undefined;
+    if(rail)want=rail.angle;
     const plantedOfficial=this.state==="official-drop";
     if (this.stopT > 0 && !plantedOfficial && !inp.bladeAim) want = this.yaw;
     if(inp.shotFacing!==undefined)want=inp.shotFacing;
@@ -1402,7 +1424,7 @@ export class HockeyRig {
     const commit=this.role!=="skater" || (slowing && this.approachSpeed-groundSpeed>Math.max(.94,.18*this.approachSpeed));
     if (skating && !this.goalie && commit && this.stopT <= 0 && this.spPrev > 3.5 && decel > 5.5) {
       this.stopT = 0.55;
-      this.stopDir = yawRate > 0 ? 1 : -1;
+      this.stopDir = rail?.stop ?? (yawRate > 0 ? 1 : -1);
       this.approachSpeed=groundSpeed;
     }
     this.spPrev = sp;

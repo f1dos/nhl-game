@@ -105,6 +105,8 @@ export function rateMatch(
     .slice(0, 3);
   stars.forEach(({ player }) => (player.stats.stars = (player.stats.stars ?? 0) + 1));
   result.ratings = Object.fromEntries(rated.map((r) => [r.player.id, r.rating]));
+  result.ratedHomeIds = teams.find(t=>t.id===result.home)?.players
+    .filter(p=>result.ratings![p.id]!==undefined).map(p=>p.id);
   result.stars = stars.map(({ player }) => player.id);
   return result;
 }

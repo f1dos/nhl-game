@@ -1,3 +1,4 @@
+import {portraitUrl} from "./portrait";
 import ScoutFilm from "./ScoutFilm";
 import { useState } from "react";
 import { scoutBrief } from "../engine/coaching";
@@ -23,9 +24,12 @@ export function OpponentBrief({
   const { target, games, examples } = brief;
   return (
     <section className="coach-report">
-      <h3>{tr("Доклад скаута", "Opponent scouting")}</h3>
+      <div className="scout-feature">
+        {portraitUrl(target)&&<img loading="lazy" alt="" src={portraitUrl(target)} onError={e=>e.currentTarget.hidden=true}/>}
+        <div><small>{tr("Доклад скаута", "Opponent scouting")} · {target.pos}</small><h3>{target.name}</h3></div>
+        <b>{target.ovr}<small>OVR</small></b>
+      </div>
       <p>
-        <strong>{target.name}</strong> ·{" "}
         {examples.length
           ? tr(
               "Лидер доступных форвардов по сумме xG за последние матчи",

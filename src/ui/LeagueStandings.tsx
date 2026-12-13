@@ -9,7 +9,7 @@ function LeagueCrest({team,size}:{team:Team;size:number}) { return <img classNam
 
 
 type Translate = (ru: string, en: string) => string;
-const divisionNames: Record<string, string> = {
+export const divisionNames: Record<string, string> = {
   Atlantic: "Атлантический",
   Metropolitan: "Столичный",
   Central: "Центральный",

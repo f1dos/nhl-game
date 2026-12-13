@@ -6,10 +6,15 @@ import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {readFileSync as file} from "node:fs";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
+import {fitEquipment} from "../src/ui/equipmentFit.ts";
 const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
 globalThis.document={createElement:()=>({getContext:()=>ctx})};
 const factory=new MatchNightFactory(), bytes=file("src/assets/match-night/goalie.glb");
 const glb=await new GLTFLoader().register(()=>({name:"skip",loadTexture:()=>Promise.resolve(new T.Texture())})).parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),"");
+// Production reshapes the equipment before loading per-instance morphs.
+glb.scene.traverse(mesh=>{
+  if(mesh.isSkinnedMesh && mesh.material.name==="goalie Equipment")fitEquipment(mesh,true,true);
+});
 factory.models.set("goalie",Promise.resolve(glb));
 factory.heads=Promise.resolve(undefined);factory.faces=new T.Texture();
 const kit={jersey:"#dd2211",trim:"#ffffff",pants:"#121212",socks:"#ffffff",helmet:"#080808"};
@@ -28,6 +33,64 @@ const step=(dt,x=0,z=0)=>a.update(dt,dt,{x,z,tracked:true,vx:0,vz:0,puckX:0,puck
 const bench={frames:0,tests:0,sunk:0,minBlade:Infinity,iceDrift:0,padSeparation:Infinity,
   lowSeal:Infinity,wristSpeed:0,kneeSpeed:0,headSpeed:0,reset:0,missHigh:0};
 const warm=dt=>{a.place(0,0,0);a.setState('play');for(let i=0;i<.7/dt;i++)step(dt)};
+// Exercise the actual stitched glove, at full closure and during the fold.
+// The old per-index displacement ripped adjacent seams up to 31x apart.
+{
+  const {mesh,index,curve}=a.catcher;
+  const g=mesh.geometry,tri=g.index;
+  assert.notEqual(curve,undefined);
+  const p=g.attributes.position,skin=g.attributes._relief;
+  const fold=g.morphAttributes.position[index],bow=g.morphAttributes.position[curve];
+  const base=new T.Vector3(),end=new T.Vector3(),bend=new T.Vector3();
+  const tips=[];
+  for(const t of [0,.25,.5,.75,1]){
+    const now=[],rest=[],bounds=new T.Box3();
+    const A=new T.Triangle(),B=new T.Triangle();
+    for(let i=0;i<p.count;i++){
+      if(skin.getW(i)!==8)continue;
+      rest[i]=base.fromBufferAttribute(p,i).clone();
+      now[i]=base.clone().addScaledVector(end.fromBufferAttribute(fold,i),t)
+        .addScaledVector(bend.fromBufferAttribute(bow,i),4*t*(1-t));
+      if(base.y>1.3)bounds.expandByPoint(now[i]);
+      if(base.y<1.17)assert(now[i].distanceTo(base)<1e-6,"cuff flexed at the wrist");
+    }
+    tips.push(bounds.max.x-bounds.min.x);
+    let faces=0;
+    for(let i=0;i<tri.count;i+=3){
+      const ids=[tri.getX(i),tri.getX(i+1),tri.getX(i+2)];
+      if(!ids.every(j=>now[j]))continue;
+      faces++;
+      A.setFromPointsAndIndices(rest,...ids);B.setFromPointsAndIndices(now,...ids);
+      if(A.getArea()>1e-8){
+        const scale=B.getArea()/A.getArea();
+        assert(scale>.23 && scale<2.1,"glove triangle crumpled or tore");
+      }
+      for(let j=0;j<3;j++){
+        const s=ids[j],e=ids[(j+1)%3];
+        const d=rest[s].distanceTo(rest[e]);
+        if(d>1e-4)assert(now[s].distanceTo(now[e])<2*d,"glove seam separated");
+      }
+    }
+    assert(faces>1700,"missing catch panels");
+  }
+  assert(tips[4]<tips[0]*.65 && tips.every((width,i)=>!i||width<tips[i-1]));
+  const w=mesh.morphTargetInfluences;
+  for(const hz of [30,60,120]){
+    warm(1/hz);
+    a.finishSave(undefined,.78,{x:.51,z:.36});a.setState("goalie-hold");
+    for(let i=0;i<hz;i++){
+      const before=w[index];step(1/hz);
+      assert(w[index]>=before && w[index]<=1);
+      assert(Math.abs(w[curve]-4*w[index]*(1-w[index]))<1e-6);
+    }
+    assert(w[index]>.99);
+    a.place(0,0,0);
+    assert.equal(w[index],0,"old catch bled through a camera cut");
+    warm(1/hz);
+    a.finishSave({x:.4,z:.8},.77,{x:.51,z:.38});
+    for(let i=0;i<hz/3;i++){step(1/hz);assert.equal(w[index],0,"caught a rebound");}
+  }
+}
 for(const hz of [30,60,120]){
  const dt=1/hz;
  for(const [x,h,freeze] of [[-.43,.09,false],[-.81,.065,false],[.52,.083,true],[-.09,.18,true],[.58,.63,true],[.72,.84,false],[-.71,.66,false],[-.74,.94,false]]){

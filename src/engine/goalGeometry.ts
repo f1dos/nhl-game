@@ -40,6 +40,53 @@ export function netDepth(y:number,z:number){
   return .019+cross*(1.105-.563*u+.043*Math.sin(Math.PI*u));
 }
 
+/** When a player pulls a puck down off the sloped back of the net, it
+ * must land outside the wider foot rail. Starting a sweep already inside
+ * that rail misses its first root and lets the next stroke cross the mesh.
+ * The ellipse contains every chord of goalOutline; allowance is measured
+ * using the minor axis so even the sides have a puck radius of clearance. */
+export function groundRecovery(point:Dot):Dot{
+  const side=Math.sign(point.x), depth=Math.abs(point.x)-RINK.goalLine;
+  if(depth<=PUCK_RADIUS+POST_RADIUS || depth>1.22 || Math.abs(point.z)>1.02)return point;
+  const r=Math.hypot(depth/1.12,point.z/GOAL_HALF_WIDTH);
+  const expanded=1+(PUCK_RADIUS+POST_RADIUS+.002)/GOAL_HALF_WIDTH;
+  if(r>=expanded)return point;
+  const k=expanded/r;
+  return {x:side*(RINK.goalLine+depth*k),z:point.z*k};
+}
+
+// A lob can clear the crossbar, then land on top of the narrowing mesh.
+// The low 2D collision rails alone leave that entire surface open.
+export function fallingNetContact(start:Dot & {y:number},end:Dot & {y:number}){
+  if(end.y>=start.y || start.y<.08 || Math.max(Math.abs(start.x),Math.abs(end.x))<RINK.goalLine)return;
+  const side=Math.sign(start.x);
+  if(side*start.x<RINK.goalLine || Math.min(side*start.x,side*end.x)>RINK.goalLine+1.18)return;
+  const dx=end.x-start.x,dy=end.y-start.y,dz=end.z-start.z;
+  const top=GOAL_HEIGHT+.013;
+  const gap=(t:number)=>{
+    const depth=side*(start.x+dx*t)-RINK.goalLine,y=start.y+dy*t,z=start.z+dz*t;
+    return Math.max(y-top,-depth,Math.abs(z)-GOAL_HALF_WIDTH-PUCK_RADIUS,
+      depth-netDepth(y,z)-PUCK_RADIUS);
+  };
+  if(gap(0)<=0)return;
+  for(let i=1;i<=8;i++){
+    if(gap(i/8)>0)continue;
+    let a=(i-1)/8,b=i/8;
+    for(let n=0;n<10;n++){
+      const m=(a+b)*.5;
+      if(gap(m)>0)a=m;else b=m;
+    }
+    const y=start.y+dy*b,z=start.z+dz*b;
+    const roof=y>top-.002;
+    // Outward normal of the same inclined mesh used for the goal animation.
+    const nz=roof?0:(netDepth(y,z-.005)-netDepth(y,z+.005))/.01;
+    const ny=roof?1:(netDepth(y-.005,z)-netDepth(y+.005,z))/.01;
+    const nx=roof?0:side;
+    const length=Math.hypot(nx,ny,nz);
+    return {t:a,x:start.x+dx*a,y:start.y+dy*a,z:start.z+dz*a,nx:nx/length,ny:ny/length,nz:nz/length};
+  }
+}
+
 export function nylonDeflection(x:number,y:number,offset:number,t:number) {
   const fall=(a:number,b:number,q:number)=>{
     const v=Math.max(0,Math.min(1,(q-a)/(b-a)));return v*v*(3-2*v);

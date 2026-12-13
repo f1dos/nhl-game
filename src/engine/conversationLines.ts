@@ -29,6 +29,8 @@ export interface ConversationCtx {
   veteran: boolean;
   young: boolean;
   star: boolean;
+  /** Assigned to the top line, top pair or starting net, regardless of OVR. */
+  topUnit?: boolean;
   depth: boolean;
   injured: boolean;
   expiring: boolean;
@@ -50,6 +52,32 @@ export interface ConversationCtx {
 }
 
 export type Line = L | ((c: ConversationCtx) => L);
+
+// A promotion is not a credible offer to a player already at the top
+// of the depth chart. Discuss responsibilities specific to that role.
+export function leadingRole(c:ConversationCtx, tone:ConversationTone):L{
+  switch(tone){
+    case "supportive":return c.goalie
+      ? {ru:"Ты наш первый номер. Даже после тяжёлого матча я тебе доверяю.",en:"You're our starter. One rough night won't change that."}
+      : {ru:`Я рассчитываю на тебя ${c.slotIn.ru}. Что мы можем сделать, чтобы тебе было проще играть с партнёрами?`,
+         en:`I'm counting on you ${c.slotIn.en}. What do you need from your teammates?`};
+    case "calm":return {ru:`Как тебе сейчас ${c.slotIn.ru}? Хочу услышать, что ты бы изменил.`,
+      en:`How are things going ${c.slotIn.en}? What would you change?`};
+    case "direct":return c.goalie
+      ? {ru:"Ты начинаешь матчи в воротах. Скажи, когда тебе нужен отдых.",en:"You're our first choice in net. Tell me when you need a night off."}
+      : c.defense
+      ? {ru:"Ты в первой паре. Когда партнёр идёт вперёд, подстраховывай его.",en:"You're on our top pair. When your partner jumps up, cover for him."}
+      : {ru:"Ты в первом звене. При потере шайбы хочу видеть тебя первым на возврате.",en:"You're on the top line. When we turn it over, I want you leading the backcheck."};
+    case "demanding":return c.goalie
+      ? {ru:"Мне нужно, чтобы ты громче подсказывал защитникам, особенно за воротами.",en:"I need you talking to our defence, especially on pucks behind the net."}
+      : {ru:"Задавай темп с первой смены. И никаких лишних потерь на синей.",en:"Set the pace from the first shift. Take care of the puck at the blue line."};
+    case "challenge":return c.goalie
+      ? {ru:"Когда соперник закроет обзор, сможешь руководить обороной на пятаке?",en:"When they set up a screen, can you take charge of the traffic in front?"}
+      : {ru:"Последняя минута, ведём в одну шайбу. Могу выпустить тебя против их лидеров?",en:"Last minute, one-goal lead. Can I put you out against their best?"};
+    case "promise":return {ru:`Я оставляю тебя ${c.slotIn.ru}. Если планы изменятся, ты узнаешь первым.`,
+      en:`I'm keeping you ${c.slotIn.en}. If the plan changes, you'll hear it from me first.`};
+  }
+}
 export const render = (line: Line, c: ConversationCtx): L =>
   typeof line === "function" ? line(c) : line;
 
@@ -1266,10 +1294,11 @@ const TOPIC_TARGETS: Record<ConversationTopic, Line> = {
           ru: "Простая цель: восемь бросков в ближайших трёх матчах и чистая игра в своей зоне. Остальное придёт.",
           en: "Simple target: eight shots over the next three games and clean play in our own end. The rest will follow.",
         },
-  role: {
-    ru: "Задача на месяц: побеждать в борьбе у бортов и не проигрывать свои смены. Сделаешь — поднимешься выше.",
-    en: "Your job for the next month: win the battles along the boards and don't lose your shifts. Do that and you move up.",
-  },
+  role: c=> c.goalie
+    ? {ru:"В следующих стартах сосредоточься на отскоках. Отбивай в угол, если нельзя накрыть.",en:"Focus on rebounds in your next starts. If you can't cover it, steer it to the corner."}
+    : c.defense
+    ? {ru:"В следующих пяти матчах следи за первым пасом под давлением. Потом разберём выходы из зоны.",en:"Focus on your first pass under pressure. We'll review our breakouts in five games."}
+    : {ru:"В следующих пяти матчах хочу видеть, как ты открываешься под передачу в центре зоны.",en:"For the next five games, work on getting open for a pass in the slot."},
   contract: {
     ru: "Давай так: до дедлайна обменов показываешь стабильность — и мы садимся с агентом за стол.",
     en: "Here's the deal: show me consistency until the trade deadline, and we sit down with your agent.",
@@ -1308,7 +1337,7 @@ const TOPIC_PROMISES: Record<ConversationTopic, Line> = {
     en: `I promise you stay ${c.slotIn.en} for the next five games, no matter what.`,
   }),
   role: (c) =>
-    c.goalie
+    c.topUnit ? leadingRole(c,"promise") : c.goalie
       ? {
           ru: "Даю слово: при таком уровне игры ты получишь больше стартов.",
           en: "You have my word: keep this level and you'll get more starts.",

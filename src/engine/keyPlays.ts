@@ -10,6 +10,7 @@ export interface Sample {
   shots: number[];
   xg: number[];
   period: number;
+  overtimeEnd?:number;
   pause: boolean;
   final: boolean;
   show: boolean;
@@ -66,7 +67,8 @@ export class KeyPlays {
       penaltyBox:f.penaltyBox.map(p=>({...p})),cues,
       stoppage:stop?{...stop,replay:undefined}:undefined};
     return {frame,time,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
-      final:done,pause:intermission,period:this.period,show:false,seq:this.serial++};
+      final:done,pause:intermission,period:this.period,
+      overtimeEnd:this.period>3 && this.match.playoffs ? 1200*this.period:undefined,show:false,seq:this.serial++};
   }
 
   private decide(s:Sample,quality:number){
@@ -79,7 +81,11 @@ export class KeyPlays {
       }
       return this.mark(s,"goal",goal.id);
     }
-    if(s.final && this.match.result.so){s.event="shootout";return}
+    if(s.final && this.match.result.so){
+      s.event="shootout";
+      s.actor=this.match.result.events.at(-1)?.playerId;
+      return;
+    }
     if(f.stoppage?.review==="confirmed" && f.stoppage.phase==="review"){
       if(f.stoppage.t<5.6)s.score[f.stoppage.side]--;
       else if(f.stoppage.t<5.7)return this.mark(s,"goal",f.stoppage.actor);
@@ -160,7 +166,18 @@ export class KeyPlays {
     }
     for(let i=this.ring.length-1;i>=Math.max(0,this.ring.length-count);i--){
       const prev=this.ring[i];
-      if(prev.pause || prev.frame.stoppage && !prev.show)break;
+      if(prev.pause || prev.frame.stoppage && !prev.show){
+        // When the rush begins at the draw, include the drop itself.
+        // Never pan through an incomplete line change to get there.
+        if(prev.frame.stoppage?.phase==="drop"){
+          for(let j=i;j>=0 && this.ring[j].frame.stoppage?.phase==="drop";j--){
+            const draw=this.ring[j];
+            if(tier<=(draw.minimum??5))draw.attackEnd=this.end;
+            draw.minimum=Math.min(draw.minimum??5,tier);draw.show=true;
+          }
+        }
+        break;
+      }
       if(tier<=(prev.minimum??5))prev.attackEnd=this.end;
       prev.minimum=Math.min(prev.minimum??5,tier);
       prev.show=true;
@@ -174,6 +191,10 @@ export class KeyPlays {
     const s=this.snapshot();
     const xg=m.result.events.length>n?m.result.events.at(-1)?.xg??0:0;
     this.decide(s,xg);
+    // End the cut on the actual save or celebration. A long hold used to
+    // show several frames of the next setup, with the puck already in a
+    // linesman's hand at the blue line and the camera still on the goalie.
+    if(s.frame.stoppage?.phase==="lineup")this.until.fill(-1);
     for(let level=1;level<=4;level++){
       if(this.until[level]<s.seq)continue;
       s.minimum=level;s.show=true;s.attackEnd=this.end;break;
@@ -196,6 +217,15 @@ export class KeyPlays {
     s.show=minimum<=this.level;
     if((s.eventTier??1)>this.level){s.event=undefined;s.actor=undefined}
     const stop=s.frame.stoppage;
+    if(s.show && stop?.phase==="drop" && !this.wasShowing){
+      // A faceoff close-up must use the rail selected for the following
+      // play. Include the official between the centres in the composition.
+      const ahead=this.ring.slice(0,32).map(v=>v.frame).filter(f=>!f.stoppage);
+      this.cameraLane=ahead.length ? chooseLane(ahead,s.attackEnd??0) : {rail:1,rake:.32};
+    }
+    if(s.show && stop?.phase==="drop"){
+      s.frame.laneView={...this.cameraLane,traffic:0,leadX:0,leadZ:0,threat:0};
+    }
     if(s.show && !stop){
       if(!this.wasShowing){
         const samples=[s.frame,...this.ring.slice(0,32).map(v=>v.frame)];
@@ -272,10 +302,18 @@ export class KeyPlays {
          !t.frame.cues.some(c=>c.kind==="shot"||c.kind==="tip"||c.kind==="goal")))
         f.contactShot=true;
     }
-    if(s.show && s.frame.cues.some(c=>c.kind==="shot" || c.kind==="tip")){
+    if(s.show && !s.frame.postContact && !s.frame.railContact && s.frame.cues.some(c=>c.kind==="shot" || c.kind==="tip" || c.kind==="block")){
       // Only a clean, uninterrupted trajectory can be reconstructed this way.
       for(let i=0;i<Math.min(lead,this.ring.length);i++){
         const frame=this.ring[i].frame;
+        if(frame.postContact || frame.railContact)break;
+        // Stop at the blade or shin before changing direction. An
+        // incoming segment must not pre-trigger a glove save.
+        const change=frame.cues.find(c=>c.kind==="tip" || c.kind==="block");
+        if(change && change.x!==undefined && change.z!==undefined){
+          s.frame.redirectPath={x:change.x,z:change.z,y:Math.max(.018,(change.height??0)*1.2192),ticks:i+1,goal:false};
+          break;
+        }
         if(frame.stoppage?.review==="interference" && frame.stoppage.crossing){
           const {x,y,z}=frame.stoppage.crossing;
           s.frame.catchPath={x,y,z,ticks:i+1,goal:true};

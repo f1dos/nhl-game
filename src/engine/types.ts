@@ -568,6 +568,8 @@ export interface Result {
   events: Event[];
   /** Match rating (1–10) per player id who appeared. */
   ratings?: Record<string, number>;
+  /** Club at puck drop. A player's current employer can change after a trade. */
+  ratedHomeIds?: string[];
   /** Three stars of the game, first star first. */
   stars?: string[];
 }

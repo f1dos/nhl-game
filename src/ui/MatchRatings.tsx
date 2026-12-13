@@ -1,3 +1,4 @@
+import {portraitUrl} from "./portrait";
 import { Star } from "lucide-react";
 import type { Game, Player, Result, Team } from "../engine/types";
 import { AWARDS, awardRace, REGULAR_AWARDS, type SeasonAward } from "../engine/awards";
@@ -10,10 +11,11 @@ const STAR_LABELS = [
   ["Третья звезда", "Third star"],
 ];
 
-function matchLine(player: Player, result: Result) {
+function matchLine(player: Player, result: Result,teamId:string) {
   const goals = result.events.filter((e) => e.type === "goal" && e.playerId === player.id).length;
   if (player.pos === "G") return "";
-  return goals ? `${goals} G` : "";
+  const assists=result.events.filter(e=>e.type==="goal"&&e.team===teamId&&e.assists?.includes(player.name)).length;
+  return [goals?goals+" G":"",assists?assists+" A":""].filter(Boolean).join(" · ");
 }
 
 /** Three stars and every player's rating for one finished game. */
@@ -39,6 +41,7 @@ export function MatchRatingsPanel({ game, result }: { game: Game; result: Result
       <div className="three-stars">
         {stars.map(({ player, team }, index) => (
           <article key={player.id} className={`star-card star-${index + 1}`}>
+            {portraitUrl(player)&&<img className="star-portrait" alt="" src={portraitUrl(player)} onError={e=>e.currentTarget.hidden=true}/>}
             <span className="star-rank">
               {Array.from({ length: 3 - index }, (_, i) => (
                 <Star key={i} size={14} fill="currentColor" />
@@ -49,7 +52,7 @@ export function MatchRatingsPanel({ game, result }: { game: Game; result: Result
               <PlayerLink player={player} />
             </b>
             <span className="star-club">
-              <ClubLink team={team} crest={20} label="id" /> · {player.pos} {matchLine(player, result)}
+              <ClubLink team={team} crest={20} label="id" /> · {player.pos} {matchLine(player, result,team.id)}
             </span>
             <RatingBadge value={ratings[player.id]} size="lg" />
           </article>

@@ -1,7 +1,8 @@
+import {useMatchText} from "./playLanguage";
 import {useEffect,useRef,useState} from "react";
 import {ArrowRightLeft,Check,X} from "lucide-react";
 import {ICE_TIME_PRESETS,resolveIceTime,shiftLength} from "../engine/iceTime";
-import type {AttackPlan} from "../engine/coaching";
+import type {AttackPlan,Forecheck} from "../engine/coaching";
 import type {KeyPlays,Sample} from "../engine/keyPlays";
 
 const routes:Record<AttackPlan,[string,string]>={
@@ -16,13 +17,18 @@ const systems={
   "1-3-1":"Перекрываем центр и вынуждаем соперника играть через борт."
 };
 const ranges=[["pace","Темп"],["physical","Силовая игра"],["shooting","Частота бросков"],["passingRisk","Риск передач"],["width","Ширина атаки"],["shiftSeconds","Длина смены"]] as const;
-export default function KeyBench({source,s,close,logo}:{source:KeyPlays;s:Sample;close:(ok:boolean)=>void;logo:string}){
+export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:boolean;source:KeyPlays;s:Sample;close:(ok:boolean)=>void;logo:string}){
+ const text=useMatchText(ru);
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const node=ref.current!;node.showModal();return ()=>node.close()},[]);
- const m=source.match,club=m.teams[0],rival=m.teams[1];
+ const m=source.match,club=m.teams[side],rival=m.teams[1-side];
  const [draft,set]=useState(()=>structuredClone(club));
- const [plans,plan]=useState(()=>club.lines.map((_,i)=>m.attackPlan(0,i)));
- const [pull,setPull]=useState(m.pullGoalie[0]);
+ const [plans,plan]=useState(()=>club.lines.map((_,i)=>m.attackPlan(side,i)));
+ const lineOrder=(i:number)=>m.pendingOrders[side].get(i)??m.orders[side].get(i)?.order??"";
+ const [orders,order]=useState(()=>club.lines.map((_,i)=>lineOrder(i)));
+ const [drawLine,call]=useState(-1);
+ const homeDraw=side===0 && m.canMatchHomeLine && s.frame.stoppage?.phase==="lineup";
+ const [pull,setPull]=useState(m.pullGoalie[side]);
  const [tab,view]=useState(0);
  const [swap,pick]=useState("");
  const t=draft.tactics;
@@ -35,42 +41,75 @@ export default function KeyBench({source,s,close,logo}:{source:KeyPlays;s:Sample
  }
  function apply(){
    m.setPlan(draft);
-   plans.forEach((v,i)=>m.setLinePlan(0,i,v));
-   m.pullGoalie[0]=pull;
+   plans.forEach((v,i)=>m.setLinePlan(side,i,v));
+   orders.forEach((value,i)=>{
+     if(value===lineOrder(i))return;
+     if(value)m.orderLine(side,i,value);
+     else m.clearLineOrder(side,i);
+   });
+   m.pullGoalie[side]=pull;
+   if(homeDraw && drawLine>=0 && !pull)m.selectHomeLine(drawLine);
    close(true);
  }
  const onIce=new Set(s.frame.bodies.map(b=>b.id));
  const scheme=t.forecheck;
- return <dialog className="bench" ref={ref} aria-label="Тренерский пульт" onCancel={e=>{e.preventDefault();close(false)}}>
-  <div className="bc-head"><img src={logo}/><div><small>{club.name} · Пауза</small><h2>Тренерский пульт</h2></div>
-    <button aria-label="Закрыть без изменений" onClick={()=>close(false)}><X/></button></div>
-  <div className="bc-tabs">{["План игры","Звенья и пары","Вратарь"].map((n,i)=><button key={i} aria-pressed={tab===i} onClick={()=>{view(i);pick("")}}>{n}</button>)}</div>
+ return <dialog className="bench" ref={ref} aria-label={text("Тренерский пульт")} onCancel={e=>{e.preventDefault();close(false)}}>
+  <div className="bc-head"><img src={logo}/><div><small>{club.name} · {text("Пауза")}</small><h2>{text("Тренерский пульт")}</h2></div>
+    <button aria-label={text("Закрыть без изменений")} onClick={()=>close(false)}><X/></button></div>
+  <div className="bc-tabs">{[text("План игры"),text("Звенья и пары"),text("Вратарь"),ru?"Игра 5 на 5":"5-on-5"].map((n,i)=><button key={i} aria-pressed={tab===i} onClick={()=>{view(i);pick("")}}>{n}</button>)}</div>
   <div className="bc-body">
    {tab===0&&<>
-    <div className="bc-system"><div><small>Форчек</small><div className="bc-choices">{(Object.keys(systems) as (keyof typeof systems)[]).map(k=><button key={k} aria-pressed={scheme===k} onClick={()=>change({forecheck:k})}>{k}</button>)}</div><p>{systems[scheme]}</p></div>
-      <svg viewBox="0 0 170 94" aria-label={"Расстановка "+scheme}><rect x="1" y="1" width="168" height="92" rx="26" fill="#222330" stroke="#525469"/><path d="M56 2v90M114 2v90" stroke="#47598d" strokeWidth="2"/><path d="M85 2v90M13 18v58M157 18v58" stroke="#a4576d"/><circle cx="85" cy="47" r="15" stroke="#6b7091" fill="none"/>
+    <div className="bc-system"><div><small>{text("Форчек")}</small><div className="bc-choices">{(Object.keys(systems) as (keyof typeof systems)[]).map(k=><button key={k} aria-pressed={scheme===k} onClick={()=>change({forecheck:k})}>{k}</button>)}</div><p>{text(systems[scheme])}</p></div>
+      <svg viewBox="0 0 170 94" aria-label={text("Расстановка ")+scheme}><rect x="1" y="1" width="168" height="92" rx="26" fill="#222330" stroke="#525469"/><path d="M56 2v90M114 2v90" stroke="#47598d" strokeWidth="2"/><path d="M85 2v90M13 18v58M157 18v58" stroke="#a4576d"/><circle cx="85" cy="47" r="15" stroke="#6b7091" fill="none"/>
       {({"1-2-2":[[137,47],[92,22],[92,72],[38,27],[38,67]],"2-1-2":[[132,26],[132,68],[91,47],[45,22],[45,72]],"1-3-1":[[132,47],[88,17],[88,47],[88,77],[36,47]]})[scheme].map(([x,y],i)=><circle key={i} cx={x} cy={y} r={6} fill={i===0?"#81ebce":"#d6bef4"}/>)}</svg>
     </div>
-    <div className="bc-range">{ranges.map(([k,n])=><label key={k}>{n}<b>{t[k]??(k==="shiftSeconds"?shiftLength(draft):50)}{k==="shiftSeconds"?" с":""}</b><input type="range" min={k==="shiftSeconds"?25:0} max={k==="shiftSeconds"?60:100} step={5} value={t[k]??(k==="shiftSeconds"?shiftLength(draft):50)} onChange={e=>change({[k]:+e.target.value})}/></label>)}</div>
-    <label className="bc-select">Персональная опека<select value={t.markPlayer??""} onChange={e=>change({markPlayer:e.target.value||undefined})}><option value="">Без опеки</option>{rival.players.filter(p=>p.pos!=="G"&&!p.injury&&[...rival.lines,...rival.defense].flat().includes(p.id)).sort((a,b)=>b.ovr-a.ovr).map(p=><option key={p.id} value={p.id}>#{p.number} · {p.name} · {p.ovr}</option>)}</select></label>
+    <div className="bc-range">{ranges.map(([k,n])=><label key={k}>{text(n)}<b>{t[k]??(k==="shiftSeconds"?shiftLength(draft):50)}{k==="shiftSeconds"?text(" с"):""}</b><input type="range" min={k==="shiftSeconds"?25:0} max={k==="shiftSeconds"?60:100} step={5} value={t[k]??(k==="shiftSeconds"?shiftLength(draft):50)} onChange={e=>change({[k]:+e.target.value})}/></label>)}</div>
+    <label className="bc-select">{text("Персональная опека")}<select value={t.markPlayer??""} onChange={e=>change({markPlayer:e.target.value||undefined})}><option value="">{text("Без опеки")}</option>{rival.players.filter(p=>p.pos!=="G"&&!p.injury&&[...rival.lines,...rival.defense].flat().includes(p.id)).sort((a,b)=>b.ovr-a.ovr).map(p=><option key={p.id} value={p.id}>#{p.number} · {p.name} · {p.ovr}</option>)}</select></label>
    </>}
    {tab===1&&<>
-     <label className="bc-select">Ротация 5 на 5<select value={resolveIceTime(draft).preset??"custom"} onChange={e=>{const preset=e.target.value as keyof typeof ICE_TIME_PRESETS;change({iceTime:{preset,...ICE_TIME_PRESETS[preset]}})}}>
-      {t.iceTime&&!ICE_TIME_PRESETS[t.iceTime.preset as keyof typeof ICE_TIME_PRESETS]&&<option value="custom" disabled>Своя</option>}
-      <option value="balanced">Баланс</option><option value="roll">Четыре поровну</option><option value="top">Упор на лидеров</option><option value="short">В три звена</option></select></label>
-     <p><ArrowRightLeft size={14}/> Выбери двух форвардов или двух защитников, чтобы поменять их местами. Точкой отмечены игроки на льду.</p>
-     {[draft.lines,draft.defense].map((lines,g)=><div key={g} className="bc-lines"><small>{g?"Пары защитников":"Нападающие · план атаки"}</small>{lines.map((ids,i)=><div key={i}><b>{i+1}</b>
+     <label className="bc-select">{text("Ротация 5 на 5")}<select value={resolveIceTime(draft).preset??"custom"} onChange={e=>{const preset=e.target.value as keyof typeof ICE_TIME_PRESETS;change({iceTime:{preset,...ICE_TIME_PRESETS[preset]}})}}>
+      {t.iceTime&&!ICE_TIME_PRESETS[t.iceTime.preset as keyof typeof ICE_TIME_PRESETS]&&<option value="custom" disabled>{text("Своя")}</option>}
+      <option value="balanced">{text("Баланс")}</option><option value="roll">{text("Четыре поровну")}</option><option value="top">{text("Упор на лидеров")}</option><option value="short">{text("В три звена")}</option></select></label>
+     <p><ArrowRightLeft size={14}/> {text("Выбери двух форвардов или двух защитников, чтобы поменять их местами. Точкой отмечены игроки на льду.")}</p>
+     {[draft.lines,draft.defense].map((lines,g)=><div key={g} className="bc-lines"><small>{g?text("Пары защитников"):text("Нападающие · план атаки")}</small>{lines.map((ids,i)=><div key={i}><b>{i+1}</b>
        {ids.map(id=>{const p=draft.players.find(p=>p.id===id)!;return <button key={id} title={p.name} className={onIce.has(id)?"playing":""} aria-pressed={swap===id} onClick={()=>move(id,lines)}>{p.name.split(" ").at(-1)}</button>})}
-       {!g&&<select aria-label={"План звена "+(i+1)} title={routes[plans[i]][1]} value={plans[i]} onChange={e=>plan(plans.map((k,j)=>j===i?e.target.value as AttackPlan:k))}>{Object.entries(routes).map(([v,[n]])=><option value={v} key={v}>{n}</option>)}</select>}</div>)}</div>)}
+       {!g&&<select aria-label={text("План звена ")+(i+1)} title={text(routes[plans[i]][1])} value={plans[i]} onChange={e=>plan(plans.map((k,j)=>j===i?e.target.value as AttackPlan:k))}>{Object.entries(routes).map(([v,[n]])=><option value={v} key={v}>{text(n)}</option>)}</select>}</div>)}</div>)}
    </>}
    {tab===2&&<>
-    <small>Выбор вратаря</small>
-    {draft.players.filter(p=>p.pos==="G"&&!p.injury).slice(0,2).map(p=><button className="bc-goalie" key={p.id} aria-pressed={!pull&&draft.goalie===p.id} onClick={()=>{setPull(false);set({...draft,goalie:p.id})}}>#{p.number} {p.name}<b>{p.ovr} OVR</b></button>)}
-    <button className="bc-pull" aria-pressed={pull} onClick={()=>setPull(!pull)}>{pull?"Вернуть вратаря":"Снять вратаря"}</button>
-    <p>{pull?"Ворота будут пустыми. На лёд выйдет дополнительный полевой игрок.":"Смена вратаря пройдёт при следующей остановке. Для игры с лишним полевым нажми «Снять вратаря»."}</p>
+    <small>{text("Выбор вратаря")}</small>
+    {draft.players.filter(p=>p.pos==="G"&&!p.injury).map(p=><button className="bc-goalie" key={p.id} aria-pressed={!pull&&draft.goalie===p.id} onClick={()=>{setPull(false);set({...draft,goalie:p.id})}}>#{p.number} {p.name}<b>{p.ovr} OVR</b></button>)}
+    <button className="bc-pull" aria-pressed={pull} onClick={()=>setPull(!pull)}>{pull?text("Вернуть вратаря"):text("Снять вратаря")}</button>
+    <p>{pull?text("Ворота будут пустыми. На лёд выйдет дополнительный полевой игрок."):text("Смена вратаря пройдёт при следующей остановке. Для игры с лишним полевым нажми «Снять вратаря».")}</p>
    </>}
+   {tab===3&&<div className="bench-read">
+     {homeDraw&&!pull&&<label className="bc-select">
+       {ru?"Звено на вбрасывание":"Line for the draw"}
+       <select value={drawLine} onChange={e=>call(+e.target.value)}>
+         <option value={-1}>{ru?"По ротации":"Follow rotation"}</option>
+         {draft.lines.map((ids,i)=><option key={i} value={i}>{ru?"Звено":"Line"} {i+1} · {draft.players.find(p=>p.id===ids[0])?.name}</option>)}
+       </select>
+     </label>}
+     <p>{ru?"По завершённым сменам. Броски в створ указаны за и против. Форчек можно задать отдельно для каждого звена.":"Completed shifts and shots on goal for and against. Assign a forecheck to each line for its next shift."}</p>
+     {draft.lines.map((ids,i)=>{
+       const shifts=m.shifts.filter(x=>x.side===side&&x.line===i&&x.end<=s.time && x.end>x.start);
+       const seconds=Math.round(shifts.reduce((n,x)=>n+x.end-x.start,0));
+       const shots=shifts.reduce((n,x)=>n+x.shots,0);
+       const against=shifts.reduce((n,x)=>n+x.against,0);
+       const quality=shifts.reduce((n,x)=>n+x.xg,0);
+       const title=(ru?"Звено ":"Line ")+(i+1);
+       return <div key={i} className="bench-row">
+         <div><b>{title}</b><span>{ids.map(id=>draft.players.find(p=>p.id===id)?.name.split(" ").at(-1)).join(" · ")}</span></div>
+         <div><b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</b><span>{ru?"Смены":"Shifts"} · {shifts.length}</span></div>
+         <div><b className={shots<against?"down":shots>against?"up":""}>{shots} – {against}</b><span>{quality.toFixed(2)} xG</span></div>
+         <select aria-label={title+" · "+text("Форчек")} value={orders[i]} onChange={e=>order(orders.map((v,j)=>j===i?e.target.value as Forecheck|"":v))}>
+           <option value="">{ru?"Командный":"Team"} · {scheme}</option>
+           {Object.keys(systems).map(k=><option key={k}>{k}</option>)}
+         </select>
+       </div>
+     })}
+   </div>}
   </div>
-  <div className="bc-foot"><span>{source.nextDecision>s.seq+1?"Указания вступят в силу после уже рассчитанных секунд.":"Изменения вступят в силу с продолжением матча."} Звенья обновятся при смене.</span>
-  <button onClick={()=>close(false)}>Отмена</button><button className="kg-primary" onClick={apply}><Check/>Применить</button></div>
+  <div className="bc-foot"><span>{source.nextDecision>s.seq+1?text("Указания вступят в силу после уже рассчитанных секунд."):text("Изменения вступят в силу с продолжением матча.")} {text("Звенья обновятся при смене.")}</span>
+  <button onClick={()=>close(false)}>{text("Отмена")}</button><button className="kg-primary" onClick={apply}><Check/>{text("Применить")}</button></div>
  </dialog>
 }

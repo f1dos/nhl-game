@@ -1,3 +1,12 @@
+.bench .bc-tabs{overflow-x:auto;scrollbar-width:thin}
+.bench .bc-tabs button{white-space:nowrap;flex-shrink:0}
+.bench-read p{margin:8px 0 16px}
+.bench-row{display:grid;grid-template-columns:minmax(0,1fr) 80px 75px auto;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff15;font-variant-numeric:tabular-nums}
+.bench-row b{font-size:15px}
+.bench-row span{display:block;color:#b8b2c7;font-size:12px;line-height:1.55;margin-top:3px}
+.bench-row b.up{color:#97ebc8}
+.bench-row b.down{color:#f3be90}
+@media(max-width:600px){.bench-row{grid-template-columns:minmax(0,1fr) 64px 60px}.bench-row select{grid-column:1/-1}.bench .bc-tabs{gap:15px;padding-inline:12px}}
 .kg-order{font-size:13px;font-weight:600;color:#c5becf}
 .live .kg-order{background:#171922dd;color:white;border-radius:8px;padding:8px}
 .bench{width:min(700px,94vw);max-height:92dvh;background:#21212c;color:#f5f2fa;border:1px solid #494859;border-radius:18px;padding:0;box-shadow:0 24px 80px #08080bbd;overflow:hidden}

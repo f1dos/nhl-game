@@ -1,4 +1,4 @@
-import { closestOnPath, PUCK_RADIUS } from "./goalGeometry";
+import { closestOnPath, GOAL_HALF_WIDTH, POST_RADIUS, PUCK_RADIUS } from "./goalGeometry";
 import { RINK, type Dot } from "./rink";
 
 export const PUCK_ICE_Y = 0.018;
@@ -200,6 +200,48 @@ export function receptionContact(start:Puck,end:Puck,oldBody:Dot,body:Dot,oldBla
   if(reach && (!contact || reach.t<contact.t)) contact={...reach,bodyHit:false};
   if(skate && (!contact || skate.t<contact.t)) contact={...skate,bodyHit:true};
   return contact;
+}
+
+/** A redirect changes direction, not the available energy. Previously a
+ * fixed longitudinal speed divided by a tiny time to the goal line gave
+ * short tips a lateral speed greater than the original slapshot. */
+export function tipVelocity(incoming:Velocity,dx:number,dz:number,vy:number){
+  const distance=Math.hypot(dx,dz);
+  const approach=Math.hypot(incoming.vx,incoming.vz);
+  const speed=Math.min(21,approach*.86+1.9);
+  const rate=speed/Math.max(.001,distance);
+  return {vx:dx*rate,vz:dz*rate,vy,time:distance/speed};
+}
+
+/** After a carom off a post or a defender, the puck can be entirely
+ * behind the goalkeeper. A pad can sweep farther than the catching hand.
+ * Test the whole last segment, including a puck coming back across him. */
+export function behindKeeper(goalie:Dot,from:Puck,to:Puck){
+  const sign=Math.sign(to.x);
+  if((from.x-goalie.x)*sign<=0)return false;
+  const dx=to.x-from.x,dz=to.z-from.z;
+  const t=Math.max(0,Math.min(1,((goalie.x-from.x)*dx+(goalie.z-from.z)*dz)/(dx*dx+dz*dz||1)));
+  const y=from.y+(to.y-from.y)*t;
+  const reach=.96-.23*Math.max(0,Math.min(1,(y-.18)/.36));
+  return Math.hypot(from.x+dx*t-goalie.x,from.z+dz*t-goalie.z)>reach;
+}
+
+/** A shot grazing the post first travels through the plane of the
+ * pads. Resolve a real contact in that step, before testing the steel.
+ * Use the perpendicular distance to the post, not the lateral aim
+ * coordinate: a sharp-angle shot can skim the near pipe either way. */
+export function guardPost(goalie:Dot, from:Puck, to:Puck, screened=false){
+  const end=Math.sign(goalie.x), dx=to.x-from.x, dz=to.z-from.z;
+  if(!end || dx*end<=0 || Math.abs(goalie.x)<RINK.goalLine-3)return;
+  const x=goalie.x-end*.24, t=(x-from.x)/dx;
+  if(t<0 || t>1 || Math.abs(x)>=RINK.goalLine-PUCK_RADIUS-POST_RADIUS)return;
+  const z=from.z+t*dz, y=from.y+t*(to.y-from.y);
+  const reach=(y<.24?.82:y<.92?.72:.51)*(screened?.83:1);
+  if(y>1.28 || Math.abs(goalie.z-z)>reach)return;
+  const lineZ=z+(end*RINK.goalLine-x)*dz/dx;
+  const miss=Math.abs(Math.abs(lineZ)-GOAL_HALF_WIDTH);
+  if(miss*Math.abs(dx)>Math.hypot(dx,dz)*(POST_RADIUS+PUCK_RADIUS))return;
+  return {x,z,y};
 }
 
 /** The pad is moving with the goalie. A low shot caught near its middle dies

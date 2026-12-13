@@ -1,4 +1,5 @@
 import { openingPickOwners } from "../data/annual-contracts";
+import {isStrategyEvent} from "./agenda";
 
 import { archiveMatch } from "./season";
 import {rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
@@ -125,12 +126,6 @@ export function pushEvent(
   g.news = g.news.slice(0, 100);
 }
 
-const STRATEGY_EVENT_TITLES = [
-  "Утвердите стратегию франшизы",
-  "Approve the franchise strategy",
-];
-const isStrategyEvent = (event: ManagementEvent) =>
-  event.action === "strategy" && STRATEGY_EVENT_TITLES.includes(event.title);
 
 function seedOpeningEvents(g: Game) {
   const t = textFor(g);
@@ -977,7 +972,35 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
           ? "is ready for an opportunity."
           : "are ready for an opportunity.",
       )}`,
-      action: "organization",
+      action: "roster",
     });
-  return recommendations.slice(0, 4);
+  const {gp,pp,ppo,pk,pko}=team.record;
+  if(gp>=8 && g.phase==="regular"){
+    const powerPlay=ppo>=15&&pp/ppo<.16;
+    const penaltyKill=pko>=15&&pk/pko>.25;
+    const recent=(g.clubMatchHistory??[]).filter(m=>m.date>=g.calendar!.seasonStart &&
+      [m.home,m.away].includes(g.user)).slice(-5);
+    const scoring=recent.reduce((n,m)=>n+m.goals[m.home===g.user?0:1],0);
+    const conceded=recent.reduce((n,m)=>n+m.goals[m.home===g.user?1:0],0);
+    if(powerPlay || penaltyKill){
+      const attack=powerPlay && (!penaltyKill || .16-pp/ppo>pk/pko-.25);
+      recommendations.push({
+        id:"special-teams",priority:"high",action:"tactics",
+        title:attack?t("Проверьте большинство","Review the power play"):t("Проверьте меньшинство","Review the penalty kill"),
+        detail:attack?t(`Реализация за сезон — ${pp} из ${ppo}. Проверьте, кто завершает атаки первой бригады.`,
+          `You've scored on ${pp} of ${ppo} power plays. Check the finishers on the first unit.`):
+          t(`Пропущено ${pk} шайб за ${pko} попыток соперника. Проверьте состав оборонительных бригад.`,
+          `Opponents have scored ${pk} times in ${pko} power plays. Review the penalty killers.`),
+      });
+    }else if(recent.length===5 && (scoring<=10 || conceded>=19)){
+      recommendations.push({
+        id:"recent-form",priority:"normal",action:"tactics",
+        title:scoring<=10?t("Не хватает голов","Scoring has dried up"):t("Слишком много пропускаем","Leaking goals"),
+        detail:t(`За пять матчей забили ${scoring}, пропустили ${conceded}. `,`Last five games · ${scoring} goals for, ${conceded} against. `)+
+          (scoring<=10?t("Проверьте сыгранность первых двух звеньев.","Check your top two lines for chemistry."):
+            t("Проверьте нагрузку вратаря и пар защитников.","Check the workload of your goalie and defence pairs.")),
+      });
+    }
+  }
+  return recommendations.sort((a,b)=>Number(b.priority==="high")-Number(a.priority==="high")).slice(0, 4);
 }

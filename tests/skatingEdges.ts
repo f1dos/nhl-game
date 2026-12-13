@@ -1,5 +1,5 @@
 import {strict as assert} from "node:assert";
-import {SkatingEdges,arcStep} from "../src/ui/skatingEdges.ts";
+import {SkatingEdges,SkatingStroke,arcStep} from "../src/ui/skatingEdges.ts";
 
 const banks:number[]=[];
 for(const hz of [30,60,120]){
@@ -36,4 +36,24 @@ for(const hz of [30,60,120]){
   }
 }
 assert(Math.max(...banks)-Math.min(...banks)<.015);
+// Blend a pivot, a hard stop, and a shot on a cut. One runner has to
+// remain loaded BEFORE the GLB is grounded, or the whole player drops.
+for(const hz of [20,30,60,120])for(const hand of [-1,1]){
+  const edges=new SkatingEdges(),stroke=new SkatingStroke();
+  const dt=1/hz;
+  for(let i=0;i<hz*10;++i){
+    const t=i/hz;
+    const speed=6+3*Math.sin(5.6*t),yaw=2.3*Math.sin(3*t),brake=t%2.1<.37;
+    const release=Math.max(0,Math.sin(t*4.8))**3;
+    edges.advance(0,speed,yaw,hand,brake,0,dt);
+    stroke.advance(speed,.5,-Math.sin(yaw),0,edges,1,release,0,release,dt);
+    const a=stroke.runner(1),b=stroke.runner(-1);
+    assert.equal(Math.min(a.lift,b.lift),0);
+    assert(Math.hypot(a.x-b.x,a.z-b.z)>.22,"keep room between the boots");
+  }
+  const frozen=JSON.stringify(stroke);
+  edges.advance(0,0,0,hand,false,0,0);
+  stroke.advance(0,0,0,0,edges,0,0,0,0,0);
+  assert.equal(JSON.stringify(stroke),frozen,"paused frame advanced the stride");
+}
 console.log("Steady glide, mirrored arc, skating backwards, stop direction, outside blade recovery at 30/60/120 Hz",banks);

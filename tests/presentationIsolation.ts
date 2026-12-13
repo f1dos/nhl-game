@@ -17,6 +17,15 @@ for(const level of [1,2,3,4] as Frequency[]){
     assert(sample.seq<60000);
     hash.update(JSON.stringify([frame.tick,frame.carrierId,frame.puck,frame.cues,sample.shots,frame.bodies.map(p=>[p.id,p.x,p.z])]));
     if(!sample.show)lane=undefined;
+    if(sample.show){
+      assert.notEqual(frame.stoppage?.phase,"lineup","the camera jumped to the next face-off during the previous play");
+      if(frame.stoppage?.phase==="drop"){
+        assert.ok(frame.laneView);
+        if(lane!==undefined)assert.equal(frame.laneView.rail,lane);
+        lane=frame.laneView.rail;
+      }
+      if(frame.postContact || frame.railContact)assert.ok(!frame.catchPath);
+    }
     if(sample.show&&!frame.stoppage){
       const look=frame.laneView!;
       assert(look&&Number.isFinite(look.leadX+look.leadZ+look.traffic+look.rake+look.rail));

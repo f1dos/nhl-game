@@ -108,12 +108,12 @@ export class SupportRoutes{
       if(a.player.side!==b.player.side || !(a.priority+b.priority))continue;
       const x=a.player.x-b.player.x,z=a.player.z-b.player.z;
       const vx=a.intent.x-b.intent.x,vz=a.intent.z-b.intent.z;
-      const t=clamp(-(x*vx+z*vz)/(.01+vx*vx+vz*vz),0,.51);
+      const t=clamp(-(x*vx+z*vz)/(.01+vx*vx+vz*vz),0,.69);
       let nx=x+vx*t,nz=z+vz*t, gap=length(nx,nz);
       const sx=a.goal.x-b.goal.x,sz=a.goal.z-b.goal.z,converge=length(sx,sz);
       if(gap>2.65&&converge>3.1)continue;
       const crowded=Math.abs(puck.x)>17 && Math.abs(a.goal.x)>20 && Math.abs(b.goal.x)>20;
-      const ideal=crowded?2.45:2.14;
+      const ideal=crowded?2.66:2.38;
       // Pass shoulder to shoulder on opposing routes. Deterministic side
       // at a dead centre crossing avoids switching edges back and forth.
       if(gap<.24){
@@ -122,7 +122,7 @@ export class SupportRoutes{
         if(length(nx,nz)<.05){nx=x;nz=z||1}
       }
       const scale=length(nx,nz)||1;
-      const move=Math.max(0,ideal-gap)*(1.12-.47*t);
+      const move=Math.max(0,ideal-gap)*(1.26-.47*t);
       const away=Math.max(0,ideal+.55-converge)*.86;
       let fx=nx/scale*move,fz=nz/scale*move;
       const outward=length(x,z)||1;
@@ -141,7 +141,19 @@ export class SupportRoutes{
       // Aim ahead on a long route so the player avoids the collision
       // before reaching his final station.
       const k=1+Math.min(1.3,length(b.x-goal.x,b.z-goal.z)*.13);
-      spots.set(b.id,insideRink(goal.x+x*sc*k,goal.z+z*sc*k,.72));
+      let tx=goal.x+x*sc*k,tz=goal.z+z*sc*k;
+      // Do not fill the same pocket as the puck hunter. Let the closest
+      // teammate contest the first touch, then stop above him for the
+      // second. A live board pin and a net-front matchup still take priority.
+      if(priority===1 && !powerPlay && !engaged.includes(b.id)){
+        const d=length(tx-puck.x,tz-puck.z);
+        if(d<3.45 && moves.some(m=>m.player.side===b.side && m.priority<.25 &&
+            length(m.goal.x-puck.x,m.goal.z-puck.z)<1.9)){
+          const retreat=(3.45-d)/Math.max(.25,d);
+          tx+=(tx-puck.x)*retreat;tz+=(tz-puck.z)*retreat;
+        }
+      }
+      spots.set(b.id,insideRink(tx,tz,.72));
     }
   }
 }

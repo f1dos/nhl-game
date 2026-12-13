@@ -43,6 +43,17 @@ test("eyelids meet, reopen and reset when the rig receives another player", asyn
   const head=new PlayerHead({count,triangles,vertices:Uint8Array.from(raw.subarray(4+indexCount*2))},texture,equipment,0);
   head.assign(0,undefined,false);
   const pos=head.mesh.geometry.getAttribute("position");
+  // No open outline behind the cheeks, duplicated edges or reversed
+  // triangles at the old face-to-jaw boundary, including the midpoints.
+  const closed=head.mesh.geometry.index!;
+  const edges=new Set<number>();
+  for(let i=0;i<closed.count;i++){
+    const a=closed.getX(i),b=closed.getX(i%3===2?i-2:i+1);
+    const key=a*pos.count+b;
+    assert.ok(a!==b && a<pos.count && !edges.has(key));
+    edges.add(key);
+  }
+  for(const key of edges)assert.ok(edges.has(key%pos.count*pos.count+Math.floor(key/pos.count)));
   const point=(i:number)=>new THREE.Vector3().fromBufferAttribute(pos,i);
   const open=point(159),nose=point(1);
   assert.ok(point(13).distanceTo(point(14))<.0002);

@@ -1,0 +1,49 @@
+.report-page{padding-bottom:44px}
+.report-page .matchday-top{position:sticky;top:0;z-index:4}
+.report-page .matchday-top .primary{justify-self:end}
+.report-page .matchday-press-stage{scroll-margin:80px}
+.report-page>.coach-report,.game-report,.report-page>.match-ratings{max-width:1160px;width:calc(100% - 6vw);margin:22px auto 0}
+.report-page>.match-ratings{padding:10px 0}
+.report-page>.coach-report{border-radius:14px;padding:20px}
+.game-report{display:grid;grid-template-columns:1.15fr 1fr;gap:14px}
+.report-strip{grid-column:1/-1;display:grid;grid-template-columns:1fr 64px 1fr;align-items:center;padding:20px 34px;border-radius:16px;border:1px solid #494357;background:linear-gradient(112deg,#302c41,#23242d 65%,#343043)}
+.report-strip>div{display:flex;align-items:center;gap:15px}
+.report-strip>div:nth-child(2){flex-direction:row-reverse;text-align:right;grid-column:3}
+.report-strip>small{grid-area:1/2;text-align:center;letter-spacing:.08em;text-transform:uppercase}
+.report-strip>div:first-child b{margin-left:auto}
+.report-strip>div:nth-child(2) b{margin-right:auto}
+.report-strip b{font:800 52px/1 "Barlow Condensed",Inter,Arial,sans-serif}
+.report-strip img{width:72px;height:72px;object-fit:contain}
+.report-strip strong{display:block;font-size:clamp(20px,2vw,32px);line-height:1.2;letter-spacing:-.03em}
+.report-strip small{color:#d8cde4;font-size:13px;font-weight:550}
+.report-shots,.report-scoring{min-width:0;background:#222229;border:1px solid #393842;border-radius:15px;padding:20px}
+.report-shots>svg{display:block;width:100%;margin:12px auto;max-height:270px}
+.report-shots circle[role=button]{cursor:pointer}
+.report-shots circle[role=button]:hover{stroke:#121119;stroke-width:2}
+.report-shots p,.report-legend{font-size:12px;color:#b5b2c2;margin-bottom:0}
+.report-legend,.report-filters,.report-totals>div,.scoring-list button{display:flex;align-items:center;gap:8px}
+.report-legend b{display:flex;align-items:center;gap:6px;color:#eee9f5}
+.report-legend b:before{content:"";width:10px;height:10px;border-radius:50%;background:#7551ac;border:1px solid #ffffff88}
+.report-legend b:nth-child(2):before{background:#126981}
+.report-legend span{margin-left:auto}
+.report-filters h3{margin:0 auto 0 0}
+.game-report h3{font-size:17px}
+.report-filters button{min-width:33px;padding:6px 9px;border-radius:8px;font-size:12px;min-height:32px}
+.report-filters button[aria-pressed=true]{color:#1d1924;background:#ccbaec}
+.report-totals>div{justify-content:space-between;border-bottom:1px solid #ffffff12;padding:6px 0}
+.report-totals b{font-size:17px;min-width:42px}
+.report-totals b:last-child{text-align:right}
+.report-totals span{font-size:12px;color:#c2b9d1}
+.scoring-list{display:grid;gap:3px;max-height:221px;overflow:auto;scrollbar-width:thin}
+.scoring-list button{padding:8px;background:#ffffff03;border:1px solid transparent;text-align:left;justify-content:flex-start;border-radius:8px;white-space:normal}
+.scoring-list button:hover,.scoring-list button[aria-pressed=true]{border-color:#b4a1da77;background:#ccb6ef11}
+.scoring-list button img{width:30px;height:30px;object-fit:contain}
+.scoring-list button small{display:block;font-size:11px;color:#bcafcc;margin-top:3px}
+.scoring-list button b{margin-left:auto;white-space:nowrap;font-size:17px}
+.match-ratings .rating-column{background:#212128;border-radius:12px;border-color:#393941}
+.match-ratings .star-card{border-radius:13px;padding:16px}
+.match-ratings .star-card:has(.star-portrait:not([hidden])){grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"face rank rating" "face label rating" "face name rating" "face club rating"}
+.match-ratings .star-portrait{grid-area:face;width:clamp(62px,5.4vw,82px);height:clamp(62px,5.4vw,82px);object-fit:cover;border-radius:50%;background:linear-gradient(#443d4f,#24212b)}
+.match-ratings .star-card b{line-height:1.2;overflow-wrap:anywhere}
+@media(max-width:1020px){.report-page .three-stars{grid-template-columns:1fr}.game-report{grid-template-columns:1fr}.report-strip{padding:16px}.report-strip img{width:54px;height:54px}}
+@media(max-width:650px){.report-strip>div{flex-direction:column!important;text-align:center!important;gap:5px}.report-strip>div b{margin:0!important}.report-strip strong{font-size:16px}.report-strip>small{font-size:11px}.report-filters{gap:4px;flex-wrap:wrap}.report-page .matchday-top>div{display:none}.report-page .matchday-top{display:flex;justify-content:space-between}.report-page .rating-columns{grid-template-columns:1fr}.report-shots,.report-scoring{padding:12px}}

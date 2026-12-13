@@ -43,7 +43,9 @@ async function check(role:string){
     const after=obj.geometry.index!.count;
     assert.equal(after%3,0);
     if(role==='skater')assert(after<triangles && after>triangles*.95);
-    else assert.equal(after,triangles);
+    // Only the two sets of loose goalie pant strips (144 / 136 faces)
+    // and the five obsolete web cards may leave the submission.
+    else assert.equal(triangles-after,3*(144+136+5));
     const chart=attr._relief,cut=attr._shell_cut,skel=obj.skeleton;
     let blades=0,pads=0;
     for(let i=0;i<raw.count;i++){

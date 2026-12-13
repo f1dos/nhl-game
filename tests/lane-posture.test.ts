@@ -1,0 +1,33 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { LanePosture,readLane } from "../src/ui/lanePosture";
+const still=(x:number,z:number)=>({x,z,vx:0,vz:0});
+test("a defender reaches into a moving seam and leaves distant lanes alone",()=>{
+ const skater=still(0,0),carrier=still(.8,7),mate=still(.8,-5);
+ const lane=readLane(skater,carrier,[carrier,mate],true,false);
+ assert.equal(lane?.duty,"deny");
+ assert(lane && lane.x>0 && lane.z>0 && lane.weight>.8);
+ assert.equal(readLane(skater,carrier,[carrier,{...mate,vx:13}],true,false),undefined);
+ assert.equal(readLane(skater,still(0,2.1),[],true,false)?.duty,"press");
+ assert.equal(readLane(skater,still(0,.68),[],true,false),undefined);
+ assert.equal(readLane(skater,carrier,[carrier,mate],false,true)?.duty,"outlet");
+ assert.equal(readLane(skater,carrier,[carrier,mate],false,false),undefined);
+});
+test("the receiving and checking postures mirror once, survive pause and clear on a cut",()=>{
+ const a=new LanePosture(),b=new LanePosture();
+ const read=readLane(still(0,0),still(5,6),[],false,true)!;
+ const foot=still(0,0);
+ for(let i=0;i<60;i++)a.advance(read,foot,0,1,1/60);
+ for(let i=0;i<120;i++)b.advance(read,foot,0,-1,1/120);
+ assert(Math.abs(a.side+b.side)<1e-6);
+ assert(a.side>0 && a.offer>.92 && a.reach<a.offer);
+ const before=a.side;
+ a.advance(undefined,foot,0,1,0);
+ assert.equal(a.side,before);
+ a.advance(undefined,foot,0,1,.1);
+ assert(a.side>0 && a.side<before*.3);
+ a.reset();
+ assert.equal(a.weight+a.side+a.reach+a.offer,0);
+ b.advance(read,foot,Math.PI,-1,1);
+ assert(b.weight<.001);
+});
