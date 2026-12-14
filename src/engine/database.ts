@@ -10,7 +10,8 @@ import type { Locale } from "../i18n/locales";
 import { tx } from "./text";
 import { RULES } from "./rules";
 export { setPlayerOverall } from './ratings';
-import { archetypes, rolesFor, overall, setPlayerOverall } from "./ratings";
+export { teamOverall } from "./ratings";
+import { archetypes, rolesFor, overall, setPlayerOverall, shiftAttributes, syncGoalieRole, syncGoalieRoles, rosterAverage, teamOverall } from "./ratings";
 import { allPlayers, assignPotential, computePotential, ensurePotentialModel, stableHash } from "./potential";
 import { RNG, clamp } from "./random";
 import {
@@ -199,12 +200,14 @@ export function createPlayer(
     stats: emptyStats(),
     history: [],
   };
+  syncGoalieRole(player);
   player.name = nationalName(player.nation, `${id}:${r.seed}`, usedSurnames);
   player.portraitIndex = regenPortraitIndex(id);
   assignPotential(player);
   return player;
 }
 export function autoLines(t: Team) {
+  syncGoalieRoles(t);
   const pick = (p: Position, n: number) =>
     t.players
       .filter((x) => x.pos === p)
@@ -739,8 +742,7 @@ function applyPlayerRating(player: Player) {
     const current = overall(player.pos, player.attributes, player.archetype);
     const delta = target - current;
     if (!delta) break;
-    for (const key of Object.keys(player.attributes))
-      player.attributes[key] = clamp(player.attributes[key] + delta, 35, 99);
+    shiftAttributes(player, delta, 35);
   }
   player.ovr = overall(player.pos, player.attributes, player.archetype);
   if (player.ovr !== target) player.ovr = target;
@@ -749,11 +751,6 @@ function applyPlayerRating(player: Player) {
   assignPotential(player, { league: "NHL" });
   player.ratingSource = "nhl-stats-model";
 }
-
-const rosterAverage = (team: Team) =>
-  team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
-
-export const teamOverall = (team: Team) => Math.round(rosterAverage(team)) + 8;
 
 export const teamsByStrength = (teams: Team[]) =>
   [...teams].sort((a, b) => rosterAverage(b) - rosterAverage(a) || a.id.localeCompare(b.id));

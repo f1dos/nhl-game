@@ -39,6 +39,9 @@ export interface Player {
   injuryReturnDate?: string;
   injuryReport?: string;
   archetype?: import("./ratings").Archetype;
+  /** Last position rated for a natural goalie. Missing on pre-conversion saves. */
+  goalieRatedAt?: Position;
+  goaliePotential?: number;
   externalId?: number;
   headshot?: string;
   portraitIndex?: number;
