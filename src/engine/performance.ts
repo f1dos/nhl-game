@@ -1,5 +1,5 @@
 import { textFor } from "./text";
-import { overall } from "./ratings";
+import { overall, shiftAttributes } from "./ratings";
 import { clamp } from "./random";
 import type { Player, Stats, Team } from "./types";
 
@@ -15,8 +15,7 @@ export function snapshotStats(teams: Team[]): StatSnapshot {
 
 function shiftOverall(player: Player, delta: number) {
   if (!delta) return;
-  for (const key of Object.keys(player.attributes))
-    player.attributes[key] = clamp(player.attributes[key] + delta, 30, 99);
+  shiftAttributes(player, delta);
   player.ovr = overall(player.pos, player.attributes, player.archetype);
 }
 

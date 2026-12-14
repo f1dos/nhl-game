@@ -1,3 +1,4 @@
+import { syncGoalieRoles } from "./ratings";
 import { belowScoringRole } from "./seasonReview";
 import type { Team, TrainingSchedule, TrainingSession } from "./types";
 import { overall, resolveOpeningInjury } from "./ratings";
@@ -70,6 +71,7 @@ export function trainingLoad(team: Team) {
 }
 
 export function trainTeam(team: Team, playoffYear?: number) {
+  syncGoalieRoles(team);
   const schedule = ensureTrainingSchedule(team);
   team.trainingTicks = (team.trainingTicks || 0) + 1;
   const day = schedule.days[(team.trainingTicks - 1) % 7];

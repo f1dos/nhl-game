@@ -1,3 +1,4 @@
+import { syncGoalieRoles } from "./ratings";
 import {WRIST_LOAD, WRIST_RELEASE} from "./wristShot";
 import {challengeDepth,creaseAngle,screenSide,seamRead,shotSet} from "./creaseRead";
 import {SupportRoutes,scorePressure,rotatePoints} from "./supportRoutes";
@@ -343,6 +344,7 @@ export class SpatialMatch {
     this.presentation = !!options.presentation;
     if(this.presentation && options.recordReplay)this.replayFrames=[];
     this.teams = structuredClone([home, away]);
+    this.teams.forEach(syncGoalieRoles);
     this.players = new Map(this.teams.flatMap(t => t.players.map(p => [p.id, p] as const)));
     this.stickSides = new Map(Array.from(this.players, ([id,p])=>[id,stickSide(p)]));
     this.rng = new RNG(seed);

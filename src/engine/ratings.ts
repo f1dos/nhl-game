@@ -1,5 +1,5 @@
 import {clamp} from './random';
-import type {Player, Position} from './types';
+import type {Player, Position, Team} from './types';
 export const archetypes = {
  Sniper:['accuracy','shooting','offensivePosition'],
  Playmaker:['passing','puckControl','decisions'],
@@ -27,19 +27,79 @@ export function overall(pos:Position,a:Record<string,number>,role?:Archetype){
  return Math.round(Object.entries(weights).reduce((sum,[key,w])=>sum+a[key]*w,0)/Object.values(weights).reduce((a,b)=>a+b,0));
 }
 
+// A goalie can make an outlet pass and read an attack. Finishing, draws,
+// skating a full shift and defending a rush are separate specializations.
+// These are starting ranges on the game's scale, not a match-result penalty.
+const skaterRanges: Record<string, [number, number]> = {
+  shooting: [36, 61], accuracy: [34, 57], faceoffs: [30, 48],
+  offensivePosition: [36, 58], offPuck: [38, 60], puckControl: [42, 63],
+  passing: [46, 70], firstPass: [49, 73], defensivePosition: [45, 68],
+  checking: [35, 57], blocking: [46, 68], penaltyKill: [39, 61],
+  skating: [45, 66], speed: [42, 65], acceleration: [43, 66],
+};
+const goalieKeys = new Set(["reflexes", "glove", "goaliePosition", "reboundControl", "stickhandling"]);
+
+/** Preserve the spread and random stream from player creation, including legacy saves. */
+export function syncGoalieRole(p: Player): boolean {
+  if (p.goalieRatedAt === p.pos) return false;
+  if (!p.goalieRatedAt) {
+    if (p.pos !== "G" && p.archetype !== "Butterfly" && p.archetype !== "Hybrid") return false;
+    for (const [key, [min, max]] of Object.entries(skaterRanges)) {
+      const raw = p.attributes[key] ?? 50;
+      p.attributes[key] = Math.round(min + (max - min) * clamp((raw - 35) / 64, 0, 1));
+    }
+    p.goalieRatedAt = "G";
+    if (p.pos === "G") return false;
+  }
+  // Imported/sandbox lineups can change pos directly. Rebase development
+  // once per switch, never on every shift, save or line shuffle.
+  if (p.goalieRatedAt === "G") p.goaliePotential = p.potentialBeforeForm ?? p.potential;
+  p.goalieRatedAt = p.pos;
+  p.ovr = overall(p.pos, p.attributes, p.archetype);
+  const base = p.ovr - (p.formAdjustment ?? 0);
+  p.trainingStartOverall = p.seasonOpeningOverall = base;
+  p.potentialBeforeForm = undefined;
+  if (p.pos === "G") {
+    p.potential = Math.max(p.ovr, p.goaliePotential ?? base);
+    delete p.goaliePotential;
+  } else {
+    p.potential = Math.max(p.ovr, Math.min(base + 5, p.goaliePotential ?? base));
+  }
+  return true;
+}
+
+export function syncGoalieRoles(team: Team) {
+  let changed = false;
+  for (const p of team.players) if (syncGoalieRole(p)) changed = true;
+  if (changed) team.strengthRating = teamOverall(team);
+}
+
+export const rosterAverage = (team: Team) =>
+  team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
+export const teamOverall = (team: Team) => Math.round(rosterAverage(team)) + 8;
+
+/** Rating edits and hot streaks in net must not train a goalie's wrist shot. */
+export function shiftAttributes(p: Player, delta: number, floor = 30) {
+  for (const key of Object.keys(p.attributes)) {
+    if (p.pos === "G" && Object.hasOwn(skaterRanges, key)) continue;
+    if (p.goalieRatedAt && p.pos !== "G" && goalieKeys.has(key)) continue;
+    p.attributes[key] = clamp(p.attributes[key] + delta, floor, 99);
+  }
+}
+
 export function setPlayerOverall(player: Player, target: number) {
   for (let pass = 0; pass < 6; pass++) {
     const delta =
       target - overall(player.pos, player.attributes, player.archetype);
     if (!delta) break;
-    for (const key of Object.keys(player.attributes))
-      player.attributes[key] = clamp(player.attributes[key] + delta, 30, 99);
+    shiftAttributes(player, delta);
   }
   player.ovr = overall(player.pos, player.attributes, player.archetype);
 }
 
 export function resolveOpeningInjury(player: Player) {
   if (!player.openingInjuryReturn || player.openingInjuryResolved) return;
+  if (player.goalieRatedAt && player.pos !== "G") return;
   setPlayerOverall(player, player.openingInjuryReturn);
   player.formAdjustment = 0;
   player.performanceForm = 0;

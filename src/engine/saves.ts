@@ -1,3 +1,4 @@
+import { syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
 import {autoLines, setPlayerOverall, migrateOpeningRatings, migrateAnnualContracts, restoreOpeningPotentials} from "./database";
@@ -768,6 +769,8 @@ export function validateSave(value: unknown): Game {
   }
   migrateOpeningRatings(g);
   migrateAnnualContracts(g);
+  g.teams.forEach(syncGoalieRoles);
+  for (const p of allPlayers(g)) syncGoalieRole(p);
   reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??

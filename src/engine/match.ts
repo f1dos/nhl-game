@@ -1,3 +1,4 @@
+import { syncGoalieRoles } from "./ratings";
 import { RULES } from "./rules";
 import {
   skaterCounts,
@@ -34,6 +35,7 @@ export function simulateMatch(
   playoffs = false,
 ): Result {
   const teams = [home, away];
+  teams.forEach(syncGoalieRoles);
   const statsBefore = snapshotStats(teams);
   for (const t of teams) {
     if (
