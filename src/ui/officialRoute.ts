@@ -1,4 +1,4 @@
-import {RINK} from '../engine/rink';
+import {RINK,insideRink} from '../engine/rink';
 import {GOAL_HALF_WIDTH} from '../engine/goalGeometry';
 
 type Point={x:number;z:number};
@@ -35,9 +35,51 @@ export function routeOfficial(p:Point,x:number,z:number){
   return {x,z};
 }
 
+type Moving=Point & {vx:number;vz:number};
+const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
+
+// Assign one end to each linesman after the faceoff. He can pinch inside
+// the line on possession, then back out while watching a potential entry.
+export function blueLineStation(end:number,rail:number,puck:Point,carrierVX:number){
+  const read=(puck.x+.28*carrierVX)*end-RINK.blueLine;
+  const depth=limit(read*.34,-1.15,1.37);
+  const crowd=limit((puck.z*rail-7)/4,0,1)*limit((7-Math.abs(read))/6,0,1);
+  return {x:end*(RINK.blueLine+depth+crowd*1.72),z:rail*(11.12+crowd*.93)};
+}
+
+/** Yield to the most urgent lane rather than adding opposing impulses.
+ * When centred on an oncoming player, step across his path. Near the rail,
+ * choose the direction with actual clearance before starting the step. */
+export function yieldLane(o:Moving,traffic:readonly Moving[],dt:number) {
+  let strength=0,x=0,z=0;
+  for(const b of traffic){
+    const dx=o.x-b.x,dz=o.z-b.z;
+    if(dx*dx+dz*dz>169)continue;
+    const vx=b.vx-o.vx,vz=b.vz-o.vz,v2=vx*vx+vz*vz;
+    const arrival=(dx*vx+dz*vz)/Math.max(.001,v2);
+    if(arrival<=0 || arrival>.75 || v2<.16)continue;
+    const speed=Math.sqrt(v2),sx=-vz/speed,sz=vx/speed;
+    const offset=dx*sx+dz*sz;
+    const risk=limit((1.53-Math.abs(offset))/1.18,0,1)*limit((.75-arrival)/.37,0,1);
+    if(risk<=strength)continue;
+    const side=Math.abs(offset)>.08?Math.sign(offset):o.z*sz+o.x*sx>0?-1:1;
+    const room=insideRink(o.x+sx*side*1.2,o.z+sz*side*1.2,.65);
+    const blocked=(room.x-o.x)*sx*side+(room.z-o.z)*sz*side<.72;
+    const step=blocked && Math.abs(offset)<.39?-side:side;
+    strength=risk;
+    x=sx*step;z=sz*step;
+  }
+  const accel=limit((4.8-o.vx*x-o.vz*z)*4,0,19)*strength*Math.min(.10,dt);
+  o.vx+=x*accel;o.vz+=z*accel;
+  return {x:x*strength,z:z*strength};
+}
+
 export function clearOfficial(p:Point){
+  const safe=insideRink(p.x,p.z,.7);
+  const moved=safe.x!==p.x || safe.z!==p.z;
+  p.x=safe.x;p.z=safe.z;
   const u=Math.abs(p.x),v=Math.abs(p.z);
-  if(u>=back || u<=front || v>=wing)return false;
+  if(u>=back || u<=front || v>=wing)return moved;
   const sign=Math.sign(p.x);
   if(wing-v<Math.min(u-front,back-u))p.z=Math.sign(p.z||1)*wing;
   else p.x=sign*(u-front<back-u ? front : back);

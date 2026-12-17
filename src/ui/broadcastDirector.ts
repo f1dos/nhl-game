@@ -1,5 +1,6 @@
+import {blendAction} from "../engine/bladeAction";
 import * as THREE from "three";
-import { RINK } from "../engine/rink";
+import { BENCH,RINK } from "../engine/rink";
 import type { SkaterBody, SpatialFrame, SpatialStoppage } from "../engine/spatialMatch";
 import type { CameraMode } from "./cameraModes";
 
@@ -50,6 +51,11 @@ export type Shot = "main" | "low-net" | "over-net" | "bench" | "faceoff" | "cele
 
 interface Snapshot {
   passTarget?:string;
+  duel?:SpatialFrame["duel"];
+  contest?:SpatialFrame["contest"];
+  passPlay?:SpatialFrame["passPlay"];
+  strike?:SpatialFrame["strike"];
+  tipPlay?:SpatialFrame["tipPlay"];
   bodies: SkaterBody[];
   puck: { x: number; y: number; z: number; spin?:number };
   carrierId?: string;
@@ -108,6 +114,8 @@ export class BroadcastDirector {
       carrierId: frame.carrierId,
       cues:frame.cues.filter(c=>c.seq>this.seenRecordedCue).map(c=>({...c})),
       passTarget:frame.passTarget,
+      duel:frame.duel,contest:frame.contest,
+      passPlay:frame.passPlay,strike:frame.strike,tipPlay:frame.tipPlay,
       at: now,
       save: now - this.lastSaveAt < 2.2,
     });
@@ -146,7 +154,10 @@ export class BroadcastDirector {
       bodies,
       puck: { x: a.puck.x + (b.puck.x - a.puck.x) * k, y:a.puck.y+(b.puck.y-a.puck.y)*k, z: a.puck.z + (b.puck.z - a.puck.z) * k,spin:(a.puck.spin??0)*(1-k)+(b.puck.spin??0)*k },
       carrierId: a.carrierId,
-      passTarget:a.passTarget,
+      duel:a.duel,contest:a.contest,passTarget:a.passTarget,
+      strike:blendAction(a.strike,b.strike,k),tipPlay:blendAction(a.tipPlay,b.tipPlay,k),
+      passPlay:b.passPlay && a.passPlay?.id===b.passPlay.id
+        ? {...b.passPlay,age:a.passPlay.age+(b.passPlay.age-a.passPlay.age)*k} : a.passPlay,
       cues:r.frames.slice(0,i+1).flatMap(frame=>frame.cues),
       stoppage: undefined,
       tick: live.tick * 1000 + Math.floor(r.t * 30),
@@ -271,7 +282,12 @@ export class BroadcastDirector {
         next="faceoff";
         this.drawCloseUntil=this.clock+.52;
       } else if(!s && this.shot==="faceoff" && this.clock<this.drawCloseUntil) next="faceoff";
-      else if (s?.kind === "goal" && s.phase === "celebrate") next = "celebrate";
+      else if (s?.kind === "goal" && s.phase === "celebrate"){
+        // Stay with the scorer until he reaches the row of gloves.
+        const arrival=find(s.actor);
+        next=s.variant>=1/3 && s.t>4.35 && arrival && arrival.z<-10.15 &&
+          Math.abs(arrival.x-BENCH.centerX[s.side])<6.45 ? "bench" : "celebrate";
+      }
       else if (s && (s.kind === "penalty" || s.kind === "icing") && s.phase === "whistle") next = "bench";
       else if (s?.kind === "save") next = "over-net";
       else {
@@ -281,7 +297,7 @@ export class BroadcastDirector {
       }
       // Hold every shot long enough to read (stoppage shots cut at once).
       const held = this.clock - this.shotSince;
-      if (next !== this.shot && (held > 2.6 || s || this.shot === "faceoff" || this.shot === "celebrate")) {
+      if (next !== this.shot && (held > 2.6 || s || this.shot === "bench" || this.shot === "faceoff" || this.shot === "celebrate")) {
         this.shot = next;
         this.shotSince = this.clock;
         cut = true;
@@ -302,10 +318,19 @@ export class BroadcastDirector {
         lookAt.set((goalie?.x ?? netX)-goalSide*1.35, .8, (goalie?.z ?? 0)*.45);
         fov = 45;
       } else if (shot === "bench") {
-        want.set(0, 3.2, 5);
-        lookAt.set(0, 1.0, -14);
-        fov = 34;
-        dof = 19;
+        // A rink-side lens shows the actual team behind the change.
+        // On icing stay with the exhausted unit. Never cut to the
+        // benches while the puck is live.
+        const team=s?.side??0, centre=BENCH.centerX[team];
+        const player=s?.phase==="celebrate"?find(s.actor):undefined;
+        const x=player?THREE.MathUtils.clamp(player.x,centre-5,centre+5):centre;
+        const side=team===0?1:-1;
+        const radius=5.1+Math.max(0,1.58/aspect-1)*3.1;
+        want.set(x+side*radius*.56,2.38,-13.7+radius);
+        lookAt.set(x,1.51,player?-13.19:-15.25);
+        fov=player?38:29;
+        dof=want.distanceTo(lookAt);
+        smooth=.43;lookSmooth=.29;
       } else if (shot === "faceoff" && frame) {
         // Cut-scene: low close-up of the puck on the dot.
         const dot=s?.dot ?? frame.dot;

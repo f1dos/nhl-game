@@ -26,7 +26,7 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   const hard=smooth(energy,.55,1.24);
   const pad=pulse(age,0,.068,.094,.213)*Math.min(1,energy);
   const drive=pulse(phase,.01,.17,.27,.68)*energy;
-  const sink=pulse(phase,.04,.235,.32,.76)*energy;
+  const sink=pulse(phase,.005,.264,.337,.76)*energy;
   const hold=boards?pulse(phase,.065,.205,.62,.97):0;
   const tip=pulse(phase,.095,.34,.39,.78)*energy*(boards?.14:1);
   const catchEdge=pulse(phase,.34,.57,.60,.94)*energy*(boards?.21:1);
@@ -34,6 +34,14 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   // The receiving skate unloads, then lands under the displaced centre
   // of mass. Only after landing does the knee flex to arrest the fall.
   const land=receiving && !boards ? hard*pulse(phase,.445,.655,.685,.905):0;
+  // A hard, unpinned check sends the receiver over the far runner.
+  // A pinned skater has the glass to absorb part of that momentum.
+  const brace=receiving?hard*pulse(phase,.075,.29,.45,.86)*(boards?.29:1):0;
+  // Load travels from the hit shoulder into the far hip and only
+  // then into the recovery skate. Keep the final weight transfer
+  // independent of the short compression spike at contact.
+  const recoil=boards?0:hard*pulse(phase,.16,.32,.38,.61);
+  const post=receiving && !boards?hard*pulse(phase,.46,.64,.72,.96):0;
   const offset=receiving?-1:1;
   const lane=offset*across;
   const axis=offset*fore;
@@ -43,17 +51,36 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   const pitch=axis*(.52*drive+(receiving?.72:.17)*tip-.27*catchEdge);
   const turn=side*((receiving?.29:-.34)*drive-.085*hold)
              +across*((receiving?-.34:.1)*tip+.125*catchEdge);
+  // The pad compresses first, then the rib cage rotates around it.
+  // Time the first load in seconds (same contact for the pair), and
+  // recovery relative to the duration of this skater's loss of balance.
+  const strike=energy*pulse(age,.004,.099,.113,.226)*(1-smooth(phase,.68,1));
+  const push=energy*pulse(phase,.053,.26,.38,.79);
+  const escape=energy*pulse(phase,.32,.54,.63,.94);
+  const resisted=(boards?.34:1)*(.57+.43*Math.abs(fore));
+  const sweep=(.47+.53*Math.abs(fore))*side*(receiving?
+    (.24*push-.15*escape)*resisted-.067*strike:
+    -.178*push+.077*escape);
+  const fold=receiving?
+    (.072*strike+.133*push-.074*escape)*resisted+.048*hold:
+    (.051*strike+.072*push-.034*escape)*(.55+.45*Math.abs(fore));
+  const cant=lane*(.10*strike+(receiving?.183:.10)*push-.086*escape)*resisted;
+  // With the shoulder stopped by the glass the hips can still move a
+  // few centimetres. Keep the outside edge down during this transfer.
+  const braceStep=receiving && !boards ? hard*pulse(phase,.21,.407,.461,.72):0;
+  const lag=(push-strike)*resisted;
   const base:ContactBase={
     side, set:Math.min(1,drive+.44*tip+.85*hold+.42*catchEdge),
-    widen:Math.min(.10,.047*sink+.06*hold+.052*catchEdge+.024*land),
-    step:free*(receiving?.024+.076*hard:.025*hard)*(1-.77*land),
-    slide:offset*fore*(.083*tip+.046*catchEdge+.066*land),
+    widen:Math.min(.10,.04*sink+.06*hold+.052*catchEdge+.024*land),
+    step:free*(receiving?.029+.071*hard:.031*hard)*(1-.77*land)+.044*braceStep,
+    slide:offset*fore*(.118*tip+.052*catchEdge+.097*land+.041*braceStep),
     bank:math.clamp(roll-.24*land*lane,-1,1),
     catch:catchEdge,
   };
   return {
-    pad,hold,drive,roll,pitch,turn,tip,catchEdge,land,base,
-    depth:Math.min(.15,(receiving?.082:.057)*sink+.049*hold+
+    pad,hold,drive,roll,pitch,turn,tip,catchEdge,land,brace,base,recoil,post,
+    strike,push,escape,sweep,fold,cant,lag,braceStep,
+    depth:Math.min(.15,.014*strike+(receiving?.09:.069)*sink+.05*hold+
       (receiving?.038*hard:.008)*tip+.041*catchEdge+.035*land),
     // A checker's driving leg extends while the other player drops over
     // his far edge. The post remains wide until the boot is down again.
@@ -66,14 +93,14 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
 export function battleBase(across:number,press:number,drive:number,back:number,
                            walk:number,boxing:boolean|number,wall:number): ContactBase {
   const transfer=math.clamp(drive-back,-1,1);
-  const step=Math.abs(walk)*(1-.68*wall);
+  const step=Math.abs(walk)*(1-.39*wall);
   const post=typeof boxing==="boolean"?(boxing?press:0):boxing;
   return {
     side:math.clamp(across*1.6,-1,1),
     set:press,
-    widen:.032*press+.025*post+.023*back+.017*wall,
-    step:.057*step+.014*back,
-    slide:.073*transfer+.088*step,
+    widen:Math.min(.113,.044*press+.029*post+.023*back+.023*wall),
+    step:.091*step+.03*back,
+    slide:.106*transfer+.097*step,
     bank:math.clamp(across*(.35*press+.51*transfer)+.40*walk,-1,1),
     catch:back,
   };

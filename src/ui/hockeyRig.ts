@@ -91,10 +91,19 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  /** Rink-side action in the bench player's own local frame. */
+  railStep?:number;
+  benchLean?:number;
+  stickTap?:number;
+  evade?:number;
+  whistle?:boolean;
   keeperLook?:number;
   stroke?:number;
+  stickImpulse?:{vx:number;vz:number;age:number};
   bladeAim?:{x:number;z:number;lift:number};
   windupAge?:number;
+  strike?:import("./strikeMotion").StrikePose;
+  passDelivery?:{age:number;x:number;z:number;wind:number;drive:number};
   receiving?:boolean;
   tracked?:boolean;
   vault?: number;
@@ -127,11 +136,17 @@ export interface RigInput {
   expectingPass?: boolean;
   creaseDuel?: boolean;
   padContact?:{x:number;z:number;load:number;checking:boolean};
+  scrum?:import("./scrumMotion").ScrumRead;
+  dig?:{load:number;sweep:number;lane:number;defending:boolean};
   insideFight?:{angle:number; drive:number; counter:number; lean:number; elbow:number; box:boolean; exitLoad?:number; phase?:number; compression?:number; zone?:'screen'|'puck'|'boards'};
   screened?: boolean;
   shotThreat?: number;
   leavingDot?: boolean;
   holdingPuck?:boolean;
+  /** Time to the dot on the same display clock used by the official. */
+  drawIn?:number;
+  /** Remaining edge lock while a body check redirects momentum. */
+  impactPlant?:number;
   challengeBearing?: number;
   /** Carrier is along the boards. */
   nearBoards?: boolean;
@@ -1348,20 +1363,53 @@ export class HockeyRig {
     else if (this.goalie) {
       const outward = this.px > 0 ? -Math.PI / 2 : Math.PI / 2;
       want = outward + clamp(wrap(toLook - outward), -1.15, 1.15);
-    } else if ((inp.hasPuck||inp.receiving) && inp.bladeAim) {
+    } else if ((inp.hasPuck||inp.receiving||inp.passDelivery) && inp.bladeAim) {
       // The legs can still glide across the lane during a reception. Open
       // the shoulders to the puck before the first full forward stride.
-      const x=(inp.receiving?inp.bladeAim.x:inp.puckX)-this.px;
-      const z=(inp.receiving?inp.bladeAim.z:inp.puckZ)-this.pz;
+      const blade=inp.receiving || inp.passDelivery;
+      const x=(blade?inp.bladeAim.x:inp.puckX)-this.px;
+      const z=(blade?inp.bladeAim.z:inp.puckZ)-this.pz;
       const facing=Math.atan2(x,z)-this.hs*.54;
       const course=sp>1?heading:this.yaw;
       const offset=wrap(facing-course);
       want=Math.hypot(x,z)<.28 ? course :
         facing-clamp(offset,-.49,.49)*(sp>2?.69:.29);
+      // Open the hips to the shooting lane as the inside edge sets.
+      // Looking only at the approaching blade turns a crossing receiver
+      // away from his target until the puck has already passed his heels.
+      const act=inp.strike;
+      if(act&&!act.tip){
+        const shot=Math.atan2(act.x,act.z);
+        const toBlade=Math.atan2(x,z);
+        const towards=wrap(shot-toBlade);
+        const separation=Math.abs(towards);
+        const crossBody=smooth(clamp((separation-1.08)/1.21,0,1));
+        const set=smooth(clamp((act.age+.335)/.246,0,1));
+        const push=smooth(clamp((act.age+.081)/.224,0,1));
+        const angle=toBlade+towards*(.29+.126*push);
+        const turn=wrap(angle-want);
+        want+=turn*crossBody*set*act.settle;
+      }
+      // Retain the planted edge while the hands drive the feed. Closing
+      // the hips at loss of ownership brings the knee across the shaft.
+      if(inp.passDelivery){
+        want+=wrap(course-want)*smooth(clamp(inp.passDelivery.age/.2,0,1));
+      }
     } else if (inp.hasPuck) want = sp > 1 ? heading : this.yaw;
     else if (sp < 1.2) want = toLook;
     else if (lookDist < 15 && Math.abs(wrap(heading - toLook)) > 1.75) want = toLook;
     else want = heading;
+    // A supporting checker closes the open passing lane with his inside
+    // shoulder. A digger braces the nearer hip and reaches around it.
+    // Turn the skates and the stick together, not just the upper spine.
+    if(inp.scrum?.support && inp.dig && !this.goalie && !inp.hasPuck){
+      const read=inp.scrum,h=inp.dig;
+      const pocket=Math.atan2(inp.puckX-this.px,inp.puckZ-this.pz);
+      const turn=h.lane*(h.defending?.86:-.66)*(1-.6*h.sweep);
+      const look=pocket+clamp(wrap(read.bearing-pocket),-.69,.69)*read.tuck*.63;
+      const near=Math.max(read.tuck,.8*h.load);
+      want+=clamp(wrap(look+turn-want),-1.11,1.11)*near;
+    }
     const slot=inp.slotRead;
     if(slot && !inp.hasPuck && !inp.receiving && !inp.bladeAim && !this.goalie)
       want=openToLane(slot,inp,want,this.hs,sp);
@@ -1379,7 +1427,13 @@ export class HockeyRig {
         this.bracedSide=Math.abs(readSide)>.30?Math.sign(readSide):Math.abs(side)>.50?Math.sign(side):this.hs;
       }
       this.lastOpponentAngle=bearing;
-      const angle=bearing+this.bracedSide*(duel.box?1.12:1.28);
+      // Turn the outside hip through the cleared lane. The marker
+      // follows the shoulder instead of mirroring the escape foot.
+      const peel=(duel.exitLoad??0)*duel.elbow*(duel.box?.14:.47);
+      const screen=duel.zone==="screen";
+      const brace=duel.box?(screen?1.20:1.10)-.135*duel.drive:
+        (screen?1.48:1.33)+.22*duel.counter;
+      const angle=bearing+this.bracedSide*brace+peel;
       const open=angle+clamp(wrap(toLook-angle)*.18,-.21,.21);
       want=open+clamp(wrap(want-open),-.58,.58)*(1-.89*duel.lean);
     }else this.bracedSide=0;
@@ -1402,7 +1456,9 @@ export class HockeyRig {
     }else{
       const carrying=!!inp.bladeAim;
       const limit=inp.shotFacing!==undefined?10:this.goalie?5.6:carrying?8.8:inp.padContact?3.7:7;
-      const desired=clamp(diff*(carrying?13:9),-limit,limit);
+      const locked=inp.impactPlant??0;
+      const desired=clamp(diff*(carrying?13:9),-limit,limit)*(1-.91*locked);
+      if(locked>0)this.turningRate*=Math.exp(-dt*locked*22);
       this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*(carrying?22:15)));
       const step=this.turningRate*dt;
       this.yaw=wrap(this.yaw+(step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));

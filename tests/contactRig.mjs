@@ -8,6 +8,7 @@ import {readFileSync as file} from "node:fs";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
 import {PadSeparation} from "../src/ui/padSeparation.ts";
 import {RINK} from "../src/engine/rink.ts";
+import {samplePass} from "../src/ui/stickSample.ts";
 const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
 globalThis.document={createElement:()=>({getContext:()=>ctx})};
 const factory=new MatchNightFactory(), bytes=file("src/assets/match-night/skater.glb");
@@ -25,10 +26,12 @@ const clearance=(p)=>p.runners.map(({bone,points})=>{
 });
 const head=(p)=>point(p,"Head");
 const pack=[];
-for(const hz of [30,60,120])for(const direction of [1,-1])for(const boards of [false,true]) {
+for(const hz of [30,60,120])for(const direction of [1,-1])for(const [boards,z] of [[false,0],[true,0],[true,12]]) {
+ // A pin in open ice tests the impact by itself. At the boards, the
+ // second pressure phase and the counter-rotation must also be smooth.
  const dt=1/hz;
  const first=direction>0?a:b;
- for(const [k,p] of [a,b].entries()) {p.place((k?1:-1)*.42,0,0);p.setState("play");}
+ for(const [k,p] of [a,b].entries()) {p.place((k?1:-1)*.42,z,0);p.setState("play");}
  const report={hz,direction,boards,closest:9,widest:0,skates:9,iceError:0,rootError:0,headStep:0,headGap:9,stumble:0};
  for(let i=-Math.floor(hz*.65);i<hz*1.1;++i){
    const t=i/hz;
@@ -36,13 +39,13 @@ for(const hz of [30,60,120])for(const direction of [1,-1])for(const boards of [f
      const side=k?-1:1;
      const checking=p===first, before=head(p);
      if(i===0)p.trigger(checking?"check":"checked",{x:side,z:0},1.12,boards);
-     p.update(dt,dt,{x:-side*.42,z:0,tracked:true,vx:0,vz:0,puckX:0,puckZ:3,face:0,
-       pressure:.84,padContact:t>=-.17&&t<.29?{x:side*.42,z:0,checking,load:1}:undefined,hasPuck:false});
+     p.update(dt,dt,{x:-side*.42,z,tracked:true,vx:0,vz:0,puckX:0,puckZ:z+3,face:0,
+       pressure:.84,padContact:t>=-.17&&t<.29?{x:side*.42,z,checking,load:1}:undefined,hasPuck:false});
      if(i<0)continue;
      const feet=clearance(p);
      report.iceError=Math.max(report.iceError,Math.abs(Math.min(...feet)-.002));
      if(!checking && t<.58)report.stumble=Math.max(report.stumble,...feet);
-     report.rootError=Math.max(report.rootError,Math.hypot(p.root.position.x+side*.42,p.root.position.z));
+     report.rootError=Math.max(report.rootError,Math.hypot(p.root.position.x+side*.42,p.root.position.z-z));
      report.headStep=Math.max(report.headStep,before.distanceTo(head(p)));
    }
    if(i<0)continue;
@@ -254,5 +257,64 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
   assert(quantile(gaps,.9)<.019,label+" left the lower glove off the shaft");
   assert(quantile(glide,.5)>.15,label+" pursued the puck past the end of the stroke");
 }
+// The simulation publishes the carrier change one interpolation interval
+// before the visible puck leaves the blade. Exercise the skinned mesh in
+// that interval, at the exact release and after the disc is out of reach.
+for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
+  p.setIdentity({id:"pass-"+hand,name:"Passer",number:7,shoots:hand>0?"L":"R"},"RW");
+  p.driver.hs=hand;p.place(-3.6,0,Math.PI/2);p.setState("play");
+  const pass={id:"wing",target:"point",dx:.55,dz:-hand*.54,vx:1.16,vz:-hand*13.75};
+  const dist=[],sweep=[];
+  for(let i=-Math.round(.6*hz);i<=.2*hz;i++){
+    const t=i/hz,x=6*t,z=0;
+    const age=Math.ceil(t*10)/10;
+    const puck={x:pass.dx+(t<=0?x:pass.vx*t),z:pass.dz+(t<=0?0:pass.vz*t)};
+    const sampled=samplePass({...pass,age},1-(age-t)*10,puck,{x,z,vx:6,vz:0});
+    p.update(1/hz,1/hz,{x,z,vx:6,vz:0,tracked:true,hasPuck:age<0,
+      puckX:puck.x,puckZ:puck.z,passDelivery:sampled?.phase,
+      bladeAim:sampled?.blade??(t<0?{...puck,lift:0}:undefined)});
+    if(i===-hz/10 || i===0 || i===hz/10){
+      const heel=new T.Vector3(),toe=new T.Vector3();
+      assert(p.bladeEnds(heel,toe));
+      const centre=new T.Vector3(puck.x,.018,puck.z);
+      const contact=new T.Line3(heel,toe).closestPointToPoint(centre,true,new T.Vector3());
+      dist.push(contact.distanceTo(centre));
+      sweep.push(-hand*(heel.z+toe.z)/2);
+    }
+  }
+  const label="feed "+hz+" Hz, grip "+hand;
+  console.log(label,"release distance",dist[1].toFixed(3));
+  assert(dist[1]<.065 && dist[1]<dist[0],label+" missed the puck at release");
+  assert(sweep[1]-sweep[0]>.04 && sweep[2]-sweep[1]>.22,label+" lost the push or follow-through");
+  assert(dist[2]>.5,label+" chased the free puck");
+}
+// Follow the same physical shaft from its toe up to the taped knob.
+// Checking only the blade missed the handle passing through the back.
+let drawFrames=0, lineClear=Infinity, chestGap=Infinity;
+for(const hz of [30,60,120])for(const hs of [-1,1])for(const dir of [-1,1]){
+  const yaw=dir*Math.PI/2, step=1/hz;
+  a.driver.hs=hs;
+  a.place(-dir*.84,0,yaw);a.setState("faceoff-stance");
+  for(let i=hz*2;i>=0;i--){
+    a.update(step,step,{x:-dir*.84,z:0,tracked:true,vx:0,vz:0,face:yaw,
+      puckX:0,puckZ:0,hasPuck:false,drawIn:i*step});
+    if(i>hz*1.35)continue;
+    const heel=new T.Vector3(),toe=new T.Vector3();
+    assert(a.bladeEnds(heel,toe));
+    const top=point(a,"Hand.R"),knob=top.clone().addScaledVector(top.clone().sub(heel).normalize(),a.lastSlide+.046);
+    const line=new T.Line3(heel,knob);
+    const gap=n=>line.closestPointToPoint(point(a,n),true,new T.Vector3()).distanceTo(point(a,n));
+    lineClear=Math.min(lineClear,-dir*heel.x,-dir*toe.x);
+    chestGap=Math.min(chestGap,gap("Chest"));
+    assert(gap("Hand.L")<.055,"lower glove slipped off the draw grip");
+    assert(gap("Head")>.15 && gap("UpperArm.R")>.13,"shaft passed through the helmet or shoulder");
+    assert(Math.min(heel.y,toe.y)<.064,"blade floated above the dot");
+    if(i===0)assert(Math.hypot(toe.x,toe.z)<.10,"toe did not get near the dropping puck");
+    drawFrames++;
+  }
+}
+console.log("Loaded draw poses",drawFrames,"minimum clearance (m): dot",lineClear.toFixed(3),"chest",chestGap.toFixed(3));
+assert(lineClear>.005,"shaft crossed the dot before the drop");
+assert(chestGap>.235,"grip came through the chest");
 factory.dispose();
 console.log(pack.length,"GLB shoulder and planted edge checks passed");

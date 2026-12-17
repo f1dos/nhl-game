@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import {segmentGap} from './limbClearance';
+
+type V=THREE.Vector3;
+type Obstacle={x:number;z:number;goalie?:boolean};
+const {clamp}=THREE.MathUtils;
+const v=()=>new THREE.Vector3();
+
+// Predict pad lanes before the arms are solved, independent of which
+// skater happens to animate first. Distances are in the player's frame.
+export class ElbowRoom {
+  private count=0;
+  private nearby:{low:V;high:V;r:number}[]=[];
+  private centre=v();private joint=v();private palm=v();
+  private tangent=v();private delta=v();private chest=v();private hip=v();
+  private best=v();private basis=v();
+  clear(){this.count=0}
+  prepare(others:readonly Obstacle[]|undefined,x:number,z:number,visual:THREE.Object3D){
+    this.count=0;
+    for(const o of others??[]){
+      const d=(o.x-x)**2+(o.z-z)**2;
+      if(d>1.46**2||d<.001)continue;
+      const body=this.nearby[this.count++]??={low:v(),high:v(),r:0};
+      visual.worldToLocal(body.low.set(o.x,.74,o.z));
+      visual.worldToLocal(body.high.set(o.x,1.31,o.z));
+      body.r=o.goalie?.31:.257;
+    }
+  }
+  correct(bend:V,old:V,axis:V,origin:V,d:number,x:number,r:number,
+          chest:THREE.Object3D,hip:THREE.Object3D,inverse:THREE.Matrix4,dt:number){
+    if(r<.025||bend.lengthSq()<1e-6)return;
+    this.chest.setFromMatrixPosition(chest.matrixWorld).applyMatrix4(inverse);
+    this.hip.setFromMatrixPosition(hip.matrixWorld).applyMatrix4(inverse);
+    this.centre.copy(origin).addScaledVector(axis,x);
+    this.palm.copy(origin).addScaledVector(axis,d);
+    this.basis.copy(bend).normalize();
+    this.tangent.crossVectors(axis,this.basis);
+    let loss=Infinity;
+    for(let i=0;i<13;i++){
+      const angle=Math.ceil(i*.5)*(i%2?1:-1)*.16;
+      const u=Math.cos(angle),w=Math.sin(angle);
+      this.joint.copy(this.centre).addScaledVector(this.basis,u*r).addScaledVector(this.tangent,w*r);
+      // Do not change the reach. Prefer the least rotation clearing both
+      // the inside of the elbow and the full length of the forearm.
+      const self=Math.sqrt(segmentGap(this.joint,this.palm,this.chest,this.hip,this.delta));
+      let cost=angle*angle*.0016+1.25*Math.max(0,.248-self)**2;
+      for(let j=0;j<this.count&&cost<loss;j++){
+        const o=this.nearby[j];
+        const fore=Math.sqrt(segmentGap(this.joint,this.palm,o.low,o.high,this.delta));
+        const upper=Math.sqrt(segmentGap(origin,this.joint,o.low,o.high,this.delta));
+        cost+=Math.max(0,o.r+.108-fore)**2+.68*Math.max(0,o.r+.125-upper)**2;
+      }
+      if(cost<loss){
+        loss=cost;
+        this.best.copy(this.basis).multiplyScalar(u).addScaledVector(this.tangent,w);
+        if(loss<.000015)break;
+      }
+    }
+    // Clamp the total change from the start of this frame, including
+    // earlier projections when the shaft solve is repeated.
+    if(old.lengthSq()>.001){
+      const theta=Math.atan2(this.tangent.crossVectors(old,this.best).dot(axis),old.dot(this.best));
+      bend.copy(old).normalize().applyAxisAngle(axis,clamp(theta,-11*dt,11*dt));
+    }else bend.copy(this.best);
+  }
+}

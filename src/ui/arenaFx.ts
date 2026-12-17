@@ -296,10 +296,20 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
           base=max(vec3(0.),base+nearWeight*clamp(.092*detail,-safeLimit,safeLimit));
           base*=1.-min(.46,.104*shade)*nearWeight;
         }
+        // A rink-side lens keeps white ice neutral but lets the stands
+        // fall a stop below the action. Fade by depth only on tight views.
         if(optics.w<=0.)return base;
+        float back=smoothstep(optics.z+3.2,optics.z+16.,z);
+        float fill=smoothstep(.15,.83,uv.y);
+        float veil=back*(.42+.58*fill);
+        base*=mix(vec3(1.),vec3(.69,.754,.835),veil);
+        base+=vec3(.008,.010,.016)*veil;
         // Circle of confusion in screen pixels. Leave a deep field around
         // the play, with a gentler falloff in the first few rows of seats.
-        float blur=smoothstep(.16,.71,1.-optics.z/max(.1,z))*optics.w;
+        float blur=smoothstep(.195,.78,1.-optics.z/max(.1,z))*optics.w;
+        // Hold both players and the puck on close shots. A second depth
+        // gate prevents the far shoulder from blurring in a tight two-shot.
+        blur*=smoothstep(optics.z+.64,optics.z+2.9,z);
         // Reject samples in front of the focal plane so arena lamps cannot
         // spread helmet colours into the crowd. All ice action stays sharp.
         if(blur>.025){
@@ -309,7 +319,8 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
             dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
             vec2 tap=uv+invPixels*dir*blur*sqrt((float(i)+.5)/12.);
             float keep=smoothstep(optics.z,1.3*optics.z,metres(tap));
-            sum+=texture2D(tDiffuse,tap).rgb*keep;
+            vec3 c=texture2D(tDiffuse,tap).rgb*mix(vec3(1.),vec3(.69,.754,.835),veil)+vec3(.008,.010,.016)*veil;
+            sum+=c*keep;
             total+=keep;
           }
           base=sum/total;
@@ -324,10 +335,14 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       float luminance=dot(film,vec3(.2126,.7152,.0722));
       // Shoulder-roll preserves helmet highlights and colour in deep shade.
       film=mix(vec3(luminance),film,1.29-.22*smoothstep(.54,.97,luminance));
-      film+=.04*smoothstep(.34,.83,luminance)*(1.-smoothstep(.84,1.,luminance));
+      // Keep highlight detail on white helmets and in the ice grain.
+      float toe=smoothstep(.012,.205,luminance);
+      film*=mix(.96,1.022,toe);
+      film-=.028*smoothstep(.63,.94,luminance);
+      film+=.016*smoothstep(.34,.64,luminance)*(1.-smoothstep(.64,.85,luminance));
       film*=mix(vec3(.944,.964,.983),vec3(1.012,1.005,.993),smoothstep(.11,.68,luminance));
       film=mix(film,film*vec3(.977,1.,1.031),.65*(1.-smoothstep(.035,.23,luminance)));
-      gl_FragColor.rgb=clamp(film+.098*(film-.255),.001,1.);
+      gl_FragColor.rgb=clamp(film+.105*(film-.248),.001,1.);
     `);
   composer.addPass(output);
   let focus = 0;
@@ -347,7 +362,15 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       bloomPass.resolution.set(w / 2, h / 2);
     },
     setCinematic(on, f) {
-      if(!on||!f){focus=0;optics.value.w=0;return;}
+      // Manual low angles lack a director target. Fall back to the
+      // foreground distance only at ice level and keep high views crisp.
+      if(!on||!f){
+        focus=0;
+        const low=1-THREE.MathUtils.smoothstep(camera.position.y,2.4,4.4);
+        const tight=renderer.toneMapping===THREE.AgXToneMapping && low>0;
+        optics.value.set(camera.near,camera.far,4.8,tight?low*6.7*THREE.MathUtils.clamp(composer.readBuffer.height/890,.82,1.4):0);
+        return;
+      }
       focus=focus && Math.abs(f-focus)<2.4 ? focus+(f-focus)*.18:f;
       optics.value.set(camera.near,camera.far,focus,
         renderer.toneMapping===THREE.AgXToneMapping ? THREE.MathUtils.lerp(6.6,3.8,THREE.MathUtils.smoothstep(focus,4.8,11.4))*THREE.MathUtils.clamp(composer.readBuffer.height/890,.82,1.35) : 0);

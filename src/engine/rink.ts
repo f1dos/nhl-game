@@ -73,7 +73,7 @@ interface ContactBody extends Dot {
  * so a checker can ride an opponent along the boards. With a previous frame,
  * solve first contact on the swept path too, even if the skaters cross within
  * a single simulation step. */
-export function separateSkaters(bodies: ContactBody[], previous?: Dot[]) {
+export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?:Dot) {
   for (let pass = 0; pass < 6; pass++) {
     let moved = false;
     for (let i = 0; i < bodies.length; i++) {
@@ -108,8 +108,8 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[]) {
         moved = true;
         const massA=(a.massKg??90)*(a.goalie?4.5:1), massB=(b.massKg??90)*(b.goalie?4.5:1);
         const share = massB/(massA+massB);
-        Object.assign(a, insideRink(a.x - nx*depth*share, a.z - nz*depth*share, .68));
-        Object.assign(b, insideRink(b.x + nx*depth*(1-share), b.z + nz*depth*(1-share), .68));
+        Object.assign(a, insideRink(a.x - nx*depth*share, a.z - nz*depth*share, a===pinned?.47:.68));
+        Object.assign(b, insideRink(b.x + nx*depth*(1-share), b.z + nz*depth*(1-share), b===pinned?.47:.68));
         const approach = Math.max(0,(a.vx-b.vx)*nx + (a.vz-b.vz)*nz);
         // Pads compress in the collision. A fast shoulder separates slightly;
         // a slow lean stays in contact while the skaters carry their tangent.

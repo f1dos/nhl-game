@@ -25,6 +25,7 @@ export type SlotRead={
   side:number;
   pressers:string[];
   allowScreen:boolean;
+  rushWing?:number;
   markPlayer?:string;
   powerPlay?:{net?:string;seam?:string;style?:string};
   retrievers?:(string|undefined)[];
@@ -170,7 +171,9 @@ export class SlotCoverage {
     if(!liveShot && !spill && keeper && c.allowScreen && forwards.length &&
       attackGroup.filter(b=>b.x*d>5).length>=2){
       const owner=attackGroup.find(b=>b.id===c.owner);
-      const target=leaveShootingLane(screenRoute(puck,keeper,d,side),owner,d,side);
+      const target=c.rushWing && mode==="carry" && !power
+        ? {x:d*(net-2.55),z:-c.rushWing*2.15}
+        : leaveShootingLane(screenRoute(puck,keeper,d,side),owner,d,side);
       const screen=power ? available.find(b=>b.id===power.net) : best(forwards,b=>distance(lead(b,.2),target)
         -(b.id===this.screen?2.45:0)-(c.isScreen(b.id)?1.05:0));
       if(screen){
@@ -187,7 +190,9 @@ export class SlotCoverage {
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;
           if(!clash && other!==seam)continue;
-          spots.set(other.id,weakSideCut(lane,target,puck,d,side,defence,clash,power?.style==="possession"));
+          if(c.rushWing && !power){
+            if(clash || other===seam)spots.set(other.id,{x:d*19.7,z:c.rushWing*3.85});
+          }else spots.set(other.id,weakSideCut(lane,target,puck,d,side,defence,clash,power?.style==="possession"));
         }
       }else this.screen=undefined;
     }else if(!spill && !liveShot)this.screen=undefined;

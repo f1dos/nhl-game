@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import {JerseyPanels} from './jerseyPanels';
 
 // Four independent springs in shirt space. The hem carries velocity after
 // the skater brakes, the side panels gather and release against the pads.
 export class SweaterDynamics {
+  readonly panels=new JerseyPanels();
   uniform={value:new THREE.Vector4(0,0,0,0)};
   // Delayed motion of the tail, in the skater's heading space. Components
   // are cross-flow, fore/aft flow, lift from the slipstream and wave phase.
@@ -166,6 +168,7 @@ export class SweaterDynamics {
   }
   private speeds=[0,0,0,0];
   reset(){
+    this.panels.reset();
     this.uniform.value.setScalar(0);this.tension.value.setScalar(0);this.speeds.fill(0);
     this.measured=false;this.ripple.value.setScalar(0);
     this.flex.value.setScalar(0);this.flexTarget.setScalar(0);
@@ -180,6 +183,8 @@ export class SweaterDynamics {
   }
   step(dt:number,left:number,right:number,twist:number,drag:number){
     this.settleSleeves(dt);
+    this.panels.step(dt,this.arms.value,this.wrists.value,this.legs.value);
+    this.panels.drape.advance(dt,this.panels.strain.value,this.wake.value,this.tension.value,twist,drag);
     this.gather(dt,twist);
     const sleeveBlend=1-Math.exp(-22*Math.max(0,dt));
     this.flex.value.lerp(this.flexTarget,sleeveBlend);
@@ -289,21 +294,55 @@ export class SweaterDynamics {
          +vec3(.28,.071,.122)*flyJ*cos(waveJ+fabricWake.w);
       // Cap overlapping sources at the available cloth ease. Preserve
       // the original normal's hemisphere near the inside of a deep fold.
-      drapeJ*=inversesqrt(1.+drapeJ*drapeJ*1120.);
+      // Pull from the trailing shoulder down to the opposite waist.
+      // The material is slack across the ribs but stays flat behind the
+      // crest. Delayed waves travel back through the fabric on a stop.
+      float beltJ=torsoJ*smoothstep(.845,.992,levelJ)*(1.-smoothstep(1.11,1.316,levelJ));
+      float rippleJ=clamp(.19+.26*loadJ+.60*abs(trailJ)+.22*abs(fabricWake.x)+.33*pressJ,0.,1.);
+      float relaxJ=beltJ*(.48+.52*ribJ)*(.67+.33*backJ);
+      float skewJ=signJ*(.125+.18*pressJ)+.152*fabricForces.z;
+      float gatherPhase=56.*(levelJ-1.08+sideJ*skewJ)+8.*clothPrint.y+
+        2.4*sin(sideJ*15.+.42*clothPrint.y)+1.4*impulseJ.y+.78*loadJ;
+      float pleatJ=sin(gatherPhase)+.37*sin(gatherPhase*1.86+.44);
+      float ridgeSlope=cos(gatherPhase)+.69*cos(gatherPhase*1.86+.44);
+      float fallJ=relaxJ*(.36+.64*rippleJ);
+      drapeJ+=.015*fallJ*pleatJ+.009*crushJ*ridgeRoll;
+      tiltJ-=vec3(skewJ,.92,.13)*.56*fallJ*ridgeSlope;
+      // A loose sweater bridges the pads instead of shrinking
+      // into the ribcage. The shoulder holds the neck in place as
+      // the back panel lifts, gathering cloth over the near hip.
+      float canopyJ=wingJ*torsoJ*(1.-hemJ)*(.76+.24*backJ);
+      float ribSlack=canopyJ*(.49*pressJ+.27*raiseJ+.21*loadJ+.14*abs(trailJ));
+      float ribPhase=39.*levelJ+sideJ*signJ*19.+1.9*trailJ-2.6*pressJ;
+      drapeJ+=.013*canopyJ+.011*freePanel+.008*capJ*(1.-pressJ)
+        +ribSlack*.014*cos(ribPhase)+.009*sleeveJ*(1.-.61*flexJ);
+      tiltJ+=vec3(.21*signJ,.53,.06)*ribSlack*sin(ribPhase);
+      // panel strain
+      drapeJ*=inversesqrt(1.+drapeJ*drapeJ*454.);
       tiltJ-=objectNormal*dot(tiltJ,objectNormal);
       objectNormal=normalize(objectNormal+tiltJ*inversesqrt(1.+dot(tiltJ,tiltJ)*1.5));
       valley=clamp(.65*slackJ*pocketJ-.41*tuckJ*sin(fanJ)
-        -.38*crushJ*ridgeRoll-.37*pinchJ*sin(curlJ)-.24*flyJ*tailJ,0.,1.);
+        -.38*crushJ*ridgeRoll-.37*pinchJ*sin(curlJ)-.24*flyJ*tailJ-.57*fallJ*pleatJ,0.,1.);
     `)
     .replace('#include <morphtarget_vertex>',`
       #include <morphtarget_vertex>
       transformed+=normal*drapeJ;
-      transformed.y+=hemJ*(.011*pullJ+.005*sin(hangJ)*loadJ);
+      transformed.xz+=hemSlipJ;
+      transformed.y+=slackHem*clothEdge.y;
+      transformed.y+=torsoJ*(.044*skirtPull-.012)*ribJ*(1.-smoothstep(.95,1.31,levelJ));
+      transformed.x+=.025*signJ*(diagonal-.32)*draped;
+      transformed.y+=.018*dart*draped-.012*(1.-sidePull)*sleeveJ;
+      transformed.y+=hemJ*(.014*pullJ+.008*sin(hangJ)*loadJ)+.015*hemJ*ribJ*pressJ;
       transformed.y+=seamJ*(.024*raiseJ-.011*pressJ+.014*trailJ);
       transformed.x+=signJ*(.014*raiseJ*seamJ-.011*pressJ*sleeveJ);
       transformed.y+=torsoJ*ribJ*(.016*loadJ+.008*hemJ*signJ*fabricForces.z);
       transformed.z+=hemJ*torsoJ*(.039*sideJ*fabricForces.z-.012*fabricForces.w+.014*impulseJ.y*ribJ);
-      transformed.x+=.021*hemJ*torsoJ*fabricWake.x;
+      transformed.x+=.035*hemJ*torsoJ*fabricWake.x;
+      // Along the outer split the tail runs past the hip. The leading
+      // flap rides up on the thigh and the back stays clear of the seat.
+      transformed.y+=.012*freePanel*ribJ*(impulseJ.x+.65*loadJ)*signJ;
+      transformed.y+=.013*hemJ*torsoJ*ribJ*(tailJ*fabricWake.z+abs(fabricWake.x));
+      transformed.z-=.026*flyJ*slackBack*(1.-.6*pressJ);
       transformed.y+=flyJ*(.009+.006*tailJ)+hemJ*torsoJ*(.010*signJ*fabricWake.x);
       transformed.z+=.015*hemJ*torsoJ*fabricWake.y-.003*flyJ;
       transformed.x+=hemJ*torsoJ*.009*fabricForces.z;
@@ -510,10 +549,11 @@ export class SweaterDynamics {
         // at full stretch when it is projected onto the front of a thigh.
         transformed-=apronJ*_relief.w*(.018*escapeJ+vec3(0.,.007,0.));
       }
+      // surface contact
     `);
     shader.fragmentShader='varying float valley, armShade;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      diffuseColor.rgb*=(1.-.23*valley)*(1.-armShade);
+      diffuseColor.rgb*=(1.-.35*valley)*(1.-armShade);
       // Only a glimpse through the turned hem is dark lining. A folded
       // sleeve reverses some triangles as it compresses against the pad,
       // but those are still the same dyed fabric under softer ambient light.
@@ -523,5 +563,6 @@ export class SweaterDynamics {
       }
       roughnessFactor=min(1.,roughnessFactor+.1*valley+.08*armShade);
     `);
+    this.panels.install(shader);
   }
 }
