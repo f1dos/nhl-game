@@ -32,6 +32,15 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
     const across=local(left?[-.075,.926,-.369]:[-.526,-.57,.63]).normalize();
     const lengthwise=forward.clone().projectOnPlane(across).normalize();
     const chart=geometry.attributes._shell_cut;
+    // The hand bones are at the wrist, not in the shaft. Use the actual
+    // shaft section in each glove's bind frame. The lower palm faces the
+    // opposite way and travels along the handle throughout the stride.
+    const stick=new THREE.Vector3(.633,-.772,.043).normalize();
+    const cross=new THREE.Vector3(.772,.633,0).normalize();
+    const front=new THREE.Vector3().crossVectors(stick,cross);
+    const pivot=left ? -.015 : -.012;
+    const depthAt=left ? .047 : .034;
+    const sign=left?-1:1;
     for(let i=0;i<position.count;i++){
       if(lining){
         if(skinIndex.getX(i)!==fore || skinIndex.getY(i)!==hand)continue;
@@ -52,13 +61,30 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
       }
       if(skinIndex.getX(i)!==hand || Math.abs(color.getX(i)-.105)>.001)continue;
       p.fromBufferAttribute(position,i).sub(origin);
+      // Curl the three segmented finger rolls around the rounded edge.
+      // Keep seam vertices coincident and the back of the hand attached.
+      const offset=sign*(p.dot(cross)-pivot), height=p.dot(front)-depthAt;
+      const zone=(1-smooth(Math.abs(p.dot(stick)),.051,.077))*smooth(height,-.016,.005)*
+        smooth(offset,-.049,-.015)*(1-smooth(offset,.046,.066));
+      if(zone>0){
+        const q=smooth(offset,-.008,.044);
+        const angle=(.71*q+.095)*zone;
+        const radius=Math.max(0,.019+.003*(1-q)-Math.hypot(offset,height));
+        const padding=(radius+.008*(1-q))*zone;
+        const out=offset*Math.cos(angle)+(height+padding)*Math.sin(angle);
+        const up=(height+padding)*Math.cos(angle)-offset*Math.sin(angle);
+        p.addScaledVector(cross,sign*(out-offset)).addScaledVector(front,up-height);
+        position.setXYZ(i,p.x+origin.x,p.y+origin.y,p.z+origin.z);
+        oriented.fromBufferAttribute(normal,i).applyAxisAngle(stick,-sign*angle);
+        normal.setXYZ(i,oriented.x,oriented.y,oriented.z);
+      }
       if(chart){
         oriented.copy(p).sub(palm);
         chart.setXYZ(i,oriented.dot(across),oriented.dot(lengthwise),-1);
       }
       p.sub(centre);
       const depth=-p.dot(forward);
-      // The centre of the palm, digits and both grip sockets stay fixed.
+      // Do not move the grip when fitting the wrist opening.
       if(depth<-.008)continue;
       const back=smooth(depth,-.008,.06);
       radial.copy(p).addScaledVector(forward,depth);
@@ -85,19 +111,102 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
       position.setXYZ(i,p.x,p.y,p.z);
     }
   }
+  if(!lining)cutRolls(geometry);
+}
+
+// Each foam block is an indexed island. Find its long axis in the final
+// fitted bind mesh, so an end-cap, welt and weave move with each finger.
+// Reuse the two unused shell channels on the back of the hand.
+function cutRolls(g:THREE.BufferGeometry){
+  const {color,position,normal,_shell_cut:chart}=g.attributes;
+  if(!chart||!g.index)return;
+  const link=new Map<number,number[]>();
+  for(let i=0;i<position.count;i++){
+    if(chart.getZ(i)<-.5&&color.getZ(i)>.36)link.set(i,[]);
+  }
+  const ix=g.index.array;
+  for(let i=0;i<ix.length;i+=3){
+    for(let j=0;j<3;j++){
+      const a=ix[i+j],b=ix[i+(j+1)%3];
+      if(link.has(a)&&link.has(b)){link.get(a)!.push(b);link.get(b)!.push(a)}
+    }
+  }
+  const point=new THREE.Vector3(),n=new THREE.Vector3();
+  for(const first of link.keys()){
+    const patch=new Set([first]);
+    const centre=new THREE.Vector3();
+    for(const i of patch){
+      centre.add(point.fromBufferAttribute(position,i));
+      for(const v of link.get(i)!)patch.add(v);
+    }
+    for(const i of patch)link.delete(i);
+    if(patch.size<10)continue;
+    centre.divideScalar(patch.size);
+    const axis=new THREE.Vector3(.58,.51,.63),sum=new THREE.Vector3();
+    // Power iteration on the rest-space covariance avoids a global UV
+    // direction running diagonally through the knuckles on one hand.
+    for(let k=0;k<8;k++){
+      sum.set(0,0,0);
+      for(const i of patch){
+        point.fromBufferAttribute(position,i).sub(centre);
+        sum.addScaledVector(point,point.dot(axis));
+      }
+      axis.copy(sum).normalize();
+    }
+    const tangent=new THREE.Vector3(0,1,0).projectOnPlane(axis).normalize();
+    let lo=Infinity,hi=-Infinity;
+    for(const i of patch){
+      const x=point.fromBufferAttribute(position,i).sub(centre).dot(axis);
+      lo=Math.min(lo,x);hi=Math.max(hi,x);
+    }
+    if(hi-lo<.012)continue;
+    for(const i of patch){
+      point.fromBufferAttribute(position,i).sub(centre);
+      const u=point.dot(axis);
+      const piece=color.getZ(i);
+      chart.setXYZ(i,Math.min(hi-u,u-lo),point.dot(tangent),piece>.50?-4:hi-lo>.067?-3:-2);
+      // A thin raised binding flashes under the arena lights. Offset
+      // along the radius to keep split normals at one physical location.
+      const rise=piece>.50?.0016:piece>.42?.0011:0;
+      if(rise){
+        n.copy(point).addScaledVector(axis,-u*.81).normalize();
+        point.add(centre).addScaledVector(n,rise);
+        position.setXYZ(i,point.x,point.y,point.z);
+      }
+    }
+  }
 }
 // Inset the floating, forearm-mounted roll behind the two wrist openings.
 // Both hands share one mesh, but the upper grip has a longer gauntlet.
 export function positionUnderCuff(shell:THREE.Object3D,left:boolean){
-  shell.position.multiplyScalar(left?.74:.682);
-  const width=left?.925:1.055;
-  shell.scale.set(width,left?.455:.521,width);
+  shell.position.multiplyScalar(left?.69:.66);
+  const width=left?.971:1.055;
+  shell.scale.set(width,left?.58:.57,width);
 }
 
 // Local palm coordinates live in otherwise unused space in the pant chart.
 // The reinforcement at the base of the thumb and its stitches move with
 // the glove. Fine details fade before the stitches become sub-pixel.
 export const gauntletStitch=`
+  if(pantCut.z<-1.5){
+    float u=pantCut.x,v=pantCut.y;
+    float aaRoll=clamp(fwidth(u),.00032,.006);
+    float resolved=1.-smoothstep(.0012,.0046,aaRoll);
+    float broad=step(2.5,-pantCut.z);
+    float seamAt=mix(.0043,.0095,broad)+.00071*sin(89.*v);
+    float rim=abs(u-seamAt);
+    float lip=1.-smoothstep(.0007,.0017+aaRoll,rim);
+    float dash=(.59+.41*sin(1120.*v))*(1.-smoothstep(.00033,.0011+aaRoll,abs(u-seamAt-.0028)));
+    float piping=1.-smoothstep(.0012,.0023+aaRoll,abs(u-seamAt+.0037));
+    float nylon=sin(725.*(u-v))*cos(700.*(u+v));
+    float cap=1.-smoothstep(seamAt-aaRoll,seamAt+aaRoll,u);
+    vec3 ivory=vec3(.77,.79,.78);
+    diffuseColor.rgb*=1.-.33*cap-.53*lip+.12*nylon*resolved;
+    diffuseColor.rgb+=ivory*resolved*(dash*.22+.067*piping);
+    if(pantCut.z<-3.5)diffuseColor.rgb=mix(diffuseColor.rgb,ivory,.74);
+    else if(broad>.5)diffuseColor.rgb=mix(diffuseColor.rgb,maskAccent,.69*piping);
+  }
+
   if(pantCut.z<-.5 && gloveLeather>.9){
     vec2 uvPalm=pantCut.xy;
     float handAA=clamp(length(fwidth(uvPalm)),.00025,.012);

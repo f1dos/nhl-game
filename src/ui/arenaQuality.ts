@@ -65,9 +65,9 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     mat.bumpMap=detail;mat.bumpScale=.011;mat.roughness=quality==="high"?.38:.52;
     const high=quality==="high";
     mat.opacity=high?.824:.925;
-    if(key){key.position.set(high?-12:-7,31,high?10:6);key.color.set(0xfff6eb);key.intensity=high?2.76:1.06;}
-    rim=new THREE.DirectionalLight(high?0xc2dcff:0xd2e3ff,high?1.83:.45);
-    rim.position.set(10,4,-18);scene.add(rim);
+    if(key){key.position.set(high?-12:-7,31,high?10:6);key.color.set(0xfff5e9);key.intensity=high?2.47:1.06;}
+    rim=new THREE.DirectionalLight(high?0xb7d8ff:0xd2e3ff,high?2.04:.45);
+    rim.position.set(10,high?7:4,-18);scene.add(rim);
     probe=new HDRLoader().load(probeUrl,tex=>{
       if(disposed){tex.dispose();return;}
       tex.mapping=THREE.EquirectangularReflectionMapping;
@@ -111,7 +111,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         float crease=exp(-dot(creasePoint,creasePoint));
         float haze=clamp(.05*frost+.22*dust+.12*crease+.88*scraped,.0,.79);
         diffuseColor.rgb*=mix(vec3(.87,.916,.97),vec3(1.,.992,1.),polish*.41+.43);
-        diffuseColor.rgb*=1.036+.209*poolLight+.027*frost-.195*cuts.r;
+        diffuseColor.rgb*=.974+.206*poolLight+.035*frost-.26*cuts.r;
         diffuseColor.rgb*=mix(vec3(1.),vec3(.69,.768,.88),max(wingShade,endShade));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.995,1.05),.37*cuts.g+haze*.67);
         diffuseColor.rgb*=1.-.34*(1.-smoothstep(.0,.52,railDist));
@@ -122,7 +122,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
       `).replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
         // The channel and its bank catch opposite sides of the overhead light.
         // Screen derivatives fade into the mip chain at broadcast distance.
-        float height=.0016*(cuts.g-cuts.r)+.0038*scraped;
+        float height=.00245*(cuts.g-cuts.r)+.0041*scraped;
         vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
         vec3 rx=cross(sy,normal),ry=cross(normal,sx);
         float area=dot(sx,rx);
@@ -177,7 +177,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         reflectedLight.directSpecular*=.46*ao;
       `).replace("#include <opaque_fragment>",`
         // Fresnel fades the moving reflections under a top-down lens.
-        diffuseColor.a=clamp(.904-.24*fresnel+.059*cuts.r+.089*haze,.65,.98);
+        diffuseColor.a=clamp(.872-.182*fresnel+.093*cuts.r+.13*haze,.65,.98);
         #include <opaque_fragment>
       `);
     };

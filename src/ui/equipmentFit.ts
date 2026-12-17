@@ -634,15 +634,19 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
           const angle=radial.z*17+joint.at.x*12;
           const pleat=t*20+angle;
           const crease=(.005*Math.sin(pleat)+.0023*Math.sin(1.81*pleat+.74))*elbow;
-          const cap=keeper?.032:.017;
-          const easeOut=link.top?.028:.022;
+          const cap=keeper?.033:.014;
+          const easeOut=link.top?.037:.022+.007*(1-ease(t,.22,.52));
           const allowance=THREE.MathUtils.lerp(easeOut,cap,shoulder)+(keeper?.017:0);
-          const edge=allowance+.007*elbow+.005*under+crease;
+          // The cloth hangs below a bent elbow rather than outlining the pad.
+          const foldZone=ease(t,-.12,.16)*(1-ease(t,.71,.99));
+          const slack=link.top?1:1-ease(t,.22,.52);
+          const edge=allowance+.007*elbow+.005*under+crease
+            +slack*(.001*elbow+.004*under)+foldZone*slack*(.0045*Math.sin(pleat*1.35)+.005*under);
           const fullness=edge*(1-ease(radius,.093,.149))*(.52+.48*sleeve);
           offset.addScaledVector(radial,w*fullness/Math.max(.058,radius));
           offset.x+=w*Math.sign(joint.at.x)*(keeper?.014:.004)*shoulder;
           offset.y+=w*((keeper?.018:.009)*shoulder-.012*ease(Math.abs(point.x+.035),.245,.36)*shoulder
-            -sleeve*(.012+.009*elbow)*under);
+            -sleeve*(.012+.009*elbow+slack*(.007+.004*elbow))*under);
         }
       } else if(cloth && /^(Chest|Spine|Pelvis)$/.test(joint.name)){
         // The imported sweater already has a flared skirt. Shape the
@@ -663,9 +667,16 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
         const side=1-ease(level,1.19,1.43);
         const fold=Math.sin(23*x+11*z+4*level)+.47*Math.sin(41*x-9*z-7*level);
         const room=keeper?.113:0;
-        const girth=.076+.133*belt+.031*side+room-.073*skirt;
-        const depth=.032+.125*belt+.043*flap+room-.072*skirt;
-        const roll=fold*.0055*flap;
+        // Grade from the chest guard to a hanging, box-cut waist. The
+        // narrowest horizontal ring used to pinch above the waistband.
+        const panel=ease(level,.86,1.035)*(1-ease(level,1.18,1.39));
+        const girth=.049+.109*belt+.042*side+room-.051*skirt+.061*panel;
+        const depth=.053+.112*belt+.059*flap+room-.068*skirt+.021*panel;
+        const roll=fold*.009*flap;
+        const seam=ease(Math.abs(x),.09,.205);
+        const gather=panel*seam*Math.sin(41*level+8*z+2*Math.sin(x*12));
+        offset.z+=w*.009*gather*(bib-rear);
+        offset.x+=w*.007*gather*Math.sign(x);
         offset.x+=w*x*(1-neck)*(girth+roll);
         offset.z+=w*z*(1-neck)*depth;
         offset.z+=w*(bib*((keeper?.037:.03)*flap+.009*belt)-rear*.008*belt);
@@ -703,10 +714,10 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
       // The shoulder cap rests on the acromion mount below the neckline.
       // Keep a shallow, broad saddle until the sleeve turns downwards.
       const saddle=ease(width,.083,.194)*(1-ease(width,.242,.337))*ease(level,1.314,1.473);
-      offset.y+=saddle*(keeper?.022:.027);
+      offset.y+=saddle*(keeper?.021:.017);
       offset.x+=side*saddle*(keeper?.004:.010);
       offset.z-=.007*shoulder*rear;
-      offset.x+=side*(keeper?.016:.009)*crown;
+      offset.x+=side*(keeper?.018:.013)*crown;
       const armpit=ease(width,.086,.164)*(1-ease(width,.205,.283))
         *ease(level,1.106,1.266)*(1-ease(level,1.346,1.46));
       const plate=ease(point.z-.63*(level-1.22),.053,.14);

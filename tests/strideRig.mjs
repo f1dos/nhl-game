@@ -5,6 +5,7 @@ import {strict as assert} from "node:assert";
 import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {readFileSync as file} from "node:fs";
+import {railZ,enterIce,benchStep,vaultTime} from "../src/ui/benchChange.ts";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
 const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
 globalThis.document={createElement:()=>({getContext:()=>ctx})};
@@ -209,6 +210,88 @@ for(const hz of [30,60,120])for(const hand of [-1,1]){
   assert(peakTwist<26,'a loaded knee must follow the toe');
   assert(angular<24,'a pivot must not snap through a half turn in one frame');
 }
+// Follow each runner through the board volume, including the leading
+// toe. Testing just the ankle misses the first frame of a mirrored vault.
+let minSteel=Infinity,minStick=Infinity;
+for(const hz of [30,60,120])for(const grip of [-1,1])for(const direction of [-1,1]){
+  const dt=1/hz;
+  a.driver.hs=grip;
+  a.setState("bench-ready");
+  a.place(0,railZ,0);
+  let railSamples=0, braced=0, apex=0;
+  const crossed=new Map();
+  let lastPalm;
+  for(let i=-hz;i<=Math.ceil(vaultTime*hz);i++){
+    const t=i*dt;
+    const {x,z,progress:v}=enterIce(t,0,railZ,direction*1.9,-9.6,0);
+    a.setState(t<=0?"bench-ready":"play");
+    a.update(dt,dt,{x,z,face:0,tracked:true,vx:direction*2,vz:3,puckX:2,puckZ:7,hasPuck:false,
+      vault:v,railStep:benchStep*(1-T.MathUtils.smoothstep(v*2,0,1))});
+    if(v>0&&v<1){
+      apex=Math.max(apex,point(a,"Pelvis").y);
+      const hand=point(a,"Hand.L");
+      if(Math.abs(hand.z+13.25)<.065 && Math.abs(hand.y-1.19)<.055)braced+=dt;
+      if(lastPalm)assert(lastPalm.distanceTo(hand)/dt<5.7,"glove snapped away from the rail");
+      lastPalm=hand;
+      for(const side of ['R','L']){
+        if(!crossed.has(side)&&point(a,"Foot."+side).z>-13.25)crossed.set(side,t);
+      }
+    }
+    for(const runner of a.runners){
+      runner.bone.updateWorldMatrix(true,false);
+      for(const sample of runner.points){
+        const p=sample.clone().applyMatrix4(runner.bone.matrixWorld);
+        if(t>=0)assert(p.y>-.001,"landing below ice");
+        if(Math.abs(p.z+13.25)<.11){
+          railSamples++;
+          minSteel=Math.min(minSteel,p.y);
+        }
+      }
+    }
+    const heel=new T.Vector3(),toe=new T.Vector3();
+    a.bladeEnds(heel,toe);
+    const hand=point(a,'Hand.R');
+    for(let j=0;j<=32;j++){
+      const p=hand.clone().lerp(heel,j/32);
+      if(Math.abs(p.z+13.25)<.11)minStick=Math.min(minStick,p.y);
+    }
+  }
+  assert(railSamples>0,"did not see the blades cross the rail");
+  assert(crossed.get('L')-crossed.get('R')>.33,"both legs hopped over the boards");
+  assert(braced>.5 && apex<1.30,"transfer weight through the glove and hip");
+}
+assert(minSteel>1.12 && minStick>1.12 && Number.isFinite(minStick),"gear passes through the rail");
+console.log("12 mirrored line changes, steel / shaft height (m)",minSteel.toFixed(3),minStick.toFixed(3));
+// A forecheck turns one shoulder into the lane before the hit. Once
+// separated, both grips open again, without losing the lower socket.
+let peakHandError=0,minReopen=1;
+for(const hz of [30,60,120])for(const grip of [-1,1])for(const receiving of [true,false]){
+  const dt=1/hz;
+  a.driver.hs=grip;
+  a.place(0,0,0);
+  a.setState("play");
+  let approach=Infinity,clear=0;
+  for(let i=-Math.floor(hz*.65);i<=hz;i++){
+    const t=i/hz;
+    const gap=.84+Math.min(1.7,Math.abs(t)*4.9);
+    const rival={x:gap*.8,z:gap*.6,goalie:false};
+    if(i===0)a.trigger(receiving?"checked":"check",rival,1.15,false);
+    a.update(dt,dt,{x:0,z:0,tracked:true,vx:0,vz:0,face:0,puckX:2,puckZ:4,hasPuck:false,
+      loadCheck:t<0 && t>=-.3?{bearing:Math.atan2(.8,.6),weight:1,receiving}:undefined,
+      pressure:gap,pressureBearing:Math.atan2(.8,.6),closing:t<0?4.9:0,
+      padContact:gap<1.6?{...rival,checking:!receiving,load:1}:undefined,stickObstacles:[rival]});
+    const right=point(a,'Hand.R'),left=point(a,'Hand.L');
+    peakHandError=Math.max(peakHandError,...handErrors(a,right,left));
+    const gapNow=right.distanceTo(left);
+    if(t>=0 && t<=.18)approach=Math.min(approach,gapNow);
+    if(t>.34 && t<.69)clear=Math.max(clear,gapNow);
+  }
+  minReopen=Math.min(minReopen,clear-approach);
+}
+console.log("12 moving contacts, maximum socket error / minimum reopening (m)",peakHandError,minReopen);
+// Allow sub-centimetre skinning error and require at least two
+// centimetres of additional leverage after the contact has cleared.
+assert(peakHandError<.01 && minReopen>=.02);
 console.table(records);
 factory.dispose();
 console.log('Passed',reports.length,'GLB stride and mirrored wrist-shot sequences. Maximum head travel (cm)',

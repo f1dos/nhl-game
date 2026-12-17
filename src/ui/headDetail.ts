@@ -21,8 +21,8 @@ export function surfaceLayout(tri:Uint16Array,n:number){
 
 // Project each midpoint onto its two tangent planes. Limit curvature at
 // the nostril and lid margins so the edge cannot fold over a moving lip.
-export function refineHead(g:THREE.BufferGeometry,tri:Uint16Array,n:number,moving:Set<number>){
-  const {pairs}=surfaceLayout(tri,n),{position:p,uv,faceGloss:f,normal:norm}=g.attributes;
+export function refineHead(g:THREE.BufferGeometry,tri:Uint16Array,n:number,moving:Set<number>,partition=surfaceLayout(tri,n)){
+  const {pairs}=partition,{position:p,uv,faceGloss:f,normal:norm}=g.attributes;
   const changes:number[]=[];
   const pa=new THREE.Vector3(),pb=new THREE.Vector3(),na=new THREE.Vector3(),nb=new THREE.Vector3(),d=new THREE.Vector3();
   for(let k=0;k<pairs.length;k+=2){
@@ -57,9 +57,10 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
   shader.vertexShader="attribute vec3 restSkin; attribute float openingId;\n"+vary+shader.vertexShader
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nrestPoint=restSkin;aperture=openingId;');
   shader.fragmentShader=vary+`
-    uniform vec4 eyesXY, complexion, browXY, expressionState;
+    uniform vec4 eyesXY, complexion, browXY, expressionState, faceLoad;
     uniform vec2 gazeShift;
     uniform vec3 lipAxis,jawTone;
+    uniform float maturity;
     uniform vec2 strain;
     float pore(vec2 v){
       vec3 a=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973));
@@ -105,7 +106,8 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
       smoothstep(.003,.008,local.y)*(1.-smoothstep(.011,.018,local.y));
     float beard=max(cheek,moustache)*(1.-lip)*smoothstep(1.576,1.605,restPoint.y);
     float opening=smoothstep(.044,.27,fwidth(aperture)*.39+aperture)*step(.0001,aperture);
-    float mouth=smoothstep(.002,max(.018,.54*fwidth(aperture)),-aperture);
+    float mouth=smoothstep(.009,max(.098,.78*fwidth(aperture)),-aperture)
+        *(1.-smoothstep(.72,1.012,hinge));
     vec2 hollow=offset*vec2(37.,73.);
     float socket=exp(-dot(hollow,hollow));
     float lid=socket*exp(-abs(offset.y+.0067)*490.);
@@ -128,10 +130,39 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
       (1.-smoothstep(.017,.032,offset.y));
     float furrows=resolve*(.21*upperFold+(.045+.085*strain.x+.09*strain.y)*strainLines+
        (.11*strain.x+.15*strain.y)*browTension);
-    float dew=0.;
+    // The compressed nose-to-mouth fold starts beside the nostril
+    // and ends at the moving corner of the mouth. The brow furrow
+    // follows the live bridge, so it eases away after the check.
+    float foldCurve=abs(mouthOffset.x)-.030+.49*mouthOffset.y-.0028*faceLoad.w;
+    float foldGate=smoothstep(-.009,.002,mouthOffset.y)*(1.-smoothstep(.021,.036,mouthOffset.y));
+    float cheekFold=foldGate*exp(-abs(foldCurve)*550.)*faceLoad.z;
+    float cheekRoll=foldGate*exp(-abs(foldCurve-.005)*230.)*faceLoad.z;
+    float gather=exp(-abs(centre-.0011)*940.)*smoothstep(.007,.013,offset.y)*
+      (1.-smoothstep(.02,.036,offset.y))*faceLoad.x;
+    furrows+=resolve*(.24*cheekFold-.072*cheekRoll+.21*gather+.095*strainLines*faceLoad.z);
+    // The thin skin around a moving eyelid and the pores along the
+    // cheek have different frequencies. Fade below pixel resolution.
+    float dew=0., pits=0.,bead=0.;
+    float tissue=resolve*(1.-opening)*(1.-mouth)*(1.-lip);
+    float cheekMass=smoothstep(.011,.029,abs(local.x))*
+      (1.-smoothstep(.032,.051,abs(offset.y+.026)));
+    float bridgeHeat=exp(-dot(local-vec2(0.,.031),local-vec2(0.,.031))*1780.);
+    float sweatMask=tissue*(.20+.80*strain.x)*clamp(.17+.71*bridgeHeat+.53*cheekMass,0.,1.);
     vec2 mapX=dFdx(vMapUv),mapY=dFdy(vMapUv);
     if(resolve>.005){
       vec2 uv=skinUV+complexion.xy;
+      // Pore walls, sparse sweat and a softer foundation. All layers
+      // use the unposed face, not the frame number or view direction.
+      vec2 pitCell=uv*vec2(848.,942.);
+      vec2 grid=floor(pitCell),seedPt=vec2(pore(grid),pore(grid+17.));
+      vec2 pitXY=fract(pitCell)-(.21+.58*seedPt);
+      float pitRadius=length(pitXY);
+      pits=(1.-smoothstep(.03,.24,pitRadius))*(.36+.64*seedPt.y)*
+        (1.-smoothstep(.00024,.00086,pixel))*(.48+.52*cheekMass);
+      vec2 filmCell=uv*vec2(123.,89.);
+      float spark=pore(floor(filmCell)+31.);
+      vec2 droplet=(fract(filmCell)-vec2(.52,.47))*vec2(1.32,1.);
+      bead=smoothstep(.79,.995,spark)*(1.-smoothstep(.012,.139,length(droplet)))*sweatMask;
       grain=skinNoise(uv*1320.);
       seb=skinNoise(uv*415.);
       vec2 uvGrain=uv*vec2(355.,214.);
@@ -156,7 +187,7 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
         textureGrad(map,vMapUv+vec2(uvStep.x,-uvStep.y),mapX,mapY).rgb+
         textureGrad(map,vMapUv+vec2(-uvStep.x,uvStep.y),mapX,mapY).rgb);
       vec3 high=clamp(diffuseColor.rgb-avg,vec3(-.052),vec3(.052));
-      diffuseColor.rgb=max(vec3(.004),diffuseColor.rgb+high*.25*resolve);
+      diffuseColor.rgb=max(vec3(.004),diffuseColor.rgb+high*.51*resolve);
     }
     // Continue the complexion under the mandible without stretching
     // the last row of the portrait all the way across the neck.
@@ -164,7 +195,8 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
     // Fade it into the sideburn before the real ear behind the strap.
     float wing=smoothstep(.048,.072,abs(restPoint.x+.037))*
       (1.-smoothstep(.335,.39,restPoint.z))*(1.-smoothstep(1.678,1.72,restPoint.y));
-    float bridge=max(wing,smoothstep(.002,.17,-skinGloss));
+    float hairline=smoothstep(1.726,1.753,restPoint.y)*maturity;
+    float bridge=max(wing,smoothstep(.002,.36,-skinGloss));
     float under=1.-smoothstep(1.566,1.655,restPoint.y);
     vec3 sideTone=jawTone*(1.-.28*under);
     if(bridge>.001 && resolve>.005){
@@ -174,15 +206,28 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
       float ratio=dot(hairEdge,vec3(.27,.58,.15))/max(.05,dot(jawTone,vec3(.27,.58,.15)));
       float stubble=1.-smoothstep(.2,.87,ratio);
       float sideDepth=max(0.,-skinGloss)+.86*(restPoint.y-1.62);
-      float fade=1.-smoothstep(.13,.74,sideDepth);
+      float fade=1.-smoothstep(.008,.66,sideDepth);
       float grainJaw=skinNoise(restPoint.zy*vec2(870.,416.)+complexion.xy);
-      vec3 hairTone=mix(vec3(.028,.017,.014),hairEdge,.23)*(.8+.38*grainJaw);
-      sideTone=mix(sideTone,hairTone,stubble*fade*(.78+.22*resolve));
+      // Blend individual beard density into the skin under the chin
+      // instead of carrying the dark silhouette to the neck seam.
+      vec3 hairTone=mix(vec3(.044,.026,.019),hairEdge,.31)*(.81+.36*grainJaw);
+      float beardEdge=fade*(.75+.19*grainJaw);
+      sideTone=mix(sideTone,hairTone,stubble*beardEdge*(.78+.22*resolve));
     }
     diffuseColor.rgb=mix(diffuseColor.rgb,sideTone,bridge);
+    diffuseColor.rgb=mix(diffuseColor.rgb,jawTone*.88,hairline);
     float darkHair=1.-smoothstep(.025,.25,dot(diffuseColor.rgb,vec3(.26,.65,.09)));
     float hairLoad=beard*clamp(.19+complexion.a*.96+.6*darkHair,.17,.98);
-    float t=.081*flush+.069*resolve*(seb-.5);
+    float cheekHeat=flush*resolve*(.033*strain.x+.045*strain.y+.049*faceLoad.y);
+    float t=.071*flush+.086*resolve*(seb-.5)+cheekHeat+
+      .074*bridgeHeat*tissue*(.52+strain.x)+.026*cheekMass*tissue;
+    // Keep beard and lip pigmentation, remove the blue-grey cast in
+    // shadow. Warmer capillary colour is strongest over the cheekbones.
+    vec3 subdermal=jawTone*vec3(1.04,.89,.82);
+    float saturation=dot(diffuseColor.rgb,vec3(.23,.66,.11));
+    diffuseColor.rgb=mix(diffuseColor.rgb,subdermal*(.44+saturation*1.1),
+       .104*tissue*(1.-hairLoad)*(.55+cheekMass));
+    diffuseColor.rgb*=1.-.218*pits*tissue;
     float pigment=skinNoise((skinUV+complexion.xy)*125.);
     float freckle=pow(max(0.,2.1*pigment-1.09),4.)*.29;
     diffuseColor.rgb*=1.-(freckle+furrows)*resolve;
@@ -192,11 +237,50 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
        -(.074+.127*strain.y)*cheekCrease-.148*hairLoad-.31*browHair*resolve;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.022,.016,.013),
       clamp(bristles*hairLoad*fine*.92,0.,.78));
+    // A soft lower orbital pad, the trough against the nose and the
+    // shadow below the ridge are attached to the eye, not the pupil.
+    float creaseY=offset.y+.011-.34*outer-16.*outer*outer;
+    float bag=exp(-abs(creaseY)*610.)*exp(-outer*outer*3120.);
+    float padLight=exp(-abs(creaseY-.0024)*465.)*exp(-outer*outer*4660.);
+    float plane=offset.y-.021+10.*outer*outer-.11*outer;
+    float browPad=exp(-abs(plane)*270.)*exp(-outer*outer*1320.);
+    float noseSide=exp(-abs(abs(local.x)-.014+.25*(local.y-.023))*480.)*
+       smoothstep(.015,.023,local.y)*(1.-smoothstep(.028,.044,local.y));
+    float cheekPlane=exp(-abs(offset.y+.026-.57*outer)*143.)*smoothstep(.018,.04,abs(local.x));
+    float jawShade=smoothstep(.047,.075,abs(local.x))*smoothstep(.013,.05,-local.y+.042);
+    float browRipple=offset.y-.031+.003*cos(109.*local.x);
+    float worry=exp(-abs(browRipple)*850.)+.73*exp(-abs(browRipple-.006)*790.);
+    float jowl=.83*abs(local.x)-.025+.32*local.y;
+    float groove=exp(-abs(jowl)*690.)*exp(-local.y*local.y*1100.);
+    float age=maturity*(.46*worry+.32*strainLines+.31*cheekCrease+.21*browTension+.29*groove);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.27,.58,.15))),
+        maturity*resolve*(.114+.13*lip));
+    float planes=(.12+.22*maturity)*bag-.10*padLight-.086*browPad+.22*noseSide
+      -.065*cheekPlane+.085*jawShade+age;
+    float follicles=resolve*(1.-opening)*(1.-mouth);
+    diffuseColor.rgb*=1.-clamp(planes,-.23,.51)*follicles;
+    // A second pass of short follicles fills gaps between the longer
+    // hairs, tapering from the sideburn into the cheek and under the lip.
+    float whisker=0.;
+    if(resolve>.005 && hairLoad>.025){
+      vec2 roots=vec2(skinUV.x+.22*skinUV.y*eyeSide,skinUV.y);
+      float scatter=skinNoise(roots*vec2(104.,203.));
+      float sideburn=smoothstep(.044,.075,abs(local.x))*smoothstep(-.012,.013,local.y);
+      whisker=hairLoad*(.22+.78*scatter)*(.47+.77*strand(roots*vec2(556.,292.),widthAA))
+             +sideburn*.26*hairLoad;
+      vec3 whiskerTint=mix(vec3(.021,.013,.012),vec3(.115,.099,.085),maturity);
+      diffuseColor.rgb=mix(diffuseColor.rgb,whiskerTint,whisker*follicles*.69);
+    }
+    // Slightly darken the wet lower lash line and lighten the ridge
+    // underneath. Preserve a narrow transition as the lids close.
+    float lashCurve=abs(offset.y-.0044+offset.x*offset.x*18.+.0037*expressionState.x);
+    float lashes=exp(-lashCurve*1470.)*(1.-smoothstep(.008,.015,abs(offset.x)));
+    diffuseColor.rgb*=1.-.44*lashes*follicles;
     // Even when the lip meshes meet the source albedo can still show
     // white teeth. Rebuild the closed seam in the player's bind space.
     // The breathing aperture and mouthguard are drawn separately below.
     float cupidsBow=.00049*cos(local.x*432.)*exp(-hinge*5.);
-    float seamY=local.y+.0056*hinge*hinge+cupidsBow;
+    float seamY=local.y+(.0049-.0024*faceLoad.w)*hinge*hinge+cupidsBow;
     float lipWidth=1.-smoothstep(.72,1.04,hinge);
     float vermilion=(1.-smoothstep(.0022,.0061,abs(seamY+.0006)))*lipWidth;
     float tooth=smoothstep(.22,.51,dot(diffuseColor.rgb,vec3(.27,.59,.14)));
@@ -208,21 +292,40 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
     diffuseColor.rgb*=1.-.49*seam*resolve*lipWidth;
     float shine=exp(-pow(abs(local.x)*48.,2.))*smoothstep(.019,.04,local.y);
     roughnessFactor=clamp(roughnessFactor+.097*hairLoad-.162*flush-.116*lip-.118*shine-.34*dew*fine
-      +(grain-.5)*fine*.153,.345,.9);
+      +(grain-.5)*fine*.12-.17*sweatMask-.29*bead+.18*pits,.264,.9);
     vec2 pupil=offset-gazeShift;
+    pupil.x+=eyeSide*.00046*faceLoad.x;
     float radius=length(pupil);
     float aa=max(.00021,.62*fwidth(radius));
-    float iris=1.-smoothstep(.00596-aa,.00596+aa,radius);
+    float iris=1.-smoothstep(.00554-aa,.00554+aa,radius);
     float theta=atan(pupil.y,pupil.x+.0000001);
     float fibre=.18*sin(theta*29.+radius*980.)+.26*cos(theta*53.-radius*735.);
-    vec3 irisCol=mix(vec3(.003,.004,.006),complexion.rgb*.99*(1.+fibre*fine),
+    vec3 irisCol=mix(vec3(.003,.004,.006),(complexion.rgb*1.56+vec3(.029,.032,.033))*(1.+fibre*fine),
       smoothstep(.0025,.0035,radius)*(1.-smoothstep(.0046,.0059,radius)));
     float cornerShade=smoothstep(.006,.013,abs(offset.x));
-    vec3 sclera=mix(vec3(.48,.456,.416),vec3(.19,.109,.089),cornerShade);
+    // Wrap the whites into the wet corners instead of a flat eye
+    // opening. Upper lid shadows follow the expression, not the iris.
+    float falloff=smoothstep(.003,.014,length(offset*vec2(.87,1.66)));
+    float tear=exp(-abs(offset.y+.0039)*2050.)*(1.-falloff);
+    vec3 sclera=mix(vec3(.47,.449,.409),vec3(.18,.102,.087),cornerShade)*(1.-.24*falloff);
+    // The compressed lid casts a curved contact shadow. Leave a thin
+    // illuminated wet edge below it instead of a uniform white opening.
+    float lidArcY=offset.y-.00365+14.*offset.x*offset.x+.003*expressionState.x;
+    float lidOcclusion=smoothstep(-.004,.0003,lidArcY);
+    sclera*=1.-.47*lidOcclusion;
+    float ring=smoothstep(.0037,.0053,radius);
+    float caustic=(1.-smoothstep(.0022,.0052,abs(radius-.0037)))*
+       smoothstep(-.003,.004,-pupil.y)*smoothstep(.0024,.0032,radius);
+    irisCol+=complexion.rgb*caustic*.88*(1.-ring);
     vec3 globe=mix(sclera,irisCol,iris);
+    globe*=1.-.27*lidOcclusion;
+    float rimWet=exp(-abs(offset.y+.0038-12.*offset.x*offset.x)*2090.)*(1.-cornerShade);
+    globe+=vec3(.047,.031,.023)*rimWet;
+    float lidEdge=exp(-abs(lidArcY-.0004)*690.)*exp(-offset.x*offset.x*4320.);
+    diffuseColor.rgb*=1.-lidEdge*resolve*.48;
     float glint=1.-smoothstep(.00027,.00064+aa,length(pupil-vec2(-.00175,.0015)));
     float fill=1.-smoothstep(.00014,.00038+aa,length(pupil-vec2(.0013,.00195)));
-    float lidShade=(.65+.35*smoothstep(-.001,.003,-offset.y))*(.59+.41*smoothstep(.07,.55,aperture));
+    float lidShade=(.57+.43*smoothstep(-.0017,.003,-offset.y-.002*expressionState.x))*(.59+.41*smoothstep(.07,.55,aperture));
     float waterline=(1.-smoothstep(.02,.19,aperture))*float(offset.y<-.0002);
     diffuseColor.rgb=mix(diffuseColor.rgb,globe*lidShade+vec3(.037,.022,.021)*waterline,
        opening*resolve*.965);
@@ -230,10 +333,17 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
     // A shadowed upper mouthguard is visible only on a wide exhale.
     // Make it follow the upper lip; a closed mouth stays a fine seam.
     float breath=expressionState.y;
-    float guard=smoothstep(.0054,.009,breath)*(1.-smoothstep(.41,.78,hinge))*
+    float guard=smoothstep(.0037,.008,breath)*(1.-smoothstep(.34,.79,hinge))*
       smoothstep(-.0038,-.0012,mouthOffset.y-.0022*expressionState.z*hinge);
-    float enamel=1.-.47*pow(.5+.5*cos((mouthOffset.x+.0029)*918.),6.);
-    vec3 insideMouth=mix(vec3(.021,.0029,.005),vec3(.29,.259,.215)*enamel,guard);
+    float enamel=1.-.24*pow(.5+.5*cos((mouthOffset.x+.0029)*918.),8.);
+    float lipBounce=1.-smoothstep(.001,.004,abs(mouthOffset.y+breath*.72));
+    vec3 insideMouth=mix(vec3(.028,.006,.008)+vec3(.054,.012,.014)*lipBounce,
+       vec3(.287,.257,.231)*enamel*(1.-.33*hinge),guard);
+    float lining=smoothstep(.005,.014,breath)*(1.-smoothstep(.43,.88,hinge));
+    float tongue=exp(-abs(mouthOffset.y+.72*breath)*496.);
+    insideMouth+=vec3(.113,.023,.023)*tongue*lining*(1.-guard);
+    float ridge=exp(-abs(mouthOffset.y+.0024)*1280.);
+    insideMouth+=vec3(.15,.16,.17)*ridge*guard*lining;
     diffuseColor.rgb=mix(diffuseColor.rgb,insideMouth,mouth);
     roughnessFactor=mix(roughnessFactor,.66,mouth);
   `).replace('#include <normal_fragment_maps>',`
@@ -244,23 +354,62 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
     vec3 tx=cross(sy,normal),ty=cross(normal,sx);
     float det=dot(sx,tx);
     float relief=fine*((grain-.5)*.000062+(seb-.5)*.000039-
-      bristles*hairLoad*.000075-browHair*.00010-.00031*furrows+.00019*dew)*(1.-max(opening,mouth));
+      bristles*hairLoad*.000075-browHair*.00010-.00035*furrows+.00019*dew-.00027*planes-.00015*whisker-.0001*lashes)*(1.-max(opening,mouth));
+    relief+=tissue*(.00036*bead-.00015*pits-.00012*upperFold-.00021*cheekFold);
+    // A soft ridge above the orbit, a tear trough and the cheek bulge
+    // under it all follow the same aperture as the articulated eyelid.
+    float eyeAxis=offset.y-outer*.112+outer*outer*6.4;
+    float eyeField=exp(-offset.x*offset.x*3280.);
+    float tearLine=exp(-abs(eyeAxis+.008+faceLoad.z*.0022)*530.)*eyeField;
+    float cheekTop=exp(-abs(eyeAxis+.015+.002*faceLoad.x)*184.)*eyeField;
+    float underBrow=exp(-abs(eyeAxis-.010+.002*faceLoad.x)*316.)*eyeField;
+    float cheekFlank=abs(local.x)-.048-.42*(local.y-.022);
+    float cheekFlat=exp(-abs(cheekFlank)*129.)*exp(-abs(local.y-.021)*62.);
+    float newTone=resolve*(1.-max(opening,mouth))*(1.-.7*hairLoad);
+    float pinch=clamp(.19+.61*faceLoad.z+.44*faceLoad.x,0.,1.);
+    float featureDepth=cheekTop*.00064+cheekFlat*.00135-tearLine*.00036
+      -underBrow*.00049-cheekFold*.00032*pinch;
+    relief+=featureDepth*newTone;
     vec3 grad=tx*dFdx(relief)+ty*dFdy(relief);
-    normal=normalize(normal-sign(det)*grad/max(abs(det),1.e-10));
+    // Smooth normals from the neutral portrait otherwise leave a
+    // rigid patch over the mouth even with a fully articulated jaw.
+    vec3 surfaceN=normalize(cross(sx,sy)+vec3(1.e-12));
+    float liveN=clamp(.17*faceLoad.x*socket+.19*faceLoad.z*flush+
+       .39*lip*smoothstep(.002,.012,breath),0.,.42);
+    normal=normalize(mix(normal,surfaceN,liveN*resolve*smoothstep(.25,.87,dot(normal,surfaceN)))-
+      sign(det)*grad/max(abs(det),1.e-10));
   `).replace('#include <opaque_fragment>',`
     // Small neutral arena reflections remain visible in helmet shadow.
+    outgoingLight+=resolve*mouth*(guard*.041+vec3(.031,.006,.007)*tongue);
     outgoingLight+=opening*resolve*(1.-expressionState.x)*vec3(.93,1.,1.04)*
-      (.46*glint+.124*fill+.034*waterline);
+      (.99*glint+.34*fill+.053*waterline+.086*tear);
     // Soften the hard projected visor shadow over the eye sockets.
     // Use the player's own albedo to keep the bounce skin-toned.
     float softSkin=(1.-max(opening,mouth))*(1.-.7*hairLoad);
-    float cheekWrap=(.036+.126*socket+.048*flush)*softSkin;
+    float cheekWrap=(.034+.096*socket+.079*flush+.092*bridge*under)*softSkin;
     outgoingLight+=diffuseColor.rgb*vec3(1.,.91,.84)*cheekWrap;
+    outgoingLight*=vec3(1.)+newTone*(
+      vec3(.12,.106,.091)*cheekFlat+vec3(.11,.12,.14)*cheekTop
+      -vec3(.14,.20,.21)*tearLine-vec3(.16,.18,.2)*underBrow
+      -vec3(.17,.21,.23)*cheekFold*pinch);
     // Warm surface scatter around the jaw, a cooler edge from the rink
     // and a specular bead on raised pores. No separate face draw.
     float rimSkin=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
     outgoingLight+=diffuseColor.rgb*vec3(.166,.072,.036)*resolve*(.26+rimSkin);
     outgoingLight+=vec3(.37,.45,.53)*fine*dew*max(.17,rimSkin)*(1.-max(opening,mouth));
+    vec3 viewSkin=normalize(vViewPosition);
+    float overhead=max(.0,dot(normal,normalize(viewSkin+vec3(-.32,.82,.22))));
+    float wetLobe=pow(overhead,59.)*.21+pow(overhead,13.)*.083;
+    // Large, broken rink lights reflected off the moist cornea.
+    vec2 stripUV=(pupil-vec2(.00033,.00181))*vec2(303.,2430.);
+    float strip=exp(-dot(stripUV,stripUV))*(.63+.37*cos(4960.*pupil.x));
+    outgoingLight+=opening*resolve*(1.-expressionState.x)*vec3(.53,.69,.79)*(.45*strip+.105*rimWet);
+    float grazingSkin=smoothstep(.16,.89,overhead)*(1.-hairLoad)*tissue;
+    float capillary=cheekFold*.28+.058*upperFold+.12*lidEdge+.095*noseSide;
+    outgoingLight*=vec3(1.,1.-capillary*.73,1.-capillary*.61);
+    outgoingLight+=vec3(.85,.89,1.)*(sweatMask*wetLobe+bead*.19+.036*grazingSkin*pow(overhead,14.));
+    outgoingLight+=subdermal*vec3(.14,.062,.025)*rimSkin*tissue*(1.-hairLoad);
+    outgoingLight+=vec3(.115,.108,.107)*opening*caustic*iris*resolve*(1.-ring);
     #include <opaque_fragment>
   `);
 }

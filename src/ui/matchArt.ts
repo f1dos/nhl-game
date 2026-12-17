@@ -6,6 +6,7 @@ import { BENCH, RINK } from "../engine/rink";
 import {crowdDetail,crowdColours,crowdPortraits,rinksideFan} from "./rinksideFans";
 import bowlData from "../assets/match-night.json";
 import architectureData from "../assets/match-night/architecture.json";
+import dugout from "../assets/match-night/dugout.json";
 import rinkData from "../assets/match-night/rink.json";
 
 export function unpack<T>(encoded: string): T {
@@ -216,6 +217,13 @@ export function buildMatchNight(
   const tiles = new Float32Array(fans.count);
   const lower = Array.from({ length: 8 }, () => [] as THREE.Matrix4[]);
   let distant = 0;
+  // The expanded bench has a glass wall at z = -17 m. Leave room for
+  // a cheering fan's arms, tapering the setback over four rows. Use
+  // the source coordinates for the occupancy lookup on both passes.
+  const bowlDepth = (x:number, z:number) => {
+    const behindBench = z < 0 && Math.abs(x) < 1550;
+    return z / 100 - (behindBench ? .44 * THREE.MathUtils.clamp((2033 + z) / 324, 0, 1) : 0);
+  };
   for (let i = 0; i < data.attendance.length / 4; i++) {
     const j = i * 4,
       a = data.attendance;
@@ -224,7 +232,7 @@ export function buildMatchNight(
       z = a[j + 2];
     occupied.add([x, y - 2, z].join(","));
     if (y < 220) {
-      dummy.position.set(x / 100, y / 100, z / 100);
+      dummy.position.set(x / 100, y / 100, bowlDepth(x,z));
       dummy.rotation.y = Math.atan2(-x, -z);
       dummy.updateMatrix();
       lower[a[j + 3]].push(dummy.matrix.clone());
@@ -382,7 +390,7 @@ export function buildMatchNight(
       for (let dz = -1; dz <= 1 && !filled; dz++)
         filled = occupied.has([x + dx, y, z + dz].join(","));
     if (filled) continue;
-    dummy.position.set(x / 100, y / 100, z / 100);
+    dummy.position.set(x / 100, y / 100, bowlDepth(x,z));
     dummy.rotation.y = data.seat[i + 3] / 1000;
     dummy.updateMatrix();
     emptySeats.push(dummy.matrix.clone());
@@ -391,6 +399,28 @@ export function buildMatchNight(
   // Replace the three continuous bench-side strips with fixed panels and
   // hinged leaves. Keep the bench floors and the corner panels from Blender.
   const panels = unpack<Batch>(rinkData);
+  // Give the coaches their own step in front of the rear glass. The
+  // original back wall cut through them at shoulder height.
+  for(const [xyz] of Object.values(panels)){
+    for(let i=0;i<xyz.length;i+=3){
+      if(xyz[i+2] <= -16065 && Math.abs(xyz[i])<15100)xyz[i+2]-=865;
+    }
+  }
+  // Merge the Blender kit, including its team-coloured trim, into the
+  // arena surface. Both benches share the existing opaque draw.
+  for(const [key,[xyz,tri]] of Object.entries(unpack<Batch>(dugout))){
+    for(const side of [0,1]){
+      const color=new THREE.Color(side?awayColor:homeColor);
+      const paint=key==="0,0,1"?color.toArray().map(c=>Math.round(c*255)).join(","):key;
+      const [points,faces]=panels[paint+",255"]??=[[],[]];
+      const first=points.length/3;
+      for(let j=0;j<xyz.length;j+=3)points.push(xyz[j]+BENCH.centerX[side]*1000,xyz[j+1],xyz[j+2]);
+      for(const index of tri)faces.push(index+first);
+    }
+  }
+  // Dark vinyl cushion instead of a bare plywood slab.
+  const cushion=panels["125,84,46,255"];
+  if(cushion){delete panels["125,84,46,255"];panels["22,30,39,255"]=cushion;}
   const strips = [
     { key:"209,217,217,255", y:.625, h:.91, z:-13.2, depth:.07 },
     { key:"240,135,5,255", y:.09, h:.18, z:-13.191, depth:.075 },

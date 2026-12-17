@@ -44,7 +44,7 @@ export function jawLayout(faces:Uint16Array,start:number){
 }
 
 type Layout=ReturnType<typeof jawLayout>;
-export function formJaw(g:THREE.BufferGeometry,layout:Layout){
+export function formJaw(g:THREE.BufferGeometry,layout:Layout,staff=false){
   const {start,rim,size}=layout;
   if(!rim.length)return;
   const {position:p,normal,uv,faceGloss}=g.attributes;
@@ -57,16 +57,16 @@ export function formJaw(g:THREE.BufferGeometry,layout:Layout){
     for(let k=0;k<rings.length;k++){
       const t=rings[k],i=start+k*rim.length+j;
       const round=Math.sin(t*Math.PI);
-      const width=1-.49*t*t+.013*round-.42*temple*t;
-      const height=1-.56*t*t-.39*temple*t;
+      const width=1-.49*t*t+.013*round-(staff?.015:.42)*temple*t;
+      const height=staff?1-.56*t*t+.32*temple*round:1-.56*t*t-.39*temple*t;
       p.setXYZ(i,-.037+(x+.037)*width,
         1.666+(y-1.666)*height-.002*jaw*round,
-        z+(.211-z)*t);
+        z+((staff?.251:.211)-z)*t);
       uv.setXY(i,uv.getX(a),uv.getY(a));
       faceGloss.setX(i,-t);
     }
   }
-  p.setXYZ(size-1,-.037,1.66,.209);
+  p.setXYZ(size-1,-.037,1.66,staff?.25:.209);
   uv.setXY(size-1,uv.getX(rim[0]),uv.getY(rim[0]));
   faceGloss.setX(size-1,-1);
   // Preserve the scanned normals on the face. Only the bridge and its

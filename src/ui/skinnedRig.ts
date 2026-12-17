@@ -974,6 +974,7 @@ const luminance = (hex: string) => {
 export interface RigLike {
   receivePuck?(vx:number,vz:number,contact:"trap"|"deflection"|"body"):void;
   contactJoint?(name:string,target:THREE.Vector3):boolean;
+  fitContactFabric?(opponent?:RigLike,other?:RigLike):void;
   eyeLine?(position:THREE.Vector3,direction:THREE.Vector3):boolean;
   skateContact?(side:"L"|"R",target:THREE.Vector3,direction?:THREE.Vector3):boolean;
   setIceShadows?(quality:"low"|"medium"|"high"):void;
@@ -987,6 +988,7 @@ export interface RigLike {
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;
   bladePoint?(target: THREE.Vector3): boolean;
+  refitStrike?():void;
   bladeEnds?(heel:THREE.Vector3,toe:THREE.Vector3):boolean;
   puckContact?(target: THREE.Vector3, normal?: THREE.Vector3): boolean;
   readonly root: THREE.Group;

@@ -201,7 +201,7 @@ test("an impact travels down one side of the sweater and dies away in a held pos
   }
 });
 
-test("skater glove rolls flex with the forearm without moving fingers or the shaft socket", async () => {
+test("skater cuffs flex with the forearm while curled fingers stay locked to the hand at the same shaft station", async () => {
   const { scene } = await loadRig("skater");
   const parts: THREE.SkinnedMesh[] = [];
   scene.traverse(obj => {
@@ -220,14 +220,22 @@ test("skater glove rolls flex with the forearm without moving fingers or the sha
     const at = (i: number) => new THREE.Vector3().setFromMatrixPosition(shell.skeleton.boneInverses[i].clone().invert());
     const axis = at(wrist).sub(at(arm)).normalize();
     const origin = at(wrist);
-    let fingers = 0, flare = 0, liningCount = 0;
+    let fingers = 0, flare = 0, liningCount = 0, curled = 0;
+    const shaft = new THREE.Vector3(.633, -.772, .043).normalize();
+    const delta = new THREE.Vector3();
     const point = new THREE.Vector3();
     for (let i = 0; i < a.position.count; i++) {
       if (a.skinIndex.getX(i) !== wrist) continue;
       assert(Math.abs(a.skinWeight.getX(i) + a.skinWeight.getY(i) - 1) < .00001);
       if (a.skinIndex.getY(i) === arm && a.skinWeight.getY(i) > .65) flare++;
       if (Math.abs(palette.getZ(i) - .39) < .001) {
-        for (let k = 0; k < 3; k++) assert.equal(raw.getComponent(i, k), a.position.getComponent(i, k));
+        // The leather is recut across the handle in bind space. It must
+        // never slide up or down the stick or inherit elbow motion.
+        delta.fromBufferAttribute(a.position, i).sub(point.fromBufferAttribute(raw, i));
+        assert(Math.abs(delta.dot(shaft)) < 1e-6);
+        if (delta.length() > .001) curled++;
+        assert(delta.length() < .065);
+        assert.equal(a.skinWeight.getY(i), 0);
         assert.equal(a.skinWeight.getX(i), 1);
         fingers++;
       }
@@ -240,6 +248,7 @@ test("skater glove rolls flex with the forearm without moving fingers or the sha
       liningCount++;
     }
     assert(fingers > 500 && flare > 300 && liningCount >= 200);
+    assert(curled > 50, `finger curl on ${side} moved ${curled} of ${fingers} segments`);
   }
 });
 

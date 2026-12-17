@@ -20,6 +20,14 @@ function build(){
       const geo=new THREE.CylinderGeometry(r*.94,r,deep,12).rotateZ(-s*Math.PI/2);
       part(geo.translate(x(w),y,z),col);
     };
+    // Hinged size adjustment, recessed track and slotted screws.
+    const inset=(w:number,y:number,z:number,dy:number,dz:number,hex:number)=>{
+      part(new THREE.BoxGeometry(.004,dy,dz).rotateY(-s*.22).rotateX(-.11).translate(x(w),y,z),hex);
+    };
+    inset(.107,1.719,.244,.017,.041,rubber);
+    inset(.109,1.719,.244,.013,.037,grey);
+    inset(.111,1.718,.245,.008,.025,rubber);
+    for(let i=0;i<4;i++)inset(.113+(i-1)*.0011,1.718,.239+.005*i,.006,.0016,fastener);
     // visor bracket and steel washers
     part(new THREE.BoxGeometry(.009,.017,.041).rotateX(-.055).translate(x(.106),1.724,.312),rubber);
     part(new THREE.BoxGeometry(.003,.012,.038).rotateX(-.055).translate(x(.1105),1.724,.313),grey);
