@@ -25,6 +25,7 @@ export type SlotRead={
   side:number;
   pressers:string[];
   allowScreen:boolean;
+  manual?:ReadonlyMap<string,{x:number;y:number}>;
   rushWing?:number;
   markPlayer?:string;
   powerPlay?:{net?:string;seam?:string;style?:string};
@@ -174,8 +175,16 @@ export class SlotCoverage {
       const target=c.rushWing && mode==="carry" && !power
         ? {x:d*(net-2.55),z:-c.rushWing*2.15}
         : leaveShootingLane(screenRoute(puck,keeper,d,side),owner,d,side);
-      const screen=power ? available.find(b=>b.id===power.net) : best(forwards,b=>distance(lead(b,.2),target)
-        -(b.id===this.screen?2.45:0)-(c.isScreen(b.id)?1.05:0));
+      // A deliberately high/wide player is not available to screen. A
+      // station at the paint explicitly nominates the net-front forward.
+      const pinned=c.manual;
+      const eligible=(b:Body)=>!pinned?.has(b.id);
+      const netPlayer=pinned?.size && best(available.filter(b=>{
+        const station=pinned.get(b.id);
+        return station && station.x>=74 && Math.abs(station.y-50)<=14;
+      }),b=>distance(lead(b,.2),target));
+      const screen=netPlayer || (power ? available.find(b=>b.id===power.net && eligible(b)) : best(forwards.filter(eligible),b=>distance(lead(b,.2),target)
+        -(b.id===this.screen?2.45:0)-(c.isScreen(b.id)?1.05:0)));
       if(screen){
         finisher=screen;
         this.screen=screen.id;
@@ -185,7 +194,7 @@ export class SlotCoverage {
         const seam=power ? available.find(b=>b.id===power.seam) :
           best(forwards.filter(b=>b!==screen && side*b.z<-.6),b=>distance(lead(b,.25),{x:d*21.2,z:-side*4}));
         for(const other of power ? available : forwards){
-          if(other===screen)continue;
+          if(other===screen || !eligible(other))continue;
           const lane=spots.get(other.id);
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;

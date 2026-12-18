@@ -12,6 +12,7 @@ export interface ContactBase {
   widen:number;
   step:number;
   slide:number;
+  stagger?:number;
   bank:number;
   catch:number;
 }
@@ -68,11 +69,16 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   // With the shoulder stopped by the glass the hips can still move a
   // few centimetres. Keep the outside edge down during this transfer.
   const braceStep=receiving && !boards ? hard*pulse(phase,.21,.407,.461,.72):0;
+  // The checker's trailing leg drives through before the receiver
+  // posts. Decouple the two skate tracks on a glancing blow.
+  const follow=receiving?0:pulse(phase,.035,.23,.39,.73)*energy;
+  const postFoot=receiving?pulse(phase,.18,.39,.51,.84)*energy:0;
   const lag=(push-strike)*resisted;
   const base:ContactBase={
     side, set:Math.min(1,drive+.44*tip+.85*hold+.42*catchEdge),
     widen:Math.min(.10,.04*sink+.06*hold+.052*catchEdge+.024*land),
-    step:free*(receiving?.029+.071*hard:.031*hard)*(1-.77*land)+.044*braceStep,
+    step:free*(receiving?.036+.071*hard:.021*hard)*(1-.77*land)+.039*braceStep,
+    stagger:(boards?.63:1)*(.175*follow-.107*postFoot)+.068*hold,
     slide:offset*fore*(.118*tip+.052*catchEdge+.097*land+.041*braceStep),
     bank:math.clamp(roll-.24*land*lane,-1,1),
     catch:catchEdge,
@@ -101,6 +107,7 @@ export function battleBase(across:number,press:number,drive:number,back:number,
     widen:Math.min(.113,.044*press+.029*post+.023*back+.023*wall),
     step:.091*step+.03*back,
     slide:.106*transfer+.097*step,
+    stagger:.097*press+.075*drive-.054*back+.044*wall,
     bank:math.clamp(across*(.35*press+.51*transfer)+.40*walk,-1,1),
     catch:back,
   };

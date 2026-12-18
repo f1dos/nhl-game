@@ -335,7 +335,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
       {replay&&<button className="back-live" onClick={returnToGame}>{t("К матчу")}</button>}
       <div className="kg-space"/>
       {source.frequency!==frequency&&!replay&&<span className="kg-queued">{t("Со следующего эпизода")}</span>}
-      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?t("План передан · ")+Math.ceil((accepted-s.seq)/10)+t(" с"):source.match.pullGoalie[side]?t("Пустые ворота"):teams[side].id+" · "+teams[side].tactics.forecheck}</span>}
+      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?t("План передан · ")+Math.ceil((accepted-s.seq)/10)+t(" с"):s.pulled[side]?t("Пустые ворота"):teams[side].id+" · "+s.forecheck[side]}</span>}
       {!theatre&&!s.final&&<label>{t("Скорость схемы")}<select value={speed} onChange={e=>pace(+e.target.value)}>{[12,24,48,96].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>}
       {s.final&&<b>{source.totals.clips} {t("эпизодов · ")}{(100*source.totals.sim/(s.seq+1)).toFixed(1)}{t("% матча на схеме")}</b>}
       <button aria-label={t("Полный экран")} onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>

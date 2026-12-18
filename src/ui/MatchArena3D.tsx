@@ -468,6 +468,8 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     let scorerAngle=0;
     let resetLens=true,rail=1,axis=1,cutIn=false,lockId="",entryAngle=.91;
     let collision:{a:string;b:string;tick:number}|undefined;
+    // Keep the last check relative to the moving skates through recovery.
+    const retractions=new Map<string,{tick:number;dx:number;dz:number;load:number;side:number}>();
     // Simulation publishes end-of-tick positions while the skaters are
     // still approaching. Fire the response on the visible pad contact.
     let pendingHit:{a:string;b:string;tick:number;impulse:number;pinned:boolean;toward:{x:number;z:number}}|undefined;
@@ -486,7 +488,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         firstIceTick=current.current.spatial?.tick??-1;
         spray.clear();arena.panelsInPlay.reset();arena.goals.clear();iceFx.cut();saveGuardUntil=-1;contactPoint=undefined;calledPenalty="";reviewAnnounced=false;
         tracks.clear();puckTrack=new TrackSmoother();director=new BroadcastDirector();
-        resetLens=true;cutIn=false;lockId="";catchView=undefined;collision=undefined;pendingHit=undefined;followDuel=0;retreat=undefined;penaltyRoute=undefined;
+        resetLens=true;cutIn=false;lockId="";catchView=undefined;collision=undefined;retractions.clear();pendingHit=undefined;followDuel=0;retreat=undefined;penaltyRoute=undefined;
         framing.reset();
         const start=current.current.spatial?.puck;
         axis=state.cutEnd||Math.sign(start?.x||1);
@@ -565,6 +567,14 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         const newTick=frameData.tick!==lastTick;
         if (newTick) {
           lastTick = frameData.tick;
+          for(const [id,p] of retractions){
+            if(stoppage||lastTick<=p.tick||lastTick>p.tick+2||id===frameData.carrierId)retractions.delete(id);
+          }
+          const check=frameData.pokePlay;
+          if(check&&!stoppage){
+            const b=frameData.bodies.find(b=>b.id===check.id);
+            if(b)retractions.set(check.id,{tick:lastTick,dx:check.blade.x-b.x,dz:check.blade.z-b.z,load:check.load,side:check.side});
+          }
           const bump=frameData.cues.find(c=>c.kind==="check" && c.target && c.impact && c.contact!=="stick");
           if(bump?.target)collision={a:bump.id,b:bump.target,tick:lastTick};
           if(stoppage||collision&&(lastTick<collision.tick||lastTick-collision.tick>2))collision=undefined;
@@ -689,7 +699,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           const inside = enter?.vaultX !== undefined ? {x,z} : insideBoards(x,z,onWall?.47:.70);
           const safe = clearSkaterNet(swapped ? inside : lastIce.get(body.id) ?? inside, inside);
 
-          const play=frameData.passPlay;
+          const play=frameData.passPlay??frameData.chipPlay;
           const delivery=play?.id===body.id && !stoppage && !body.goalie && !enter &&
             (play.age<=0 || frameData.carrierId!==body.id)
             ? samplePass(play,director.replaying?1:progress,director.replaying?frameData.puck:carrySample??puckTrack,
@@ -744,9 +754,22 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           const opponent = !stoppage && !body.goalie && !carrying
             ? skaters[1-side].find(rival => rival.id===frameData.carrierId) : undefined;
           const support=!stoppage&&!carrying&&!enter&&!lead?frameData.contest?.helpers.find(h=>h.id===body.id):undefined;
-          const dig=support?{load:support.load,sweep:support.sweep,lane:support.lane,defending:support.job==="close"}:undefined;
+          // A reach starts before possession changes. Keep the glove on
+          // the simulation's actual sweep, including on the steal tick.
+          const probe=!stoppage&&!enter&&!strike&&!delivery && frameData.pokePlay?.id===body.id
+            ?frameData.pokePlay:undefined;
           const u=director.replaying?1:progress;
-          const digAim=support&&support.load>.08?{
+          const back=!probe&&!support&&!stoppage&&!enter&&!strike&&!delivery&&!carrying&&!lead?retractions.get(body.id):undefined;
+          const weight=back?1-THREE.MathUtils.smoothstep(lastTick-back.tick-1+u,0,2):0;
+          const dig=probe?{load:probe.load,sweep:probe.load*THREE.MathUtils.smoothstep(u,0,.92),
+            lane:probe.side,defending:true}:back?{load:back.load*weight,sweep:back.load*weight,
+            lane:back.side,defending:true}:support?{load:support.load,sweep:support.sweep,lane:support.lane,defending:support.job==="close"}:undefined;
+          const digAim=probe?{
+            x:probe.from.x+(probe.blade.x-probe.from.x)*u,
+            z:probe.from.z+(probe.blade.z-probe.from.z)*u,lift:.019*(1-probe.load)
+          }:back?{
+            x:safe.x+back.dx,z:safe.z+back.dz,lift:.019*(1-back.load)+.045*(1-weight),weight
+          }:support&&support.load>.08?{
             x:support.previous.x+(support.blade.x-support.previous.x)*u,
             z:support.previous.z+(support.blade.z-support.previous.z)*u,lift:.019*(1-support.load)}:undefined;
           const battle=frameData.duel, box=battle?.inside===body.id;
@@ -897,10 +920,14 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
               ? { x: cue.x-body.x, z: cue.z-body.z } : undefined;
             if(cue.kind==="receive" && cue.reception && actor?.receivePuck)
               actor.receivePuck(cue.reception.vx,cue.reception.vz,cue.reception.contact);
-            else if(cue.kind!=="pass" || frameData.passPlay?.id!==cue.id)actor?.trigger(cue.kind, toward);
+            else if(cue.kind!=="pass" || (frameData.passPlay??frameData.chipPlay)?.id!==cue.id)actor?.trigger(cue.kind, toward);
           }
           else if (cue.kind === "check") {
-            if (cue.contact === "stick") actor?.trigger("poke");
+            if (cue.contact === "stick") {
+              // Don't start a second generic swipe after the actual contact.
+              if(frameData.pokePlay?.id!==cue.id && !frameData.contest?.helpers.some(h=>h.id===cue.id))
+                actor?.trigger("poke");
+            }
             else {
               const hitter=at(cue.id), opponent=at(cue.target);
               const toward=cue.impact ? {x:cue.impact.nx,z:cue.impact.nz} : hitter && opponent ? {x:opponent.x-hitter.x,z:opponent.z-hitter.z} : undefined;

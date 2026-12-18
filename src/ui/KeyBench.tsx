@@ -134,7 +134,7 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
          {draft.lines.map((ids,i)=><option key={i} value={i} disabled={!assignments.forwards[i]}>{ru?"Звено":"Line"} {i+1} · {draft.players.find(p=>p.id===ids[0])?.name}</option>)}
        </select>
      </label>}
-     <p>{ru?"По завершённым сменам. Броски в створ указаны за и против. Форчек можно задать отдельно для каждого звена.":"Completed shifts and shots on goal for and against. Assign a forecheck to each line for its next shift."}</p>
+     <p>{ru?"По завершённым сменам. Броски в створ указаны за и против. Звено на льду меняет форчек по команде. Остальные применят его при следующем выходе.":"Completed shifts and shots on goal for and against. The active line responds to a forecheck call in play. Other lines use it on their next shift."}</p>
      {draft.lines.map((ids,i)=>{
        const shifts=m.shifts.filter(x=>x.side===side&&x.line===i&&x.end<=s.time && x.end>x.start);
        const seconds=Math.round(shifts.reduce((n,x)=>n+x.end-x.start,0));

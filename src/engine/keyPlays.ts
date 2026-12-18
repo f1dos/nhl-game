@@ -20,10 +20,19 @@ export interface Sample {
   actor?: string;
   attackEnd?: number;
   seq: number;
+  // The simulation is ahead of the broadcast. Keep bench calls and goalie
+  // changes on the same timeline as the players the viewer actually sees.
+  forecheck: [string,string];
+  pulled: [boolean,boolean];
 }
 
-const lead = 35;
-const hold:Record<Play,number>={goal:52,save:18,rush:15,tip:17,hit:16,battle:17,review:127,overturned:22,shootout:0,block:15,penalty:61,shot:20};
+// Tenths of a second of animation. Leave room for the entry and the
+// last pass, then let the viewer see who wins the rebound or the battle.
+const lead = 55;
+const hold:Record<Play,number>={
+  goal:94,review:169,overturned:41,penalty:82,shootout:0,
+  shot:38,save:38,rush:38,tip:38,block:33,hit:33,battle:33,
+};
 
 export class KeyPlays {
   private ring:Sample[]=[];
@@ -67,6 +76,8 @@ export class KeyPlays {
       penaltyBox:f.penaltyBox.map(p=>({...p})),cues,
       stoppage:stop?{...stop,replay:undefined}:undefined};
     return {frame,time,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
+      forecheck:[this.match.currentForecheck(0),this.match.currentForecheck(1)],
+      pulled:[this.match.pullGoalie[0],this.match.pullGoalie[1]],
       final:done,pause:intermission,period:this.period,
       overtimeEnd:this.period>3 && this.match.playoffs ? 1200*this.period:undefined,show:false,seq:this.serial++};
   }
@@ -152,7 +163,7 @@ export class KeyPlays {
     s.event=kind;
     s.actor=actor;
     this.until[tier]=Math.max(this.until[tier],s.seq+hold[kind]);
-    let count=kind==="battle"?13:kind==="hit"?15:kind==="goal"?lead:26;
+    let count=kind==="goal" || kind==="review" ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
     // Do not open a new segment in the middle of the preceding shot.
     // Include the release even when that preceding save would be filtered out.
     if(this.ring.length>count){
@@ -191,6 +202,13 @@ export class KeyPlays {
     const s=this.snapshot();
     const xg=m.result.events.length>n?m.result.events.at(-1)?.xg??0:0;
     this.decide(s,xg);
+    // A follow-up can be too close to the first shot to warrant a new
+    // highlight. Finish the play without adding an event to the log.
+    if(s.frame.cues.some(c=>c.kind==="shot" || c.kind==="tip" || c.kind==="save" || c.kind==="block")){
+      for(let tier=2;tier<=4;tier++){
+        if(this.until[tier]>=s.seq)this.until[tier]=Math.max(this.until[tier],s.seq+24);
+      }
+    }
     // End the cut on the actual save or celebration. A long hold used to
     // show several frames of the next setup, with the puck already in a
     // linesman's hand at the blue line and the camera still on the goalie.
@@ -304,7 +322,7 @@ export class KeyPlays {
     }
     if(s.show && !s.frame.postContact && !s.frame.railContact && s.frame.cues.some(c=>c.kind==="shot" || c.kind==="tip" || c.kind==="block")){
       // Only a clean, uninterrupted trajectory can be reconstructed this way.
-      for(let i=0;i<Math.min(lead,this.ring.length);i++){
+      for(let i=0;i<Math.min(35,this.ring.length);i++){
         const frame=this.ring[i].frame;
         if(frame.postContact || frame.railContact)break;
         // Stop at the blade or shin before changing direction. An

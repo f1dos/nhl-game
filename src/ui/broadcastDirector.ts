@@ -53,6 +53,7 @@ interface Snapshot {
   passTarget?:string;
   duel?:SpatialFrame["duel"];
   contest?:SpatialFrame["contest"];
+  pokePlay?:SpatialFrame["pokePlay"];
   passPlay?:SpatialFrame["passPlay"];
   strike?:SpatialFrame["strike"];
   tipPlay?:SpatialFrame["tipPlay"];
@@ -114,8 +115,8 @@ export class BroadcastDirector {
       carrierId: frame.carrierId,
       cues:frame.cues.filter(c=>c.seq>this.seenRecordedCue).map(c=>({...c})),
       passTarget:frame.passTarget,
-      duel:frame.duel,contest:frame.contest,
-      passPlay:frame.passPlay,strike:frame.strike,tipPlay:frame.tipPlay,
+      duel:frame.duel,contest:frame.contest,pokePlay:frame.pokePlay,
+      passPlay:frame.passPlay??frame.chipPlay,strike:frame.strike,tipPlay:frame.tipPlay,
       at: now,
       save: now - this.lastSaveAt < 2.2,
     });
@@ -154,7 +155,11 @@ export class BroadcastDirector {
       bodies,
       puck: { x: a.puck.x + (b.puck.x - a.puck.x) * k, y:a.puck.y+(b.puck.y-a.puck.y)*k, z: a.puck.z + (b.puck.z - a.puck.z) * k,spin:(a.puck.spin??0)*(1-k)+(b.puck.spin??0)*k },
       carrierId: a.carrierId,
-      duel:a.duel,contest:a.contest,passTarget:a.passTarget,
+      duel:a.duel,contest:a.contest,passTarget:a.passTarget,chipPlay:undefined,
+      pokePlay:b.pokePlay ? {...b.pokePlay,blade:{
+        x:b.pokePlay.from.x+(b.pokePlay.blade.x-b.pokePlay.from.x)*k,
+        z:b.pokePlay.from.z+(b.pokePlay.blade.z-b.pokePlay.from.z)*k
+      }} : undefined,
       strike:blendAction(a.strike,b.strike,k),tipPlay:blendAction(a.tipPlay,b.tipPlay,k),
       passPlay:b.passPlay && a.passPlay?.id===b.passPlay.id
         ? {...b.passPlay,age:a.passPlay.age+(b.passPlay.age-a.passPlay.age)*k} : a.passPlay,

@@ -2,6 +2,7 @@ import {hash01,stickSide} from "../engine/handedness";
 import type {LaneIntent} from "./lanePosture";
 import {openToLane,type CreaseRead} from "./creaseMotion";
 import {railFacing} from "./stickLane";
+import {boardEdge} from "../engine/rink";
 import playerMeasurements from "../assets/match-night/player-measurements.json";
 export {hash01};
 import * as THREE from "three";
@@ -100,7 +101,7 @@ export interface RigInput {
   keeperLook?:number;
   stroke?:number;
   stickImpulse?:{vx:number;vz:number;age:number};
-  bladeAim?:{x:number;z:number;lift:number};
+  bladeAim?:{x:number;z:number;lift:number;weight?:number};
   windupAge?:number;
   strike?:import("./strikeMotion").StrikePose;
   passDelivery?:{age:number;x:number;z:number;wind:number;drive:number};
@@ -1410,13 +1411,23 @@ export class HockeyRig {
       const near=Math.max(read.tuck,.8*h.load);
       want+=clamp(wrap(look+turn-want),-1.11,1.11)*near;
     }
+    // Enter the shoulder check obliquely. The approach is measured
+    // against the hip course, not against the wobbling puck direction.
+    const check=inp.loadCheck;
+    if(check && !this.goalie && inp.shotFacing===undefined && !inp.passDelivery){
+      const theta=wrap(this.yaw-check.bearing);
+      const lead=Math.abs(Math.sin(theta))>.14 ? Math.sign(Math.sin(theta)) : this.hs;
+      const weight=smooth(clamp(check.weight*1.52,0,1));
+      const shoulder=check.bearing+lead*(check.receiving?1.50:1.04);
+      want+=clamp(wrap(shoulder-want),-.98,.98)*weight*(check.receiving?.45:.91);
+    }
     const slot=inp.slotRead;
     if(slot && !inp.hasPuck && !inp.receiving && !inp.bladeAim && !this.goalie)
       want=openToLane(slot,inp,want,this.hs,sp);
     // Keep the body check active, but let the receiver turn into the
     // passing lane before contact. Otherwise the opponent-facing pose
     // overrides the anticipatory turn until the puck has already arrived.
-    if(inp.insideFight && (inp.face===undefined || slot) && !inp.hasPuck && !inp.receiving && !this.goalie){
+    if(inp.insideFight && !check && (inp.face===undefined || slot) && !inp.hasPuck && !inp.receiving && !this.goalie){
       const duel=inp.insideFight;
       // Keep the same shoulder engaged during a battle. Changing the puck
       // side should turn the skater's head, not spin him through the defender.
@@ -1437,6 +1448,16 @@ export class HockeyRig {
       const open=angle+clamp(wrap(toLook-angle)*.18,-.21,.21);
       want=open+clamp(wrap(want-open),-.58,.58)*(1-.89*duel.lean);
     }else this.bracedSide=0;
+    // On the wall the outside player has to protect the puck with his
+    // hips. Do not square his sternum to the defender as he slows.
+    if(inp.insideFight?.zone==="boards" && inp.hasPuck && !check && !inp.passDelivery && !inp.strike){
+      const fight=inp.insideFight;
+      const wall=boardEdge(inp.x,inp.z);
+      const tangent=Math.atan2(-wall.nz* fight.elbow,wall.nx*fight.elbow);
+      const angle=Math.cos(this.yaw-tangent)<0?tangent+Math.PI:tangent;
+      const seal=clamp(fight.lean*(1-(fight.exitLoad??0)*.75),0,1);
+      want+=clamp(wrap(angle-want),-.76,.76)*seal;
+    }
     // The live rink supplies an obstacle list even on an empty lane.
     // A standalone model study has no walls and may use an endless track.
     const rail=(inp.stickObstacles || inp.nearBoards) && this.role==="skater" &&
