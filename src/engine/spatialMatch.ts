@@ -1,4 +1,5 @@
 import { syncGoalieRoles } from "./ratings";
+import {compileStations, emptyOrders, shapeSupport, type BenchOrders} from "./benchShape";
 import {WRIST_LOAD, WRIST_RELEASE} from "./wristShot";
 import {challengeDepth,creaseAngle,screenSide,seamRead,shotSet} from "./creaseRead";
 import {SupportRoutes,scorePressure,rotatePoints} from "./supportRoutes";
@@ -231,6 +232,8 @@ export class SpatialMatch {
   private assignments: Map<string, number>[] = [];
   readonly linePlans = [new Map<number, import("./coaching").AttackPlan>(), new Map<number, import("./coaching").AttackPlan>()];
   readonly counterLines = new Map<number,number>();
+  readonly benchOrders = [emptyOrders(), emptyOrders()];
+  private stations: ReturnType<typeof compileStations>[] = [new Map(),new Map()];
   attackPlan(side:number,line:number) {
     if(line < 0) return "auto";
     return this.linePlans[side].get(line) ?? this.teams[side].tactics.benchOpening?.plan ?? "auto";
@@ -438,15 +441,19 @@ export class SpatialMatch {
     if (!this.canMatchHomeLine || this.teams[0].lines[line]?.length!==3 || !this.teams[0].lines[line]?.every(id=>!this.player(id).injury)) return false;
     this.forwardUnit[0] = line;
     this.shiftStart[0] = this.time;
-    this.changeShift(1);
-    const stop=this.frame.stoppage!;
+    this.refreshDrawUnit(0);
+    this.cue("line-call",this.teams[0].id);
+    return true;
+  }
+  private refreshDrawUnit(side:number) {
+    const stop=this.frame.stoppage;
+    if(stop?.phase!=="lineup" || (stop.kind==="icing" && stop.side===side))return;
+    this.changeShift(1-side);
     const formation=this.formation(stop.dot);
     for (const b of this.frame.bodies) {
       const target=formation.get(b.id)!;
       stop.length=Math.max(stop.length,stop.t+Math.hypot(target.x-b.x,target.z-b.z)/6.5+1.2);
     }
-    this.cue("line-call",this.teams[0].id);
-    return true;
   }
   deployedLine(side: number) {
     const votes = [0,0,0,0];
@@ -1019,6 +1026,7 @@ export class SpatialMatch {
       const pressure=skaters.length===5 && !this.penalties.length && !this.pullGoalie.some(Boolean)
         ? scorePressure(this.time,this.result.goals[s]-this.result.goals[1-s]) : 0;
       const isD = (b: SkaterBody) => this.player(b.id).pos === "D";
+      const calls=this.benchOrders[s];
       const adv = puck.x * d; // > 0: puck in this team's attacking half
       const race=path && readRace(skaters.filter(b=>this.canRecover(b) &&
         !this.changing.includes(b.id)),path,this.retrievers[s]);
@@ -1206,6 +1214,15 @@ export class SpatialMatch {
             if(!receiverInFlight)rotatePoints(spots,defence,puck,d,pressure);
           }
         }
+        if (ozone && defence.length && calls.points!=="auto") {
+          const near=defence.reduce((a,b)=>Math.abs(a.z-puck.z)<Math.abs(b.z-puck.z)?a:b);
+          for(const b of defence){
+            const pos=spots.get(b.id)!;
+            const attackWall=calls.points==="pinch" && b===near && adv>16 && Math.abs(puck.z)>4;
+            const depth=attackWall ? Math.min(19.8,adv-1.6) : RINK.blueLine+1.6;
+            spots.set(b.id,at(d*depth,attackWall ? strong*8.6:pos.z*.88));
+          }
+        }
         if (ozone && skaters.length > this.frame.bodies.filter(b=>b.side!==s && !b.goalie).length) {
           // Spread the penalty killers horizontally with a far seam, a bumper and a screen.
           const stations=[at(d*24.2,-strong*1.5),at(d*18.3,-strong*7.6),at(d*18,strong*1.1),at(d*(RINK.blueLine+2.2),strong*3.2)];
@@ -1222,7 +1239,8 @@ export class SpatialMatch {
       const autoPressure=this.orders[s].has(this.actualLine[s])?0:pressure;
       const dzone = adv < -RINK.blueLine;
       const pressers = owner
-        ? dzone || autoPressure<-.36 || (style !== "2-1-2" && !(autoPressure>.57 && adv>1))
+        ? dzone && calls.coverage==="walls" && Math.abs(puck.z)>7 && skaters.length===5 && adv>-RINK.goalLine ? 2
+          : dzone || autoPressure<-.36 || (style !== "2-1-2" && !(autoPressure>.57 && adv>1))
           ? 1
           : 2
         : 1;
@@ -1294,7 +1312,12 @@ export class SpatialMatch {
               : at(-d * (16-1.6*autoPressure), (role === 1 ? 1 : -1) * (6.5+1.23*autoPressure) + wobble(i, 0.8)),
           );
         });
-        if(!assigned && owner && skaters.length===5)
+        if(calls.coverage==="slot"){
+          forwards.forEach(b=>{
+            const target=spots.get(b.id)!;
+            spots.set(b.id,at(target.x-d*1.6,target.z*.63));
+          });
+        } else if(!assigned && owner && skaters.length===5)
           this.outlets[s].seam(spots,forwards,
             this.frame.bodies.filter(b=>b!==owner && b.side!==s && !b.goalie),puck,-d);
       } else {
@@ -1320,6 +1343,26 @@ export class SpatialMatch {
         forwards.forEach((b, i) =>
           spots.set(b.id, at(puck.x - d * (back + (i === 2 ? 3 : 0)), lanes[i % 3] * 0.9 + puck.z * 0.25 + wobble(i, 0.8))),
         );
+      }
+    }
+    // The carrier, first pressure, pass reception and loose-puck races
+    // retain their routes. Coverage, board ties and changes run afterwards.
+    const supportSide=owner?.side ?? (this.flight?.kind==="pass"?this.flight.side:undefined);
+    if(supportSide!==undefined && !owner?.goalie && this.frame.delayedOffside===undefined && (this.stations[0].size || this.stations[1].size)){
+      const counts=this.counts().map((n,i)=>n+Number(this.pullGoalie[i]));
+      for(const s of [0,1]){
+        const format=counts[s]+"v"+counts[1-s];
+        const assigned=this.stations[s].get(format);
+        if(!assigned)continue;
+        const d=this.direction(s), attacking=supportSide===s;
+        for(const [id,station] of assigned){
+          const target=spots.get(id);
+          if(!target || id===owner?.id || id===this.flight?.target || id===wallOutlet || chasing.includes(id) ||
+             this.changing.includes(id) || this.battles.recovery.has(id))continue;
+          if(!attacking && (puck.x*d < -RINK.blueLine && target.x*d < -22 && Math.abs(target.z)<2.2 ||
+             this.teams[s].tactics.markPlayer && this.player(id).pos==="D"))continue;
+          spots.set(id,shapeSupport(target,station,d,puck.x*d,attacking,format!=="5v5"));
+        }
       }
     }
     const flight=this.flight;
@@ -1757,7 +1800,7 @@ export class SpatialMatch {
     }
   }
   /** Commands are applied to the next shift, and do not alter prior events. */
-  setPlan(team: Team) {
+  setPlan(team: Team, orders?: BenchOrders, pull?:boolean) {
     const own = this.teams.find((t) => t.id === team.id);
     if (!own) return;
     own.lines = structuredClone(team.lines);
@@ -1765,8 +1808,19 @@ export class SpatialMatch {
     own.goalie = team.goalie;
     own.tactics = structuredClone(team.tactics);
     own.specialTeams = structuredClone(team.specialTeams);
-    this.indexLines(this.teams.indexOf(own),own);
-    this.rolling[this.teams.indexOf(own)] = undefined;
+    const side=this.teams.indexOf(own);
+    if(pull!==undefined)this.pullGoalie[side]=pull;
+    if(orders)this.benchOrders[side]=structuredClone(orders);
+    this.stations[side]=compileStations(own,this.benchOrders[side]);
+    this.indexLines(side,own);
+    this.shiftShares[side]=resolveIceTime(own).forwards;
+    // Redirect a rolling change toward the updated unit without teleporting.
+    if(this.rolling[side] && this.regroup?.side!==side)this.rolling[side]=this.plannedUnit(side);
+    if(this.frame.stoppage?.phase==="lineup"){
+      const current=this.frame.bodies.filter(b=>b.side===side);
+      const plan=this.plannedUnit(side);
+      if(plan.length!==current.length || current.some(b=>!plan.includes(b.id)))this.refreshDrawUnit(side);
+    }
   }
   resume() {
     this.intermission = false;

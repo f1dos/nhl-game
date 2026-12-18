@@ -1,7 +1,11 @@
 import {useMatchText} from "./playLanguage";
 import {useEffect,useRef,useState} from "react";
 import {ArrowRightLeft,Check,X} from "lucide-react";
-import {ICE_TIME_PRESETS,resolveIceTime,shiftLength} from "../engine/iceTime";
+import BenchBoard,{currentUnits} from "./BenchBoard";
+import BenchDeployment from "./BenchDeployment";
+import {ensureSpecialTeams} from "../engine/tactics";
+import type {Team} from "../engine/types";
+import {resolveIceTime,shiftLength} from "../engine/iceTime";
 import type {AttackPlan,Forecheck} from "../engine/coaching";
 import type {KeyPlays,Sample} from "../engine/keyPlays";
 
@@ -22,14 +26,26 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const node=ref.current!;node.showModal();return ()=>node.close()},[]);
  const m=source.match,club=m.teams[side],rival=m.teams[1-side];
- const [draft,set]=useState(()=>structuredClone(club));
+ const [draft,set]=useState(()=>{
+   const team=structuredClone(club);
+   ensureSpecialTeams(team);
+   return team;
+ });
+ const [board,update]=useState(()=>structuredClone(m.benchOrders[side]));
+ const [unit,select]=useState(()=>currentUnits(club,s,side));
+ const [counters,setCounters]=useState(()=>new Map(m.counterLines));
+ const edit=(fn:(t:Team)=>void)=>set(prev=>{
+   const next=structuredClone(prev);
+   fn(next);
+   return next;
+ });
  const [plans,plan]=useState(()=>club.lines.map((_,i)=>m.attackPlan(side,i)));
  const lineOrder=(i:number)=>m.pendingOrders[side].get(i)??m.orders[side].get(i)?.order??"";
  const [orders,order]=useState(()=>club.lines.map((_,i)=>lineOrder(i)));
  const [drawLine,call]=useState(-1);
  const homeDraw=side===0 && m.canMatchHomeLine && s.frame.stoppage?.phase==="lineup";
  const [pull,setPull]=useState(m.pullGoalie[side]);
- const [tab,view]=useState(0);
+ const [tab,view]=useState(4);
  const [swap,pick]=useState("");
  const t=draft.tactics;
  const change=(patch:Partial<typeof t>)=>set({...draft,tactics:{...t,...patch}});
@@ -37,42 +53,71 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
    const same=lines.flat().includes(swap);
    if(!swap||!same){pick(id);return}
    const updated=lines.map(row=>row.map(v=>v===id?swap:v===swap?id:v));
-   set({...draft,[lines===draft.lines?"lines":"defense"]:updated});pick("");
+   edit(t=>{
+     if(lines===draft.lines){
+       t.lines=updated;
+       if(t.tactics.iceTime?.doubleShift && updated[3].includes(t.tactics.iceTime.doubleShift))
+         delete t.tactics.iceTime.doubleShift;
+     }else t.defense=updated;
+   });
+   pick("");
  }
  function apply(){
-   m.setPlan(draft);
+   m.setPlan(draft,board,pull);
+   if(side===0){
+     m.counterLines.clear();
+     const weights=resolveIceTime(draft).forwards;
+     counters.forEach((value,i)=>{if(weights[value]>0)m.counterLines.set(i,value)});
+   }
    plans.forEach((v,i)=>m.setLinePlan(side,i,v));
    orders.forEach((value,i)=>{
      if(value===lineOrder(i))return;
      if(value)m.orderLine(side,i,value);
      else m.clearLineOrder(side,i);
    });
-   m.pullGoalie[side]=pull;
-   if(homeDraw && drawLine>=0 && !pull)m.selectHomeLine(drawLine);
+   if(homeDraw && drawLine>=0 && assignments.forwards[drawLine] && !pull)m.selectHomeLine(drawLine);
    close(true);
  }
  const onIce=new Set(s.frame.bodies.map(b=>b.id));
  const scheme=t.forecheck;
- return <dialog className="bench" ref={ref} aria-label={text("Тренерский пульт")} onCancel={e=>{e.preventDefault();close(false)}}>
+ const tabs=[text("План игры"),text("Звенья и пары"),text("Вратарь"),ru?"Игра 5 на 5":"5-on-5",ru?"На льду":"On ice",ru?"Игровое время":"Ice time"];
+ const assignments=resolveIceTime(draft);
+ const unavailable=new Set(s.frame.penaltyBox.map(p=>p.id));
+ return <dialog className={"bench"+(tab===4?" bench-board":"")} ref={ref} aria-label={text("Тренерский пульт")} onCancel={e=>{e.preventDefault();close(false)}}>
   <div className="bc-head"><img src={logo}/><div><small>{club.name} · {text("Пауза")}</small><h2>{text("Тренерский пульт")}</h2></div>
     <button aria-label={text("Закрыть без изменений")} onClick={()=>close(false)}><X/></button></div>
-  <div className="bc-tabs">{[text("План игры"),text("Звенья и пары"),text("Вратарь"),ru?"Игра 5 на 5":"5-on-5"].map((n,i)=><button key={i} aria-pressed={tab===i} onClick={()=>{view(i);pick("")}}>{n}</button>)}</div>
-  <div className="bc-body">
+  <div className="bc-tabs">{[4,0,1,5,3,2].map(i=><button key={i} aria-pressed={tab===i} onClick={()=>{view(i);pick("")}}>{tabs[i]}</button>)}</div>
+  <div className="bc-body" key={tab}>
+   {tab===4&&<BenchBoard draft={draft} orders={board} update={update} unit={unit} select={select} sample={s} edit={edit} ru={ru} logo={logo} goalie={()=>view(2)} pulled={pull} setPull={setPull}/>}
+   {tab===5&&<BenchDeployment draft={draft} edit={edit} ru={ru} home={side===0} counters={counters} setCounters={setCounters} rival={rival}/>}
    {tab===0&&<>
     <div className="bc-system"><div><small>{text("Форчек")}</small><div className="bc-choices">{(Object.keys(systems) as (keyof typeof systems)[]).map(k=><button key={k} aria-pressed={scheme===k} onClick={()=>change({forecheck:k})}>{k}</button>)}</div><p>{text(systems[scheme])}</p></div>
       <svg viewBox="0 0 170 94" aria-label={text("Расстановка ")+scheme}><rect x="1" y="1" width="168" height="92" rx="26" fill="#222330" stroke="#525469"/><path d="M56 2v90M114 2v90" stroke="#47598d" strokeWidth="2"/><path d="M85 2v90M13 18v58M157 18v58" stroke="#a4576d"/><circle cx="85" cy="47" r="15" stroke="#6b7091" fill="none"/>
       {({"1-2-2":[[137,47],[92,22],[92,72],[38,27],[38,67]],"2-1-2":[[132,26],[132,68],[91,47],[45,22],[45,72]],"1-3-1":[[132,47],[88,17],[88,47],[88,77],[36,47]]})[scheme].map(([x,y],i)=><circle key={i} cx={x} cy={y} r={6} fill={i===0?"#81ebce":"#d6bef4"}/>)}</svg>
     </div>
     <div className="bc-range">{ranges.map(([k,n])=><label key={k}>{text(n)}<b>{t[k]??(k==="shiftSeconds"?shiftLength(draft):50)}{k==="shiftSeconds"?text(" с"):""}</b><input type="range" min={k==="shiftSeconds"?25:0} max={k==="shiftSeconds"?60:100} step={5} value={t[k]??(k==="shiftSeconds"?shiftLength(draft):50)} onChange={e=>change({[k]:+e.target.value})}/></label>)}</div>
+    <div className="bc-cover">
+     <label>{ru?"В своей зоне":"Defensive zone"}
+      <select value={board.coverage} onChange={e=>update({...board,coverage:e.target.value as typeof board.coverage})}>
+       <option value="auto">{ru?"По ситуации":"Automatic"}</option>
+       <option value="slot">{ru?"Закрывать пятак":"Collapse to the slot"}</option>
+       <option value="walls">{ru?"Вдвоём у борта":"Double-team the wall"}</option>
+      </select>
+     </label>
+     <label>{ru?"Защитники в атаке":"Defence on attack"}
+      <select value={board.points} onChange={e=>update({...board,points:e.target.value as typeof board.points})}>
+       <option value="auto">{ru?"По ситуации":"Automatic"}</option>
+       <option value="hold">{ru?"Держать синюю":"Hold the blue line"}</option>
+       <option value="pinch">{ru?"Подключаться по борту":"Pinch down the wall"}</option>
+      </select>
+     </label>
+    </div>
     <label className="bc-select">{text("Персональная опека")}<select value={t.markPlayer??""} onChange={e=>change({markPlayer:e.target.value||undefined})}><option value="">{text("Без опеки")}</option>{rival.players.filter(p=>p.pos!=="G"&&!p.injury&&[...rival.lines,...rival.defense].flat().includes(p.id)).sort((a,b)=>b.ovr-a.ovr).map(p=><option key={p.id} value={p.id}>#{p.number} · {p.name} · {p.ovr}</option>)}</select></label>
    </>}
    {tab===1&&<>
-     <label className="bc-select">{text("Ротация 5 на 5")}<select value={resolveIceTime(draft).preset??"custom"} onChange={e=>{const preset=e.target.value as keyof typeof ICE_TIME_PRESETS;change({iceTime:{preset,...ICE_TIME_PRESETS[preset]}})}}>
-      {t.iceTime&&!ICE_TIME_PRESETS[t.iceTime.preset as keyof typeof ICE_TIME_PRESETS]&&<option value="custom" disabled>{text("Своя")}</option>}
-      <option value="balanced">{text("Баланс")}</option><option value="roll">{text("Четыре поровну")}</option><option value="top">{text("Упор на лидеров")}</option><option value="short">{text("В три звена")}</option></select></label>
      <p><ArrowRightLeft size={14}/> {text("Выбери двух форвардов или двух защитников, чтобы поменять их местами. Точкой отмечены игроки на льду.")}</p>
      {[draft.lines,draft.defense].map((lines,g)=><div key={g} className="bc-lines"><small>{g?text("Пары защитников"):text("Нападающие · план атаки")}</small>{lines.map((ids,i)=><div key={i}><b>{i+1}</b>
-       {ids.map(id=>{const p=draft.players.find(p=>p.id===id)!;return <button key={id} title={p.name} className={onIce.has(id)?"playing":""} aria-pressed={swap===id} onClick={()=>move(id,lines)}>{p.name.split(" ").at(-1)}</button>})}
+       {ids.map(id=>{const p=draft.players.find(p=>p.id===id)!;return <button key={id} title={p.name} disabled={!!p.injury||unavailable.has(id)} className={onIce.has(id)?"playing":""} aria-pressed={swap===id} onClick={()=>move(id,lines)}>{p.name.split(" ").at(-1)}</button>})}
        {!g&&<select aria-label={text("План звена ")+(i+1)} title={text(routes[plans[i]][1])} value={plans[i]} onChange={e=>plan(plans.map((k,j)=>j===i?e.target.value as AttackPlan:k))}>{Object.entries(routes).map(([v,[n]])=><option value={v} key={v}>{text(n)}</option>)}</select>}</div>)}</div>)}
    </>}
    {tab===2&&<>
@@ -86,7 +131,7 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
        {ru?"Звено на вбрасывание":"Line for the draw"}
        <select value={drawLine} onChange={e=>call(+e.target.value)}>
          <option value={-1}>{ru?"По ротации":"Follow rotation"}</option>
-         {draft.lines.map((ids,i)=><option key={i} value={i}>{ru?"Звено":"Line"} {i+1} · {draft.players.find(p=>p.id===ids[0])?.name}</option>)}
+         {draft.lines.map((ids,i)=><option key={i} value={i} disabled={!assignments.forwards[i]}>{ru?"Звено":"Line"} {i+1} · {draft.players.find(p=>p.id===ids[0])?.name}</option>)}
        </select>
      </label>}
      <p>{ru?"По завершённым сменам. Броски в створ указаны за и против. Форчек можно задать отдельно для каждого звена.":"Completed shifts and shots on goal for and against. Assign a forecheck to each line for its next shift."}</p>
@@ -109,7 +154,9 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
      })}
    </div>}
   </div>
-  <div className="bc-foot"><span>{source.nextDecision>s.seq+1?text("Указания вступят в силу после уже рассчитанных секунд."):text("Изменения вступят в силу с продолжением матча.")} {text("Звенья обновятся при смене.")}</span>
+  <div className="bc-foot"><span>{source.nextDecision>s.seq+1?
+    (ru?"План вступит в силу через ":"Plan takes effect in ")+Math.ceil((source.nextDecision-s.seq-1)/10)+(ru?" с.":" s."):
+    text("Изменения вступят в силу с продолжением матча.")} {text("Звенья обновятся при смене.")}</span>
   <button onClick={()=>close(false)}>{text("Отмена")}</button><button className="kg-primary" onClick={apply}><Check/>{text("Применить")}</button></div>
  </dialog>
 }
