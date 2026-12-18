@@ -2375,8 +2375,12 @@ class MatchNightPlayer implements RigLike {
       const t=1-this.impact/this.contactDuration;
       const tuck=Math.sin(Math.PI*t)*this.contactWeight;
       hand.z-=tuck*(this.absorbingHit?.058:.028);
-      hand.x-=tuck*this.impactAcross*.10;
-      hand.y+=tuck*.048;
+      // Keep the stick clear of the rival's near skate as the
+      // free glove rides up on the initial compression.
+      const shield=this.hitPad*(this.absorbingHit?.68:1);
+      hand.x-=tuck*this.impactAcross*.122+.119*this.impactSide*shield;
+      hand.z-=.074*shield;
+      hand.y+=tuck*.061+.076*shield;
       if(this.pinned){
         const {seat,fold,peel,outside}=wallLatch(t,this.contactWeight,this.absorbingHit,this.impactSide,
           boardEdge(input.x,input.z).distance);
@@ -2635,7 +2639,7 @@ class MatchNightPlayer implements RigLike {
     const delivery=input.passDelivery;
     const plant=delivery ? 1-ease(Math.abs(delivery.age),.017,.1) : 0;
     const follow=!faceoff && (input.hasPuck||input.receiving||delivery) && input.bladeAim && (this.drawTime<=0 || wonDraw)
-      ? (1-.075*this.contactTuck)*(input.strike?.settle??(delivery?1-ease(delivery.age,.075,.2):1)) : 0;
+      ? (input.bladeAim.weight??1)*(1-.075*this.contactTuck)*(input.strike?.settle??(delivery?1-ease(delivery.age,.075,.2):1)) : 0;
     let tuck=0;
     if(follow){
       lift+=input.bladeAim!.lift;
@@ -2946,7 +2950,7 @@ class MatchNightPlayer implements RigLike {
       slider.updateWorldMatrix(true,false);
       const floor=lowestContact(this.profile.sole,slider.matrixWorld);
       const sole=.001+follow*(input.bladeAim?.lift??0);
-      if(floor<.001 || ((input.hasPuck || input.strike || delivery && delivery.age<=0) && (lift<.001 || follow) && Math.abs(sole-floor)>.002)){
+      if(floor<.001 || ((input.hasPuck || input.strike || input.dig && follow>.9 || delivery && delivery.age<=0) && (lift<.001 || follow) && Math.abs(sole-floor)>.002)){
         // Keep the shaft through the palm. Moving the slide vertically
         // detached both gloves from the stick on a loaded shot. Instead
         // turn about the knob and let it slip only along its own axis.
@@ -2983,19 +2987,23 @@ class MatchNightPlayer implements RigLike {
     // to the resulting shaft below. The simulation owns the disc.
     const finishGrip=()=>{
       if(!this.shaftRest||!this.palmRest)return;
-      if(input.strike && slider?.parent===top && this.profile && !faceoff){
-        const swing=input.strike;
-        const weight=ease(swing.age,-.26,-.048)*(1-ease(swing.age,.068,.247));
+      // Settle a check on the same part of the blade used by the collision
+      // sweep, even if the body was separated from another skater after IK.
+      const swing=input.strike;
+      const aim=swing?.blade??(input.dig && follow ? input.bladeAim : undefined);
+      if(aim && slider?.parent===top && this.profile && !faceoff){
+        const weight=swing?ease(swing.age,-.26,-.048)*(1-ease(swing.age,.068,.247))
+          :ease(input.dig!.load,.16,.98)*follow;
         const handle=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert());
         const edge=new THREE.Vector3(),toe=new THREE.Vector3(),goal=new THREE.Vector3();
         const rot=new THREE.Quaternion(),identity=new THREE.Quaternion();
-        const sole=.001+swing.blade.lift;
+        const sole=.001+aim.lift;
         for(let j=0;j<4 && weight>.002;j++){
           if(!this.bladeEnds(edge,toe))break;
           const floor=lowestContact(this.profile.sole,slider.matrixWorld);
           const toeRoll=THREE.MathUtils.clamp((edge.y-toe.y)*4.1,-.28,.37);
-          edge.lerp(toe,swing.tip?.68:.47+toeRoll);
-          const errX=swing.blade.x-edge.x,errZ=swing.blade.z-edge.z;
+          edge.lerp(toe,swing?.tip?.68:.47+toeRoll);
+          const errX=aim.x-edge.x,errZ=aim.z-edge.z;
           if(Math.hypot(errX,errZ,sole-floor)<.0015)break;
           const travel=Math.min(1,.32/Math.max(.001,Math.hypot(errX,errZ)))*weight;
           goal.copy(edge);
@@ -3034,7 +3042,7 @@ class MatchNightPlayer implements RigLike {
     finishGrip();
     // Separation from a nearby screen can translate the entire rig after
     // animation. Re-seat a live stroke in world space with both palms.
-    if(input.strike)this.refitStrike=finishGrip;
+    if(input.strike || input.dig && follow)this.refitStrike=finishGrip;
     this.previousTop=clearKnob||faceoff?visual.worldToLocal(top.getWorldPosition(new THREE.Vector3())):undefined;
     if(handleDrag && this.bladeEnds(this.lipA,this.bladeToe)){
       this.lastDrag??=new THREE.Vector3();
@@ -3709,7 +3717,9 @@ class MatchNightPlayer implements RigLike {
         ankle.x=sign*THREE.MathUtils.lerp(ankle.x*sign,.293,base.set*.63)
           +sign*base.widen*(.74+.45*post);
         ankle.y=THREE.MathUtils.lerp(ankle.y,plantedY,base.set)+near*base.step;
-        ankle.z+=(.24+.76*near)*base.slide;
+        // Push off one edge and post on the other. Move the free
+        // skate in front while the power leg extends behind the hips.
+        ankle.z+=(.24+.76*near)*base.slide+(near-post)*(base.stagger??0);
         if(rival && gap>.1 && gap<1.17){
           // Leave room for both boots under a leaning shoulder. Initial
           // spacing comes from the skate tracks, not the shifted chest.
@@ -4635,6 +4645,15 @@ class MatchNightPlayer implements RigLike {
       const pivot=r.turn, pitch=r.pitch, roll=r.roll;
       const protect=this.absorbingHit ? r.tip : 0;
       const lead=side*r.pad;
+      // Brace with the far hip, not with the helmet. The chest stays
+      // over the contact edge until the release, then follows the hip.
+      const plant=r.base.stagger??0;
+      const wind=side*(this.absorbingHit?-.21*r.strike:.18*r.push-.084*r.escape);
+      pose("Pelvis",-.11*plant,-.64*wind,side*.16*plant);
+      pose("Spine",.54*plant,.71*wind,-.33*across*plant);
+      pose("Chest",.23*plant,.79*wind,-.47*across*plant);
+      pose("Neck",-.44*plant,-.48*wind,.39*across*plant);
+      pose("Head",-.18*plant,-.24*wind,.14*across*plant);
       const recover=this.absorbingHit ? r.recoil : -.44*r.recoil;
       pose("Pelvis",.04*r.post,.182*side*(recover-r.post),.052*across*r.post);
       pose("Chest",.067*r.post,-.139*side*recover,.103*across*recover);
@@ -4664,7 +4683,9 @@ class MatchNightPlayer implements RigLike {
       this.loadKnees=THREE.MathUtils.damp(this.loadKnees,bend,rate,animDt);
       this.loadShoulder=THREE.MathUtils.damp(this.loadShoulder,bend*approach,rate,animDt);
       if(this.loadKnees>.002){
-        const w=this.loadKnees, s=this.loadShoulder;
+        // Stop accumulating the pre-load on top of the impact crouch.
+        const pre=this.impact>0 ? 1-ease(this.contactDuration-this.impact,0,.112) : 1;
+        const w=this.loadKnees*pre, s=this.loadShoulder*pre;
         this.adjustHipHeight(-.092*w);
         pose("Pelvis",.04*w,-.13*s,.035*s);
         pose("Spine",.09*w,-.069*s,-.137*s);
@@ -4843,6 +4864,19 @@ class MatchNightPlayer implements RigLike {
         const sink=stroke*this.stroke.bend;
         const sprint=edgeWeight*ease(source.speed,3.4,8.3)*(1-.66*retreat);
         const riding=1-.78*shotBase;
+        // Hold the bent knee on the glide and carry the torso over it.
+        // Shoulder rotation lags the working edge, particularly with
+        // both hands on the shaft. Stabilise the eyes independently.
+        const glideLoad=sprint*riding*open*(1-.83*retreat);
+        const loadShift=glideLoad*(.4+.6*this.stroke.drive);
+        const hipLead=loadShift*this.supportSide;
+        const leadLag=loadShift*(this.supportSide-this.upperFollow);
+        skateDepth-=.045*loadShift+.018*Math.abs(leadLag);
+        pose("Pelvis",.056*loadShift,-.087*hipLead,.043*hipLead);
+        pose("Spine",.123*loadShift-.026*Math.abs(leadLag),.102*leadLag,-.083*hipLead);
+        pose("Chest",.055*loadShift,.113*hipLead-.17*leadLag,-.068*hipLead);
+        pose("Neck",-.139*loadShift,-.041*hipLead,.074*hipLead);
+        pose("Head",-.071*loadShift,.043*leadLag,.037*hipLead);
         // Hold the shoulder pivot quiet over a low, lateral toe drag.
         // On the rush the same player can commit the full upper body.
         const extension=input.hasPuck?ease(source.speed,2.7,5.6):1;
@@ -5122,6 +5156,23 @@ class MatchNightPlayer implements RigLike {
         const w=this.thirdLoad,k=this.thirdSide,d=this.thirdDrive,t=this.thirdTurn;
         const plant=Math.max(.56*w,d);
         const swivel=t*(.61+.39*this.digSwipe);
+        // A supporting skater posts sideways and takes the return
+        // pressure through a staggered base. Leave the main pair's
+        // planted boot solver in charge of their own legs.
+        if(read?.support && !fight && !input.padContact){
+          const press=Math.min(1,.52*w+.54*d+.28*this.thirdTuck);
+          const side=Math.tanh(3*k+t);
+          const lever=side*press;
+          const base:ContactBase={side,set:press,widen:.081*press,
+            step:.041*this.digSwipe,slide:-.085*d,stagger:.161*press,
+            bank:.51*lever,catch:d};
+          this.adjustHipHeight(-.042*press,0,0,.54*lever,.21*press,0,0,undefined,undefined,base);
+          pose("Pelvis",-.064*press,-.19*lever,.062*lever);
+          pose("Spine",.124*press,.13*lever,-.174*lever);
+          pose("Chest",.065*d,.247*lever,-.122*lever);
+          pose("Neck",-.115*press,-.148*lever,.151*lever);
+          pose("Head",-.037*d,-.068*lever,.09*lever);
+        }
         this.adjustHipHeight(-.045*plant-.029*d,0,0,-.18*k,.11*t,.051*plant,.36*w);
         pose("Pelvis",-.046*w,-.19*swivel,.083*k);
         pose("Spine",.086*w-.072*d,.129*swivel,-.105*k);
@@ -5190,8 +5241,17 @@ class MatchNightPlayer implements RigLike {
         const load=.46*w+.23*wall+.18*box+.49*shove;
         const balance=across*load+.59*step;
         const footwork=battleBase(across,w,this.legDrive,back,step,box,wall);
-        const sink=.065*w+.026*box+.037*wall+.052*back+.034*cushion
+        const sink=.071*w+.035*box+.042*wall+.052*back+.034*cushion
           +.024*Math.abs(step)+.056*set-.029*drive;
+        // Close the wall with the shoulder rather than the face. Keep
+        // the hips between the defender and puck during the escape.
+        const seat=wall*(1-box);
+        const rotate=across*(.188*seat-.126*box)+.18*step;
+        pose("Pelvis",.039*seat,-.58*rotate,0);
+        pose("Spine",.047*box,.94*rotate,-.093*across*wall);
+        pose("Chest",-.082*seat,.87*rotate,-.106*across*wall);
+        pose("Neck",.049*seat,-.74*rotate,.095*across*wall);
+        pose("Head",0,-.36*rotate,.041*across*wall);
         if(this.impact>0){
           // A check may finish an existing tie. Retire that crouch
           // over the first beat instead of resetting hips and wrists

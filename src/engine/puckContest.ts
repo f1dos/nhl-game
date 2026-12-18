@@ -8,6 +8,7 @@ import { bladeSweep, rimImpulse } from "./bladeCarry";
 export type SupportStick = {
   id:string; job:"dig"|"close"; target:Dot; blade:Dot; previous:Dot;
   load:number; sweep:number; lane:number;
+  brace?:number; rival?:string;
 };
 export type PuckContest={a:string;b:string;helpers:SupportStick[]};
 const gap=(a:Dot,b:Dot)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -77,6 +78,48 @@ export function supportLane(b:SkaterBody,others:SkaterBody[],puck:Dot,lane:numbe
   return {nx,nz,dist,obstruction,dodge,stop};
 }
 
+// A helper can seal a lane with his hip, but cannot pull a rival or
+// push through his own teammate. Apply equal and opposite impulses before
+// skating. The ordinary separation and wall constraints still run last.
+export function contestPressure(contest:PuckContest,players:SkaterBody[],puck:Dot,age:number) {
+  const resolved=new Set<string>();
+  for(const h of contest.helpers){
+    const support=players.find(b=>b.id===h.id);
+    if(!support)continue;
+    const {nx,nz,dist,obstruction}=supportLane(support,players,puck,h.lane);
+    if(dist>2.3)continue;
+    let gap=1.18,other:SkaterBody|undefined;
+    for(const b of players){
+      if(b.goalie || b.side===support.side || resolved.has(b.id))continue;
+      if(b.id!==contest.a && b.id!==contest.b && !contest.helpers.some(g=>g.id===b.id))continue;
+      const x=b.x-support.x,z=b.z-support.z;
+      const d=Math.hypot(x,z);
+      if(d<gap && d>.01 && x*nx+z*nz>-.12){gap=d;other=b}
+    }
+    if(!other)continue;
+    const x=(other.x-support.x)/gap,z=(other.z-support.z)/gap;
+    const along=(support.vx-other.vx)*x+(support.vz-other.vz)*z;
+    const set=clamp((1.12-gap)/.25,0,1)*clamp(1+along*.48,0,1);
+    // When the reaching lane is closed, step around the blocking skate.
+    // Aim for the free side, never accelerate the blade through the leg.
+    const side=Math.sign(nx*z-nz*x)||h.lane;
+    const open=clamp(obstruction*1.6,0,1)*clamp((1.53-gap)/.5,0,1);
+    if(open>0)h.target=insideRink(h.target.x+nz*side*open*.48,h.target.z-nx*side*open*.48,.6);
+    if(set<=0)continue;
+    const plant=Math.sin((age+(h.job==="dig"?.21:.03))*Math.PI/.79)**2;
+    const brace=h.brace=set*(.36+.44*plant+.2*open);
+    h.rival=other.id;
+    resolved.add(support.id);resolved.add(other.id);
+    const a=1/(support.massKg??90),b=1/(other.massKg??90);
+    const load=brace*(.35+.24*clamp(along,0,1.8))/(a+b);
+    const sliding=(support.vz-other.vz)*x-(support.vx-other.vx)*z;
+    const grip=clamp(sliding*.25/(a+b),-.29*load,.29*load);
+    const jx=x*load-z*grip,jz=z*load+x*grip;
+    support.vx-=jx*a;support.vz-=jz*a;
+    other.vx+=jx*b;other.vz+=jz*b;
+  }
+}
+
 // Run after the skate and pad solvers. A swipe can touch only a reachable
 // rim. The same two points drive the on-screen glove and the contact test.
 export function reachIn(contest:PuckContest,bodies:SkaterBody[],puck:Dot,age:number){
@@ -89,7 +132,7 @@ export function reachIn(contest:PuckContest,bodies:SkaterBody[],puck:Dot,age:num
     const dig=h.job==="dig";
     const phase=(age+(dig?.08:.36))%(dig?.64:.81);
     h.load=clamp((2.16-d)/.96,0,1);
-    const access=(1-obstruction)*(1-occupied);
+    const access=(1-obstruction)*(1-occupied)*(1-.68*(h.brace??0));
     h.sweep=Math.sin(Math.PI*clamp(phase/.37,0,1))**2*h.load*access;
     occupied=Math.max(occupied,clamp((h.sweep-.24)/.54,0,1)*clamp((1.36-d)/.23,0,1));
     const retreat=(1-access)*.165;

@@ -309,7 +309,10 @@ export class SkatingStroke {
     const step=this.cadence*dt*moving*(1-set)*open*(1-this.plant);
     this.phase=(this.phase+step)%1;
     this.support=Math.cos(turn*(this.phase-.137))*(1-this.pivot);
-    const lateral=(.104+.023*sprint)*this.drive*this.support*(1-.39*this.reverse)+.068*this.bank+
+    // The pelvis crosses the planted runner before the other toe leaves
+    // the ice. Linger over that edge, then transfer during double support.
+    this.support*=1+.34*(1-this.support*this.support);
+    const lateral=(.111+.032*sprint)*this.drive*this.support*(1-.39*this.reverse)+.082*this.bank+
       .048*this.skid+.052*(this.liftRight-this.liftLeft);
     this.balance=damp(this.balance,lateral,33,dt);
     this.sweep=Math.cos(turn*(this.phase-.074));
@@ -342,11 +345,15 @@ export class SkatingStroke {
     // The recovering foot folds in before settling under the hip.
     // Avoid a wide, symmetrical scissor stroke on a straight rush.
     const power=smooth(this.speed,2.7,5.6);
-    const tuck=pulse(t,.64,.867,.999)*(1-Math.abs(this.bank))*glide*(1-hold)*power;
-    const width=pulse(t,.025,.55,.92);
-    const push=pulse(t,.117,.591,.997);
-    const toe=pulse(t,.451,.676,.91);
-    const lift=pulse(t,.551,.735,.975);
+    // Recover under the centre of mass before reaching ahead. The toe
+    // finishes extension while still on the ice, rather than kicking up.
+    const tuck=pulse(t,.59,.854,.999)*(1-Math.abs(this.bank))*glide*(1-hold)*power;
+    const gather=pulse(t,.681,.897,.999)*glide*power;
+    const loadEdge=pulse(t,.02,.162,.437)*glide*(1-hold);
+    const width=pulse(t,.104,.551,.877);
+    const push=pulse(t,.113,.582,.939);
+    const toe=pulse(t,.46,.639,.89);
+    const lift=pulse(t,.576,.721,.942);
     const activation=glide*this.reach;
     const bank=this.bank;
     const arc=arcStep(sign,bank,glide,.13*lift);
@@ -356,18 +363,18 @@ export class SkatingStroke {
     const trail=sign<0?this.finish:0;
     const stamp=sign>0?this.finish:0;
     const drift=this.drift;
-    const outbound=.258+.022*power,extension=.748+.042*power;
-    out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.053*tuck+.146*scull*across-arc.inward+.055*trail);
-    out.z=-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.039*tuck+
+    const outbound=.264+.053*power,extension=.746+.057*power;
+    out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.071*tuck-.025*loadEdge+.146*scull*across-arc.inward+.055*trail);
+    out.z=-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather+
       .192*scull*sweep+arc.lead+sign*.146*this.set-.338*trail+.061*stamp;
     const liftStep=sign>0?this.liftLeft:this.liftRight;
     const support=sign>0?this.liftRight:this.liftLeft;
     const settle=1-smooth(this.plant,.05,.87);
-    out.lift=((((.123+.028*power)*activation+.059*this.launch*glide)*lift+arc.lift+.016*scull*pulse(t,.52,.76,.98))*
+    out.lift=((((.101+.025*power)*activation+.059*this.launch*glide)*lift+arc.lift+.016*scull*pulse(t,.52,.76,.98))*
       (1-smooth(support,.02,.69))+.067*liftStep)*settle+
       (.042+.086*smooth(this.speed,1,6))*trail;
-    out.pitch=((.334+.078*power)*activation*toe+.055*scull*across)*settle+.32*trail;
-    out.roll=sign*(.056+.247*glide*width+.196*scull*across+.127*trail)-.316*bank-.265*this.skid;
+    out.pitch=((.287+.072*power)*activation*toe+.055*scull*across)*settle+.32*trail;
+    out.roll=sign*(.056+.269*glide*width-.045*loadEdge+.196*scull*across+.127*trail)-.316*bank-.265*this.skid;
     // Steer the loaded blade along the velocity of its own track. On a
     // straight glide this is much narrower than the angle of the thigh.
     // Keep an outward toe during the start and release on a natural arc.

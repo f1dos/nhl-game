@@ -51,13 +51,15 @@ export function readScrum(body:SkaterBody,all:SkaterBody[],puck:Dot,
       (1-smoothstep(along,distance-.12,distance+.37));
     const sweep=h?.sweep??helper?.sweep??0;
     const load=h?.load??helper?.load??0;
-    const pressure=(rival?1:.61)*Math.max(.94*pad,.76*cross,.59*sweep);
+    const set=helper?.rival===other.id ? helper.brace??0 : h?.rival===body.id ? h.brace??0 : 0;
+    const brace=set*(1-smoothstep(d,.99,1.33));
+    const pressure=(rival?1:.61)*Math.max(.94*pad,.76*cross,.59*sweep,brace);
     tuck=Math.max(tuck,(1-smoothstep(d,.74,1.27))*(rival?1:.67));
     block=Math.max(block,cross*load);
     if(pressure<=weight)continue;
     bearing=Math.atan2(x,z);
     weight=pressure;
-    drive=pad*smoothstep(closing,-.3,3.8)*(.64+.36*duel.lean);
+    drive=Math.max(brace,pad*smoothstep(closing,-.3,3.8)*(.64+.36*duel.lean));
     turn=(Math.abs(side)<.05?helper?.lane??h?.lane??1:Math.sign(side))*
       (rival?1:.75)*Math.max(sweep,.62*load)*(.48+.52*pad);
   }

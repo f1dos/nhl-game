@@ -2,6 +2,26 @@ import type {SkaterBody} from "./spatialMatch";
 import {insideRink,RINK,type Dot} from "./rink";
 import {clamp} from "./random";
 
+// After F1 angles the rush, a 1-3-1 uses the puck-side D as the
+// third lane blocker. The weak D takes depth. Sort by skating lane to
+// avoid having two players cross each other on a switch of the puck.
+export function neutralTrap(spots:Map<string,Dot>, rest:SkaterBody[], defence:SkaterBody[],
+                            puck:Dot, d:number, lane:number, rushSpeed:number) {
+  if(rest.length!==4 || !defence.length)return;
+  const last=defence.reduce((a,b)=>a.x*d+.32*Math.sign(puck.z)*a.z <
+    b.x*d+.32*Math.sign(puck.z)*b.z?a:b);
+  const line=rest.filter(b=>b!==last).sort((a,b)=>a.z-b.z);
+  const depth=clamp(d*puck.x-5.3-clamp(rushSpeed*.21,0,1.9),-15,9);
+  const slide=clamp(puck.z*.26,-2.35,2.35);
+  const half=clamp(lane,4.8,8.5);
+  line.forEach((b,i)=>{
+    const strong=(i-1)*Math.sign(puck.z);
+    const x=depth+.52*strong;
+    spots.set(b.id,{x:d*x,z:slide+(i-1)*half});
+  });
+  spots.set(last.id,{x:d*(depth-6.1),z:slide*.44});
+}
+
 type Move={player:SkaterBody;goal:Dot;intent:Dot;shift:Dot;priority:number};
 const length=Math.hypot;
 
