@@ -27,7 +27,7 @@ export const starFirstRounds = (rating: number) => rating >= 90 ? 2 : 1;
 export function tradeValue(p: Player) {
   const rating = tradeRating(p);
   const premium = rating >= premiumTradeRating ? 115 + (rating-86)*14 + (p.age < 27 ? 15 : 0) : 0;
-  return Math.max(
+  const value = Math.max(
     1,
     premium + (rating - 40) * 2 +
       Math.max(0, p.potential - rating) * (p.age < 26 ? 1.8 : 0.3) -
@@ -35,6 +35,10 @@ export function tradeValue(p: Player) {
       p.salary * 2 +
       p.years,
   );
+  // Shared by the trade desk, counteroffers and AI deals. Ignore temporary form.
+  if (rating < 90) return value;
+  const eliteMarkup = Math.min(0.18, 0.075 + (rating - 90) * 0.015);
+  return value * (1 + eliteMarkup);
 }
 function legal(players: Player[]) {
   return (

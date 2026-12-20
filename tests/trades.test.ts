@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
-import { evaluateTrade, executeTrade } from "../src/engine/trades";
+import { counterOffer } from "../src/engine/careerDesk";
+import { evaluateTrade, executeTrade, tradeValue } from "../src/engine/trades";
 import { validateSave } from "../src/engine/saves";
 import { ensureManagementState } from "../src/engine/management";
 test("84–85 base OVR needs a real centerpiece and a first even during a slump", () => {
@@ -111,4 +112,37 @@ test("AHL assets can be negotiated and remain in the receiving farm system", () 
   executeTrade(g, "BUF", [bosFarm.id], [bufFarm.id]);
   assert(g.teams.find((team) => team.id === "BUF")!.farm!.includes(bosFarm));
   assert(g.teams.find((team) => team.id === "BOS")!.farm!.includes(bufFarm));
+});
+
+test("elite pricing starts at 90 base OVR, scales with skill and ignores form", () => {
+  const player = newGame("TOR", 18761).teams[0].players[0];
+  const value = (rating: number, form = 0) =>
+    tradeValue({
+      ...player, ovr: rating + form, formAdjustment: form,
+      age: 28, potential: rating, salary: 10, years: 2,
+    });
+  // For this contract the unadjusted values at 89, 90, 95 and 99 are 237, 253, 333 and 397.
+  assert.equal(value(89, 2), 237);
+  assert.equal(value(90, -2), 253 * 1.075);
+  assert.equal(value(95), 333 * 1.15);
+  assert.equal(value(99), 397 * 1.18);
+});
+
+test("McDavid costs more than Nylander and two firsts, and the pick counteroffer closes the deal", () => {
+  const g = newGame("TOR", 18761);
+  ensureManagementState(g);
+  const player = (club: string, name: string) =>
+    g.teams.find(t => t.id === club)!.players.find(p => p.name.includes(name))!;
+  const give = [player("TOR", "Nylander").id];
+  const take = [player("EDM", "McDavid").id];
+  const assets = { givePicks: ["2029-1-TOR", "2027-1-COL"] };
+  const offer = evaluateTrade(g, "EDM", give, take, assets);
+  assert(offer.ratio > 0 && offer.ratio < offer.threshold);
+  assert.throws(() => executeTrade(g, "EDM", give, take, assets));
+  const counter = counterOffer(g, "EDM", give, take, assets, "pick");
+  assert(counter?.pick);
+  const picks = [...assets.givePicks, counter.pick];
+  executeTrade(g, "EDM", give, take, { givePicks: picks });
+  assert.equal(player("TOR", "McDavid").id, take[0]);
+  assert(picks.every(id => g.draftAssets!.find(p => p.id === id)?.currentTeam === "EDM"));
 });
