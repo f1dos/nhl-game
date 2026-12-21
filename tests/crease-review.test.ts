@@ -58,7 +58,8 @@ for (const scenario of ["drive","screen","wide"] as const) {
       // Bound each phase separately so a stuck lineup cannot go unnoticed.
       const phases:string[]=[];
       for(let leg=0;leg<4 && m.frame.stoppage;leg++){
-        const {phase,length}: {phase:string;length:number}=m.frame.stoppage;
+        const phase:string=m.frame.stoppage.phase;
+        const length:number=m.frame.stoppage.length;
         assert.ok(length>0 && length<=13);
         phases.push(phase);
         for(let ticks=0;ticks<=Math.ceil(length*10) && m.frame.stoppage?.phase===phase;ticks++){
