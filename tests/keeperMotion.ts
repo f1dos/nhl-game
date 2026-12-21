@@ -49,4 +49,25 @@ for(const height of [.09,.59,.98]){
   const next=saveMotion(0,.1,-.82,height,1,1,false,follow.drop);
   assert.equal(next.drop,follow.drop,"second shot reset the stance");
 }
-console.log("Screened releases, mirrored crease angles, wraparounds and second saves passed.");
+for(const side of [-1,1]){
+  const miss=(time:number,h=.1,z=.83)=>saveMotion(Math.min(.13+time,1),.213,side*z,h,1,1,false,0,time);
+  // A low goal at the far post leaves the goalie stretched longer than
+  // a shoulder-height attempt. Neither one should look like a catch.
+  assert.equal(miss(0).sprawl,0);
+  assert(miss(.50).sprawl>.99 && miss(.50).restAfterGoal>.91);
+  assert.equal(miss(.50,.75).sprawl,0);
+  assert(miss(.50,.10,.01).sprawl<.5);
+  assert(miss(.77).drop>.99 && miss(1.24).recover>.99);
+  assert(miss(1.56).drop>.25 && miss(1.56,.75).drop===0);
+  for(let i=0;i<241;i++){
+    const p=miss(i/120);
+    assert.equal(p.absorb+p.settle+p.turn,0);
+    assert(p.drop>=0 && p.drop<=1 && p.recover>=0 && p.recover<=1);
+  }
+  const done=miss(2);
+  assert.equal(done.sprawl+done.drop+done.restAfterGoal+done.recover+done.load,0);
+  const rebound=saveMotion(.53,.18,side*.8,.08,.35,1,false,0);
+  assert(rebound.drop>.99 && rebound.recover>.4);
+  assert.equal(rebound.restAfterGoal+rebound.sprawl,0);
+}
+console.log("Screened releases, mirrored crease angles, wraparounds, second saves and goal recovery passed.");

@@ -32,6 +32,7 @@ import { TOURNAMENT_NAMES } from "../engine/tournaments";
 import { PlayerRequestsBox } from "./PlayerRequests";
 import { PotentialStars } from "./Potential";
 import {
+  baseOverall,
   developmentAge,
   formatPotential,
   scoutedPotentialFor,
@@ -319,19 +320,21 @@ export default function PlayerCard({
   const external = !!club && club.id !== game.user;
   const contact = externalContactEligibility(game, p.id);
   const groups = p.pos === "G" ? GOALIE_GROUPS : SKATER_GROUPS;
-  const ability = p.ovr - (p.formAdjustment ?? 0);
+  const ability = baseOverall(p);
+  const matchRating = effectiveOverall(p);
+  const activeMorale = matchRating - p.ovr;
   const previous = p.seasonOpeningOverall ?? p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ?? ability;
   const completed = game.round === 0 && p.developmentLog?.[0];
-  const trend = completed ? completed.delta : effectiveOverall(p) - previous;
+  const trend = completed ? completed.delta : ability - previous;
   const from = completed ? completed.ovrBefore : previous;
-  const to = completed ? completed.ovrAfter : effectiveOverall(p);
+  const to = completed ? completed.ovrAfter : ability;
   const condition = Math.round(100 - p.fatigue);
   const form = p.performanceForm ?? 0;
   const awards = (game.awards ?? []).filter((award) => award.playerId === p.id);
   const lastGames = recentForm(game, p);
-  const pot = scoutedPotentialFor(game, p);
+  const pot = scoutedPotentialFor(game,p);
   const devAge = developmentAge(p.age, p.pos);
-  const headroom = Math.max(0, pot.mid - effectiveOverall(p));
+  const headroom = Math.max(0, pot.mid - ability);
   const growthNote =
     headroom <= 1
       ? devAge >= 30
@@ -353,7 +356,7 @@ export default function PlayerCard({
   const isAlternate = !!club?.alternateCaptainIds?.includes(p.id);
   const seasons = [
     ...p.history.map((h) => ({ ...h, current: false, playoff:h.stage === "playoffs" })),
-    ...(!retirement ? [{ year: game.year, ovr: p.ovr, stats: p.stats, current: true, playoff:game.phase === "playoffs" || game.phase === "offseason" }] : []),
+    ...(!retirement ? [{ year: game.year, ovr: ability, stats: p.stats, current: true, playoff:game.phase === "playoffs" || game.phase === "offseason" }] : []),
   ].reverse();
   const goalie = p.pos === "G";
   const posName: Record<string, [string, string]> = {
@@ -464,8 +467,8 @@ export default function PlayerCard({
           </div>
           <div className="pc-ratings">
             <div className="pc-dial ovr">
-              <b>{effectiveOverall(p)}</b>
-              <small>OVR</small>
+              <b>{ability}</b>
+              <small>{tr("БАЗА OVR", "BASE OVR")}</small>
             </div>
             <div
               className={`pc-dial pot ${pot.exact ? "" : "range"}`}
@@ -475,11 +478,18 @@ export default function PlayerCard({
               <small>POT</small>
               <PotentialStars stars={pot.stars} />
             </div>
+            {!retirement && <div className="pc-match-rating" title={tr("Форма и мораль дают временный эффект. POT относится к базовому рейтингу.", "Form and morale are temporary. POT applies to the base rating.")}>
+              <span>{tr("На матч", "Game OVR")} <b>{matchRating}</b></span>
+              <div>
+                <span>{tr("Форма", "Form")} <strong>{signed(p.formAdjustment ?? 0)}</strong></span>
+                <span>{tr("Мораль", "Morale")} <strong>{signed(activeMorale)}</strong></span>
+                {matchRating > pot.high && <small>{tr("Временно выше POT", "Temporarily above POT")}</small>}
+              </div>
+            </div>}
             <span className={`pc-trend ${trend === 0 ? "flat" : trend > 0 ? "up" : "down"}`}>
               {trend === 0 ? null : trend > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
               {trend > 0 ? "+" + trend : trend} {completed ? tr("за прошлый сезон", "last season") : tr("за сезон", "this season")}
               <small>{from} → {to}</small>
-              {!completed && <small>{tr("База","Base")} {ability} · {tr("форма","form")} {signed(p.formAdjustment ?? 0)} · {tr("мораль","morale")} {signed(p.moraleOvrBonus ?? 0)}</small>}
             </span>
             {p.ratingSource === "nhl-stats-model" && p.ratingRank && (
               <span className="rating-provenance">
@@ -613,7 +623,7 @@ export default function PlayerCard({
                   <thead>
                     <tr>
                       <th>{tr("СЕЗОН", "SEASON")}</th>
-                      <th>OVR</th>
+                      <th title={tr("Рейтинг без временной формы и морали", "Rating without form and morale bonuses")}>{tr("База OVR", "Base OVR")}</th>
                       <th>GP</th>
                       {goalie ? (
                         <>

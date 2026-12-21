@@ -1,3 +1,4 @@
+import { LaunchMenu, ClubChooser } from "./StartScreens";
 import ClubBriefing,{badgeFor} from "./ClubBriefing";
 import OfficeSearch from "./OfficeSearch";
 import {expiredNotice} from "../engine/agenda";
@@ -8,6 +9,8 @@ import { rosterCharge } from "../engine/cap";
 import {CapStudio,DevelopmentDesk} from "./CareerDesk";
 import LeagueStandings from "./LeagueStandings";
 import TacticalCenter from "./TacticalCenter";
+import RoleTrials from "./RoleTrials";
+import GoalieRotation from "./GoalieRotation";
 import { LOCALES, LOCALE_NAMES, type Locale } from "../i18n/locales";
 import { setDocumentLocale } from "../i18n/runtime";
 import { useEffect, useState, useRef, type ReactNode } from "react";
@@ -27,8 +30,6 @@ import {
   Play,
   Save,
   Download,
-  Upload,
-  ArrowLeft,
   Activity,
   Search,
   Building2,
@@ -58,11 +59,13 @@ import { upcomingClubFixtures } from "../engine/careerMatch";
 import PlayoffRace from "./PlayoffRace";
 import {divisionNames} from "./LeagueStandings";
 import { listGames, exportGame, validateSave, saveGame } from "../engine/saves";
+import { baseOverall } from "../engine/potential";
 import { PotentialCell } from "./Potential";
 import type { Game, Team, Player } from "../engine/types";
 import {
   Crest,
   Panel,
+  AbilityRating,
   Rating,
   PlayerTable,
   Rink,
@@ -332,7 +335,6 @@ export default function App() {
   const { game: g, edit, setGame, error, clearError } = useGame();
   const [page, setPage] = useState("overview"),
     [creating, setCreating] = useState(false),
-    [selected, setSelected] = useState("TOR"),
     [search, setSearch] = useState(""),
     [profile, setProfile] = useState<Player | null>(null),
     [conversation, setConversation] = useState<Player | null>(null),
@@ -342,7 +344,6 @@ export default function App() {
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
     [filter, setFilter] = useState("all"),
-    [seed, setSeed] = useState(""),
     [language, setLanguage] = useState<Locale>(() => preferredLanguage() ?? g?.language ?? "en"),
     [continueMode, setContinueMode] = useState<ContinueMode>(() => {
       const value = localStorage.getItem("nhlm27-calendar-mode");
@@ -357,11 +358,10 @@ export default function App() {
     }>(),
     [inboxFocus, setInboxFocus] = useState<InboxFocus | null>(null),
     [resultDate, setResultDate] = useState<string>(),
+    [resultOpponent,setResultOpponent] = useState<string>(),
     [standingsOpen, setStandingsOpen] = useState(false),
     [selectedClub, setSelectedClub] = useState<string>();
   const [atTitle,setAtTitle] = useState(!g);
-  const [showSettings,setShowSettings] = useState(false);
-  const [showSaves,setShowSaves] = useState(false);
   useEffect(() => { localStorage.setItem("nhlm27-calendar-mode",continueMode); }, [continueMode]);
   const [dismissedDeadline, setDismissedDeadline] = useState("");
   const deadlineKey = g?.phase === "regular" && g.calendar?.date === tradeDeadlineDate(g.year) ? g.id + ":" + g.year : "";
@@ -423,6 +423,7 @@ export default function App() {
   },[page,atTitle]);
   const go = (p: string) => {
     setResultDate(undefined);
+    setResultOpponent(undefined);
     setPage(p==="decisions"?"inbox":p);
     setSearch("");
     setFilter("all");
@@ -547,7 +548,6 @@ export default function App() {
       imported.id = `career-${Date.now()}`;
       setGame(imported);
       setAtTitle(false);
-      setShowSaves(false);
       setNotice("");
       setCreating(false);
       go("overview");
@@ -593,227 +593,35 @@ export default function App() {
     );
   if (atTitle) {
     const resume = g ?? saved[0];
-    const club = resume?.teams.find(team => team.id === resume.user);
-    return <main className="title-lobby"><section className="title-controls" aria-labelledby="lobby-heading">
-      <header className="title-lockup">
-        <h1 id="lobby-heading"><GameMark size={352}/></h1>
-      </header>
-      {club && <div className="lobby-club" style={{ "--club": club.color } as React.CSSProperties}>
-        <div className="lobby-crest"><Crest team={club} size={56}/></div>
-        <div className="lobby-club-info">
-          <small>{tr("Текущая карьера", "Current career")}</small>
-          <strong>{club.city} {club.name}</strong>
-          <span>{tr(`${club.record.gp} матч. · ${club.record.pts} очк.`, `${club.record.gp} GP · ${club.record.pts} PTS`)}</span>
-        </div>
-      </div>}
-      {resume && <button className="primary" onClick={() => { if (!g) setGame(loadCareer(resume)); setCreating(false); setAtTitle(false); }}>
-        {tr("Продолжить карьеру","Continue career")} <small>{resume.calendar?.date ?? resume.year}</small></button>}
-      <button className={resume ? "" : "primary"} onClick={() => {setCreating(true); setAtTitle(false);}}>
-        {tr("Новая карьера","New career")} <span aria-hidden="true">＋</span></button>
-      <button aria-expanded={showSaves} onClick={() => { setShowSaves(!showSaves); setShowSettings(false); }}>{tr("Загрузить карьеру","Load career")} <span>{saved.length}</span></button>
-      {showSaves && <div className="title-saves">{!saved.length && <p>{tr("Сохранённых карьер пока нет.","No saved careers yet.")}</p>}{saved.map((save,index) => <button key={save.id} onClick={() => {setGame(loadCareer(save));setCreating(false);setAtTitle(false);go("overview");}}>
-        <span>{index+1}. {save.teams.find(t => t.id === save.user)?.name ?? save.user}</span><span>{save.calendar?.date ?? save.year} · {tr("Тур","Round")} {save.round}</span></button>)}
-        <label className="button title-import"><Upload size={16}/>{tr("Импорт карьеры из JSON","Import career from JSON")}<input type="file" accept=".json" onChange={e => importFile(e.target.files?.[0])}/></label></div>}
-      <button type="button" aria-expanded={showSettings} aria-controls="lobby-settings" onClick={() => { setShowSettings(!showSettings); setShowSaves(false); }}>
-        {tr("Настройки", "Settings")} <Settings size={17} aria-hidden="true"/>
-      </button>
-      {showSettings && <section id="lobby-settings" className="lobby-settings preference-list" aria-label={tr("Настройки игры","Game settings")}>{preferences}</section>}
-      {notice && <p role="status">{notice}</p>}
-    </section></main>;
+    return <LaunchMenu
+      ru={ru} year={resume?.year ?? database.year} mark={<GameMark size={512}/>}
+      resume={resume} saved={saved} preferences={preferences} notice={notice}
+      onResume={() => {
+        if (!g && resume) setGame(loadCareer(resume));
+        setCreating(false);
+        setAtTitle(false);
+      }}
+      onNew={() => {setCreating(true); setAtTitle(false);}}
+      onLoad={save => {setGame(loadCareer(save)); setCreating(false); setAtTitle(false); go("overview");}}
+      onImport={importFile}
+    />;
   }
   if (!g || creating) {
-    const team = database.teams.find((t) => t.id === selected)!;
-    return (
-      <div className="new-career">
-        <div className="start-top">
-          <button onClick={() => setAtTitle(true)} aria-label={tr("Главное меню","Main menu")}><ArrowLeft size={18}/></button>
-          <Brand />
-          <SoundControls ru={language === "ru"} />
-          <Select
-            aria-label="Language"
-            value={language}
-            onChange={(e) => changeLanguage(e.target.value as Locale)}
-          >
-            {LOCALES.map((locale) => (
-              <option key={locale} value={locale}>
-                {LOCALE_NAMES[locale]}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="start-heading">
-          <div>
-            <div className="eyebrow">{tr("НОВАЯ КАРЬЕРА", "NEW CAREER")}</div>
-            <h1>
-              {tr(
-                "Выберите клуб",
-                "Pick a club",
-              )}
-            </h1>
-            <p>
-              {tr(
-                "Вы станете генеральным менеджером. Рейтинг — сила состава на старте сезона.",
-                "You take over as general manager. The rating is the roster's strength on opening day.",
-              )}
-            </p>
-          </div>
-          {g && (
-            <button onClick={() => setCreating(false)}>
-              <ArrowLeft size={16} />
-              {tr("Вернуться", "Back")}
-            </button>
-          )}
-        </div>
-        <div className="career-layout">
-          <div>
-            <div className="tabs">
-              {["all", "East", "West"].map((f) => (
-                <button
-                  key={f}
-                  className={filter === f ? "active" : ""}
-                  onClick={() => setFilter(f)}
-                >
-                  {f === "all"
-                    ? tr("Все команды", "All teams")
-                    : f === "East"
-                      ? tr("Восток", "Eastern")
-                      : tr("Запад", "Western")}
-                </button>
-              ))}
-            </div>
-            <div className="club-grid v2">
-              {["Atlantic", "Metropolitan", "Central", "Pacific"]
-                .filter((division) =>
-                  database.teams.some(
-                    (t) =>
-                      t.division === division &&
-                      (filter === "all" || t.conference === filter),
-                  ),
-                )
-                .map((division) => (
-                  <section key={division} className="club-division">
-                    <h4>{division}</h4>
-                    <div>
-                      {database.teams
-                        .filter(
-                          (t) =>
-                            t.division === division &&
-                            (filter === "all" || t.conference === filter),
-                        )
-                        .map((t) => (
-                          <button
-                            key={t.id}
-                            onClick={() => setSelected(t.id)}
-                            className={`club-card ${selected === t.id ? "selected" : ""}`}
-                            style={{ "--club": t.color } as React.CSSProperties}
-                          >
-                            <Crest team={t} />
-                            <span>
-                              <small>{t.city}</small>
-                              <strong>{t.name}</strong>
-                            </span>
-                            <Rating value={teamOverall(t)} />
-                          </button>
-                        ))}
-                    </div>
-                  </section>
-                ))}
-            </div>
-          </div>
-          <aside
-            className="club-preview v2"
-            style={{ "--club": team.color } as React.CSSProperties}
-          >
-            <div className="club-preview-glow" aria-hidden />
-            <Crest team={team} size={120} />
-            <small>{team.city.toUpperCase()}</small>
-            <h2>{team.name}</h2>
-            <p>
-              {team.conference === "East" ? "EASTERN" : "WESTERN"} CONFERENCE ·{" "}
-              {team.division.toUpperCase()}
-            </p>
-            <div className="preview-metrics">
-              <div>
-                <b>{teamOverall(team)}</b>
-                <small>{tr("РЕЙТИНГ", "OVERALL")}</small>
-              </div>
-              <div>
-                <b>#{team.strengthRank ?? "—"}</b>
-                <small>{tr("СИЛА В ЛИГЕ", "LEAGUE STRENGTH")}</small>
-              </div>
-              <div>
-                <b className="difficulty">
-                  {"★".repeat(Math.min(5, Math.max(1, Math.ceil((team.strengthRank ?? 16) / 6.4))))}
-                </b>
-                <small>{tr("СЛОЖНОСТЬ", "DIFFICULTY")}</small>
-              </div>
-            </div>
-            <div className="preview-expect">
-              <small>{tr("ОЖИДАНИЯ СОВЕТА ДИРЕКТОРОВ", "BOARD EXPECTATIONS")}</small>
-              <b>
-                {(team.strengthRank ?? 16) <= 6
-                  ? tr("Борьба за Кубок Стэнли", "Stanley Cup contender")
-                  : (team.strengthRank ?? 16) <= 14
-                    ? tr("Уверенный выход в плей-офф", "Comfortable playoff spot")
-                    : (team.strengthRank ?? 16) <= 22
-                      ? tr("Борьба за wild card", "Wild-card race")
-                      : tr("Перестройка и драфт", "Rebuild through the draft")}
-              </b>
-            </div>
-            <div className="preview-stars">
-              {[...team.players]
-                .sort((a, b) => b.ovr - a.ovr)
-                .slice(0, 3)
-                .map((p) => (
-                  <div key={p.id}>
-                    {portraitUrl(p) ? <img src={portraitUrl(p)} alt="" /> : <i>{p.pos}</i>}
-                    <span>
-                      <b>{p.name}</b>
-                      <small>
-                        {p.pos} · {p.age}
-                      </small>
-                    </span>
-                    <Rating value={p.ovr} />
-                  </div>
-                ))}
-            </div>
-            <label>
-              {tr("Код карьеры (необязательно)", "Career seed (optional)")}
-              <input
-                type="number"
-                value={seed}
-                placeholder={tr("Случайный при создании", "Random on creation")}
-                onChange={(e) => setSeed(e.target.value)}
-              />
-            </label>
-            <button
-              className="primary"
-              onClick={() => {
-                const careerSeed = seed.trim() ? Number(seed) : crypto.getRandomValues(new Uint32Array(1))[0];
-                const career = newGame(selected, careerSeed, language);
-                setSeed("");
-                career.language = language;
-                ensureDraft(career);
-                ensureManagementState(career);
-                setGame(career);
-                setCreating(false);
-                go("overview");
-              }}
-            >
-              {tr("Начать карьеру", "Start career")}
-              <ArrowUpRight size={18} />
-            </button>
-            <p className="note">
-              {tr(
-                "Составы и статистика: NHL API. Контракты: публичный снимок CapWages 2026/27 с явной пометкой несовпавших записей.",
-                "Rosters and statistics: NHL API. Contracts: public CapWages 2026/27 snapshot with unmatched records clearly marked.",
-              )}
-            </p>
-          </aside>
-        </div>
-
-      </div>
-    );
+    return <ClubChooser
+      teams={database.teams} year={database.year} language={language} changeLanguage={changeLanguage}
+      onBack={() => {setCreating(false); setAtTitle(true);}}
+      onReturn={g ? () => setCreating(false) : undefined}
+      onStart={(selected, seed) => {
+        const careerSeed = seed.trim() ? Number(seed) : crypto.getRandomValues(new Uint32Array(1))[0];
+        const career = newGame(selected, careerSeed, language);
+        career.language = language;
+        ensureDraft(career);
+        ensureManagementState(career);
+        setGame(career);
+        setCreating(false);
+        go("overview");
+      }}
+    />;
   }
   if (g.phase === "offseason" && (g.seasonSummit?.year !== g.year || g.seasonSummit.stage !== "done"))
     return <SeasonSummit game={g} edit={edit} finish={() => go(g.managerEmployment?.status === "fired" ? "strategy" : "draft")}/>;
@@ -955,7 +763,7 @@ export default function App() {
   else if (page === "overview")
     content = (
       <>
-        <ClubBriefing game={g} team={team} go={go} openResult={date=>{go("history");setResultDate(date)}}/>
+        <ClubBriefing game={g} team={team} go={go} openResult={(date,opponent)=>{go("history");setResultDate(date);setResultOpponent(opponent)}}/>
         <div className="metrics">
           <Metric
             label={tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
@@ -1093,11 +901,15 @@ export default function App() {
         <FarmCenter game={g} edit={edit} onPlayer={setProfile} />
       </>
     );
-  else if (page === "tactics")
+  else if (page === "tactics") {
+    const fixtures=upcomingClubFixtures(g,1);
     content = (
       <>
+        <RoleTrials game={g} team={team}/>
         <TacticalCenter
+          history={g}
           team={team}
+          opponent={g.teams.find(t=>t.id!==team.id && [fixtures[0]?.away,fixtures[0]?.home].includes(t.id))}
           language={g.language}
           onPlayer={setProfile}
           change={(fn) =>
@@ -1106,6 +918,7 @@ export default function App() {
             )
           }
         />
+        <GoalieRotation game={g} edit={edit}/>
         <details className="legacy-tactics">
           <summary>{tr("Табличный редактор звеньев", "Table line editor")}</summary>{" "}
           <TacticsView
@@ -1118,7 +931,7 @@ export default function App() {
         </details>
       </>
     );
-  else if (page === "match" && g.phase === "regular" && g.strategySeason !== g.year && isUserMatchday(g))
+  } else if (page === "match" && g.phase === "regular" && g.strategySeason !== g.year && isUserMatchday(g))
     content = <StrategyCenter game={g} edit={edit} />;
   else if (page === "match")
     content = (
@@ -1224,7 +1037,7 @@ export default function App() {
       )
       .sort(
         (a, b) =>
-          b.player.ovr - a.player.ovr ||
+          baseOverall(b.player) - baseOverall(a.player) ||
           (a.player.ratingRank ?? 999) - (b.player.ratingRank ?? 999),
       );
     const players = g.teams
@@ -1302,7 +1115,7 @@ export default function App() {
                     </td>
                     <td>{player.age}</td>
                     <td>
-                      <Rating value={player.ovr} />
+                      <AbilityRating player={player} ru={g.language==="ru"} />
                     </td>
                     <td>
                       <PotentialCell player={player} game={g} compact />
@@ -1487,7 +1300,7 @@ export default function App() {
         />
         {!!g.clubMatchHistory?.length && (
           <Panel title={tr("Матчи клуба", "Club results")}>
-            <ClubResults game={g} ru={ru} initialDate={resultDate}/>
+            <ClubResults game={g} ru={ru} initialDate={resultDate} initialOpponent={resultOpponent}/>
           </Panel>
         )}
         <Panel title={tr("ЗАЛ СЛАВЫ КАРЬЕРЫ", "CAREER RECORD")}>

@@ -1,9 +1,15 @@
+import ShootoutRecap from "./Shootout";
+import EntryReport from "./EntryReport";
+import MatchupForm from "./MatchupForm";
 import GameReport from "./GameReport";
 import {HighlightChoice} from "./HighlightChoice";
 import {badgeFor} from "./ClubBriefing";
 import MatchPreparation from "./MatchPreparation";
 import { MatchupReport, OpponentBrief } from "./CoachBench";
 import TacticalCenter from "./TacticalCenter";
+import RoleTrials from "./RoleTrials";
+import GoalieRotation from "./GoalieRotation";
+import {scheduledStarter,scheduleStarter} from "../engine/creaseRotation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -60,6 +66,7 @@ export default function MatchdayHub({
   ensureSpecialTeams(team);
   const fixture = nextClubFixture(game);
   const preseason = fixture?.kind === "preseason";
+  const booked=fixture && scheduledStarter(game,team,fixture);
   const opponentId = fixture?.home === game.user ? fixture.away : fixture?.home;
   const opponent = game.teams.find((club) => club.id === opponentId);
   const preDone = pressConferenceComplete(
@@ -162,6 +169,8 @@ export default function MatchdayHub({
           {stage==="post"&&<button className="primary" onClick={()=>document.querySelector(".matchday-press-stage")?.scrollIntoView({block:"start"})}>{ru?"К прессе":"Media room"} <MessageCircle size={15}/></button>}
         </header>
         {game.last&&<GameReport game={game} result={game.last}/>}
+        {game.last?.shootout&&<ShootoutRecap series={game.last.shootout} home={game.last.home} away={game.last.away} ru={ru}/>}
+        {game.last && <EntryReport match={game.last} ru={ru}/>}
         {game.last && <MatchupReport result={game.last} tr={(a,b)=>ru?a:b}/>}
         {game.last && <MatchRatingsPanel game={game} result={game.last} />}
         {stage === "post" && (
@@ -272,12 +281,15 @@ export default function MatchdayHub({
               {opponent&&<div><img src={badgeFor(opponent.id)} alt=""/><div><small>{opponent.city}</small><h1>{opponent.name}</h1><b>{opponent.record.w}–{opponent.record.l}–{opponent.record.otl}</b></div></div>}
             </div>
             <HighlightChoice ru={ru}/>
+            {opponent && fixture?.kind==="regular" && <MatchupForm game={game} opponent={opponent.id} ru={ru}
+              open={tab=>{setTab(tab);document.querySelector(".matchday-window")?.scrollTo?.(0,0)}}/>}
             {opponent && fixture && <OpponentBrief opponent={opponent} tr={(a,b)=>ru?a:b}
               marked={game.matchCoverage?.date===matchDate ? game.matchCoverage.target : undefined}
               change={target=>edit(current=>{current.matchCoverage=target?{target,date:matchDate,opponent:opponent.id}:undefined;})}/>}
             {opponent && fixture && <MatchPreparation opponent={opponent} ru={ru}
               prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
               save={p=>edit(current=>{current.matchPreparation=p})}/>}
+            {!preseason && <GoalieRotation game={game} edit={edit}/>}
             <div className="brief-checklist">
               <p>
                 <CheckCircle2 /> {ru ? "Состав" : "Lineup"}:{" "}
@@ -376,15 +388,14 @@ export default function MatchdayHub({
                   </section>
                 ))}
                 <section>
-                  <b>Стартовый вратарь</b>
+                  <b>{booked?(ru?"Вратарь на этот матч":"Tonight’s starter"):(ru?"Стартовый вратарь":"Starting goalie")}</b>
                   {playerSelect(
-                    team.goalie,
+                    booked?.id??team.goalie,
                     team.players.filter((player) => player.pos === "G"),
                     (next) =>
                       edit((current) => {
-                        current.teams.find(
-                          (club) => club.id === current.user,
-                        )!.goalie = next;
+                        if(booked && fixture)scheduleStarter(current,fixture,next);
+                        else current.teams.find((club)=>club.id===current.user)!.goalie=next;
                       }),
                   )}
                 </section>
@@ -392,8 +403,12 @@ export default function MatchdayHub({
             </div>
           </section>
         )}
+        {(tab === "special" || tab === "tactics") && <RoleTrials game={game} team={team}/>}
         {(tab === "special" || tab === "tactics") && (
           <TacticalCenter
+            history={game}
+            language={game.language}
+            opponent={opponent}
             key={tab}
             team={team}
             initial={tab === "special" ? "special" : "plan"}

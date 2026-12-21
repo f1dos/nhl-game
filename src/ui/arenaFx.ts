@@ -45,7 +45,9 @@ export function arenaPreset(team: Team): LightPreset {
 /** Soft shadows from the main overhead light onto the ice. */
 export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, resolution=2048) {
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Three converts the deprecated PCFSoft mode to PCF at the first shadow
+  // pass. Set its effective mode now so precompiled shaders match that pass.
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   // Shadows are refreshed every other frame by the caller (see tickShadows).
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -84,6 +86,7 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
 
 export interface IceFx {
   setReflectionScale(scale:number):void;
+  reflect(renderer:THREE.WebGLRenderer,camera:THREE.Camera):void;
   /** Record skates on the ice (scratch marks) for this frame. */
   skate(points: { id: string; x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
   cut():void;
@@ -103,6 +106,9 @@ const HALF_X = 30.5, HALF_Z = 13.2;
 export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, reflectionScale:number): IceFx {
   const disposables: { dispose(): void }[] = [];
   let reflector: Reflector | undefined;
+  // Reflector consumes only the first three parameters of the object hook.
+  type MirrorPass=(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.Camera)=>void;
+  let mirror: MirrorPass | undefined;
   let tick=0,lastX=Infinity,lastZ=Infinity,lastPitch=Infinity,lastYaw=Infinity,lastProjection=0;
   let scaleNow=reflectionScale;
   if (ice && reflectionScale>0) {
@@ -121,17 +127,11 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
     reflector.renderOrder = -1;
     // A held reflection reads as a second, sliding set of skates on low
     // tracking shots. Reproject when the lens or camera has moved.
-    const render = reflector.onBeforeRender.bind(reflector);
-    reflector.onBeforeRender = (...args: Parameters<typeof render>) => {
-      const cam=args[2],pos=cam.position;
-      const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)>.32 ||
-        Math.abs(cam.quaternion.x-lastPitch)+Math.abs(cam.quaternion.y-lastYaw)>.021 ||
-        Math.abs(cam.projectionMatrix.elements[5]-lastProjection)>.12;
-      if(tick++%2===0 || moved || (scaleNow>.38 && pos.y<2.1)){
-        lastX=pos.x;lastZ=pos.z;lastPitch=cam.quaternion.x;lastYaw=cam.quaternion.y;
-        lastProjection=cam.projectionMatrix.elements[5];render(...args);
-      }
-    };
+    // Draw the same planar pass at stack depth zero. Nested renders keep
+    // separate light caches in Three and invalidate the programs for every
+    // lit material twice per frame even though both eyes share the lights.
+    mirror=reflector.onBeforeRender.bind(reflector) as MirrorPass;
+    reflector.onBeforeRender=()=>{};
     scene.add(reflector);
     disposables.push(reflector.geometry, reflector.getRenderTarget());
     const mat = ice.material as THREE.MeshStandardMaterial;
@@ -169,6 +169,18 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
   const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * canvas.width, ((z + HALF_Z) / (HALF_Z * 2)) * canvas.height];
   return {
     cut(){last.clear();tick=0;lastX=Infinity;},
+    reflect(renderer,cam){
+      if(!reflector || !mirror || !reflector.visible)return;
+      const pos=cam.position;
+      const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)>.32 ||
+        Math.abs(cam.quaternion.x-lastPitch)+Math.abs(cam.quaternion.y-lastYaw)>.021 ||
+        Math.abs(cam.projectionMatrix.elements[5]-lastProjection)>.12;
+      if(tick++%2===0 || moved || (scaleNow>.38 && pos.y<2.1)){
+        lastX=pos.x;lastZ=pos.z;lastPitch=cam.quaternion.x;lastYaw=cam.quaternion.y;
+        lastProjection=cam.projectionMatrix.elements[5];
+        mirror(renderer,scene,cam);
+      }
+    },
     setReflectionScale(scale){
       scaleNow=scale;layer.visible=scale<=.38;tick=0;
       reflector?.getRenderTarget().setSize(Math.max(256,Math.round(window.innerWidth*scale)),Math.max(144,Math.round(window.innerHeight*scale)));
@@ -221,7 +233,13 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
   };
 }
 
+// Give the browser a paint between expensive, synchronous WebGL steps.
+export function paintArenaProgress(){
+  return new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+}
+
 export interface Post {
+  prepare(goalie:THREE.Object3D,report:(percent:number)=>void):Promise<void>;
   render(): void;
   setSize(w: number, h: number): void;
   /** Depth of field for replays and cut-scenes; focus distance in metres. */
@@ -345,8 +363,64 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       gl_FragColor.rgb=clamp(film+.105*(film-.248),.001,1.);
     `);
   composer.addPass(output);
-  let focus = 0;
+  let focus = 0, disposed=false;
+  let poll:number|undefined;
   return {
+    async prepare(goalie,report){
+      // Compile off-camera uniforms, skaters and goalies with the same
+      // linear HDR target as RenderPass. Compiling against the screen
+      // would create a different set of tone-mapping programs.
+      const target=renderer.getRenderTarget();
+      let compiling;
+      try{
+        renderer.setRenderTarget(composer.readBuffer);
+        compiling=renderer.compileAsync(scene,camera);
+      }finally{
+        renderer.setRenderTarget(target);
+      }
+      // Read completion status only. Querying the link status would block
+      // the main thread while the driver compiles the remaining programs.
+      const gl=renderer.getContext();
+      const ext=gl.getExtension("KHR_parallel_shader_compile");
+      const programs=renderer.info.programs?.slice()??[];
+      poll=ext && programs.length ? window.setInterval(()=>{
+        if(disposed || gl.isContextLost())return;
+        let complete=0;
+        for(const entry of programs){
+          const program=entry.program as WebGLProgram;
+          if(program && gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR))complete++;
+        }
+        report(40+44*complete/programs.length);
+      },120):undefined;
+      try{await compiling;}
+      finally{window.clearInterval(poll);poll=undefined;}
+      if(disposed || gl.isContextLost())return;
+      report(85);
+      await paintArenaProgress();
+      if(disposed || gl.isContextLost())return;
+      // ANGLE can still create the native pipeline on the first *draw*.
+      // Exercise the netminder, shadows and reflection before the clock runs.
+      // This scratch target is never presented or used for match frames.
+      const probe=new THREE.PerspectiveCamera(42,1,.05,12);
+      probe.position.set(0,1.3,3.8);
+      const scratch=new THREE.WebGLRenderTarget(16,16,{type:THREE.HalfFloatType,samples:sampleCount()});
+      const previous=renderer.getRenderTarget(),visible=goalie.visible;
+      const bounds=new Map<THREE.SkinnedMesh,THREE.Sphere>();
+      scene.traverse(node=>{if(node instanceof THREE.SkinnedMesh)bounds.set(node,node.boundingSphere);});
+      try{
+        goalie.visible=true;
+        scene.updateMatrixWorld();
+        renderer.setRenderTarget(scratch);
+        renderer.render(scene,probe);
+      }finally{
+        goalie.visible=visible;
+        // Sorting centres must come from the first animated pose, not bind pose.
+        for(const [mesh,sphere] of bounds)mesh.boundingSphere=sphere;
+        renderer.shadowMap.needsUpdate=true;
+        renderer.setRenderTarget(previous);
+        scratch.dispose();
+      }
+    },
     render() {
       const samples=sampleCount();
       if(composer.readBuffer.samples!==samples)for(const buffer of [composer.readBuffer,composer.writeBuffer]){
@@ -376,6 +450,8 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
         renderer.toneMapping===THREE.AgXToneMapping ? THREE.MathUtils.lerp(6.6,3.8,THREE.MathUtils.smoothstep(focus,4.8,11.4))*THREE.MathUtils.clamp(composer.readBuffer.height/890,.82,1.35) : 0);
     },
     dispose() {
+      disposed=true;
+      window.clearInterval(poll);
       composer.dispose();
       bloomPass.dispose();
 

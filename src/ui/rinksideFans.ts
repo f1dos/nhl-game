@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {goalMotionShader} from './crowdGoal';
 
 // Eight cuts share one material. Even the compact mesh keeps the joints and
 // the face chart so changing detail never snaps a supporter back into a T pose.
@@ -73,8 +74,15 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
       }
       for(let j=0;j<n;j++){
         const angle=Math.PI*2*j/n;
-        p.copy(from).addScaledVector(dir,t).addScaledVector(u,radius*Math.cos(angle)).addScaledVector(v,radius*Math.sin(angle));
-        vertex(p.x,p.y,p.z,dye,part,side,pivot,.92+.08*Math.cos(angle),t);
+        // A clenched hand has an oval cross section, with the folded
+        // thumb on top. Shape the existing rings at both detail levels.
+        const palm=part===7;
+        const thumb=palm && k===1 && j===0;
+        const rx=palm?radius*.82:radius;
+        p.copy(from).addScaledVector(dir,t)
+          .addScaledVector(u,(radius+(thumb?.009:0))*Math.cos(angle))
+          .addScaledVector(v,rx*Math.sin(angle)-(thumb?.018*side:0));
+        vertex(p.x,p.y,p.z,dye,part,side,pivot,(.92+.08*Math.cos(angle))*(thumb?.84:1),t);
       }
       if(k)join(n,first-n);
       else if(part===5)for(let j=2;j<n;j++)tri.push(first,first+j,first+j-1);
@@ -82,9 +90,9 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
   }
   const neck=headY-.119,base:V=[0,headY,headZ];
   const torso:Ring[]=detail?
-    [[.461,-.008,.144,.101],[.53,-.006,.195,.144],[.676,.032,.189,.154],[.817,.057,.167,.134],
+    [[.49,.008,.18,.143],[.541,.005,.195,.154],[.676,.032,.189,.154],[.817,.057,.167,.134],
      [neck-.125,.078,.217,.151],[neck-.042,.093,.198,.124],[neck,.11,.082,.080]]:
-    [[.458,-.008,.144,.108],[.559,.006,.193,.148],[.815,.053,.18,.146],
+    [[.49,.008,.18,.143],[.559,.006,.193,.148],[.815,.053,.18,.146],
      [neck-.091,.088,.225,.15],[neck,.11,.082,.08]];
   section(torso.map(([y,z,w,d])=>[y,z,w*width,d] as Ring),shirt,detail?9:6,hood?4:1);
   section([[neck-.024,.107,.079,.077],[neck+.066,headZ,.065,.067]],skin,detail?7:5,4);
@@ -141,7 +149,7 @@ export function rinksideFan(i:number,home:string,away:string,detail=true){
       [[-.19,.068,shirt],[.12,.085,shirt],[.58,.073,shirt],[.86,.066,shirt],[.94,.054,shirt]]:
       [[-.17,.078,shirt],[.98,.054,shirt]];
     tube(elbow,palm,forearm,6,s,shoulder);
-    tube(elbow,palm,[[.876,.038,skin],[1.063,.055,skin],[1.186,.042,skin],[1.245,0,skin]],7,s,shoulder);
+    tube(elbow,palm,[[.876,.038,skin],[1.072,.061,skin],[1.228,.046,skin],[1.267,0,skin]],7,s,shoulder);
   }
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
   geometry.setAttribute("color",new THREE.Float32BufferAttribute(tint,3));
@@ -244,7 +252,7 @@ export function crowdColours(bytes:Uint8Array,home:string,away:string){
 export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
   // Instance matrices stay in bowl space. Each joint rotates around its own
   // pivot. Rotating the normals too keeps the cap and sleeves in arena light.
-  shader.vertexShader=`
+  shader.vertexShader=goalMotionShader+`
     attribute vec4 fanRig;
     attribute vec3 fanJoint;
     uniform vec2 crowdFocus;
@@ -278,26 +286,53 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
       // responses. Neither a shot nor an away goal lifts the whole arena.
       float riseWave=smoothstep(.911,.998,dot(normalize(seat),crowdWave.xy))*crowdWave.z;
       float tension=smoothstep(.08+.18*seed,.46+.27*mood,support);
-      float cheer=max(riseWave,smoothstep(.48+.19*mood,.84+.1*mood,support));
-      float stand=cheer*smoothstep(.027,.32,seed);
+      float surge=goalMotion(instanceMatrix[3].xyz,seed,outfit==6.);
+      float joy=max(0.,surge);
+      float loss=max(0.,-surge);
+      float cheer=max(max(joy,riseWave),smoothstep(.48+.19*mood,.84+.1*mood,support)*(1.-crowdGoal.w));
+      float stand=cheer*smoothstep(.016,.23,seed);
+      // A quick forward rock over the knees leads the hip rise. Near
+      // the glass a few supporters stay against it to salute the scorer.
+      float press=joy*step(instanceMatrix[3].y,.28)*step(.68,seed);
+      float spring=joy*(1.-joy)*4.;
+      float salute=cheer*step(.22,mood);
+      float turnToNeighbor=joy*smoothstep(.65,1.31,crowdGoal.x)*step(.76,mood)*(seed-.5);
+      float slump=loss*(.51+.49*seed);
+      float recoil=joy*(1.-press)*smoothstep(.03,.24,seed)*(.5+.5*breath.y);
+      float lift=stand-.084*recoil;
       fanSurface=vec4(position-fanJoint,part);
       if(part==5.||part==6.)fanSurface.z=fanRig.w;
       float bowl=1.-.52*smoothstep(.3,4.7,instanceMatrix[3].y);
       float section=.83+.17*cos(1.38*seat.x+.77*seat.y);
-      fanTraits=vec4(outfit,seed,max(tension*.39,cheer),bowl*section*(.43+.57*smoothstep(.43,1.20,position.y)));
+      float shout=cheer*(.64+.24*breath.x+.12*seed);
+      fanTraits=vec4(outfit,seed,max(tension*.39,shout),bowl*section*(.43+.57*smoothstep(.43,1.20,position.y))*(1.+.38*joy));
       if(part>4.5){
         vec3 elbow=fanJoint+vec3(.035*side,-.236,.107);
         float clap=.5+.5*cos(rhythm*6.7);
-        float pump=.5+.5*sin(rhythm*3.1);
-        float arms=cheer*max(step(.68,mood),step(.27,mood)*step(0.,side*(seed-.5)));
-        float applause=mix(tension*(.19+.78*step(.61,mood)),1.-step(.27,mood),cheer);
+        float pump=.5+.5*sin(rhythm*3.42+side*seed*1.58);
+        float lead=step(0.,side*(seed-.5));
+        float arms=salute*max(step(.54,mood),lead);
+        float applause=mix(tension*(.19+.78*step(.61,mood)),1.-step(.22,mood),cheer);
+        float temples=loss*max(step(.86,mood),step(.56,mood)*lead);
         float chin=step(.713,seed)*step(0.,side*(mood-.5))*(.82+.18*breath.x);
-        float upper=mix(.034+.23*mood+.054*breath.x+.12*chin,.38+.082*pump,applause);
+        float upper=mix(.034+.23*mood+.054*breath.x+.12*chin,.43+.082*pump,applause);
         float lower=mix(-.31+.76*seed+.91*chin+.099*breath.y,1.02+.14*clap,applause);
-        float spread=mix(.084+.37*mood-.11*chin,-.069+.53*clap,applause);
-        upper=mix(upper,1.98+.49*pump,arms);
-        lower=mix(lower,1.26+.37*pump,arms);
-        spread=mix(spread,.53+.26*mood,arms);
+        float spread=mix(.084+.37*mood-.11*chin,-.084+.63*clap,applause);
+        // Chest clap, single arm pump and the open V. The first drive
+        // launches from a bent elbow; the free hand stays near the chest.
+        upper=mix(upper,.43+.17*pump,salute);
+        lower=mix(lower,1.29+.21*breath.x,salute);
+        spread=mix(spread,.39,salute);
+        float hold=step(.73,mood);
+        float extension=mix(.62*pump,.41+.21*pump,hold);
+        upper=mix(upper,1.86+extension-.57*press,arms);
+        lower=mix(lower,1.82-.33*pump-.88*press,arms);
+        spread=mix(spread,.42+.14*mood,arms);
+        // Visitors behind the goal celebrate on a road goal. Some of
+        // the home supporters cover their temples, others drop a shoulder.
+        upper=mix(upper,1.45,temples);
+        lower=mix(lower,1.89,temples);
+        spread=mix(spread,.083,temples);
         if(part>5.5){
           vec3 distal=fanVertex-elbow;
           mat2 sweep=seatTurn(spread*side);
@@ -311,9 +346,14 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
         mat2 shoulderMotion=seatTurn(upper);
         fanVertex.yz=fanJoint.yz+shoulderMotion*(fanVertex.yz-fanJoint.yz);
         objectNormal.yz=shoulderMotion*objectNormal.yz;
+        if(arms>.001){
+          mat2 openArm=seatTurn(side*arms*(.09+.18*hold+.074*breath.x));
+          fanVertex.xy=fanJoint.xy+openArm*(fanVertex.xy-fanJoint.xy);
+          objectNormal.xy=openArm*objectNormal.xy;
+        }
       }else if(part==2.||part==3.){
-        mat2 nod=seatTurn(-.044-.059*nearPlay+.082*breath.y+.10*cheer+.17*(mood-.5));
-        mat2 look=seatTurn(.77*aim+.096*breath.x+.16*(seed-.5));
+        mat2 nod=seatTurn(-.044-.059*nearPlay+.082*breath.y+.12*cheer+.17*(mood-.5)-.23*slump);
+        mat2 look=seatTurn(.77*aim*(1.-.7*loss)+(.096+.25*slump)*breath.x+.16*(seed-.5)+.99*turnToNeighbor);
         vec3 head=fanVertex-fanJoint;
         head.yz=nod*head.yz;head.xz=look*head.xz;
         objectNormal.yz=nod*objectNormal.yz;
@@ -321,17 +361,18 @@ export function crowdDetail(shader:THREE.WebGLProgramParametersWithUniforms){
         fanVertex=head+fanJoint;
       }
       if(part>.5){
-        mat2 lean=seatTurn((-.084*nearPlay-.115*tension-.094*(mood-.5))*(1.-stand)+.131*stand+.014*breath.y);
-        mat2 turn=seatTurn(.18*aim+.054*breath.x);
+        mat2 lean=seatTurn((-.084*nearPlay-.115*tension-.094*(mood-.5))*(1.-stand)
+          +.131*stand+.014*breath.y-.21*spring-.29*press-.21*slump-.10*recoil);
+        mat2 turn=seatTurn(.18*aim+.054*breath.x+.53*turnToNeighbor);
         fanVertex.yz=lean*(fanVertex.yz-vec2(.528,.01))+vec2(.528,.01);
         fanVertex.xz=turn*fanVertex.xz;
         objectNormal.yz=lean*objectNormal.yz;
         objectNormal.xz=turn*objectNormal.xz;
         fanVertex.x+=.018*breath.x+.025*aim;
-        fanVertex.yz+=vec2(.286,.194)*stand;
+        fanVertex.yz+=vec2(.286,.194)*lift;
       }else if(abs(side)>.5){
         // The femur rotates around its knee instead of stretching the shins.
-        mat2 thighMotion=seatTurn(-.998*stand);
+        mat2 thighMotion=seatTurn(-.998*lift);
         fanVertex.yz=fanJoint.yz+thighMotion*(fanVertex.yz-fanJoint.yz);
         objectNormal.yz=thighMotion*objectNormal.yz;
       }

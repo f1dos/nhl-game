@@ -1,8 +1,10 @@
+import {CELEBRATION_LENGTH,FIGHT_LENGTH} from "./afterWhistle";
+import type {EntryReport} from "./entryReport";
 import type { SpatialFrame, SpatialMatch } from "./spatialMatch";
 import {chooseLane,readLane} from "./cameraLane";
 
 export type Frequency = 1|2|3|4;
-export type Play = "block"|"penalty"|"shot"|"goal"|"save"|"rush"|"tip"|"hit"|"battle"|"review"|"overturned"|"shootout";
+export type Play = "block"|"fight"|"penalty"|"shot"|"goal"|"save"|"rush"|"tip"|"hit"|"battle"|"review"|"overturned"|"shootout";
 export interface Sample {
   frame: SpatialFrame;
   time: number;
@@ -12,6 +14,7 @@ export interface Sample {
   period: number;
   overtimeEnd?:number;
   pause: boolean;
+  entries?:EntryReport[];
   final: boolean;
   show: boolean;
   minimum?:number;
@@ -30,7 +33,7 @@ export interface Sample {
 // last pass, then let the viewer see who wins the rebound or the battle.
 const lead = 55;
 const hold:Record<Play,number>={
-  goal:94,review:169,overturned:41,penalty:82,shootout:0,
+  goal:10*CELEBRATION_LENGTH,review:75+10*CELEBRATION_LENGTH,fight:10*FIGHT_LENGTH,overturned:41,penalty:82,shootout:0,
   shot:38,save:38,rush:38,tip:38,block:33,hit:33,battle:33,
 };
 
@@ -53,6 +56,7 @@ export class KeyPlays {
   private lastBattle=-Infinity;
   private lastShot=-Infinity;
   private lastBreak=-Infinity;
+  private returnCatch?: {id:string;seq:number};
   private end=0;
   private period=1;
   private finished=false;
@@ -79,11 +83,16 @@ export class KeyPlays {
       forecheck:[this.match.currentForecheck(0),this.match.currentForecheck(1)],
       pulled:[this.match.pullGoalie[0],this.match.pullGoalie[1]],
       final:done,pause:intermission,period:this.period,
+      entries:intermission||done?this.match.zoneEntries.map(sheet=>({...sheet})):undefined,
       overtimeEnd:this.period>3 && this.match.playoffs ? 1200*this.period:undefined,show:false,seq:this.serial++};
   }
 
   private decide(s:Sample,quality:number){
     const f=s.frame;
+    if(f.stoppage || s.pause || (f.carrierId && f.carrierId!==this.returnCatch?.id))
+      this.returnCatch=undefined;
+    if(f.cutting && f.carrierId===f.cutting && f.cues.some(c=>c.kind==="receive" && c.id===f.cutting))
+      this.returnCatch={id:f.cutting,seq:s.seq};
     const goal=f.cues.find(c=>c.kind==="goal");
     if(goal){
       if(f.stoppage?.phase==="review"){
@@ -106,6 +115,7 @@ export class KeyPlays {
     if(f.stoppage?.phase==="review" && f.stoppage.review==="interference" && f.stoppage.t===5.6)
       return this.mark(s,"overturned",f.stoppage.actor,2);
     const penalty=f.cues.find(c=>c.kind==="penalty");
+    if(penalty && f.stoppage?.fight)return this.mark(s,"fight",penalty.id,2);
     if(penalty)return this.mark(s,"penalty",penalty.id,4);
     for(const c of f.cues){
       if(c.kind==="shot"){
@@ -116,7 +126,13 @@ export class KeyPlays {
         const sign=Math.sign(goalie.x);
         const open=!f.bodies.some(b=>!b.goalie && b.side===goalie.side &&
           (b.x-shooter.x)*sign>.4 && Math.abs(b.z-shooter.z)<3.3);
-        if(open && Math.abs(shooter.z)<5 && (goalie.x-shooter.x)*sign<10 &&
+        const cut=this.returnCatch?.id===c.id && s.seq-this.returnCatch.seq<=10;
+        this.returnCatch=undefined;
+        if(cut && Math.abs(shooter.z)<4.5 && (goalie.x-shooter.x)*sign<9) {
+          // A quick return through traffic deserves its full lead-in,
+          // including the first pass, even with a defender in the lane.
+          this.mark(s,"shot",c.id,2);
+        }else if(open && Math.abs(shooter.z)<5 && (goalie.x-shooter.x)*sign<10 &&
           s.seq-this.lastBreak>1900 && s.seq-this.lastAction>250){
           this.lastBreak=s.seq;
           this.mark(s,"rush",c.id,2);
@@ -157,7 +173,7 @@ export class KeyPlays {
   }
 
   private mark(s:Sample,kind:Play,actor?:string,tier:Frequency=1){
-    this.end=kind==='hit'||kind==='penalty'?0:Math.sign(s.frame.puck.x);
+    this.end=kind==='hit'||kind==='penalty'||kind==='fight'?0:Math.sign(s.frame.puck.x);
     if(tier<=2)this.lastAction=s.seq;
     s.eventTier=tier;
     s.event=kind;

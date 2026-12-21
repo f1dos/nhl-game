@@ -41,7 +41,7 @@ import { Panel, Rating } from "./components";
 import { ClubLink, PlayerLink } from "./links";
 import { ATTRIBUTE_NAMES } from "./PlayerCard";
 import { PotentialLegend, PotentialView } from "./Potential";
-import { scoutedPotentialFor } from "../engine/potential";
+import { baseOverall, baseHeadroom, scoutedPotentialFor } from "../engine/potential";
 import { developmentEvery } from "../engine/training";
 import Select from "./Select";
 
@@ -375,10 +375,10 @@ export function TrainingCenter({
     .sort((a, b) => b.injury - a.injury || b.fatigue - a.fatigue)
     .slice(0, 7);
   const developing = [...team.players]
-    .filter((p) => p.age < 31 && p.ovr < p.potential)
+    .filter((p) => p.age < 31 && baseHeadroom(p)>0)
     .sort(
       (a, b) =>
-        a.age - b.age || b.potential - b.ovr - (a.potential - a.ovr),
+        a.age - b.age || baseHeadroom(b) - baseHeadroom(a),
     )
     .slice(0, 7);
   // Fill the watch list with the youngest players when few are still growing.
@@ -927,7 +927,7 @@ export function TrainingCenter({
         <Panel title={tr("ИНДИВИДУАЛЬНЫЙ ПРОГРЕСС", "DEVELOPMENT WATCH")}>
           <ul className="tc-players tc-dev-list">
             {developing.map((p) => {
-              const growing = p.age < 31 && p.ovr < p.potential;
+              const growing = p.age < 31 && baseHeadroom(p)>0;
               const keys = growing ? devFocus(p) : [];
               const doubled =
                 schedule.intensity === "high" && (p.motivation ?? 50) >= 70;
@@ -942,11 +942,11 @@ export function TrainingCenter({
                     {p.age} {tr("л.", "y")}
                   </small>
                   <span className="tc-growth">
-                    <Rating value={p.ovr} />
+                    <Rating value={baseOverall(p)} />
                     <i>
                       <em
                         style={{
-                          width: `${Math.min(100, ((p.ovr - 40) / Math.max(1, pot.mid - 40)) * 100)}%`,
+                          width: `${Math.min(100, ((baseOverall(p) - 40) / Math.max(1, pot.mid - 40)) * 100)}%`,
                         }}
                       />
                     </i>

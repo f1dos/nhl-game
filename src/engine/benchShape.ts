@@ -10,7 +10,7 @@ export interface BenchOrders {
   stations: Record<string, Station>;
   systems: Partial<Record<SpecialTeamsSituation, boolean>>;
   coverage: "auto" | "slot" | "walls";
-  points: "auto" | "hold" | "pinch";
+  points: "auto" | "hold" | "pinch" | "exchange";
 }
 export const emptyOrders = (): BenchOrders => ({
   stations: {},

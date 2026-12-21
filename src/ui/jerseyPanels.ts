@@ -69,7 +69,8 @@ export class JerseyPanels {
     shader.uniforms.rinkPlane=this.plane;
     shader.uniforms.padSegment=this.shoulder;
     shader.uniforms.hemRing=this.drape.hem;
-    shader.vertexShader='uniform vec4 diagonalPull,rinkPlane,padSegment[12],hemRing[8]; varying vec3 seamRelief; varying vec4 gussetUV, jerseyPinch;\n'+shader.vertexShader
+    shader.uniforms.beltRing=this.drape.belt;
+    shader.vertexShader='uniform vec4 diagonalPull,rinkPlane,padSegment[12],hemRing[8],beltRing[8]; varying vec3 seamRelief; varying vec4 gussetUV, jerseyPinch;\n'+shader.vertexShader
       .replace('// panel strain',panelStrain)
       .replace('// surface contact',contact);
     shader.fragmentShader='varying vec3 seamRelief; varying vec4 gussetUV, jerseyPinch;\n'+shader.fragmentShader
@@ -96,12 +97,12 @@ const panelStrain=`
       -signJ*(.134+.069*(levelJ-.95)+.045*skirtPull)+.042*clothPrint.y;
   float skirt=torsoJ*(1.-smoothstep(.93,1.29,levelJ));
   float flute=exp(-980.*rollEdge*rollEdge)-.55*exp(-1250.*pow(abs(rollEdge-.042*signJ),2.));
-  float sleeveGather=sleeveJ*(.26+.74*flexJ);
+  float gussetGather=sleeveJ*(.26+.74*flexJ);
   float gussetLine=sleeveCut.w+.028*sleeveCut.x-.025*sleeveCut.z-.064*flexJ-.018*crossJ;
   float creased=exp(-700.*(gussetLine-.178)*(gussetLine-.178))
     -.75*exp(-1240.*(gussetLine-.225)*(gussetLine-.225));
   drapeJ+=.027*dart*draped+(.012+.025*flute)*skirt*easeJ
-    +.019*sleeveGather*creased+.009*sleeveJ;
+    +.019*gussetGather*creased+.009*sleeveJ;
   tiltJ+=vec3(-signJ*.78,1.,0.)*reachArmJ*loadFold*6.8*draped
     +vec3(19.*rollEdge*flute*skirt*easeJ,0.,0.);
   // Periodic quadratic B-spline along the sewn hem. No UV seam on the back.
@@ -112,17 +113,26 @@ const panelStrain=`
   float fHem=fract(arcJ);
   vec4 clothEdge=hemRing[(iHem+7)%8]*(.5*(1.-fHem)*(1.-fHem))+
     hemRing[iHem%8]*(.5+fHem*(1.-fHem))+hemRing[(iHem+1)%8]*(.5*fHem*fHem);
-  float slackHem=torsoJ*(1.-smoothstep(.88,1.22,levelJ));
+  vec4 clothBelt=beltRing[(iHem+7)%8]*(.5*(1.-fHem)*(1.-fHem))+
+    beltRing[iHem%8]*(.5+fHem*(1.-fHem))+beltRing[(iHem+1)%8]*(.5*fHem*fHem);
+  float lowerPanel=smoothstep(.86,1.064,levelJ);
+  float beltWeight=torsoJ*lowerPanel*(1.-smoothstep(1.065,1.25,levelJ));
+  float slackHem=torsoJ*(1.-lowerPanel);
   vec2 hemSlipJ=slackHem*(clothEdge.x*panelAxis+clothEdge.z*vec2(-panelAxis.y,panelAxis.x));
-  float seamBias=levelJ-1.022+.43*abs(sideJ)-.15*clothPrint.y-.73*clothEdge.y+.62*clothEdge.z;
+  hemSlipJ+=beltWeight*(clothBelt.x*panelAxis+clothBelt.z*vec2(-panelAxis.y,panelAxis.x));
+  float seamBias=levelJ-1.022+.43*abs(sideJ)-.15*clothPrint.y-.53*clothEdge.y-.30*clothBelt.y+.62*clothEdge.z-.41*clothBelt.z;
   float wrinkleJ=(exp(-720.*seamBias*seamBias)-.71*exp(-1090.*(seamBias-.054)*(seamBias-.054)));
   float returnJ=levelJ-1.09-.25*sideJ+.13*clothPrint.y+.51*clothEdge.z-.4*clothEdge.y;
-  float bunchHem=torsoJ*clothEdge.w*(1.-smoothstep(1.11,1.24,levelJ));
+  float bunchHem=torsoJ*mix(clothEdge.w,clothBelt.w,.72*lowerPanel)*(1.-smoothstep(1.11,1.24,levelJ));
+  float beltFold=returnJ-.35*clothBelt.y-.52*clothBelt.z;
+  float beltPleat=exp(-1340.*beltFold*beltFold);
+  drapeJ+=.015*beltWeight*clothBelt.w*beltPleat;
+  tiltJ+=vec3(-.25,1.,.13)*(40.2*beltWeight*clothBelt.w*beltFold*beltPleat);
   drapeJ+=.023*bunchHem*wrinkleJ;
   tiltJ+=vec3(.31*signJ,1.,-.1)*bunchHem*wrinkleJ*seamBias*27.;
   seamRelief=vec3(seamBias,returnJ,bunchHem);
   gussetUV=vec4(reachArmJ,rollEdge,tuckLine,gussetLine);
-  jerseyPinch=vec4(draped,skirt*easeJ,sleeveGather,0.);
+  jerseyPinch=vec4(draped,skirt*easeJ,gussetGather,0.);
 `;
 const contact=`
   float squeeze=0.;

@@ -973,6 +973,7 @@ const luminance = (hex: string) => {
 
 export interface RigLike {
   receivePuck?(vx:number,vz:number,contact:"trap"|"deflection"|"body"):void;
+  readonly fallenGloves?:readonly THREE.Vector3[];
   contactJoint?(name:string,target:THREE.Vector3):boolean;
   fitContactFabric?(opponent?:RigLike,other?:RigLike):void;
   eyeLine?(position:THREE.Vector3,direction:THREE.Vector3):boolean;
@@ -984,11 +985,16 @@ export interface RigLike {
   finishSave?(direction?: {x:number;z:number},height?:number,contact?: {x:number;z:number}):void;
   heldPuckPoint?(target:THREE.Vector3):boolean;
   updateRenderBounds?(): void;
+  prepareView?(view:THREE.Frustum):void;
   releaseWrist?(toward?: {x:number; z:number}):void;
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;
   bladePoint?(target: THREE.Vector3): boolean;
   refitStrike?():void;
+  stickPriority?():number;
+  padLoad?(x:number,z:number,pressure:number):void;
+  protectGrip?(pressure:THREE.Vector3):void;
+  yieldStick?(origin:THREE.Vector3,heel:THREE.Vector3,goal:THREE.Vector3,lift:number,shift?:THREE.Vector3):void;
   bladeEnds?(heel:THREE.Vector3,toe:THREE.Vector3):boolean;
   puckContact?(target: THREE.Vector3, normal?: THREE.Vector3): boolean;
   readonly root: THREE.Group;

@@ -41,7 +41,11 @@ export function shotContacts(
     const player = players[i];
     if (player.goalie || player.id === flight.shooter) continue;
     const start = elapsed ? along(previous[i], player, elapsed) : previous[i];
-    const hit = sweptTouch(from, to, start, player, 0.24, 0.76);
+    // A knee-down block seals a little more ice, leaving room over
+    // the shin. The added coverage follows the same pose as the rig.
+    const seal = player.brace && player.side!==flight.side
+      ? player.brace.weight * player.brace.depth : 0;
+    const hit = sweptTouch(from, to, start, player, 0.24 + .094*seal, 0.76 - .064*seal);
     if (hit)
       events.push({
         kind: "body",

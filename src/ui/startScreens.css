@@ -1,0 +1,748 @@
+/* Start screens share the angled cut of the wordmark and the season marker. */
+.game-season {
+  display:flex;
+  align-items:center;
+  gap:15px;
+  color:#e4daef;
+  text-transform:uppercase;
+  font-size:12px;
+  letter-spacing:.16em;
+  font-weight:750;
+  white-space:nowrap;
+}
+.game-season i {
+  width:6px;
+  height:17px;
+  margin:0 2px 0 21px;
+  background:#d0b9f4;
+  transform:skewX(-19deg);
+  box-shadow:-10px 0 #b5a0d4,-20px 0 #76698a;
+}
+
+.title-lobby {
+  position:relative;
+  isolation:isolate;
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+  padding:clamp(22px,4.6vh,60px) clamp(36px,6.6vw,180px);
+  gap:28px;
+  min-height:100svh;
+  background:#101016;
+  color:var(--cold-white);
+}
+.lobby-ice, .lobby-stripes {
+  position:absolute;
+  pointer-events:none;
+  inset:0;
+  overflow:hidden;
+  z-index:-1;
+}
+.lobby-ice {
+  left:clamp(13vw, 100vw - 137vh, 22vw);
+  background:url("../assets/lobby-faceoff.png") 52% 52% / cover no-repeat;
+  filter:saturate(.88) contrast(1.07);
+  mask-image:linear-gradient(90deg,transparent 0%, #000 32%);
+}
+.lobby-stripes {
+  background:
+    linear-gradient(90deg,#12111aea 0%,#191724eb 20%,#191824c7 31%,#1a172443 49%,transparent 66%),
+    linear-gradient(0deg,#101018f2,transparent 31%,transparent 81%,#18151d44);
+}
+.lobby-stripes::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(108deg,transparent 25%,#bdb1e409 25% 35%,transparent 35% 36%,#b8a2d411 36% 36.5%,transparent 36.5% 37.2%,#c9b3e206 37.2% 41%,transparent 41%);
+}
+.lobby-stripes::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  background-image:radial-gradient(#daceff30 .8px,transparent 1px);
+  background-size:6px 6px;
+  mask-image:linear-gradient(120deg,#0007,transparent 25%,transparent 82%,#0007);
+}
+.lobby-top, .picker-nav, .picker-tools {
+  display:flex;
+  align-items:center;
+  gap:18px;
+}
+.lobby-top {justify-content:space-between; min-height:40px}
+.lobby-top .sound-controls {
+  display:flex;
+  background:#15131ceb;
+  padding:4px;
+  border:1px solid #ffffff36;
+  border-radius:12px;
+}
+.lobby-top .sound-controls .icon-button,
+.picker-tools .sound-controls .icon-button {
+  background:transparent;
+  color:#e5d6f8;
+  border-color:transparent;
+  border-radius:7px;
+  height:34px;
+  width:34px;
+}
+.lobby-top .sound-controls .icon-button.off,.picker-tools .sound-controls .icon-button.off {color:#ada4bc}
+.lobby-top .sound-controls .icon-button:hover,.picker-tools .sound-controls .icon-button:hover {background:#ffffff1a}
+.title-controls {
+  width:clamp(360px,30vw,510px);
+  max-width:100%;
+  min-width:0;
+  align-self:center;
+  display:grid;
+  gap:clamp(26px,4.5vh,52px);
+}
+.title-lockup h1 {
+  position:relative;
+  width:98%;
+  margin:0 auto;
+  aspect-ratio:2.45;
+  overflow:hidden;
+  mix-blend-mode:screen;
+}
+.title-lockup .game-mark {
+  position:absolute;
+  width:117%;
+  height:auto;
+  max-width:none;
+  left:-8.5%;
+  top:50%;
+  transform:translateY(-51%);
+  filter:grayscale(1) contrast(4) invert(1);
+}
+.title-lockup h1::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(105deg,#ede5ff,#c2aae8);
+  height:46%;
+  mix-blend-mode:multiply;
+}
+.menu-options, .title-saves {display:grid;gap:10px}
+.title-controls .menu-option, .menu-panel, .franchise-picker .picker-start {
+  background:linear-gradient(112deg,#302e3bec,#23232cdb);
+  border:1px solid #f1e4ff2e;
+  color:#f8f6fa;
+  border-radius:12px;
+  box-shadow:0 6px 30px #09071320;
+}
+.title-controls .menu-option, .franchise-picker .picker-start {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  justify-content:flex-start;
+  gap:16px;
+  padding:14px 22px;
+  text-align:left;
+  min-height:clamp(56px,6.8vh,78px);
+  font-size:clamp(16px,1.22vw,20px);
+  letter-spacing:-.02em;
+  transition:border-color .18s, transform .2s, box-shadow .18s;
+}
+.title-controls .menu-option b {font-weight:650;flex:1}
+.menu-option svg {color:#cebedf;width:20px}
+.menu-option .option-end {color:#c3b9d1;flex:none;margin-left:auto}
+.menu-option .save-count {font-size:13px;font-weight:650;color:#d0bfed;margin-right:-10px}
+.title-controls .menu-option.primary,.franchise-picker .picker-start {
+  min-height:clamp(66px,8.5vh,96px);
+  background:linear-gradient(111deg,#eee7fb 0%,#d1c0ee 54%,#b9a2dd 100%);
+  border:1px solid #f6eefb9e;
+  box-shadow:0 8px 34px #aa87e527,0 5px 16px #0e0a1a33;
+  font-size:clamp(19px,1.45vw,24px);
+  color:#201b2a;
+}
+.menu-option.primary b {font-weight:800}
+.menu-option.primary svg {width:24px;color:inherit;stroke-width:2.4}
+.menu-option.primary::after,.picker-start::after {
+  position:absolute;
+  content:"";
+  inset:0 60px 0 auto;
+  width:7px;
+  transform:skewX(-18deg);
+  background:#36274717;
+  box-shadow:-12px 0 #36274710,-24px 0 #36274709;
+  z-index:-1;
+}
+.title-controls .menu-option:is(:hover,:focus-visible) {
+  border-color:#e3daf990;
+  transform:translateX(5px);
+  box-shadow:0 6px 26px #05041452,inset 0 0 0 60px #efdeff0c;
+}
+.menu-option.primary:is(:hover,:focus-visible),.picker-start:is(:hover,:focus-visible) {filter:brightness(1.08)}
+.title-controls .menu-option.resume-career {display:grid;grid-template-columns:1fr;padding:0;gap:0;min-height:auto}
+.menu-option.resume-career::after {top:auto;height:60px}
+.resume-action,.lobby-club {display:flex;align-items:center;gap:15px;padding:12px 20px}
+.resume-action {min-height:60px}
+.lobby-club {
+  background:linear-gradient(112deg,color-mix(in srgb,var(--club) 34%,#272635),#23212d 77%);
+  color:white;
+  font-size:12px;
+  font-weight:500;
+  letter-spacing:0;
+}
+.lobby-club > span:last-child {display:grid;gap:3px;color:#d4cbdd}
+.lobby-club small {font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.12em;color:#d5c7e8}
+.lobby-club strong {color:#fff;font-size:18px;font-weight:720;letter-spacing:-.02em}
+.lobby-keys {display:flex;align-items:center;color:#b8b2c7;font-weight:500;gap:6px;font-size:13px}
+.lobby-keys kbd {
+  font:inherit;
+  font-size:12px;
+  padding:4px 8px;
+  color:#ede8f8;
+  background:#fff1;
+  border:1px solid #ffffff2e;
+  border-radius:5px;
+}
+.lobby-keys kbd:last-child {margin-left:20px}
+.title-lobby .desktop-actions {
+  position:absolute; z-index:4; bottom:clamp(16px,4vh,52px); right:clamp(22px,5vw,110px);
+  display:flex;gap:14px;align-items:center;
+}
+.desktop-actions button {
+  display:inline-flex;align-items:center;gap:8px;
+  padding:9px 13px;border:1px solid #ede1ff44;border-radius:8px;background:#1f2026d4;
+  color:#f1eff4;font-size:13px;font-weight:600;cursor:pointer;
+}
+.desktop-actions button:hover,.desktop-actions button:focus-visible {border-color:#c1b4d8;background:#40394f}
+.desktop-actions kbd {color:#c1b4d8;font:inherit;font-size:11px}
+@media (max-height:640px) {.title-lobby .desktop-actions{bottom:8px}}
+.has-panel .title-controls {width:clamp(410px,34vw,570px);gap:21px}
+.has-panel .title-lockup h1 {width:min(60%,27vh)}
+.menu-panel {background:#211f2cf7;padding:clamp(16px,1.5vw,28px)}
+.panel-back {
+  background:transparent;
+  border:none;
+  font-size:22px;
+  font-weight:750;
+  letter-spacing:-.035em;
+  gap:12px;
+  border-radius:7px;
+  margin:0 0 10px -8px;
+  padding:7px 8px;
+  color:#f4f0f9;
+}
+.panel-back svg {color:#d8bfef}
+.title-controls .lobby-settings {padding:0}
+.lobby-settings > div {gap:10px;min-height:60px;font-size:14px}
+.lobby-settings .ui-select {width:45%}
+.lobby-settings input[type=range] {min-width:0;max-width:45%}
+.title-saves {max-height:39svh;overflow:auto;scrollbar-width:thin}
+.title-saves button {width:100%;text-align:left;justify-content:flex-start;font-size:15px;padding:12px;border-radius:8px}
+.title-saves button > span:nth-last-child(2) {flex:1}
+.title-saves small {display:block;margin-top:3px;color:#bcb4c9}
+.title-saves p {margin:14px 0;color:#d0c8e0}
+.title-import {
+  position:relative;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:10px;
+  margin-top:12px;
+  padding:14px;
+  border:1px dashed #b6a2cc80;
+  background:#c7acfa0e;
+  border-radius:8px;
+  font-weight:600;
+}
+.title-import:focus-within,.title-import:hover {background:#c7acfa20;border-color:#c1b4d8}
+.title-import input {position:absolute;width:100%;height:100%;inset:0;cursor:pointer;opacity:0}
+.menu-notice {margin:0;color:#ddd5ed;overflow-wrap:anywhere}
+
+/* Franchise draft board */
+.new-career.franchise-picker {
+  --x:clamp(22px,3.8vw,88px);
+  --gap:clamp(16px,2.1vw,48px);
+  --inset:clamp(16px,1.55vw,32px);
+  --tile-gap:clamp(5px,.85vh,12px);
+  --panel:#22212c;
+  --ghost:#aea9be;
+  --ink:#f5f2fb;
+  --accent:#d1bced;
+  background:
+    linear-gradient(110deg, transparent 63%, #a697d009 63% 72%, transparent 72% 73%, #b4a1ef0c 73% 73.55%, transparent 73.55%),
+    radial-gradient(ellipse at 74% -16%,#373042,transparent 58%),#15151d;
+  max-width:none;
+  min-height:100svh;
+  padding:0 var(--x);
+  color:var(--ink);
+}
+.franchise-shell {display:flex;flex-direction:column;max-width:1800px;margin:auto;min-height:min(100svh,1180px)}
+.picker-nav {
+  height:clamp(60px,8.4vh,88px);
+  border-bottom:1px solid #ffffff1a;
+}
+.picker-nav .game-season {font-size:11px;border-left:1px solid #ffffff30;padding:3px 0 3px 22px}
+.picker-back,.picker-return {
+  border:none;
+  background:none;
+  font-size:14px;
+  font-weight:550;
+  padding:10px;
+  border-radius:8px;
+}
+.picker-back {margin-left:-10px}
+.picker-tools {margin-left:auto;gap:12px}
+.picker-tools .ui-select {width:118px}
+.picker-tools .ui-select-trigger {min-height:34px;border-radius:8px}
+.picker-layout {
+  flex:1;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(340px,28vw,510px);
+  gap:var(--gap);
+  margin-top:clamp(14px,2.4vh,36px);
+}
+.franchise-list {display:flex;flex-direction:column;gap:clamp(13px,2.6vh,28px)}
+.picker-heading {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.picker-heading h1 {
+  font-size:clamp(28px,2.55vw,50px);
+  letter-spacing:-.05em;
+  font-weight:800;
+  line-height:1.15;
+  margin-right:auto;
+}
+.picker-filter {
+  display:flex;
+  border:1px solid #ffffff1c;
+  border-radius:10px;
+  padding:3px;
+  background:#100e18aa;
+}
+.picker-filter button,.picker-shuffle {
+  border:none;
+  border-radius:7px;
+  padding:9px clamp(10px,1.1vw,24px);
+  font-size:13px;
+  line-height:16px;
+  font-weight:600;
+  color:#c0bbce;
+  background:transparent;
+}
+.picker-filter button[aria-pressed=true] {background:#494055;color:#f6eeff}
+.picker-shuffle {padding:10px;border:1px solid #ffffff24;background:#292632;color:#ded2ee;border-radius:10px}
+.picker-shuffle:hover,.picker-filter button:hover {background:#3d354a;color:#fff}
+.franchise-groups {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:clamp(8px,.86vw,20px);
+  flex:1;
+}
+.franchise-groups.filtered {grid-template-columns:repeat(2,minmax(0,1fr))}
+.franchise-division {
+  display:grid;
+  grid-template-rows:auto repeat(8, minmax(52px,1fr));
+  gap:var(--tile-gap);
+}
+.franchise-division h2,.picker-leaders h3 {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  text-transform:uppercase;
+  font-size:clamp(10px,.8vw,14px);
+  font-weight:700;
+  letter-spacing:.12em;
+  color:#cfc4e1;
+  padding:0 12px 5px 4px;
+}
+.franchise-division h2 span,.picker-leaders h3 span {font-size:10px;color:#a49eb5;letter-spacing:.07em;font-weight:550}
+.franchise-picker .club-card {
+  background:linear-gradient(112deg,color-mix(in srgb,var(--club) 10%,#252431),#24232e 80%);
+  gap:clamp(7px,.73vw,17px);
+  padding:5px clamp(10px,.9vw,20px) 5px clamp(6px,.65vw,14px);
+  min-width:0;
+  display:flex;
+  align-items:center;
+  border-radius:10px;
+  border:1px solid #ffffff10;
+  transition:background .16s, border-color .16s, box-shadow .16s;
+}
+.franchise-picker .club-card:hover {
+  border-color:#c7b1e17d;
+  background:linear-gradient(112deg,color-mix(in srgb,var(--club) 25%,#33303d),#34323d);
+}
+.franchise-picker .club-card.selected {
+  background:linear-gradient(112deg,#eee7fa,#c7b8e3);
+  border-color:#ece3ff;
+  color:#1e172c;
+  box-shadow:0 3px 15px #ae7fdf26;
+}
+.franchise-picker .club-card.selected :is(small,b,strong) {color:inherit}
+.picker-emblem {--crest-size:clamp(34px,min(3.2vw,5.25vh),58px);display:flex;flex:none}
+.franchise-picker .picker-emblem .crest {width:var(--crest-size)!important;height:var(--crest-size)!important}
+.franchise-picker .club-card small {
+  color:#b5b1c6;
+  font-size:clamp(11px,.82vw,15px);
+  line-height:1.2;
+  margin:0 0 3px;
+  font-weight:450;
+}
+.franchise-picker .club-card strong {
+  color:var(--ink);
+  font-size:clamp(12.5px,1vw,19px);
+  font-weight:660;
+  line-height:1.15;
+  letter-spacing:-.025em;
+}
+.franchise-picker .club-card b {
+  font-size:clamp(14px,1.1vw,20px);
+  color:#cec6de;
+  font-weight:650;
+  letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;
+}
+.franchise-picker .club-preview {
+  display:flex;
+  flex-direction:column;
+  align-self:stretch;
+  position:relative;
+  top:auto;
+  padding:0 0 var(--inset);
+  border-radius:18px;
+  background:linear-gradient(170deg,color-mix(in srgb,var(--club) 23%,#232230),var(--panel) 46%,#21202a);
+  box-shadow:0 15px 50px #09071133;
+  border:1px solid #ffffff26;
+  text-align:left;
+  min-width:0;
+}
+.selected-identity {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  border-radius:inherit;
+  border-bottom-left-radius:0;
+  border-bottom-right-radius:0;
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  padding:clamp(10px,1.65vh,20px) var(--inset);
+}
+.selected-identity::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  background:
+    linear-gradient(0deg,#22212c,transparent 69%),
+    linear-gradient(109deg, transparent 0 69%,#ffffff0d 69% 75%,transparent 75% 76%,#ffffff1a 76% 77%,transparent 77%),
+    radial-gradient(ellipse at 49% 5%,color-mix(in srgb,var(--club) 66%,#ffffff 13%),transparent 90%);
+}
+.picker-code {
+  position:absolute;
+  top:-.16em;
+  z-index:-1;
+  font:800 clamp(142px,13vw,236px)/1 "Barlow Condensed",Impact,sans-serif;
+  letter-spacing:-.035em;
+  color:#ffffff0b;
+  -webkit-text-stroke:1px #ffffff20;
+  transform:skewX(-11deg);
+}
+.picker-logo {display:flex;filter:drop-shadow(0 10px 12px #100f1f66)}
+.franchise-picker .picker-logo .crest {
+  width:clamp(94px,14vh,174px)!important;
+  height:clamp(94px,14vh,174px)!important;
+}
+.selected-identity small {
+  display:block;
+  font-size:clamp(11px,.91vw,15px);
+  font-weight:650;
+  color:#ede7f6;
+  letter-spacing:.21em;
+  text-transform:uppercase;
+  margin-top:6px;
+}
+.franchise-picker .selected-identity h2 {
+  margin:4px 0 6px;
+  font:800 clamp(31px,min(3.4vw,5.3vh),60px)/1.04 "Barlow Condensed",Impact,sans-serif;
+  text-transform:uppercase;
+  letter-spacing:-.015em;
+  transform:skewX(-7deg);
+}
+.selected-identity p {font-size:12px;font-weight:500;line-height:1.4;color:#c1bacc}
+.picker-expand {display:none}
+#club-details {padding:0 var(--inset);display:flex;flex-direction:column;gap:clamp(10px,1.45vh,22px)}
+.franchise-metrics {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  border-block:1px solid #ffffff1a;
+  padding:clamp(9px,1.35vh,18px) 0;
+  text-align:center;
+  text-transform:uppercase;
+  font-size:clamp(9px,.7vw,12px);
+  font-weight:600;
+  letter-spacing:.08em;
+  color:#bdb6cf;
+}
+.franchise-metrics > div + div {border-left:1px solid #ffffff1a}
+.franchise-metrics b {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:1em;
+  font-size:clamp(24px,3.4vh,36px);
+  font-weight:750;
+  margin-bottom:5px;
+  color:#fff;
+  letter-spacing:-.045em;
+}
+.franchise-metrics .picker-stars {gap:2px;color:#ecce8d}
+.picker-stars [fill=none] {color:#766d78}
+.picker-goal {
+  display:flex;
+  align-items:center;
+  gap:13px;
+  padding:clamp(10px,1.6vh,20px) 14px;
+  background:linear-gradient(104deg,#c8afe51c,#c8afe509);
+  color:var(--accent);
+  border-radius:9px;
+}
+.picker-goal small {display:block;font-size:11px;margin-bottom:3px}
+.picker-goal strong {color:#f3eef9;font-size:clamp(13px,1vw,16px);font-weight:620}
+.picker-leaders h3 {padding:0 0 6px}
+.club-leader {
+  display:grid;
+  grid-template-columns:auto 1fr auto;
+  align-items:center;
+  column-gap:12px;
+  padding:clamp(4px,.75vh,10px) 0;
+}
+.club-leader + .club-leader {border-top:1px solid #ffffff10}
+.club-leader > span {
+  grid-row:1/3;
+  background:radial-gradient(ellipse at bottom,color-mix(in srgb,var(--club) 45%,#646074),#413d50);
+  border-radius:50%;
+  width:clamp(32px,4.6vh,58px);
+  aspect-ratio:1;
+  display:grid;
+  place-items:center;
+  font-size:12px;
+  overflow:hidden;
+}
+.club-leader img {width:100%;height:100%;object-fit:cover}
+.club-leader strong {font-size:clamp(13px,.98vw,17px);font-weight:600;letter-spacing:-.01em}
+.club-leader small {grid-column:2;font-size:11px}
+.club-leader b {grid-column:3;grid-row:1/3;font-size:17px;font-weight:700;color:#e3d6fd}
+.franchise-picker .picker-seed {
+  letter-spacing:0;
+  margin:0;
+  font-size:12px;
+  color:var(--ghost);
+  gap:10px;
+}
+.picker-seed input {width:38%;max-width:168px;background:#171620;border-radius:6px;padding:8px 10px;font-size:12px}
+.franchise-picker .picker-start {
+  width:auto;
+  margin:clamp(12px,1.9vh,22px) var(--inset) 0;
+  font-weight:730;
+  font-size:17px;
+  min-height:clamp(48px,6.45vh,66px);
+  border-radius:9px;
+  padding:10px 18px;
+  justify-content:space-between;
+}
+.picker-source {
+  color:#9691a4;
+  font-size:11px;
+  padding:clamp(9px,1.3vh,22px) 0;
+  line-height:1.4;
+}
+
+
+@media (max-width:1230px) {
+  .new-career.franchise-picker {--x:2vw;--gap:1.55vw;--inset:16px}
+  .picker-layout {grid-template-columns:minmax(0,1fr) 310px}
+  .franchise-picker .club-card {gap:6px;padding-inline:5px 8px}
+  .franchise-division h2 {letter-spacing:.065em;padding-right:6px}
+  .picker-stars svg {width:13px}
+  .picker-heading h1 {font-size:28px}
+  .picker-code {font-size:143px}
+  .franchise-picker .selected-identity h2 {font-size:34px}
+}
+@media (max-width:1110px) {
+  .franchise-picker .club-card strong {font-size:12px}
+  .franchise-picker .club-card small {font-size:10px}
+  .franchise-picker .club-card b {font-size:12px}
+  .franchise-groups {gap:6px}
+  .picker-emblem {--crest-size:31px}
+  .picker-filter button {padding-inline:10px}
+  .picker-heading h1 {font-size:25px}
+  .picker-heading {gap:7px}
+  .title-lobby {padding-inline:4.5vw}
+  .lobby-ice {left:16vw}
+}
+@media (max-height:820px) and (min-width:981px) {
+  .picker-nav {height:7.7vh;min-height:52px}
+  .franchise-picker .picker-logo .crest {width:12.5vh!important;height:12.5vh!important}
+  .franchise-picker .selected-identity h2 {font-size:clamp(29px,4.9vh,40px)}
+  .picker-goal {padding-block:9px}
+  .club-leader {padding-block:4px}
+  .picker-code {font-size:19vh}
+  .selected-identity {padding-block:9px}
+  .franchise-picker .picker-start {margin-top:11px}
+  .new-career.franchise-picker {--inset:clamp(15px,2.2vh,18px)}
+  .picker-source {font-size:10px}
+}
+@media (max-height:720px) and (min-width:981px) {
+  .franchise-picker .picker-logo .crest {width:82px!important;height:82px!important}
+  .franchise-picker .picker-goal {padding-block:7px}
+  .franchise-picker .club-preview {padding-bottom:12px}
+  .franchise-list {gap:12px}
+  .picker-layout {margin-top:13px}
+  #club-details {gap:8px}
+  .picker-source {padding:8px 0}
+}
+@media (max-height:760px) {
+  .title-lobby {gap:15px;padding-block:22px}
+  .title-controls {gap:22px}
+  .title-lockup h1 {max-width:51vh}
+  .menu-options {gap:7px}
+  .title-controls .menu-option {min-height:52px}
+  .title-controls .menu-option.primary {min-height:62px}
+}
+@media (max-width:980px) {
+  .new-career.franchise-picker {--x:3vw;--gap:2vw}
+  .picker-layout {grid-template-columns:minmax(0,1fr) min(39%,340px);align-items:start}
+  .franchise-groups {grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 9px}
+  .franchise-division {grid-template-rows:auto repeat(8, minmax(56px,1fr));gap:6px}
+  .franchise-picker .club-card {padding-inline:8px;gap:8px}
+  .franchise-picker .club-card strong {font-size:13px}
+  .franchise-picker .club-card small {font-size:11px}
+  .franchise-picker .club-card b {font-size:14px}
+  .picker-emblem {--crest-size:36px}
+  .picker-heading {flex-wrap:wrap;gap:14px 8px}
+  .picker-heading h1 {width:100%;font-size:30px}
+  .picker-filter {flex:1}
+  .picker-filter button {flex:auto}
+  .franchise-picker .club-preview {position:sticky;align-self:start;top:10px}
+  .picker-goal {gap:8px;padding:10px}
+  .franchise-picker .picker-logo .crest {width:109px!important;height:109px!important}
+  .picker-leaders h3,.franchise-division h2 {font-size:11px}
+  .selected-identity {padding-block:13px}
+  .club-leader > span {width:36px}
+  .club-leader {padding-block:5px}
+  #club-details {gap:12px}
+  .picker-tools .ui-select {width:98px}
+  .lobby-stripes {background:linear-gradient(90deg,#12111aea,#191724dd 34%,#1a172439 80%),linear-gradient(0deg,#101018f2,transparent 31%)}
+  .title-controls {width:340px}
+}
+@media (max-width:760px) {
+  .new-career.franchise-picker {--x:clamp(10px,3vw,20px);--inset:14px}
+  .picker-layout {display:flex;flex-direction:column;margin-top:12px;gap:18px}
+  .franchise-list {width:100%;gap:16px}
+  .franchise-picker .club-preview {
+    width:100%;
+    order:-1;
+    top:4px;
+    z-index:2;
+    display:grid;
+    grid-template-columns:1fr;
+    border-radius:14px;
+    padding-bottom:12px;
+    box-shadow:0 10px 24px #10101bc4;
+    background:var(--panel);
+  }
+  .franchise-picker .club-preview.expanded {max-height:85svh;overflow:auto}
+  .selected-identity {display:flex;flex-direction:row;gap:10px;text-align:left;justify-content:flex-start;padding:12px;min-height:80px}
+  .franchise-picker .selected-identity small {margin-top:0;font-size:10px}
+  .franchise-picker .selected-identity h2 {font-size:clamp(22px,6.4vw,27px);margin:3px 0}
+  .selected-identity p {font-size:10px}
+  .franchise-picker .picker-logo .crest {width:clamp(48px,15vw,72px)!important;height:clamp(48px,15vw,72px)!important}
+  .picker-code {right:0;font-size:112px}
+  .picker-expand {display:flex;gap:3px;white-space:nowrap;margin-left:auto;padding:7px;background:#1a1928af;border-color:#ffffff30;font-size:11px;border-radius:7px;font-weight:650;color:white}
+  .expanded .picker-expand svg {transform:rotate(180deg)}
+  .club-preview:not(.expanded) #club-details {display:none}
+  .franchise-picker .picker-start {min-height:43px;font-size:15px;margin-top:0}
+  .franchise-picker .expanded .picker-start {margin-top:12px}
+  .picker-nav {gap:12px;height:60px}
+  .picker-nav .game-season {display:none}
+  .picker-tools .ui-select {width:112px}
+  .picker-tools .ui-select-trigger {padding-inline:9px}
+  .picker-tools .ui-select-trigger > span {font-size:12px}
+  .lobby-top .game-season {font-size:10px;color:#fff;text-shadow:0 1px 5px #070610}
+  .lobby-top .game-season i {box-shadow:-10px 0 #b5a0d4,-20px 0 #9581af;filter:drop-shadow(0 1px 3px #201d34)}
+  .picker-nav .sound-controls {gap:0}
+  .picker-tools {gap:7px}
+  .picker-back span {display:none}
+  .picker-return {font-size:12px}
+  .picker-heading h1 {font-size:26px}
+  .picker-filter button {white-space:nowrap;padding-inline:6px;font-size:12px}
+  .franchise-picker .club-card {padding-inline:5px 8px;gap:6px}
+  .franchise-picker .club-card strong {font-size:12px}
+  .franchise-picker .club-card b {font-size:13px}
+  .picker-emblem {--crest-size:32px}
+  .franchise-division h2 {font-size:10px;letter-spacing:.06em}
+  .franchise-groups {gap:18px 6px}
+  .title-lobby {
+    padding:18px 5vw max(6svh,32px);
+    grid-template-rows:auto 1fr;
+    grid-template-columns:minmax(0,1fr);
+    gap:clamp(42px,26svh,300px);
+  }
+  .title-lobby.has-panel,.title-lobby.has-career {gap:clamp(22px,9svh,85px)}
+  .title-lobby:is(.has-career,.has-panel) .lobby-ice {bottom:46%}
+  .title-lobby:is(.has-career,.has-panel) .lobby-stripes {
+    background:linear-gradient(0deg,#15141f 46%,#181720cb 59%,transparent 77%,#171524d4);
+  }
+  .title-lobby .title-controls {justify-self:center;align-self:end;width:min(100%,440px);gap:22px}
+  .title-lockup h1 {width:min(72vw,330px)}
+  .lobby-ice {inset:0 0 34%;mask-image:none;background-position:54% 54%}
+  .lobby-stripes {background:linear-gradient(0deg,#15141f 37%,#181720c9 49%,transparent 73%,#171524d4)}
+  .lobby-stripes::before {mask-image:linear-gradient(0deg,#000 15%,transparent 68%)}
+  .lobby-stripes::after {mask-image:linear-gradient(0deg,#0005,transparent 30%)}
+  .lobby-keys {display:none}
+  .game-season {font-size:10px;letter-spacing:.14em;text-shadow:0 1px 5px #000}
+  .lobby-top .sound-controls {padding:2px}
+  .title-controls .menu-option {min-height:55px;padding-inline:16px}
+  .title-controls .menu-option.primary {min-height:64px;font-size:18px}
+  .menu-option.resume-career.primary {padding:0}
+  .title-controls .menu-option:is(:hover,:focus-visible) {transform:none}
+  .lobby-club,.resume-action {padding:12px;gap:10px}
+  .lobby-club strong {font-size:16px}
+  .lobby-club small {font-size:9px}
+  .lobby-settings > div {font-size:13px}
+  .title-lobby.has-career .title-lockup h1 {max-width:31svh}
+  .lobby-settings .ui-select {flex-shrink:0}
+  .club-preview.expanded .picker-expand {border-color:#e0d4fc90}
+}
+@media (max-width:370px) {
+  .franchise-picker .club-card strong {font-size:11px}
+  .franchise-picker .club-card small {font-size:10px}
+  .franchise-picker .club-card b {font-size:12px}
+  .picker-emblem {--crest-size:26px}
+  .franchise-division h2 {letter-spacing:0}
+  .picker-tools {gap:1px}
+  .picker-tools .ui-select {width:97px}
+  .picker-tools .picker-return {padding-inline:5px}
+  .picker-tools .sound-controls .icon-button {width:29px}
+  .menu-panel {padding:12px}
+  .title-import {font-size:12px}
+}
+@media (max-width:760px) and (max-height:710px) {
+  .title-lobby:is(.has-career,.has-panel) .lobby-ice {bottom:55%}
+  .title-lobby:is(.has-career,.has-panel) .lobby-stripes {
+    background:linear-gradient(0deg,#15141f 55%,#181720d9 69%,transparent 81%,#171524d4);
+  }
+  .title-lobby.has-career .title-controls {gap:14px}
+  .title-lobby .menu-option.resume-career :is(.lobby-club,.resume-action) {padding-block:8px;min-height:48px}
+}
+@media (max-height:580px) {
+  .lobby-keys {display:none}
+  .title-lobby {gap:20px;grid-template-rows:auto 1fr;padding-block:15px}
+  .title-lockup h1 {max-width:38vh}
+  .title-lobby .title-controls {gap:12px}
+  .title-lobby .menu-option {min-height:44px;padding-block:9px}
+  .title-lobby .menu-option.resume-career {padding:0}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .menu-options, .menu-panel {animation:menu-intro .28s ease-out}
+  .selected-identity .picker-logo {animation:crest-entry .26s ease-out}
+  .selected-identity > div {animation:menu-intro .22s ease-out}
+  @keyframes menu-intro {from {opacity:0;transform:translateY(7px)}}
+  @keyframes crest-entry {from {opacity:.5;transform:scale(.92)}}
+}
+@media (prefers-reduced-motion:reduce) {
+  .title-controls .menu-option:is(:hover,:focus-visible) {transform:none}
+}

@@ -66,6 +66,21 @@ export function shotSet(keeper:Dot,puck:Dot,flight:{vx:number;vz:number;screened
   return keeper.z+clamp(aim-keeper.z,-capacity,capacity);
 }
 
+/** A loose pad rebound is a different read from a new shot. Follow
+ * its real velocity briefly, then recover to the posts' bisector.
+ * The pad is still loaded during the first lateral push. */
+export function reboundSet(depth:number,z:number,velocity:{vx:number;vz:number},
+  dir:number,current:number,age:number,position:number){
+  const read=clamp((position-50)/45,0,1);
+  const seek=clamp((.62-age)/.36,0,1);
+  const lead=(.085+.095*read)*seek;
+  const ahead=depth+dir*velocity.vx*lead;
+  const across=z+velocity.vz*lead;
+  const open=creaseAngle(ahead,across,.8+.22*clamp(ahead/6,0,1),current);
+  const push=clamp((across-current)/1.45,-1,1)*seek;
+  return {out:open.out-.13*Math.abs(push),z:clamp(open.z+.17*push,-1.07,1.07)};
+}
+
 /** Intersect the puck's angular bisector between the posts with the
  * goalie's preferred depth. Handle the goal line as its own case so the
  * keeper doesn't swap posts every time the puck crosses behind the net. */

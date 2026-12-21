@@ -1,3 +1,5 @@
+import {installHomeInterior} from "./homeInterior";
+import {homeRink} from "./homeRinks";
 import clubCrests from "../assets/scoreboard-crests.json";
 import { dressBenchBoards, installClubBoards } from "./clubBoards";
 import { installGoals } from "./goalCage";
@@ -186,6 +188,14 @@ function iceTexture(home: Team, scale:number) {
       });
     }
     c.restore();
+    // The building wordmarks stay legible from either side of centre.
+    for(const sign of [-1,1]){
+      c.save();c.translate(X(0),Z(sign*8.15));if(sign<0)c.rotate(Math.PI);
+      c.fillStyle=home.color;c.globalAlpha=.73;c.textAlign="center";c.textBaseline="middle";
+      c.font=`900 ${Math.round(.76*sx)}px Arial,sans-serif`;
+      c.fillText(homeRink(home.id).name.toUpperCase(),0,0,sx*10.8);
+      c.restore();
+    }
     dot(0, 0, 0.16, "#1f5fbf");
     for (const x of [-20.5, 20.5])
       for (const z of [-6.7, 6.7]) {
@@ -292,6 +302,7 @@ function iceTexture(home: Team, scale:number) {
 
 export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureScale=1) {
   const preset = arenaPreset(home);
+  const house=homeRink(home.id);
   const disposables: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
   const group = new THREE.Group();
@@ -349,12 +360,9 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     group.add(lamp);
   }
 
-  const venue = buildMatchNight(own,home.color,away.color,textureScale>1.45);
+  const venue = buildMatchNight(own,home.color,away.color,textureScale>1.45,house);
   dressBenchBoards(group,venue.doors,home,away,own);
   group.add(venue.rink, venue.bowl, venue.ceiling, venue.gallery, venue.overhead);
-  for(const fixed of [venue.bowl,venue.ceiling,venue.gallery,venue.overhead]){
-    fixed.traverse(node=>{node.updateMatrix();node.matrixAutoUpdate=false;});
-  }
   // --- rafters, catwalk lights, banners
   const ceiling: THREE.Object3D[] = [venue.ceiling,venue.overhead];
   for (let i = 0; i < 4; i++) {
@@ -382,9 +390,9 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       banner.tex.needsUpdate = true;
     });
     const b = new THREE.Mesh(own(new THREE.PlaneGeometry(2.4, 4.8)), own(new THREE.MeshStandardMaterial({ map: banner.tex, side: THREE.DoubleSide, roughness: 0.9 })));
-    b.position.set(-HALF_X - 6, 20, -9 + i * 6);
+    b.position.set(-HALF_X - 6, 20.25, -19 + i * 4.1);
     b.rotation.y = Math.PI / 2;
-    group.add(b);
+    group.add(b);ceiling.push(b);
   }
 
   // Pleated national banners hang clear of the four scoreboard faces.
@@ -412,38 +420,19 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     for(let j=0;j<pos.count;j++)pos.setZ(j,.09*Math.sin(pos.getX(j)*12)*(1.2-pos.getY(j)*.18));
     cloth.computeVertexNormals();
     const banner=new THREE.Mesh(cloth,own(new THREE.MeshStandardMaterial({map:flag.tex,roughness:1,side:THREE.DoubleSide})));
-    banner.position.set(flagX,19.7,-4.0);group.add(banner);ceiling.push(banner);
+    banner.position.set(flagX,20.2,-12.1);group.add(banner);ceiling.push(banner);
   }
 
   // --- centre-hung scoreboard with the live score
   const logos = new Map<string, HTMLImageElement>();
-  const board = new THREE.Group();
-  board.position.set(0, 17.5, 0);
-  group.add(board);
-  ceiling.push(board);
-  const frame = new THREE.Mesh(own(new THREE.BoxGeometry(7.4, 4.2, 5.4)), mat("#0e1218", 0.4, 0.5));
-  board.add(frame);
-  for (const y of [-2.35, 2.35]) {
-    const ring = new THREE.Mesh(own(new THREE.BoxGeometry(7.6, 0.35, 5.6)), own(new THREE.MeshStandardMaterial({ color: home.color, emissive: home.color, emissiveIntensity: 0.6 })));
-    ring.position.y = y;
-    board.add(ring);
-  }
-  const screen = canvasTexture(1024, 512, () => {});
+  const screen = canvasTexture(1536, 512, () => {});
   own(screen.tex);
   const screenMat = own(new THREE.MeshBasicMaterial({ map: screen.tex, toneMapped: false }));
-  const faces: [number, number, number, number][] = [
-    [0, 0, 2.71, 0],
-    [0, 0, -2.71, Math.PI],
-    [3.71, 0, 0, Math.PI / 2],
-    [-3.71, 0, 0, -Math.PI / 2],
-  ];
-  faces.forEach(([x, y, z, ry]) => {
-    const w = Math.abs(ry) === Math.PI / 2 ? 5.2 : 7.2;
-    const p = new THREE.Mesh(own(new THREE.PlaneGeometry(w, 3.9)), screenMat);
-    p.position.set(x, y, z);
-    p.rotation.y = ry;
-    board.add(p);
-  });
+  group.name=house.name;
+  const interior=installHomeInterior(house,home,own,venue.gallery,venue.overhead,screenMat,venue.landings);
+  for(const fixed of [venue.bowl,venue.ceiling,venue.gallery,venue.overhead]){
+    fixed.traverse(node=>{node.updateMatrix();node.matrixAutoUpdate=false;});
+  }
   let lastText = "";
   const drawScore = (s: NonNullable<ArenaReactions["score"]>, goal: boolean, clock: number) => {
     const text = `${s.home}:${s.away}:${s.clock}:${s.period}:${goal ? Math.floor(clock * 3) % 2 : "-"}`;
@@ -469,14 +458,29 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
         c.fillStyle="#ffc251";c.font="900 88px Arial,sans-serif";c.fillText(String(goals),x,115);
         const left=x<512?0:512;
         const wash=c.createLinearGradient(0,168,0,512);
-        wash.addColorStop(0,"#d9e4ee");wash.addColorStop(.4,"#f7f8f7");wash.addColorStop(1,"#bbcbd8");
+        wash.addColorStop(0,"#101924");wash.addColorStop(.4,team.color);wash.addColorStop(1,"#080f1c");
         c.fillStyle=wash;c.fillRect(left,174,512,338);
+        c.fillStyle="#050a1877";c.fillRect(left,174,512,338);
         c.fillStyle=team.color;c.beginPath();c.moveTo(left,174);c.lineTo(left+96,174);
         c.lineTo(left+28,512);c.lineTo(left,512);c.fill();
         const emblem=logos.get(team.id);
         if(emblem)drawContained(c,emblem,left+266,338,320,256);
         else {c.fillStyle=team.color;c.font="900 108px Arial,sans-serif";c.fillText(team.id,left+266,338);}
       }
+    }
+    // Square end screens have their own layout so neither crest gets
+    // squeezed into half its width on a long four-sided board.
+    c.fillStyle="#09121d";c.fillRect(1024,0,512,512);
+    c.textAlign="center";c.textBaseline="middle";
+    c.fillStyle=house.trim;c.font="900 64px Arial,sans-serif";
+    c.fillText(goal?"GOAL!":s.period+"   "+s.clock,1280,83,464);
+    for(const [team,goals,y] of [[away,s.away,242],[home,s.home,415]] as const){
+      c.fillStyle=team.color;c.fillRect(1024,y-81,12,162);
+      const mark=logos.get(team.id);
+      if(mark)drawContained(c,mark,1141,y,169,134);
+      c.fillStyle="#f1f6fc";c.font="900 58px Arial,sans-serif";
+      c.fillText(team.id,1300,y,129);
+      c.font="900 108px Arial,sans-serif";c.fillText(String(goals),1445,y,116);
     }
     screen.tex.needsUpdate = true;
   };
@@ -525,6 +529,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     update(dt: number, r: ArenaReactions) {
       clock += dt;
       paintBoards(r.goalSide!==0, r.homeScored);
+      interior.paint(r.goalSide!==0 && !!r.homeScored);
       lights.forEach((m, i) => {
         const on = r.goalSide !== 0 && (i === 0 ? -1 : 1) === r.goalSide;
         m.emissive.set(on ? "#ff2a1f" : "#000000");
@@ -535,6 +540,11 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing, r.puckX??0, r.puckZ??0,r.goalSide!==0);
     },
     /** Hide the rafters and scoreboard for cameras that look down from above them. */
+    setOverlook(camera:THREE.Vector3){
+      // A television camera just behind the near suspended gallery
+      // looks through its opening. Keep the opposite bridge in shot.
+      interior.bridge.visible=camera.z<20 || camera.y<15.2;
+    },
     setCeilingVisible(visible: boolean) {
       ceiling.forEach((o) => (o.visible = visible));
     },

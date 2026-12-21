@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {contours,sculpt} from "./facialContours";
+import {contours,sculpt,fairSkin} from "./facialContours";
 import {RinkExpression,type FaceAction} from "./rinkExpression";
 import {formJaw,jawLayout,moveJaw} from "./jawSurface";
 import faceData from "../assets/match-night/player-faces.json";
@@ -76,6 +76,8 @@ export class PlayerHead {
   private readonly rest: THREE.BufferAttribute;
   private readonly feature: THREE.BufferAttribute;
   private readonly browLine=new THREE.Vector4();
+  private readonly orbit=new THREE.Vector4();
+  private readonly eyeUV=new THREE.Vector4();
   private readonly tension=new THREE.Vector4();
   private lastBrace=0;
   private winceAge=1;
@@ -153,6 +155,9 @@ export class PlayerHead {
       shader.uniforms.maturity={value:this.staff?1:0};
       shader.vertexShader="uniform vec4 pageTransform;\n"+shader.vertexShader.replace("#include <uv_vertex>",
         "#include <uv_vertex>\nvMapUv=vMapUv*pageTransform.xy+pageTransform.zw;");
+      shader.uniforms.orbitSize={value:this.orbit};
+      shader.uniforms.eyeSamples={value:this.eyeUV};
+      shader.uniforms.eyeOffset={value:.014/faceData.columns};
       skinDetail(shader,this.eyes,this.glance,this.traits,this.lipLine,this.strain,this.browLine,this.tension);
     };
     this.mesh = new THREE.Mesh(geometry,material);
@@ -227,12 +232,13 @@ export class PlayerHead {
       const socket=Math.exp(-(((Math.abs(x+.037)-.033)/.021)**2+((y-1.703)/.011)**2));
       this.positions.setXYZ(i,x+(x+.037)*(breadth+jaw*chin+.014*cheek-bone-.039*hollow-.012*temple),
         y+(y-1.705)*length+.0049*chinTip+.0025*chin,
-        z+nose*bridge-.036*underHelmet+.0051*cheek+.0065*brow+.0012*chinTip-.0029*socket-.0039*hollow);
+        z+nose*bridge-.036*underHelmet+.0032*cheek+.0046*brow+.0012*chinTip-.0011*socket-.0022*hollow);
       // Half-texel inset keeps the outermost points inside their own tile.
       this.uv.setXY(i,(col+(.5+127*vertices[j+3]/255)/128)/faceData.columns,
         (row+(.5+127*vertices[j+4]/255)/128)/faceData.rows);
     }
     const mesh = this.mesh;
+    fairSkin(this.positions,this.data.triangles,count);
     sculpt(this.positions,count);
     this.relaxPortrait();
     mesh.matrix.copy(this.bindToHead);
@@ -269,6 +275,12 @@ export class PlayerHead {
     }
     const [a,b]=[point(468),point(469)].sort((u,v)=>u.x-v.x);
     this.eyes.set(a.x,a.y,b.x,b.y);
+    // Each side keeps its own natural eyelid span. Track iris colour
+    // in the original portrait UVs even after switching to a detail page.
+    const span=(i:number,j:number)=>THREE.MathUtils.clamp(Math.abs(point(i).x-point(j).x),.023,.036);
+    const height=(i:number,j:number)=>THREE.MathUtils.clamp(point(i).y-point(j).y,.005,.011);
+    this.orbit.set(span(33,133),height(159,145),span(263,362),height(386,374));
+    this.eyeUV.set(this.uv.getX(468),this.uv.getY(468),this.uv.getX(469),this.uv.getY(469));
     const [lb,rb]=[point(105),point(334)].sort((u,v)=>u.x-v.x);
     this.browLine.set(lb.x,lb.y,rb.x,rb.y);
     const moving=new Set([...this.lids,...this.expression].map(q=>q.vertex));
@@ -310,7 +322,7 @@ export class PlayerHead {
     }
     for(const [iris,up,down] of [[468,159,145],[469,386,374]]){
       const p=point(iris),a=point(up),b=point(down);
-      this.positions.setXYZ(iris,p.x,.53*a.y+.47*b.y,(a.z+b.z)*.5-.00055);
+      this.positions.setXYZ(iris,p.x,.53*a.y+.47*b.y,(a.z+b.z)*.5+.00083);
     }
     const upper=point(13), lower=point(14), left=point(61), right=point(291);
     const lip=upper.clone().lerp(lower,.5);
@@ -337,7 +349,7 @@ export class PlayerHead {
       const tuck=Math.sign(lateral)*Math.min(.004,widthExcess)*horizontal*lowerFace;
       const closure=Math.max(-.5,Math.min(.5,height/Math.max(.0001,gap)))*gap*
         Math.exp(-Math.pow(lateral/.75,4)-Math.pow(height/.012,2));
-      this.positions.setXY(i,x-tuck,y-Math.min(.019,rise+.0027)*horizontal*cheek-closure);
+      this.positions.setXY(i,x-tuck,y-Math.min(.018,rise+.0005)*horizontal*cheek-closure);
     }
     // No exposed strip of teeth between the two inner lip edges at rest.
     const upperLip=[191,80,81,82,13,312,311,310,415];
@@ -358,7 +370,7 @@ export class PlayerHead {
         : [[146,91,181,84,17,314,405,321,375],[77,90,180,85,16,315,404,320,307],[96,89,179,86,15,316,403,319,325]];
       for(let j=0;j<rim.length;j++){
         const d=(j-4)*.25;
-        const target=midY-.0039*d*d-.00025*Math.sin(5.3*Math.abs(d));
+        const target=midY-.00175*d*d-.00025*Math.sin(5.3*Math.abs(d));
         const lift=THREE.MathUtils.clamp(target-.5*(point(upperLip[j]).y+point(lowerLip[j]).y),-.004,.003);
         for(let k=0;k<rows.length;k++){
           const idx=rows[k][j];
@@ -369,7 +381,7 @@ export class PlayerHead {
     for(let i=0;i<upperLip.length;i++){
       const a=upperLip[i],b=lowerLip[i],seam=point(a).lerp(point(b),.5);
       const d=(i-4)*.25;
-      seam.y=THREE.MathUtils.lerp(seam.y,midY-.0039*d*d-.00025*Math.sin(5.3*Math.abs(d)),.78);
+      seam.y=THREE.MathUtils.lerp(seam.y,midY-.00175*d*d-.00025*Math.sin(5.3*Math.abs(d)),.78);
       this.positions.setXYZ(a,seam.x,seam.y+.00008,seam.z);
       this.positions.setXYZ(b,seam.x,seam.y-.00008,seam.z);
     }
@@ -463,20 +475,21 @@ export class PlayerHead {
       this.cheer=smile<.004?0:smile;
       this.effort=effort<.003?0:effort;
       const scan=THREE.MathUtils.clamp(lookSide,-1,1);
+      const lead=.24*Math.sin(this.blinkPhase*13.9)+.12*Math.sin(phase*2.7);
+      const tension=Math.min(1.12,effort*(.84-.38*smile)+.73*jaw);
       for(const {vertex,x,y,z,dy,dz,cheer,open,flare,arch,corner,cheek,bridge} of this.expression){
         const side=THREE.MathUtils.clamp((x-this.lipLine.x)/.034,-1,1);
         const lateral=side*(.0014*jaw+.0008*effort);
-        const tension=Math.min(1.12,effort*(.84-.38*smile)+.73*jaw);
         // Masseter bulge precedes recovery. At rest the two sides of the
         // lower jaw do not move in perfectly mirrored lockstep.
-        const sideLead=side*(.24*Math.sin(this.blinkPhase*13.9)+.12*Math.sin(phase*2.7));
+        const sideLead=side*lead;
         const masseter=(1.+sideLead)*jaw*dz;
         const underLip=Math.min(1,Math.max(0,(this.lipLine.y-y+.003)*64));
         // Keep the philtrum attached while the jaw rolls down and back.
         // Pull the mouth corners out for the first shout and in for a breath.
         const asymmetric=side*r.asymmetry;
         const lipLift=corner*(.0028*r.shout+.0023*asymmetric-.0017*r.round);
-        const lidLift=cheek*r.cheek*(.0036+.0017*asymmetric);
+        const lidLift=cheek*r.cheek*(.0027+.0014*asymmetric);
         const browArch=arch*(.0077*r.surprise-.0037*r.focus+.0041*asymmetric-.0026*r.shout);
         const round=corner*r.round;
         const lipSeal=(1-underLip)*corner*r.seal;
@@ -556,7 +569,7 @@ export class PlayerHead {
     const vertical=THREE.MathUtils.damp(this.gazeY,THREE.MathUtils.clamp(lookUp-.15,-.83,.56),17,dt);
     this.tension.set(amount,breath,smile,flinch);
     if(amount===this.blink && Math.abs(horizontal-this.gazeX)+Math.abs(vertical-this.gazeY)<.001){
-      if(this.positions.version!==this.edgeVersion)this.updateEdges();
+      if(!this.deferSurface)this.updateEdges();
       return;
     }
     this.glance.set(horizontal*this.eyeWidth*.98,vertical*this.eyeHeight*.98);
@@ -577,11 +590,20 @@ export class PlayerHead {
         open.y+pinch*travel.y+glide+cheekGlide,open.z+pinch*travel.z+curve);
     }
     this.positions.needsUpdate=true;
-    this.updateEdges();
+    if(!this.deferSurface)this.updateEdges();
   }
 
   private edgeVersion=-1;
+  private deferSurface=false;
+  // Animation, gaze and all control points always advance. Only densify the
+  // surface on demand when the arena manages visibility for every pass.
+  prepareView(view:THREE.Frustum){
+    this.deferSurface=true;
+    const mesh=this.mesh;
+    if(mesh.visible && (mesh.castShadow || !mesh.frustumCulled || view.intersectsObject(mesh)))this.updateEdges();
+  }
   private updateEdges(){
+    if(this.edgeVersion===this.positions.version)return;
     animateEdges(this.positions.array as Float32Array,this.edges);
     moveJaw(this.positions.array as Float32Array,this.rest.array as Float32Array,this.jawLayout);
     this.edgeVersion=this.positions.version;

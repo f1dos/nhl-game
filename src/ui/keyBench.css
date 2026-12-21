@@ -75,6 +75,7 @@
 .bench .bc-body{overscroll-behavior:contain}
 .bc-cover,.bd-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:18px 0}
 .bc-cover label{font-size:14px}
+.bc-body .bc-exchange{margin:-6px 0 16px;padding:8px 14px;border-left:2px solid #bcadd7;color:#e3dded;background:#b499d80d;line-height:1.55;font-size:13px}
 .bc-cover select{margin-top:7px;width:100%;min-width:0}
 .bd-units>div{border:1px solid #ffffff15;background:#ffffff06;border-radius:12px;padding:14px 18px}
 .bd-units label{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;font-size:13px;margin:14px 0 0;gap:4px 8px}
@@ -169,3 +170,10 @@
  .bb-options{height:160px;flex:none}.bc-cover,.bd-units{grid-template-columns:1fr}
  .bd-matches .bc-select{align-items:stretch;flex-direction:column;gap:6px}.bd-matches select{width:100%;max-width:100%}
 }
+
+.bench .bc-timeout{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #494455;border-radius:12px;background:linear-gradient(112deg,#302c3c,#24232d);padding:13px 15px;margin-bottom:12px}
+.bc-timeout strong{font-size:15px;margin-right:auto}
+.bench .bc-timeout p{margin:0;flex-basis:100%}
+.bc-timeout label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#d9d4df;font-size:12px}
+.bc-timeout .bc-choices{flex-wrap:wrap}
+.bench .bc-timeout button{font-size:12px;min-height:32px}

@@ -53,7 +53,24 @@ for (const scenario of ["drive","screen","wide"] as const) {
       );
       const stoppedAt = m.time;
       const dot = { ...m.frame.stoppage.dot };
-      for (let i = 0; i < 240 && m.frame.stoppage; i++) m.step();
+      // A confirmed review can include 7.5 s of review, the entire
+      // 12.4 s goal lap and a skate back from the corner before the drop.
+      // Bound each phase separately so a stuck lineup cannot go unnoticed.
+      const phases:string[]=[];
+      for(let leg=0;leg<4 && m.frame.stoppage;leg++){
+        const phase:string=m.frame.stoppage.phase;
+        const length:number=m.frame.stoppage.length;
+        assert.ok(length>0 && length<=13);
+        phases.push(phase);
+        for(let ticks=0;ticks<=Math.ceil(length*10) && m.frame.stoppage?.phase===phase;ticks++){
+          m.step();
+          assert.equal(m.time,stoppedAt);
+        }
+        assert.notEqual(m.frame.stoppage?.phase,phase);
+      }
+      assert.deepEqual(phases,[
+        ...(scenario==="wide"?[]:["review"]),contact?"whistle":"celebrate","lineup","drop"
+      ]);
       assert.equal(m.frame.stoppage, undefined);
       assert.equal(m.time, stoppedAt);
       assert.deepEqual(m.frame.dot, dot);

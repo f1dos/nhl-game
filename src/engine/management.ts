@@ -6,6 +6,8 @@ import {rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
 import { publishMedia } from "./media";
+import { closeIncompleteTrials,reviewTrials,roleNames } from "./roleTrial";
+import { mediaPledgeFor,settleMediaPledge } from "./mediaPledge";
 import { reviewCareerPlans } from "./careerDesk";
 import { ensurePotentialModel } from "./potential";
 import { autoLines } from "./database";
@@ -15,7 +17,7 @@ import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { RNG } from "./random";
 import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
-import { ensureTrainingSchedule, trainTeam } from "./training";
+import { ensureTrainingSchedule, recoverFarm, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
 import { ensureUserIceTime } from "./iceTime";
 import {
@@ -712,6 +714,9 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
     if (g.phase === "offseason") finishInternationalSeason(g);
   } else if (g.phase === "regular" && !preseason) {
     for (const team of g.teams) trainTeam(team,g.phase === "regular" ? undefined : g.year);
+  } else {
+    // Preseason fixtures and playoff rest days skip the NHL training tick.
+    for (const team of g.teams) recoverFarm(team);
   }
   for (const offer of processFreeAgentOffers(g)) {
     const player =
@@ -768,9 +773,30 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   processCurrentDay(g, result);
   reviewCareerPlans(g, result, fixture?.kind==="regular" || fixture?.kind==="playoffs");
   if (result && fixture?.date === g.calendar!.date && g.last === result) {
+    settleMediaPledge(g,result);
+    if(fixture.kind!=="preseason")for(const a of reviewTrials(g,result)){
+      const kept=a.status==="kept",role=roleNames[a.role];
+      const title={ru:a.name+(kept?" · Слово сдержано":" · Обещание нарушено"),
+        en:a.name+(kept?" · Promise kept":" · Promise broken")};
+      const body={ru:role.ru+" · "+a.used+"/3. "+(kept?"Вы дали мне шанс. Я это ценю.":"Мы договаривались минимум о двух матчах. Почему я остался на скамейке?"),
+        en:role.en+" · "+a.used+"/3. "+(kept?"You gave me the chance we talked about. I appreciate it.":"We agreed on at least two games. Why did I stay on the bench?")};
+      const lang=g.language==="ru"?"ru":"en";
+      pushEvent(g,{date:fixture.date,category:"organization",priority:kept?"normal":"high",
+        title:title[lang],body:body[lang],i18n:{title,body},playerId:a.playerId,action:"tactics"});
+    }
     const { home, away, goals, ot, so } = result;
-    (g.clubMatchHistory ??= []).push({ date: fixture.date, home, away, goals: [...goals], ot, so,events:archiveMatch(result,true).events });
+    const pledge=mediaPledgeFor(g,fixture.date,home===g.user?away:home)?.pledge;
+    (g.clubMatchHistory ??= []).push({
+      date: fixture.date, club: g.user, kind: fixture.kind, home, away, goals: [...goals], ot, so,
+      shots: [...result.shots], xg: [...result.xg], pp: [...result.pp], ppo: [...result.ppo],
+      events: archiveMatch(result,true).events,
+      ...(pledge?.status && {mediaPledge:{...pledge}}),
+      ...(result.shootout && {shootout:structuredClone(result.shootout)}),
+      ...(result.entryReport && {entryReport:result.entryReport.map(r=>({...r}))}),
+      ...(result.timeouts && {timeouts:result.timeouts.map(t=>({...t}))}),
+    });
   }
+  closeIncompleteTrials(g);
   g.calendar!.date = addDays(g.calendar!.date, 1);
   g.calendar!.day++;
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year)) processDeadlines(g, g.calendar!.date);
@@ -978,7 +1004,7 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
   if(gp>=8 && g.phase==="regular"){
     const powerPlay=ppo>=15&&pp/ppo<.16;
     const penaltyKill=pko>=15&&pk/pko>.25;
-    const recent=(g.clubMatchHistory??[]).filter(m=>m.date>=g.calendar!.seasonStart &&
+    const recent=(g.clubMatchHistory??[]).filter(m=>m.date>=g.calendar!.seasonStart && (!m.club || m.club===g.user) &&
       [m.home,m.away].includes(g.user)).slice(-5);
     const scoring=recent.reduce((n,m)=>n+m.goals[m.home===g.user?0:1],0);
     const conceded=recent.reduce((n,m)=>n+m.goals[m.home===g.user?1:0],0);

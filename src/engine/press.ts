@@ -1,4 +1,6 @@
 import { tx } from "./text";
+import { followUp, mediaPledgeFor, promiseQuestion, type MediaTarget } from "./mediaPledge";
+import { nextClubFixture } from "./careerMatch";
 /**
  * Press conferences: several context-aware questions from fictional
  * journalists before and after a match. Every string is bilingual; answers
@@ -29,6 +31,7 @@ export interface PressJournalist {
 }
 
 export interface PressAnswer {
+  target?: MediaTarget;
   id: string;
   tone: PressTone;
   style: L;
@@ -178,6 +181,8 @@ function rankOf(teams: Team[], id: string) {
 export function pressOpponentId(game: Game, type: PressType) {
   if (type === "post-match" && game.last)
     return game.last.home === game.user ? game.last.away : game.last.home;
+  const due=nextClubFixture(game);
+  if(due)return due.home===game.user?due.away:due.home;
   const preseason = game.preseasonFixtures?.find(
     (fixture) => fixture.date === game.calendar?.date && !fixture.result,
   );
@@ -1942,7 +1947,52 @@ const PRE_GENERATORS = [
   standingsQuestion,
   preseasonQuestion,
 ];
+function benchDecisionQuestion({team,result}:PressCtx):Draft|undefined{
+  if(!result)return;
+  const r=result.raw,side=r.home===team.id?0:1;
+  const stats=r.entryReport?.[side];
+  if(!stats)return;
+  if(stats.emptySeconds>=1)return {
+    topic:"extra-attacker",priority:stats.extraGoals || stats.againstGoals ? 4:2,
+    text:{
+      ru:`Вы играли без вратаря ${Math.floor(stats.emptySeconds)} сек. Броски в створ за это время — ${stats.extraShots}–${stats.againstShots}, голы — ${stats.extraGoals}–${stats.againstGoals}. В следующий раз снимете его в тот же момент?`,
+      en:`You played ${Math.floor(stats.emptySeconds)} seconds with the net empty. Shots were ${stats.extraShots}–${stats.againstShots}, goals ${stats.extraGoals}–${stats.againstGoals}. Would you pull at the same time again?`
+    },
+    answers:[
+      a("balanced",{ru:"Объяснить решение",en:"Explain the call"},
+        {ru:"Я смотрю на контроль шайбы. После вбрасывания в их зоне риск оправдан. На выходе из своей рисковать рано.",
+          en:"I look at possession. I’ll take that risk on an offensive draw. It’s too soon if we’re still breaking out."},
+        {ru:"Штаб согласен с оценкой риска.",en:"The staff agreed with your read of the risk."},0,1,0),
+      a("protective",{ru:"Взять на себя",en:"Own the decision"},
+        {ru:"Момент выбираю я. У шестёрки и без того мало времени, чтобы найти свободную клюшку.",
+          en:"The timing is my call. Those six have very little time to find the open stick as it is."},
+        {ru:"Игроки оценили вашу поддержку.",en:"The players appreciated the support."},0,0,1),
+      a("ambitious",{ru:"Рискнуть раньше",en:"Go earlier"},
+        {ru:"Может быть, стоило рискнуть раньше. Хочется оставить время на вторую атаку.",en:"Maybe a little earlier. I’d like time to set up a second attack."},
+        {ru:"Болельщики за смелую игру. У руководства есть сомнения.",en:"The crowd likes the gamble. The board has doubts."},2,-1,0)
+    ]};
+  return {
+    topic:"retrieval",priority:1,
+    text:{ru:`При игре пять на пять у вас ${stats.controlled} входов с контролем и ${stats.dumps} вбросов. Что будете менять?`,
+      en:`At five-on-five you had ${stats.controlled} carry-ins and ${stats.dumps} dump-ins. What would you change?`},
+    answers:[
+      a("balanced",{ru:"Разобрать подборы",en:"Review the forecheck"},
+        {ru:`После вбросов мы первыми вернули шайбу ${stats.recovered} раз. Хочу разобрать, где в этот момент был второй нападающий.`,
+          en:`We got the puck back first ${stats.recovered} times off a dump. I want to see where our second forward was on those plays.`},
+        {ru:"Штаб подготовит эпизоды к разбору.",en:"The staff have a focus for the video session."},0,1,0),
+      a("protective",{ru:"Доверять игрокам",en:"Trust their read"},
+        {ru:"Им со льда виднее, кто на скорости. Если крайний уже набрал ход, можно сыграть ему за спину защитника.",
+          en:"They see who’s got speed. If our winger’s flying, chip it behind the defender for him."},
+        {ru:"Нападающие довольны свободой выбора.",en:"Your forwards value that freedom."},0,0,1),
+      a("ambitious",{ru:"Атаковать сходу",en:"Push off the rush"},
+        {ru:"Хочу чаще видеть бросок сразу после входа. Защитники в этот момент ещё пятятся.",
+          en:"I want an earlier shot off the entry, while their defence is still backing in."},
+        {ru:"Трибуны ждут более смелой игры.",en:"The crowd wants to see that aggression."},1,0,0)
+    ]};
+}
+
 const POST_GENERATORS = [
+  benchDecisionQuestion,
   resultQuestion,
   rivalryQuestion,
   seriesQuestion,
@@ -1990,8 +2040,8 @@ export function buildPressConference(
   // Lead with the result / opponent question when present.
   const lead = type === "pre-match" ? "opponent" : "result";
   chosen.sort((x, y) => Number(y.topic === lead) - Number(x.topic === lead));
-  const reporters = pickManyBy(JOURNALISTS, seed, chosen.length);
-  return {
+  const reporters = pickManyBy(JOURNALISTS, seed, count);
+  const conference:PressConference = {
     date,
     type,
     opponentId: ctx.opp?.id,
@@ -2006,6 +2056,23 @@ export function buildPressConference(
       })),
     })),
   };
+  if(ctx.opp){
+    const pledge=mediaPledgeFor(game,date,ctx.opp.id);
+    // Keep the result and the highest priority team stories. If the
+    // reporter asking the follow-up was already assigned, trade seats.
+    if(type==="pre-match"){
+      conference.questions.splice(1,0,promiseQuestion(reporters[count-1],ctx.oppName,ctx.opp.tactics.forecheck,game,date));
+      if(conference.questions.length>count)conference.questions.pop();
+    }else if(pledge?.pledge?.status && ctx.result && date===ctx.result.raw.date){
+      const backup=JOURNALISTS.find(j=>!reporters.includes(j))??reporters.at(-1)!;
+      const reporter=JOURNALISTS.find(j=>j.name.en===pledge.journalist?.en)??backup;
+      const duplicate=conference.questions.find(q=>q.journalist.id===reporter.id);
+      if(duplicate)duplicate.journalist=backup;
+      conference.questions.splice(1,0,followUp(pledge,reporter,ctx.result.won,ctx.result.raw));
+      if(conference.questions.length>count)conference.questions.pop();
+    }
+  }
+  return conference;
 }
 
 // ---------------------------------------------------------------------------
@@ -2060,6 +2127,8 @@ export function answerPressQuestion(
     boardDelta: answer.board,
     moraleDelta: answer.morale,
     questionId,
+    ...(answer.target && conference.opponentId && conference.type==="pre-match" ?
+      {pledge:{club:game.user,opponent:conference.opponentId,target:answer.target}}:{}),
     journalist: question.journalist.name,
     outlet: question.journalist.outlet,
     question: question.text,

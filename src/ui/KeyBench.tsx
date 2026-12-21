@@ -1,3 +1,6 @@
+import type {TransitionPlan} from "../engine/transition";
+import {ShootoutOrder} from "./Shootout";
+import TransitionPanel from "./TransitionPanel";
 import {useMatchText} from "./playLanguage";
 import {useEffect,useRef,useState} from "react";
 import {ArrowRightLeft,Check,X} from "lucide-react";
@@ -21,7 +24,7 @@ const systems={
   "1-3-1":"Перекрываем центр и вынуждаем соперника играть через борт."
 };
 const ranges=[["pace","Темп"],["physical","Силовая игра"],["shooting","Частота бросков"],["passingRisk","Риск передач"],["width","Ширина атаки"],["shiftSeconds","Длина смены"]] as const;
-export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:boolean;source:KeyPlays;s:Sample;close:(ok:boolean)=>void;logo:string}){
+export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposal?:TransitionPlan;side:0|1;ru:boolean;source:KeyPlays;s:Sample;close:(ok:boolean)=>void;logo:string}){
  const text=useMatchText(ru);
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const node=ref.current!;node.showModal();return ()=>node.close()},[]);
@@ -29,6 +32,7 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
  const [draft,set]=useState(()=>{
    const team=structuredClone(club);
    ensureSpecialTeams(team);
+   if(proposal)team.tactics.transition={...team.tactics.transition,...proposal};
    return team;
  });
  const [board,update]=useState(()=>structuredClone(m.benchOrders[side]));
@@ -45,7 +49,14 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
  const [drawLine,call]=useState(-1);
  const homeDraw=side===0 && m.canMatchHomeLine && s.frame.stoppage?.phase==="lineup";
  const [pull,setPull]=useState(m.pullGoalie[side]);
- const [tab,view]=useState(4);
+ const [timeout,callTimeout]=useState(()=>m.timeoutPlan(side));
+ const spent=m.calledTimeout(side);
+ const choices=[["next","Ближайшее","Next draw"],["attack","В атаке","Offensive"],["defence","В защите","Defensive"]] as const;
+ const [tab,view]=useState(proposal?0:4);
+ useEffect(()=>{
+   if(proposal)ref.current?.querySelector(".bc-suggest")?.scrollIntoView?.({block:"start"});
+ },[proposal]);
+ const [shooters,nominate]=useState(()=>m.shootoutOrders[side]);
  const [swap,pick]=useState("");
  const t=draft.tactics;
  const change=(patch:Partial<typeof t>)=>set({...draft,tactics:{...t,...patch}});
@@ -63,7 +74,9 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
    pick("");
  }
  function apply(){
-   m.setPlan(draft,board,pull);
+   if(!m.playoffs)m.shootoutOrders[side]=shooters;
+   m.setPlan(draft,board,pull===m.pullGoalie[side]?undefined:pull);
+   m.planTimeout(side,timeout && assignments.forwards[timeout.line]?timeout:undefined);
    if(side===0){
      m.counterLines.clear();
      const weights=resolveIceTime(draft).forwards;
@@ -80,7 +93,7 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
  }
  const onIce=new Set(s.frame.bodies.map(b=>b.id));
  const scheme=t.forecheck;
- const tabs=[text("План игры"),text("Звенья и пары"),text("Вратарь"),ru?"Игра 5 на 5":"5-on-5",ru?"На льду":"On ice",ru?"Игровое время":"Ice time"];
+ const tabs=[text("План игры"),text("Звенья и пары"),m.playoffs?text("Вратарь"):(ru?"Вратарь и буллиты":"Goalie & SO"),ru?"Игра 5 на 5":"5-on-5",ru?"На льду":"On ice",ru?"Игровое время":"Ice time"];
  const assignments=resolveIceTime(draft);
  const unavailable=new Set(s.frame.penaltyBox.map(p=>p.id));
  return <dialog className={"bench"+(tab===4?" bench-board":"")} ref={ref} aria-label={text("Тренерский пульт")} onCancel={e=>{e.preventDefault();close(false)}}>
@@ -91,10 +104,37 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
    {tab===4&&<BenchBoard draft={draft} orders={board} update={update} unit={unit} select={select} sample={s} edit={edit} ru={ru} logo={logo} goalie={()=>view(2)} pulled={pull} setPull={setPull}/>}
    {tab===5&&<BenchDeployment draft={draft} edit={edit} ru={ru} home={side===0} counters={counters} setCounters={setCounters} rival={rival}/>}
    {tab===0&&<>
+    <section className="bc-timeout">
+      <strong>{ru?"Тайм-аут":"Timeout"} · {spent?(ru?"Использован":"Used"):"0:30"}</strong>
+      {spent?<span>{ru?"Звено":"Line"} {spent.line+1} · {Math.floor(spent.time/60)}:{String(Math.floor(spent.time%60)).padStart(2,"0")}</span>:<>
+        <div className="bc-choices">
+          <button type="button" aria-pressed={!timeout} onClick={()=>callTimeout(undefined)}>{ru?"В запасе":"Hold"}</button>
+          {choices.map(([when,ruLabel,enLabel])=>
+            <button type="button" aria-pressed={timeout?.when===when} key={when}
+              onClick={()=>callTimeout({when,line:timeout?.line??assignments.forwards.findIndex(weight=>weight>0)})}>
+              {ru?ruLabel:enLabel}</button>)}
+        </div>
+        {timeout && <label>{ru?"Звено после паузы":"Line after timeout"}
+          <select value={timeout.line} onChange={e=>callTimeout({...timeout,line:+e.target.value})}>
+            {draft.lines.map((ids,i)=><option key={i} value={i} disabled={!assignments.forwards[i]}>
+              {i+1} · {draft.players.find(p=>p.id===ids[0])?.name}</option>)}
+          </select>
+        </label>}
+        <p>{ru?"Один раз за матч, на следующем вбрасывании 5 на 5 в выбранной зоне. После проброса ждём следующей остановки. Обе команды успеют передохнуть.":
+          "Once per game, at the next 5-on-5 draw in the selected zone. Icing delays the call. Both teams catch their breath."}</p>
+      </>}
+    </section>
     <div className="bc-system"><div><small>{text("Форчек")}</small><div className="bc-choices">{(Object.keys(systems) as (keyof typeof systems)[]).map(k=><button key={k} aria-pressed={scheme===k} onClick={()=>change({forecheck:k})}>{k}</button>)}</div><p>{text(systems[scheme])}</p></div>
       <svg viewBox="0 0 170 94" aria-label={text("Расстановка ")+scheme}><rect x="1" y="1" width="168" height="92" rx="26" fill="#222330" stroke="#525469"/><path d="M56 2v90M114 2v90" stroke="#47598d" strokeWidth="2"/><path d="M85 2v90M13 18v58M157 18v58" stroke="#a4576d"/><circle cx="85" cy="47" r="15" stroke="#6b7091" fill="none"/>
       {({"1-2-2":[[137,47],[92,22],[92,72],[38,27],[38,67]],"2-1-2":[[132,26],[132,68],[91,47],[45,22],[45,72]],"1-3-1":[[132,47],[88,17],[88,47],[88,77],[36,47]]})[scheme].map(([x,y],i)=><circle key={i} cx={x} cy={y} r={6} fill={i===0?"#81ebce":"#d6bef4"}/>)}</svg>
     </div>
+    {proposal&&<div className="bc-suggest">
+      {ru?"Черновик помощника. Проверьте изменение перед применением.":"Assistant’s draft. Review the change before applying it."}
+    </div>}
+    <TransitionPanel ru={ru} rival={rival} plan={t.transition} entries={m.zoneEntries[side]}
+      pullWindow={t.emptyNetSeconds} onWindow={emptyNetSeconds=>change({emptyNetSeconds})}
+      manualOverride={pull!==m.pullGoalie[side] || (m.manualOverride(side) && t.emptyNetSeconds===m.teams[side].tactics.emptyNetSeconds)}
+      onChange={transition=>change({transition})}/>
     <div className="bc-range">{ranges.map(([k,n])=><label key={k}>{text(n)}<b>{t[k]??(k==="shiftSeconds"?shiftLength(draft):50)}{k==="shiftSeconds"?text(" с"):""}</b><input type="range" min={k==="shiftSeconds"?25:0} max={k==="shiftSeconds"?60:100} step={5} value={t[k]??(k==="shiftSeconds"?shiftLength(draft):50)} onChange={e=>change({[k]:+e.target.value})}/></label>)}</div>
     <div className="bc-cover">
      <label>{ru?"В своей зоне":"Defensive zone"}
@@ -109,9 +149,14 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
        <option value="auto">{ru?"По ситуации":"Automatic"}</option>
        <option value="hold">{ru?"Держать синюю":"Hold the blue line"}</option>
        <option value="pinch">{ru?"Подключаться по борту":"Pinch down the wall"}</option>
+       <option value="exchange">{ru?"Стенка через фланг":"Give-and-go off the wall"}</option>
       </select>
      </label>
     </div>
+    {board.points==="exchange" && <p className="bc-exchange">{ru?
+      "В игре 5 на 5 защитник отдаёт пас на фланг и открывается между кругами. Напарник страхует у синей. При потере есть риск контратаки.":
+      "At 5-on-5 the point man feeds the wing and cuts between the circles. His partner covers the blue line. A turnover can expose the rush."}
+      {" "}{ru?"Ручная расстановка и игра в ширину имеют приоритет.":"Manual positions and wide attacks take priority."}</p>}
     <label className="bc-select">{text("Персональная опека")}<select value={t.markPlayer??""} onChange={e=>change({markPlayer:e.target.value||undefined})}><option value="">{text("Без опеки")}</option>{rival.players.filter(p=>p.pos!=="G"&&!p.injury&&[...rival.lines,...rival.defense].flat().includes(p.id)).sort((a,b)=>b.ovr-a.ovr).map(p=><option key={p.id} value={p.id}>#{p.number} · {p.name} · {p.ovr}</option>)}</select></label>
    </>}
    {tab===1&&<>
@@ -125,6 +170,7 @@ export default function KeyBench({source,s,close,logo,side,ru}:{side:0|1;ru:bool
     {draft.players.filter(p=>p.pos==="G"&&!p.injury).map(p=><button className="bc-goalie" key={p.id} aria-pressed={!pull&&draft.goalie===p.id} onClick={()=>{setPull(false);set({...draft,goalie:p.id})}}>#{p.number} {p.name}<b>{p.ovr} OVR</b></button>)}
     <button className="bc-pull" aria-pressed={pull} onClick={()=>setPull(!pull)}>{pull?text("Вернуть вратаря"):text("Снять вратаря")}</button>
     <p>{pull?text("Ворота будут пустыми. На лёд выйдет дополнительный полевой игрок."):text("Смена вратаря пройдёт при следующей остановке. Для игры с лишним полевым нажми «Снять вратаря».")}</p>
+    {!m.playoffs&&<ShootoutOrder team={draft} order={shooters} update={nominate} ru={ru}/>}
    </>}
    {tab===3&&<div className="bench-read">
      {homeDraw&&!pull&&<label className="bc-select">

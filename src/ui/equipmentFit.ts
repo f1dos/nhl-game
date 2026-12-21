@@ -9,7 +9,9 @@ function alignHandleTape(mesh:THREE.SkinnedMesh, keeper:boolean){
   const g=mesh.geometry;
   if(g.userData.alignedWrap)return;
   const {position:p,skinIndex:s,color}=g.attributes;
-  const joint=mesh.skeleton.bones.findIndex(b=>(b.userData.name??b.name).replace(".","")===(keeper?"HandR":"StickSlide"));
+  const index=(name:string)=>mesh.skeleton.bones.findIndex(b=>(b.userData.name??b.name).replace(".","")===name);
+  const knob=keeper?-1:index("StickKnob");
+  const joint=keeper?index("HandR"):knob>=0?knob:index("StickSlide");
   if(!s || !color || joint<0)return;
   const wrap:number[]=[];
   const linen=new THREE.Color(0xeae6d3);

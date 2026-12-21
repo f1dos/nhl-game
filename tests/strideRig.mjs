@@ -32,6 +32,9 @@ function clearance(skater) {
 }
 function handErrors(skater,upper,lower) {
   const slide=skater.bones.get('StickSlide'), start=slide.getWorldPosition(new T.Vector3());
+  const knob=skater.bones.get('StickKnob');
+  assert.ok(knob && point(skater,"StickKnob").distanceTo(upper)<.0001,'butt tape should stay in the top hand');
+  assert.ok(knob.quaternion.angleTo(slide.quaternion)<.001,'wrist roll cannot kink a sliding shaft');
   const axis=skater.shaftRest.clone().normalize().applyQuaternion(skater.palmRest.clone().invert());
   const offset=skater.gripOffset.clone().addScaledVector(axis,-axis.dot(skater.gripOffset));
   const socket=slide.localToWorld(offset);
@@ -293,6 +296,119 @@ console.log("12 moving contacts, maximum socket error / minimum reopening (m)",p
 // centimetres of additional leverage after the contact has cleared.
 assert(peakHandError<.01 && minReopen>=.02);
 console.table(records);
+// Scorer's edge and stick flip use the same clock during a replay. Check
+// the rendered joints, including cancellation during the airborne phase.
+for(const hz of [30,60,120])for(const hand of [-1,1])for(const variant of [.41,.57,.13]){
+  const skater=hand>0?a:b,dt=1/hz;
+  skater.place(0,0,0);skater.driver.hs=hand;skater.setState("play");
+  let maxFoot=0,maxLoft=0,air=0,minShaft=Infinity,maxShaft=0,maxDrift=0;
+  let previous;
+  const frame=(t,age)=>skater.update(dt,dt,{x:0,z:t*2,vx:0,vz:2,face:0,tracked:true,
+    puckX:1,puckZ:5,hasPuck:false,goalAge:age,goalVariant:variant,goalGroup:[]});
+  for(let i=0;i<.35*hz;i++)frame(i/hz-.35,undefined);
+  skater.setState('celebrate');
+  for(let i=0;i<=2.4*hz;i++){
+    const t=i/hz;
+    frame(t,Math.floor(t*10)/10);
+    const age=skater.reactionTime;
+    const glove=point(skater,'Hand.R'),butt=point(skater,'StickKnob');
+    const gap=glove.distanceTo(butt);
+    if(age<1.04||age>=1.79||variant!==.41)assert(gap<.001,"unintended stick release");
+    if(age>1.10&&age<1.70&&variant===.41){
+      const blade=new T.Vector3(),toe=new T.Vector3();
+      assert(skater.bladeEnds(blade,toe));
+      maxLoft=Math.max(maxLoft,butt.y,blade.y);
+      minShaft=Math.min(minShaft,butt.distanceTo(blade));maxShaft=Math.max(maxShaft,butt.distanceTo(blade));
+      if(previous)maxDrift=Math.max(maxDrift,blade.distanceTo(previous)*hz);
+      previous=blade;
+      assert(butt.distanceTo(point(skater,'Head'))>.31,"butt crossed helmet");
+      if(gap>.21)air++;
+    }
+    if(age>1.12&&age<1.57&&variant!==.13){
+      maxFoot=Math.max(maxFoot,point(skater,"Foot.L").y);
+      assert(Math.abs(Math.min(...clearance(skater)))<.017,"support lost contact with ice");
+      assert(point(skater,"Foot.R").y<.32,"pivot foot lifted");
+    }
+  }
+  if(variant!==.13)assert(maxFoot>.62,"skate never extended");
+  if(variant===.41){
+    console.log("Flip",hz,hand,{maxFoot,maxLoft,minShaft,maxShaft,maxDrift,air});
+    assert(air>.32*hz && maxLoft>2.65 && maxLoft<4);
+    assert(maxShaft-minShaft<.045 && maxDrift<22,"stick must rotate rigidly without a jump");
+    skater.place(0,0,0);skater.setState("celebrate");frame(0,1.4);
+    assert(point(skater,"Hand.R").distanceTo(point(skater,"StickKnob"))>.6);
+    skater.place(0,0,0);skater.setState("play");frame(0,undefined);
+    assert(point(skater,"Hand.R").distanceTo(point(skater,"StickKnob"))<.001,"cut left a detached stick");
+  }
+}
+// Compare the actual pelvis, spine and hands, not just the requested
+// posture weight. Accelerating and preparing for a catch are different.
+for(const hz of [30,60,120])for(const hand of [-1,1]){
+  const skater=hand>0?a:b,dt=1/hz;
+  skater.place(0,0,0);skater.driver.hs=hand;skater.setState("play");
+  let standing=0,ready=0,previous,fastest=0;
+  for(let i=0;i<2.6*hz;i++){
+    const t=i/hz,z=3.6*t,dist=Math.max(.87,9-18*Math.max(0,t-2));
+    skater.update(dt,dt,{x:0,z,vx:0,vz:3.6,face:0,tracked:true,
+      hasPuck:false,puckX:.52*hand,puckZ:z+dist,expectingPass:t>=2,receiving:dist<2.3});
+    if(t<1.6)continue;
+    const glove=point(skater,"Hand.L"),upper=point(skater,"Hand.R");
+    const [,gap]=handErrors(skater,upper,glove);
+    const head=point(skater,"Head").y;
+    const axis=point(skater,"Neck").sub(point(skater,"Pelvis"));
+    if(t<2){
+      standing=Math.max(standing,head);
+      assert(Math.atan2(Math.hypot(axis.x,axis.z),axis.y)<.38,"should relax on a clear glide");
+      assert(head-upper.y>.34,"grip rode up to the chin");
+      assert(gap>.16,"off hand never released during glide");
+    }
+    if(t>2.32){
+      ready=Math.max(ready,head);
+      assert(gap<.025,"off hand missed the catch");
+    }
+    assert(Math.abs(Math.min(...clearance(skater)))<.009,"tall stance lifted the skates");
+    glove.z-=z;
+    if(previous && t<2.32)fastest=Math.max(fastest,glove.distanceTo(previous)*hz);
+    previous=glove;
+  }
+  assert(standing>ready+.08 && fastest<8,"hand or torso snapped on a pass");
+}
+console.log("6 mirrored glides with a pass and re-grip");
+
+// An old .41 route once forced a toss. Only an explicit flip may let go.
+// Sample all the new poses through the rendered skeleton.
+for(const hz of [30,60,120])for(const hand of [-1,1]){
+  const skater=hand>0?a:b,dt=1/hz;
+  for(const style of ["wings","roar","salute","pump","nod","crest","listen"]){
+    skater.place(0,0,0);skater.driver.hs=hand;skater.setState("play");
+    let last,travel=0,top=0,wide=0,high=0,low=2;
+    for(let i=-Math.floor(hz*.4);i<=hz*2.2;i++){
+      const t=i*dt;
+      if(i===0)skater.setState("celebrate");
+      skater.update(dt,dt,{x:0,z:2*t,vx:0,vz:2,face:0,tracked:true,puckX:1,puckZ:5,
+        hasPuck:false,goalAge:t>=0?Math.floor(i*10/hz)/10:undefined,goalVariant:.41,goalReaction:style,goalGroup:[]});
+      if(t<.08)continue;
+      const knob=point(skater,"StickKnob"),free=point(skater,"Hand.L"),head=point(skater,"Head");
+      const blade=new T.Vector3(),toe=new T.Vector3();
+      assert(skater.bladeEnds(blade,toe));
+      assert(knob.distanceTo(point(skater,"Hand.R"))<.001,"stick escaped during "+style);
+      assert(Math.abs(Math.min(...clearance(skater)))<.015,"support skate left the ice during "+style);
+      if(last)travel=Math.max(travel,blade.distanceTo(last)*hz);
+      last=blade;
+      top=Math.max(top,blade.y);
+      wide=Math.max(wide,knob.distanceTo(free));
+      high=Math.max(high,free.y);
+      low=Math.min(low,head.y);
+    }
+    assert(travel<15,"blade whipped during "+style+": "+travel);
+    if(style==="wings")assert(wide>1.3);
+    if(style==="salute")assert(top>2.75);
+    if(style==="roar")assert(low<1.53 && high>1.58);
+    if(style==="nod")assert(high<1.4 && top<.52);
+    if(style==="pump")assert(high>1.8);
+  }
+}
+console.log("42 new celebration sequences with both shooting sides");
 factory.dispose();
 console.log('Passed',reports.length,'GLB stride and mirrored wrist-shot sequences. Maximum head travel (cm)',
   (100*Math.max(...reports.map(r=>r.bob))).toFixed(2));

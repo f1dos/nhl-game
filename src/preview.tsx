@@ -16,6 +16,7 @@ function Preview(){
 createRoot(document.getElementById("root")!).render(<Preview/>);
 
 
+import "./ui/transitionPanel.css";
 import "./ui/keyMatch.css";
 import "./ui/keyBench.css";
 import "./ui/frequency.css";

@@ -19,13 +19,19 @@ export function OpponentBrief({
   change: (id?: string) => void;
   tr: Translate;
 }) {
+  const [loaded,setLoaded]=useState<string>();
   const brief = scoutBrief(opponent);
   if (!brief) return null;
   const { target, games, examples } = brief;
+  const portrait=portraitUrl(target);
   return (
     <section className="coach-report">
       <div className="scout-feature">
-        {portraitUrl(target)&&<img loading="lazy" alt="" src={portraitUrl(target)} onError={e=>e.currentTarget.hidden=true}/>}
+        <span className="scout-face" aria-hidden="true">
+          {target.name.split(/\s+/).slice(0,2).map(p=>p[0]).join("")}
+          {portrait && <img key={target.id} alt="" src={portrait} style={{opacity:loaded===target.id?1:0}}
+            onLoad={()=>setLoaded(target.id)} onError={()=>setLoaded(undefined)}/>}
+        </span>
         <div><small>{tr("Доклад скаута", "Opponent scouting")} · {target.pos}</small><h3>{target.name}</h3></div>
         <b>{target.ovr}<small>OVR</small></b>
       </div>

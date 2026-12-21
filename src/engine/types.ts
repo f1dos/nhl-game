@@ -26,6 +26,7 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  goalieUse?: import("./creaseRotation").GoalieUse[];
   shoots?: "L" | "R";
   league?:
     "NHL" | "AHL" | "OHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech";
@@ -125,6 +126,9 @@ export interface Player {
   international?: import("./tournaments").InternationalCareerLine[];
 }
 export interface Tactics {
+  transition?: import("./transition").TransitionPlan;
+  /** Optional automatic sixth skater at a late attacking draw. */
+  emptyNetSeconds?: 0|90|150|210;
   benchOpening?: { plan?: "wide" | "slot" | "high"; message?: "attack" | "safe" | "support" };
   markPlayer?: string;
   forecheck: "1-2-2" | "2-1-2" | "1-3-1";
@@ -197,6 +201,8 @@ export interface RecordStats {
   form: string[];
 }
 export interface Team {
+  /** Match-only workload, keyed by goalkeeper for mid-game changes. */
+  creaseLoad?: Record<string,number>;
   scoutGames?: import("./coaching").ScoutGame[];
   aiProfile?: AiGeneralManagerProfile;
   ahlAffiliate?: string;
@@ -409,6 +415,7 @@ export interface PreseasonFixture {
   neutral?: boolean;
 }
 export interface PressAppearance {
+  pledge?: import("./mediaPledge").MediaPledge;
   date: string;
   type: "pre-match" | "post-match";
   tone: "protective" | "balanced" | "ambitious";
@@ -552,7 +559,19 @@ export interface Event {
   score: number[];
   xg?: number;
 }
+export type ClubMatch = Pick<Result, "home" | "away" | "goals" | "ot" | "so"> &
+  Partial<Pick<Result, "shots" | "xg" | "pp" | "ppo" | "events" | "entryReport" | "timeouts" | "shootout">> & {
+    date: string;
+    club?: string;
+    kind?: "preseason" | "regular" | "playoffs";
+    mediaPledge?:import("./mediaPledge").MediaPledge;
+  };
 export interface Result {
+  shootout?: import("./shootout").Shootout;
+  entryReport?: import("./entryReport").EntryReport[];
+  timeouts?: {team:string;time:number;line:number;zone:"attack"|"neutral"|"defence"}[];
+  /** Actual usage. Old saves and condensed AI fixtures don't have a shift sheet. */
+  deployment?: {starters:string[];shotsFaced?:Record<string,number>;advantage:number[];power:Record<string,number>;kill:Record<string,number>};
   startingUnits?: Record<string,number>;
   iceMinutes?: Record<string,number>;
   scoutTarget?: { id: string; name: string; marked: boolean; priorShots: number; games: number };
@@ -659,6 +678,8 @@ export interface Game {
   /** Mid-season break and international tournaments of the current season. */
   internationalSeason?: import("./tournaments").InternationalSeason;
   internationalHistory?: import("./tournaments").TournamentHistoryEntry[];
+  netBookings?: import("./creaseRotation").NetBooking[];
+  roleTrials?: import("./roleTrial").RoleTrial[];
   pressHistory?: PressAppearance[];
   events?: ManagementEvent[];
   inboxState?: InboxState;
@@ -734,7 +755,7 @@ export interface Game {
   bracket: Series[][];
   playoffRound: number;
   last?: Result;
-  clubMatchHistory?: (Pick<Result, "home" | "away" | "goals" | "ot" | "so"> & { date: string; events?:Event[] })[];
+  clubMatchHistory?: ClubMatch[];
   news: string[];
   history: { year: number; champion: string; points: number }[];
   awards?: import("./awards").SeasonAward[];
