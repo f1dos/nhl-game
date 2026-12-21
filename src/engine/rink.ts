@@ -69,6 +69,18 @@ interface ContactBody extends Dot {
   goalie: boolean;
 }
 
+// A shoulder clamped to the glass cannot accept the same normal impulse
+// as one in open ice. Resolve the residual in the tangent plane of the
+// actual boards, including the curved corners. Leave the glide intact.
+function wallStop(body:ContactBody,margin:number) {
+  const rim=boardEdge(body.x,body.z);
+  if(rim.distance>margin+.0005)return;
+  const outward=Math.max(0,body.vx*rim.nx+body.vz*rim.nz);
+  body.vx-=outward*rim.nx;
+  body.vz-=outward*rim.nz;
+  return rim;
+}
+
 /** Project shoulder and hip contact along its normal. Keep tangential speed
  * so a checker can ride an opponent along the boards. With a previous frame,
  * solve first contact on the swept path too, even if the skaters cross within
@@ -108,8 +120,13 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?
         moved = true;
         const massA=(a.massKg??90)*(a.goalie?4.5:1), massB=(b.massKg??90)*(b.goalie?4.5:1);
         const share = massB/(massA+massB);
-        Object.assign(a, insideRink(a.x - nx*depth*share, a.z - nz*depth*share, a===pinned?.47:.68));
-        Object.assign(b, insideRink(b.x + nx*depth*(1-share), b.z + nz*depth*(1-share), b===pinned?.47:.68));
+        const gapA=a===pinned?.47:.68,gapB=b===pinned?.47:.68;
+        const ax=a.x,az=a.z,bx=b.x,bz=b.z;
+        Object.assign(a, insideRink(ax - nx*depth*share, az - nz*depth*share, gapA));
+        const needed=depth-(ax-a.x)*nx-(az-a.z)*nz;
+        Object.assign(b, insideRink(bx + nx*needed, bz + nz*needed, gapB));
+        const blocked=needed-(b.x-bx)*nx-(b.z-bz)*nz;
+        if(blocked>.00001)Object.assign(a,insideRink(a.x-nx*blocked,a.z-nz*blocked,gapA));
         const approach = Math.max(0,(a.vx-b.vx)*nx + (a.vz-b.vz)*nz);
         // Pads compress in the collision. A fast shoulder separates slightly;
         // a slow lean stays in contact while the skaters carry their tangent.
@@ -124,6 +141,22 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?
         a.vz -= jz*share;
         b.vx += jx*(1-share);
         b.vz += jz*(1-share);
+        if(approach>0 && (Math.max(Math.abs(a.x),Math.abs(b.x))>21 ||
+           Math.max(Math.abs(a.z),Math.abs(b.z))>4)){
+          const rimA=wallStop(a,gapA),rimB=wallStop(b,gapB);
+          if(!rimA&&!rimB)continue;
+          const inward=(a.vx-b.vx)*nx+(a.vz-b.vz)*nz;
+          if(inward<=0)continue;
+          const da=rimA?Math.min(0,nx*rimA.nx+nz*rimA.nz):0;
+          const db=rimB?Math.max(0,nx*rimB.nx+nz*rimB.nz):0;
+          const mobility=(1-da*da)/massA+(1-db*db)/massB;
+          if(mobility<1e-6)continue;
+          const impulse=inward/mobility;
+          a.vx-=impulse*(nx-da*(rimA?.nx??0))/massA;
+          a.vz-=impulse*(nz-da*(rimA?.nz??0))/massA;
+          b.vx+=impulse*(nx-db*(rimB?.nx??0))/massB;
+          b.vz+=impulse*(nz-db*(rimB?.nz??0))/massB;
+        }
       }
     }
     if (!moved) break;

@@ -1393,7 +1393,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
       const pinnedBody=frameData?.duel?.zone==="boards"?
         visibleSkaters.find(b=>b.rig.root.userData.playerId===frameData.duel!.outside):undefined;
       separateSkaters(visibleSkaters,undefined,pinnedBody);
-      if(!stoppage || stoppage.phase==="drop" || stoppage.phase==="lineup" || stoppage.phase==="celebrate"){
+      if(!stoppage || stoppage.phase==="drop" || stoppage.phase==="lineup" || stoppage.phase==="celebrate" || stoppage.phase==="whistle"){
         padSeparation.resolve(visibleSkaters,pinnedBody);
         separateSkaters(visibleSkaters,undefined,pinnedBody);
       }
@@ -1409,7 +1409,9 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
       }
       // Resolve the equipment after pad separation and release re-fitting.
       // Contact never moves the puck or the authoritative shot trajectory.
-      if(!stoppage || stoppage.phase==="drop" || stoppage.phase==="lineup"){
+      // The skaters coast through one another’s lanes after the whistle.
+      // Keep the stick solver live until the cut to the next faceoff.
+      if(!stoppage || stoppage.phase==="drop" || stoppage.phase==="lineup" || stoppage.phase==="whistle"){
         stickTraffic.resolve(visibleSkaters,frameData?.carrierId,animDt);
       }else stickTraffic.reset();
       // Sample only the settled skeletons, never last frame's position.

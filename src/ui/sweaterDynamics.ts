@@ -389,7 +389,7 @@ export class SweaterDynamics {
       // around the *posed* upper arm, keeping the cuff and neck pinned.
       float raisedJ=smoothstep(.35,.91,raiseJ);
       float forwardJ=smoothstep(.006,.038,length(travel));
-      float reachJ=max(raisedJ,.72*forwardJ)*smoothstep(.091,.186,abs(sideJ))*
+      float reachJ=max(.47,max(raisedJ,.72*forwardJ))*smoothstep(.091,.186,abs(sideJ))*
         smoothstep(1.109,1.238,levelJ)*(1.-smoothstep(1.427,1.508,levelJ))*smoothstep(.234,.387,sleeveCut.w);
       if(reachJ>.001){
         int j=sideJ>0.?0:2;
@@ -406,7 +406,14 @@ export class SweaterDynamics {
         float r=length(radial);
         vec3 outward=radial/max(.0001,r);
         float support=reachJ*(1.-smoothstep(.53,.9,u))*(1.-smoothstep(.108,.203,r));
-        float padding=.114-.019*smoothstep(.13,.74,u)+.004*cos(ridgeJ)-.01*pressJ;
+        // Give the padded deltoid a wide, sloping crown over a tapered
+        // upper arm. The shell moves with the joint, not the chest normal.
+        float yokeJ=smoothstep(.084,.18,abs(sideJ))*(1.-smoothstep(.225,.335,abs(sideJ)));
+        float shoulderJ=yokeJ*(1.-smoothstep(.04,.44,u))*(1.-.7*pressJ);
+        float padding=.124+.008*sleeveGather.w-.023*smoothstep(.13,.74,u)+.004*cos(ridgeJ)-.013*pressJ;
+        float capSlope=clamp(dot(outward,padUp),0.,1.);
+        transformed+=padUp*(.018*shoulderJ*capSlope);
+        transformed+=outward*shoulderJ*(.009+.009*capSlope)*smoothstep(.038,.106,r);
         // The fitted cap sits over the deltoid. At large elevation the
         // diagonal cloth panel goes taut between the chest and elbow.
         // Limit its outward ballooning without pulling the chest with it.
@@ -417,11 +424,11 @@ export class SweaterDynamics {
         float fill=lift*r/max(.081,padding);
         float outer=reachJ*(1.-smoothstep(.18,.7,torsoWeight))*
           smoothstep(.015,.31,u)*(1.-smoothstep(.13,.236,r));
-        transformed+=outward*(.31*fill*support-.31*max(0.,r-padding-.012)*outer);
+        transformed+=outward*(.52*fill*support-.47*max(0.,r-padding-.012)*outer);
         #ifndef FLAT_SHADED
           vec3 supported=normalize(normalMatrix*outward+vec3(0.,1e-6,0.));
           vNormal=normalize(mix(vNormal,supported,.61*support));
-          vNormal=normalize(mix(vNormal,normalMatrix*padUp,.34*crown));
+          vNormal=normalize(mix(vNormal,normalMatrix*padUp,.34*crown+.21*shoulderJ*capSlope));
         #endif
       }
       // The sleeve must clear both sections of the elbow pad while the
@@ -452,7 +459,7 @@ export class SweaterDynamics {
         vec3 radial=mix(rA,rB,mix(inside,1.,foreJ));
         float r=length(radial);
         float keeper=sleeveGather.w;
-        float opening=.057+.010*keeper+.033*smoothstep(.141+insetJ,.195+insetJ,distanceJ);
+        float opening=.061+.011*keeper+.032*smoothstep(.128+insetJ,.228+insetJ,distanceJ);
         // Leave depth for the turned cuff, even inside a glove roll.
         float roll=opening-.016*_relief.z-r;
         float pad=.093+.009*keeper+.003*ridgeRoll;
@@ -598,6 +605,24 @@ export class SweaterDynamics {
           pullOut=max(pullOut,response);
         }
         transformed+=escapeJ*apronJ*pullOut;
+        // A bent skater's lower back follows the padded seat. A pose with
+        // both legs spread used to level the whole rear skirt with the
+        // outermost thigh, leaving two large lobes under the number.
+        vec3 seat=transformed-mid;
+        float backSide=1.-smoothstep(-.088,.032,dot(seat,hipZ));
+        float dropSeat=apronJ*backSide*(1.-keeperJ);
+        float lateral=dot(seat,hipX);
+        float depthSeat=dot(seat,hipZ);
+        float excess=max(0.,abs(lateral)-.221-.11*length(hipLine));
+        float tailDepth=max(0.,-depthSeat-.185);
+        float splitLeg=smoothstep(.35,.76,length(legAxes[1]-legAxes[3]));
+        transformed-=hipX*sign(lateral)*excess*dropSeat*(.54+.18*splitLeg);
+        transformed+=hipZ*tailDepth*.60*dropSeat;
+        transformed.y-=dropSeat*(.016+.012*splitLeg);
+        #ifndef FLAT_SHADED
+          vec3 seatN=normalize(normalMatrix*(hipX*lateral*.72-hipZ*.215)+vec3(0.,1.e-6,0.));
+          vNormal=normalize(mix(vNormal,seatN,.38*dropSeat)+vec3(0.,1.e-6,0.));
+        #endif
         // The folded binding turns beneath the lip. Give it depth even
         // at full stretch when it is projected onto the front of a thigh.
         transformed-=apronJ*_relief.w*(.018*escapeJ+vec3(0.,.007,0.));

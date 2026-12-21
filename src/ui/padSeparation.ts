@@ -65,7 +65,7 @@ export class PadSeparation {
         const p=this.points(a.rig,a.goalie),q=this.points(b.rig,b.goalie);
         if(!p||!q)continue;
         const dist=Math.sqrt(d2),nx=dist<.001?1:dx/dist,nz=dist<.001?0:dz/dist;
-        let move=0;
+        let move=0,load=0;
         for(let u=0;u<spans.length;u++)for(let v=0;v<spans.length;v++){
           const one=p.volumes[u],two=q.volumes[v];
           if(Math.abs(one.mid.y-two.mid.y)>one.extent.y+two.extent.y||
@@ -78,6 +78,10 @@ export class PadSeparation {
           const r=one.r+two.r-(gloves?.006:soft?.002:0);
           const dd=segmentGap(p.p[i0],p.p[i1],q.p[j0],q.p[j1],this.gap,dx,dz);
           if(dd>=r*r)continue;
+          if(!pass && k!==helmet && l!==helmet){
+            const firmness=k===core && l===core?1:k===leg || l===leg?.52:gloves?.14:.41;
+            load=Math.max(load,firmness*Math.min(1,(r-Math.sqrt(dd))/.097));
+          }
           const along=this.gap.x*nx+this.gap.z*nz;
           // Even if arms have crossed, move them to their own side.
           // Bound corrections for glancing / deeply entangled contacts.
@@ -88,6 +92,10 @@ export class PadSeparation {
         moved=true;
         const ma=(a.massKg??90)*(a.goalie?4.5:1),mb=(b.massKg??90)*(b.goalie?4.5:1);
         const share=mb/(ma+mb),rimA=a===pinned?.47:.68,rimB=b===pinned?.47:.68;
+        if(load>.001){
+          a.rig.padLoad?.(nx,nz,load*(a===pinned?1.12:2*share));
+          b.rig.padLoad?.(-nx,-nz,load*(b===pinned?1.12:2*(1-share)));
+        }
         const outside=insideRink(a.x-nx*move*share,a.z-nz*move*share,rimA);
         const remaining=move-(a.x-outside.x)*nx-(a.z-outside.z)*nz;
         const inside=insideRink(b.x+nx*remaining,b.z+nz*remaining,rimB);

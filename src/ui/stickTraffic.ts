@@ -15,6 +15,7 @@ class Stick {
   readonly knob=this.joints[0];
   readonly shaft=new Vector3();
   readonly along=new Vector3();
+  readonly slide=new Vector3();
   yaw=0;
   lift=0;
   key="";
@@ -28,7 +29,9 @@ class Stick {
     const rig=b.rig;
     if(!rig.bladeEnds?.(this.heel,this.toe) || !rig.contactJoint)return false;
     const id=rig.root.userData.playerId;
-    if(this.age!==frame-1 || this.key!==id)this.yaw=this.lift=0;
+    if(this.age!==frame-1 || this.key!==id){
+      this.yaw=this.lift=0;this.slide.setScalar(0);
+    }
     this.age=frame;
     this.key=id;
     for(let i=0;i<jointNames.length;i++)if(!rig.contactJoint(jointNames[i],this.joints[i]))return false;
@@ -55,6 +58,8 @@ export class StickTraffic {
   private lift=new Quaternion();
   private reach=new Vector3();
   private handlePush=new Vector3();
+  private pivot=new Vector3();
+  private ideal=new Vector3();
   private rotation=new Quaternion();
   reset(){this.frame+=2;}
   private swing(s:Stick,yaw:number,angle:number){
@@ -72,8 +77,8 @@ export class StickTraffic {
     const depth=1-Math.sqrt(gap2)/space;
     return depth*depth;
   }
-  private loss(s:Stick,margin:number,cutoff:number){
-    const a=s.knob,b=this.heel,c=this.toe;
+  private loss(s:Stick,margin:number,cutoff:number,a=s.knob){
+    const b=this.heel,c=this.toe;
     let score=0;
     // Grounding is solved on the taped edge. Reject a roll of the blade
     // through the ice or through the curved boards, even on a corner pin.
@@ -87,17 +92,17 @@ export class StickTraffic {
     for(const n of this.near){
       const h=n.heel,t=n.toe,k=n.knob;
       if(sq(k.x-a.x)+sq(k.z-a.z)>11)continue;
-      score+=this.contact(a,b,k,h,.044+margin)+this.contact(b,c,h,t,.068+margin)
+      score+=1.75*this.contact(a,b,k,h,.051+margin)+1.4*this.contact(b,c,h,t,.072+margin)
         +this.contact(a,b,h,t,.056+margin)+this.contact(b,c,k,h,.056+margin);
       if(score>=cutoff)return score;
       for(let j=0;j<2;j++){
         const hand=n.joints[j],fore=n.joints[j+2],knee=n.joints[j+4],foot=n.joints[j+6];
         // Ignore gloves above the handle and limbs outside the swing.
         if(hand.y<a.y+.16 || fore.y<a.y+.16)
-          score+=1.95*this.contact(a,b,hand,fore,.114+margin)+2.55*this.contact(a,b,hand,hand,.134+margin);
+          score+=2.8*this.contact(a,b,hand,fore,.119+margin)+3.6*this.contact(a,b,hand,hand,.14+margin);
         if(sq(foot.x-b.x)+sq(foot.z-b.z)<2.56){
-          const pad=n.goalie ? .166 : .129;
-          score+=this.contact(a,b,knee,foot,pad+margin)+this.contact(b,c,knee,foot,pad+margin);
+          const pad=n.goalie ? .172 : .142;
+          score+=2.1*this.contact(a,b,knee,foot,pad+margin)+1.55*this.contact(b,c,knee,foot,pad+margin);
         }
       }
       if(score>=cutoff)return score;
@@ -118,7 +123,7 @@ export class StickTraffic {
       // Avoid reading eight world matrices on isolated skaters.
       let close=false;
       for(const b of bodies)if(body!==b && sq(body.x-b.x)+sq(body.z-b.z)<10.24){close=true;break;}
-      if(!close && (!s||(!s.yaw&&!s.lift)))continue;
+      if(!close && (!s||(!s.yaw&&!s.lift&&!s.slide.lengthSq())))continue;
       if(!s){s=new Stick(rig);this.cache.set(rig,s)}
       if(s.read(body,owner,this.frame))active.push(s);
     }
@@ -127,7 +132,7 @@ export class StickTraffic {
     active.sort((a,b)=>b.priority-a.priority || (a.key<b.key?-1:a.key>b.key?1:0));
     for(let i=0;i<active.length;i++){
       const s=active[i];
-      if(!s.movable){s.yaw=s.lift=0;continue}
+      if(!s.movable){s.yaw=s.lift=0;s.slide.setScalar(0);continue}
       const near=this.near;
       near.length=0;
       for(let j=0;j<active.length;j++){
@@ -153,7 +158,7 @@ export class StickTraffic {
       const hanging=s.lift>.035 && resting>.00001;
       if(resting>.00001){
         const scale=s.priority===2?.86:1;
-        const maxLift=(forearm?.27:.232)*scale, maxYaw=(forearm?.32:.22)*scale;
+        const maxLift=(forearm?.32:.275)*scale, maxYaw=(forearm?.395:.338)*scale;
         let best=resting+.026*(sq(s.yaw/.12)+sq(s.lift/.105));
         // Minimise the lever motion in the cone of a two-handed grip.
         // Include the previous angle so a rubbing shaft slides along the
@@ -175,6 +180,11 @@ export class StickTraffic {
           tryPose(.196*sign,.048);
           tryPose(.105*sign,.112);
           tryPose(.083*sign,.195);
+          if(best>.05){
+            tryPose(maxYaw*sign,.012);
+            tryPose(maxYaw*sign,.125);
+            tryPose(.21*sign,maxLift);
+          }
           if(forearm){
             // A forearm binds high on the shaft. Roll the wrists outwards
             // rather than levering the toe through the defender's elbow.
@@ -189,14 +199,17 @@ export class StickTraffic {
         tryPose(y0-.033,l0);tryPose(y0+.033,l0);
         tryPose(yaw,l0+.032);tryPose(yaw,l0-.032);
       }
-      if(!yaw&&!angle&&!s.yaw&&!s.lift)continue;
+      if(!yaw&&!angle&&!s.yaw&&!s.lift && s.slide.lengthSq()===0 && resting<.023)continue;
       const t=Math.min(dt,.065);
       const rate=resting>.025?112:resting>0?53:18;
       const k=1-Math.exp(-rate*t);
       const turnStep=(forearm?9.5:6.1)*t;
       s.yaw+=limit((yaw-s.yaw)*k,-turnStep,turnStep);
       s.lift+=limit((angle-s.lift)*k,-3.3*t,7.3*t);
-      if(Math.abs(s.yaw)+s.lift<.001){s.yaw=s.lift=0;continue}
+      if(Math.abs(s.yaw)+s.lift<.001){
+        s.yaw=s.lift=0;
+        if(!s.slide.lengthSq() && resting<.023)continue;
+      }
       this.swing(s,s.yaw,s.lift);
       const below=.004-Math.min(this.toe.y,this.heel.y);
       if(below>0){
@@ -205,11 +218,56 @@ export class StickTraffic {
         this.swing(s,s.yaw,s.lift);
       }
       // Never pull an edge back through a skate when contact ends.
-      if(!resting && near.length && this.loss(s,0,.01)>.01){
-        s.yaw=s.lift=0;continue;
+      if(near.length){
+        // A fast approach can carry the shin across the first, rate-limited
+        // arc. Project onto the nearer safe side of the pad before committing
+        // the grip, rather than steering through the leg to the far solution.
+        const cost=this.loss(s,-.005,100);
+        if(cost>.018){
+          const y=s.yaw,r=s.lift;
+          let best=cost;
+          const refine=(dy:number,dr:number)=>{
+            const yy=limit(y+dy,-.415,.415),rr=limit(r+dr,0,.33);
+            const effort=.014*(sq((yy-y)/.085)+sq((rr-r)/.077));
+            if(effort>=best)return;
+            this.swing(s,yy,rr);
+            const next=this.loss(s,-.005,best-effort)+effort;
+            if(next<best){best=next;s.yaw=yy;s.lift=rr}
+          };
+          const step=Math.min(.135,6.6*t);
+          for(const k of [1,-1]){
+            refine(k*step,0);refine(k*step,-step);refine(k*step,step);
+            refine(0,k*step);refine(k*step*.45,step*.46);
+          }
+          this.swing(s,s.yaw,s.lift);
+        }
       }
-      s.bodyRig.yieldStick!(s.knob,s.heel,this.heel,s.lift);
+      // Where both angular routes are blocked, move the entire grip
+      // a few centimetres parallel to the ice. Keep the two skates and
+      // the player's own knees in the cost for every candidate.
+      this.ideal.setScalar(0);
+      if(near.length && s.bodyRig.protectGrip){
+        let cost=this.loss(s,-.006,100);
+        if(cost>.024){
+          for(let i=0;i<8;i++){
+            const angle=i*Math.PI/4;
+            const size=cost>.16?.062:.043;
+            const off=this.handlePush.set(Math.sin(angle)*size,0,Math.cos(angle)*size);
+            this.pivot.copy(s.knob).add(off);
+            this.heel.add(off);this.toe.add(off);
+            const next=this.loss(s,-.006,cost,this.pivot)+.009+6*off.distanceToSquared(s.slide);
+            this.heel.sub(off);this.toe.sub(off);
+            if(next<cost){cost=next;this.ideal.copy(off)}
+          }
+        }
+      }
+      const rateSlide=this.ideal.lengthSq()>0?92:24;
+      s.slide.lerp(this.ideal,1-Math.exp(-rateSlide*t));
+      if(s.slide.lengthSq()<.000002)s.slide.setScalar(0);
+      s.bodyRig.yieldStick!(s.knob,s.heel,this.heel,s.lift,s.slide);
       s.bodyRig.bladeEnds!(s.heel,s.toe);
+      s.bodyRig.contactJoint!("Hand.R",s.knob);
+      s.bodyRig.contactJoint!("Forearm.R",s.joints[2]);
       s.bodyRig.contactJoint!("Hand.L",s.joints[1]);
       s.bodyRig.contactJoint!("Forearm.L",s.joints[3]);
     }

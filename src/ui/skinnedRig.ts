@@ -992,8 +992,9 @@ export interface RigLike {
   bladePoint?(target: THREE.Vector3): boolean;
   refitStrike?():void;
   stickPriority?():number;
+  padLoad?(x:number,z:number,pressure:number):void;
   protectGrip?(pressure:THREE.Vector3):void;
-  yieldStick?(origin:THREE.Vector3,heel:THREE.Vector3,goal:THREE.Vector3,lift:number):void;
+  yieldStick?(origin:THREE.Vector3,heel:THREE.Vector3,goal:THREE.Vector3,lift:number,shift?:THREE.Vector3):void;
   bladeEnds?(heel:THREE.Vector3,toe:THREE.Vector3):boolean;
   puckContact?(target: THREE.Vector3, normal?: THREE.Vector3): boolean;
   readonly root: THREE.Group;
