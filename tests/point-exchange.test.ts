@@ -31,10 +31,12 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
 });
 
 test("dangerous moments include both strokes, the cut, the trap and the shot through traffic",()=>{
-  // With the skating turn before release this return play is in period three.
-  const game=newGame("MTL",260027+7919*4);
+  // Exercise the actual exchange order instead of depending on an AI coach
+  // picking a specific tactic in a game on automatic settings.
+  const game=newGame("MTL",260027+7919*6);
   const team=(id:string)=>game.teams.find(t=>t.id===id)!;
   const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});
+  for(const order of match.benchOrders)order.points="exchange";
   const plays=new KeyPlays(match);
   plays.setFrequency(2);
   let cutter="",wall="",passes=0,catchTick=-1;

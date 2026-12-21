@@ -5,11 +5,12 @@ import {boardEdge} from "../engine/rink";
 
 type Body={x:number;z:number;rig:RigLike;goalie:boolean};
 const up=new Vector3(0,1,0);
-const jointNames=["Hand.R","Hand.L","Forearm.R","Forearm.L","Shin.L","Shin.R","Foot.L","Foot.R"];
+const jointNames=["Hand.R","Hand.L","Forearm.R","Forearm.L","Shin.L","Shin.R","Foot.L","Foot.R","UpperArm.R","UpperArm.L","Pelvis","Chest","Thigh.L","Thigh.R"];
 const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(v,hi));
 const sq=(x:number)=>x*x;
 class Stick {
   readonly joints=jointNames.map(()=>new Vector3());
+  torso=false;
   readonly heel=new Vector3();
   readonly toe=new Vector3();
   readonly knob=this.joints[0];
@@ -34,7 +35,12 @@ class Stick {
     }
     this.age=frame;
     this.key=id;
-    for(let i=0;i<jointNames.length;i++)if(!rig.contactJoint(jointNames[i],this.joints[i]))return false;
+    this.torso=true;
+    for(let i=0;i<jointNames.length;i++){
+      if(rig.contactJoint(jointNames[i],this.joints[i]))continue;
+      if(i<8)return false;
+      this.torso=false;break;
+    }
     this.goalie=b.goalie;
     this.owner=!!owner && id===owner;
     this.priority=this.owner || b.goalie || !rig.yieldStick ? 4 : rig.stickPriority?.()??0;
@@ -95,8 +101,19 @@ export class StickTraffic {
       score+=1.75*this.contact(a,b,k,h,.051+margin)+1.4*this.contact(b,c,h,t,.072+margin)
         +this.contact(a,b,h,t,.056+margin)+this.contact(b,c,k,h,.056+margin);
       if(score>=cutoff)return score;
+      // Do not turn a bind at the cuff into a high stick through the ribs.
+      // Test the whole sleeve and the top of the shin guard as well.
+      if(n.torso){
+        const hip=n.joints[10],chest=n.joints[11];
+        score+=3.8*this.contact(a,b,hip,chest,(n.goalie?.253:.219)+margin);
+        if(score>=cutoff)return score;
+      }
       for(let j=0;j<2;j++){
         const hand=n.joints[j],fore=n.joints[j+2],knee=n.joints[j+4],foot=n.joints[j+6];
+        if(n.torso){
+          score+=2.6*this.contact(a,b,knee,n.joints[12+j],.138+margin);
+          if(fore.y<a.y+.16)score+=2.45*this.contact(a,b,fore,n.joints[8+j],.131+margin);
+        }
         // Ignore gloves above the handle and limbs outside the swing.
         if(hand.y<a.y+.16 || fore.y<a.y+.16)
           score+=2.8*this.contact(a,b,hand,fore,.119+margin)+3.6*this.contact(a,b,hand,hand,.14+margin);

@@ -81,3 +81,31 @@ test("the elbow gathers cloth independently and a dropping keeper's apron lags t
   }
   assert.ok(step(30).sub(step(120)).length()<.03);
 });
+
+test("a loaded hand and a shin crossing the shaft force clearance while the puck carrier holds",()=>{
+  for(const limb of ["Hand.L","Shin.R"]){
+    for(const side of [-1,1]){
+      const guard=stick("defender",side),carrier=stick("carrier",-side);
+      const solve=new StickTraffic();
+      const p=guard.knob.clone().lerp(guard.heel,limb==="Hand.L"?.41:.78);
+      const end=p.clone();end.y-=limb==="Hand.L"?.15:.31;
+      const far=new Vector3(1.7*-side,1.08,-1.7);
+      carrier.knob.copy(far);
+      carrier.base.set(-side*1.72,.03,-.83);
+      carrier.end.set(-side*1.46,.03,-.78);
+      carrier.rig.contactJoint=(name,target)=>{
+        const distal=limb==="Hand.L"?"Forearm.L":"Foot.R";
+        target.copy(name===limb?p:name===distal?end:far);return true;
+      };
+      guard.rig.protectGrip=()=>{};
+      for(let i=0;i<15;i++){
+        carrier.restore();guard.restore();
+        solve.resolve([guard,carrier],"carrier",1/60);
+        assert.ok(guard.toe.y>=0);
+        assert.ok(carrier.heel.equals(carrier.base));
+      }
+      const gap=Math.sqrt(segmentGap(guard.knob,guard.heel,p,end,new Vector3()));
+      assert.ok(gap>(limb==="Hand.L"?.093:.108),limb+" "+gap);
+    }
+  }
+});

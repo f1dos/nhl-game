@@ -42,10 +42,10 @@ test("lateral delivery mirrors without moving the puck or waiting for the next r
 
 // The score and tick of an assist can change with defensive routes. Check
 // the whole delivery, arrival and goal tape rather than assuming a tick.
-// Retain the old runs for passing. With spin-sensitive rebounds, run 147
-// has the uninterrupted three-tick assist and replay in the new timeline.
-const powerPlayTape=147;
-for(const index of [11,31,27,212,3,132,425,221,powerPlayTape]){
+// Keep run 147 as a release regression. After accounting for the board
+// reaction, game 5 has an uninterrupted three-tick assist and goal replay.
+const powerPlayTape=5;
+for(const index of [11,31,27,212,3,132,425,221,147,powerPlayTape]){
   test(`VAN vs ANA: release, period boundary and power-play replay (run ${index})`,()=>{
     const game=newGame("VAN",260027+7919*index);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
