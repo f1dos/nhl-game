@@ -123,7 +123,10 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?
         const gapA=a===pinned?.47:.68,gapB=b===pinned?.47:.68;
         const ax=a.x,az=a.z,bx=b.x,bz=b.z;
         Object.assign(a, insideRink(ax - nx*depth*share, az - nz*depth*share, gapA));
-        const needed=depth-(ax-a.x)*nx-(az-a.z)*nz;
+        // Keep the open-ice impulse independent of round-off in rink
+        // coordinates. Only transfer displacement actually blocked by glass.
+        const lost=depth*share-(ax-a.x)*nx-(az-a.z)*nz;
+        const needed=depth*(1-share)+(lost>.00001?lost:0);
         Object.assign(b, insideRink(bx + nx*needed, bz + nz*needed, gapB));
         const blocked=needed-(b.x-bx)*nx-(b.z-bz)*nz;
         if(blocked>.00001)Object.assign(a,insideRink(a.x-nx*blocked,a.z-nz*blocked,gapA));
