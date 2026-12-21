@@ -10,31 +10,20 @@ import "./modelLab.css";
 import { RigFactory } from "./hockeyRig";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { RigState, RigActionKind, TeamKit } from "./hockeyRig";
+import type { RigState, RigActionKind } from "./hockeyRig";
 
 /**
  * Model review studio (`?demo=models&view=front|side|goalie|faceoff|celebrate|lineup`):
  * the skinned figures under neutral studio light for close inspection and
  * screenshots. No career or simulation involved.
  */
-const HOME: TeamKit = {
-  jersey: "#0b3d91",
-  trim: "#f4f6f8",
-  pants: "#10161e",
-  helmet: "#0b3d91",
-  socks: "#0b3d91",
-  logo: "https://assets.nhle.com/logos/nhl/svg/NYR_light.svg",
-  abbr: "NYR",
-};
-const AWAY: TeamKit = {
-  jersey: "#e8edf3",
-  trim: "#c8102e",
-  pants: "#5a0a16",
-  helmet: "#c8102e",
-  socks: "#c8102e",
-  logo: "https://assets.nhle.com/logos/nhl/svg/MTL_light.svg",
-  abbr: "MTL",
-};
+type StudioPlayer=typeof NHL_ROSTERS[string][number];
+function studioKit(id:string,away:boolean){
+  const club=clubs.find(c=>c[0]===id)!;
+  return kitFor({id,color:club[4],logoUrl:NHL_TEAM_LOGOS[id],players:NHL_ROSTERS[id].map(p=>({
+    id:"nhl-"+id+"-"+p.id,name:p.firstName+" "+p.lastName
+  }))},away);
+}
 
 interface Actor {
   rig: RigLike;
@@ -53,8 +42,11 @@ export default function ModelLab() {
   const changeMotion=useRef<((value:string)=>void) | null>(null);
   const meter = useRef<HTMLOutputElement>(null);
   const params = new URLSearchParams(location.search);
-  const roster=NHL_ROSTERS[params.get("club") ?? "NYR"] ?? NHL_ROSTERS.NYR;
-  const portraitPlayer=roster.find(p=>String(p.id)===params.get("player")) ?? roster[0];
+  const clubId=clubs.find(c=>c[0]===params.get("club"))?.[0]??"NYR";
+  const roster=NHL_ROSTERS[clubId];
+  const cameraView=params.get("view")??"front";
+  const eligible=roster.filter(p=>cameraView==="portrait"||(p.position==="G")===(cameraView==="goalie"));
+  const portraitPlayer=eligible.find(p=>String(p.id)===params.get("player"))??eligible[0];
   const select = (
     key: string,
     label: string,
@@ -138,14 +130,11 @@ export default function ModelLab() {
     scene.add(ice);
     const factory = options.get("rig") === "classic" ? new RigFactory() : new MatchNightFactory();
     const models = factory;
-    const club = clubs.find(([id]) => id === (options.get("club") ?? "NYR"))!;
-    const blue = club
-      ? kitFor(
-          { id: club[0], color: club[4], logoUrl: NHL_TEAM_LOGOS[club[0]] },
-          options.get("kit") === "away",
-        )
-      : HOME;
-    const white = blue.abbr === "MTL" ? HOME : AWAY;
+    const road=options.get("kit")==="away";
+    const blue=studioKit(clubId,road);
+    const white=studioKit(clubId==="MTL"?"TOR":"MTL",!road);
+    const skaters=[portraitPlayer,...roster.filter(p=>p.position!=="G" && p.id!==portraitPlayer.id)];
+    const visitors=NHL_ROSTERS[white.abbr!].filter(p=>p.position!=="G");
     const actors: Actor[] = [];
     const add = (
       rig: RigLike,
@@ -180,6 +169,10 @@ export default function ModelLab() {
         });
       scene.add(rig.root);
       actors.push({ rig, ...a });
+    };
+    const dress=(p:StudioPlayer,pose:Omit<Actor,"rig">,kit=blue)=>{
+      add(p.position==="G"?models.goalie(kit):models.skater(kit),
+        "nhl-"+kit.abbr+"-"+p.id,p.firstName+" "+p.lastName,p.number,p.position,pose);
     };
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
     // Use the same near-camera equipment layer as the match.
@@ -222,43 +215,38 @@ export default function ModelLab() {
       camera.position.set(1.7, 1.55, 3.4);
       look.set(0.13, 0.88, 0.21);
     } else if(view==="portrait"){
-      const p=portraitPlayer;
-      add(p.position==="G" ? models.goalie(blue) : models.skater(blue),
-        "nhl-"+blue.abbr+"-"+p.id,p.firstName+" "+p.lastName,p.number,p.position,
-        {x:0,z:0,yaw:0,state:"play"});
+      dress(portraitPlayer,{x:0,z:0,yaw:0,state:"play"});
       camera.position.set(.09,1.74,1.60);
       look.set(0,1.65,.24);
     } else if (view === "front" || view === "side") {
-      const selected=options.has("player") && portraitPlayer.position!=="G" ? portraitPlayer : undefined;
-      add(models.skater(blue), selected ? "nhl-"+blue.abbr+"-"+selected.id : "nhl-NYR-8479323",
-        selected ? selected.firstName+" "+selected.lastName : "Adam Fox", selected?.number??23, selected?.position??"D", {
+      dress(portraitPlayer,{
         x: action === "pose" ? -0.55 : 0,
         z: 0,
         yaw: view === "side" ? Math.PI / 2 : 0.25,
         state: "play",
       });
-      add(models.skater(white), "nhl-MTL-8480018", "Nick Suzuki", 14, "C", {
+      dress(visitors[0],{
           x: 0.65,
           z: -0.2,
           yaw: view === "side" ? -Math.PI / 2 : -0.35,
           state: "faceoff-ready",
-        });
+        },white);
       actors[1].rig.setVisible(action==="pose");
       camera.position.set(0, 1.25, view === "side" ? 4.4 : 4.2);
       look.set(0, 0.95, 0);
     } else if (view === "back") {
-      add(models.skater(blue), "nhl-NYR-8478550", "Artemi Panarin", 10, "LW", {
+      dress(portraitPlayer,{
         x: -0.5,
         z: 0,
         yaw: Math.PI,
         state: "play",
       });
-      add(models.skater(white), "nhl-MTL-8483515", "Lane Hutson", 48, "D", {
+      dress(visitors[1],{
         x: 0.55,
         z: 0,
         yaw: Math.PI + 0.3,
         state: "play",
-      });
+      },white);
       camera.position.set(0, 1.3, 4.2);
       look.set(0, 1.0, 0);
     } else if(view==="coach"){
@@ -266,7 +254,7 @@ export default function ModelLab() {
       camera.position.set(.8,1.35,3.7);
       look.set(0,1.0,0);
     } else if (view === "goalie") {
-      add(models.goalie(blue), "nhl-NYR-8478048", "Igor Shesterkin", 31, "G", {
+      dress(portraitPlayer,{
         x: 0,
         z: 0,
         yaw: 0,
@@ -276,55 +264,48 @@ export default function ModelLab() {
       camera.position.set(1.25, 1.2, 4.7);
       look.set(0, 0.98, 0);
     } else if (view === "faceoff") {
-      add(models.skater(blue), "nhl-NYR-8476459", "Mika Zibanejad", 93, "C", {
+      dress(portraitPlayer,{
         x: 0,
         z: -0.62,
         yaw: 0,
         state: "faceoff-stance",
       });
-      add(models.skater(white), "nhl-MTL-8480018", "Nick Suzuki", 14, "C", {
+      dress(visitors[0],{
         x: 0,
         z: 0.62,
         yaw: Math.PI,
         state: "faceoff-stance",
-      });
+      },white);
       add(models.official("linesman"), "official-2", "Linesman", 64, "C", {
         x: 1.0,
         z: 0,
         yaw: -Math.PI / 2,
         state: "official-drop",
       });
-      add(
-        models.skater(blue),
-        "nhl-NYR-8482109",
-        "Alexis Lafreniere",
-        13,
-        "LW",
-        { x: -2.2, z: -1.4, yaw: 0, state: "faceoff-ready" },
-      );
+      dress(skaters[1],{x:-2.2,z:-1.4,yaw:0,state:"faceoff-ready"});
       camera.position.set(3.2, 1.6, 3.4);
       look.set(0, 0.7, 0);
     } else if (view === "celebrate") {
-      add(models.skater(blue), "nhl-NYR-8478550", "Artemi Panarin", 10, "LW", {
+      dress(portraitPlayer,{
         x: 0,
         z: 0,
         yaw: 0.3,
         state: "celebrate",
         variant: 0.1,
       });
-      add(models.skater(blue), "nhl-NYR-8476459", "Mika Zibanejad", 93, "C", {
+      dress(skaters[1],{
         x: -0.9,
         z: -0.5,
         yaw: 0.9,
         state: "hug",
       });
-      add(models.skater(blue), "nhl-NYR-8479323", "Adam Fox", 23, "D", {
+      dress(skaters[2],{
         x: 0.95,
         z: -0.6,
         yaw: -0.8,
         state: "hug",
       });
-      add(models.coach("#0b3d91"), "coach-nyr", "Head coach", 0, "C", {
+      add(models.coach(blue.jersey), "coach-"+blue.abbr, "Head coach", 0, "C", {
         x: 2.6,
         z: -2.4,
         yaw: 0,
@@ -334,29 +315,9 @@ export default function ModelLab() {
       look.set(0.2, 1.25, -0.3);
     } else {
       // Line-up: five skaters, a goalie and two officials.
-      const names = [
-        "Vincent Trocheck",
-        "Chris Kreider",
-        "Adam Fox",
-        "K'Andre Miller",
-        "Alexis Lafreniere",
-      ];
-      names.forEach((n, i) =>
-        add(
-          models.skater(i % 2 ? white : blue),
-          `lineup-${i}`,
-          n,
-          10 + i * 7,
-          i === 2 || i === 3 ? "D" : "C",
-          { x: -3 + i * 1.5, z: 0, yaw: 0, state: "faceoff-ready" },
-        ),
-      );
-      add(models.goalie(white), "lineup-g", "Samuel Montembeault", 35, "G", {
-        x: 4.6,
-        z: -0.4,
-        yaw: -0.4,
-        state: "play",
-      });
+      skaters.slice(0,5).forEach((p,i)=>
+        dress(p,{x:-3+i*1.5,z:0,yaw:0,state:"faceoff-ready"}));
+      dress(roster.find(p=>p.position==="G")!,{x:4.6,z:-.4,yaw:-.4,state:"goalie-hold"});
       add(models.official("referee"), "lineup-r", "Referee", 27, "C", {
         x: -4.6,
         z: -0.4,
@@ -553,8 +514,8 @@ export default function ModelLab() {
                 clubs.map(([id, city, name]) => [id, city + " " + name]),
               ),
             )}
-            {params.get("view")==="portrait" && select("player","Player",
-              Object.fromEntries(roster.map(p=>[p.id,p.firstName+" "+p.lastName])))}
+            {cameraView!=="coach" && select("player","Player",
+              Object.fromEntries(eligible.map(p=>[p.id,p.firstName+" "+p.lastName])))}
             {select("kit", "Uniform", { home: "Home", away: "Away" })}
             {select("build", "Appearance", {
               roster: "Roster",

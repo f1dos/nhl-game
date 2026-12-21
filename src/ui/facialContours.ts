@@ -50,6 +50,27 @@ export function contours(tri:Uint16Array,n:number){
   return layout;
 }
 
+// The source scans store each coordinate in one byte. Reconstruct the
+// missing fraction of a millimetre on broad planes, without welding the
+// two lip rims or moving the corners of the eyes. Done once at kit change.
+export function fairSkin(p:THREE.BufferAttribute,tri:Uint16Array,n:number){
+  const pairs=surfaceLayout(tri,n).pairs;
+  const sums=new Float32Array(4*n);
+  for(let k=0;k<pairs.length;k+=2){
+    const a=pairs[k],b=pairs[k+1];
+    const x=p.getX(a)-p.getX(b),y=p.getY(a)-p.getY(b),z=p.getZ(a)-p.getZ(b);
+    const w=1/(.000018+x*x+y*y+z*z);
+    sums[a*4]-=w*x;sums[a*4+1]-=w*y;sums[a*4+2]-=w*z;sums[a*4+3]+=w;
+    sums[b*4]+=w*x;sums[b*4+1]+=w*y;sums[b*4+2]+=w*z;sums[b*4+3]+=w;
+  }
+  for(let i=0;i<n;i++){
+    if(i>=468 || !sums[i*4+3])continue;
+    const gain=(anchors.has(i)?.13:.46)/sums[i*4+3];
+    const shift=(axis:number)=>THREE.MathUtils.clamp(sums[i*4+axis]*gain,-.00125,.00125);
+    p.setXYZ(i,p.getX(i)+shift(0),p.getY(i)+shift(1),p.getZ(i)+shift(2));
+  }
+}
+
 const bell=(v:number)=>Math.exp(-v*v);
 const {smoothstep}=THREE.MathUtils;
 // Reference each feature to the player's own landmarks. The width of the
@@ -91,14 +112,21 @@ export function sculpt(p:THREE.BufferAttribute,n:number){
     const forehead=bell(ex/.016)*bell((ey-.021)/.011);
     const taper=bell((y-chin.y-.012)/.023)*smoothstep(u,.019,.048);
     const padWidth=THREE.MathUtils.clamp((mouth-.022)*140,-.9,1);
-    const orbital=bell(ex/.013)*bell((ey-.008)/.005);
+    // The compressed headshots flatten both eye globes and elongate
+    // the bridge in profile. Fit each orbit from its own centre; the
+    // raised cheek rolls into it rather than forming a horizontal shelf.
+    const globe=bell(ex/.016)*bell(ey/.008);
+    const alarBase=bell((x-nose.x)/.020)*bell((y-nose.y)/.014);
+    const orbital=bell(ex/.017)*bell((ey-.008)/.007);
+    const jowl=bell((u-.048)/.023)*bell((y-chin.y-.024)/.028);
     const cant=bell((u-.065)/.013)*bell((ey+.009)/.032);
-    p.setXYZ(i,x+front*side*(.0048*cheek-.0041*hollow+(.0034+.0042*angle)*jaw+.0011*wing+
-        .0022*arch-.0016*cant+.0021*padWidth*chinPad-.0025*taper),
+    p.setXYZ(i,x+front*side*(.0022*cheek-.0015*hollow+(.0018+.0031*angle)*jaw+.0008*wing+
+        .0013*arch-.0012*cant+.0013*padWidth*chinPad-.0031*taper+.0016*jowl),
       y+front*(.0019*cheek-.0027*point-.0011*wing-.0015*under+.00084*forehead),
-      z+front*(.0036*brow-.0033*socket+.0022*under+.0023*cheek-.0041*hollow+
-        .0027*arch-.0021*sulcus+.0017*chinPad+.0016*forehead-.00155*orbital+
-        (.0026+.0013*angle)*point+.0018*jaw+.0025*wing-.0032*pit+.0023*tip+
-        .0028*depth*ridge+.00145*bow+.0023*pout-.00175*cleft-.00134*fold));
+      z+front*(.0021*brow-.0009*socket+.0014*under+.0018*cheek-.0019*hollow+
+        .0032*globe-.0056*alarBase+.0018*jowl+
+        .0015*arch-.0014*sulcus+.0012*chinPad+.0011*forehead-.00061*orbital+
+        (.0026+.0013*angle)*point+.0018*jaw+.002*wing-.0018*pit+.0014*tip+
+        .0007*depth*ridge+.0011*bow+.0018*pout-.00115*cleft-.00084*fold));
   }
 }

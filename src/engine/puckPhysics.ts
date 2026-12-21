@@ -135,29 +135,33 @@ export function bounceAtBoards(puck: Dot, velocity: Velocity, start?: Dot, dt=0,
   return true;
 }
 
-/** Resolve a blocked shot relative to the moving pad or stick. A shot
- * skimming a blade keeps more speed than one striking a shin squarely. */
+/** Surface normal points into the playing area. The inertia of a solid
+ * puck is m r²/2. A tangential impulse changes rim speed by three times
+ * the impulse per unit mass. Use the same spin convention as the rail. */
+export function surfaceImpulse(v:Velocity,nx:number,nz:number,vx:number,vz:number,e:number,grip:number){
+  const x=v.vx-vx,z=v.vz-vz;
+  const closing=-(nx*x+nz*z);
+  if(closing<=0)return 0;
+  const spin=v.spin??0, tangent=nx*z-nz*x;
+  const normal=(1+e)*closing;
+  const limit=grip*normal;
+  const friction=Math.max(-limit,Math.min(limit,-(tangent+spin*PUCK_RADIUS)/3));
+  v.vx+=normal*nx-friction*nz;
+  v.vz+=normal*nz+friction*nx;
+  v.spin=spin+2*friction/PUCK_RADIUS;
+  return closing;
+}
+
 export function deflectShot(puck:Puck,v:Velocity,center:Dot,motion:Velocity,stick:boolean,roughness:number){
-  const x=v.vx-motion.vx,z=v.vz-motion.vz;
-  const speed=Math.hypot(x,z);
-  if(speed<.001)return;
   let nx=puck.x-center.x,nz=puck.z-center.z;
-  const length=Math.hypot(nx,nz);
-  if(length<.0001 || nx*x+nz*z>=0){nx=-x/speed;nz=-z/speed;}
-  else{nx/=length;nz/=length}
-  const into=-(nx*x+nz*z),tangent=nx*z-nz*x;
-  const square=into/speed;
-  const e=stick?.38:.21;
-  const grip=stick?.82-.19*square:.65-.23*square;
-  // Limit tangential loss by the actual normal impulse. A grazed
-  // stick redirects the flight without killing the pace of the shot.
-  const retain=Math.max(grip,1-(stick?.38:.54)*(1+e)*into/Math.max(.001,Math.abs(tangent)));
-  const lateral=tangent*retain;
-  const bounce=e*into;
-  v.vx=motion.vx+bounce*nx-lateral*nz;
-  v.vz=motion.vz+bounce*nz+lateral*nx;
+  let length=Math.hypot(nx,nz);
+  if(length<.0001){
+    nx=motion.vx-v.vx;nz=motion.vz-v.vz;
+    length=Math.hypot(nx,nz)||1;
+  }
+  const into=surfaceImpulse(v,nx/length,nz/length,motion.vx,motion.vz,stick?.38:.21,stick?.24:.42);
+  if(!into)return;
   v.vy=Math.min(stick?2.45:1.55,into*(stick?.11:.055)*(.65+.65*roughness));
-  v.spin=Math.max(-155,Math.min(155,(v.spin??0)*.46+(lateral-tangent)*.45/PUCK_RADIUS));
   puck.spin=v.spin;
 }
 
@@ -187,7 +191,9 @@ export function sweptTouch(start: Puck, end: Puck, before: Dot, after: Dot, radi
   else if(dy<0) first=Math.max(first,(height-start.y)/dy);
   else if(start.y>height) return;
   if(first>last) return;
-  return {t:first, gap:Math.hypot(x+dx*first,z+dz*first)};
+  const offsetX=x+dx*first,offsetZ=z+dz*first;
+  return {t:first, gap:Math.hypot(offsetX,offsetZ), offsetX,offsetZ,
+    separating: first===0 && b>1e-6};
 }
 
 export function receptionContact(start:Puck,end:Puck,oldBody:Dot,body:Dot,oldBlade:Dot,blade:Dot,target:boolean) {
@@ -256,16 +262,32 @@ export function goalieContact(goalie:Dot, crossing:Puck, incoming:Velocity) {
 export function padRebound(goalie:Dot & Velocity, crossing:Puck, incoming:Velocity, control:number) {
   const point=goalieContact(goalie,crossing,incoming);
   const out=-Math.sign(goalie.x)||1;
+  // Resolve the impact in the moving goalie's frame. A square chest
+  // save deadens the shot. A pad turned toward the corner redirects the
+  // normal component but preserves part of the incoming cross-ice speed.
   const offset=point.z-goalie.z;
-  const side=Math.sign(offset || incoming.vz || goalie.vz || 1);
-  const edge=Math.min(1,Math.abs(offset)/.63);
-  const pace=Math.hypot(incoming.vx-goalie.vx,incoming.vz-goalie.vz);
-  const speed=Math.max(1.5,Math.min(11,pace*(.12+.18*edge)*(1-(control-70)*.006)));
-  const angle=side*(.28+edge*.81);
+  const edge=Math.tanh(offset/.56);
+  const height=Math.min(1,Math.max(0,(point.y-.31)/.53));
+  const x=incoming.vx-goalie.vx,z=incoming.vz-goalie.vz;
+  const pace=Math.hypot(x,z);
+  const soft=Math.max(.68,Math.min(1.18,1-(control-70)*.006));
+  const angle=edge*(.68-.14*height);
+  const nx=out*Math.cos(angle),nz=Math.sin(angle);
+  const into=Math.max(0,-x*nx-z*nz);
+  const slide=(nx*z-nz*x)*(.31-.13*height);
+  const kick=into*(.15+.16*Math.abs(edge)-.04*height);
+  const vx=(nx*kick-nz*slide)*soft+.31*goalie.vx;
+  const vz=(nz*kick+nx*slide)*soft+.46*goalie.vz;
+  // A glancing blow can shed almost all its normal velocity. Keep
+  // the live rebound in front of the pad and bound energy at the post.
+  const forward=Math.max(.32+.022*pace,vx*out);
+  const limit=Math.min(11,.49*pace+.46*Math.hypot(goalie.vx,goalie.vz));
+  const scale=Math.min(1,limit/Math.max(.001,Math.hypot(forward,vz)));
+  const spin=(incoming.spin??0)*.32-slide*.33/PUCK_RADIUS;
   return {
-    point,
-    vx:out*Math.cos(angle)*speed, vz:Math.sin(angle)*speed+goalie.vz*.25,
-    vy:Math.min(1.2,.16+.65*edge+Math.abs(incoming.vy??0)*.03),
+    point,vx:out*forward*scale,vz:vz*scale,
+    vy:Math.min(1.25,pace*.05,.085+.62*Math.abs(edge)+Math.abs(incoming.vy??0)*.035)-height*.82,
+    spin:Math.max(-125,Math.min(125,spin)),
   };
 }
 

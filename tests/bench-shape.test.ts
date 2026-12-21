@@ -140,7 +140,7 @@ test("defence instructions change routes, while loose puck retrieval still takes
   const own = forward(0),
     visitor = forward(1);
   const loose = m["positions"](undefined, { x: 0, z: 1 });
-  const read = (points: "hold" | "pinch", coverage: "slot" | "walls") => {
+  const read = (points: "hold" | "pinch" | "exchange", coverage: "slot" | "walls") => {
     m.setPlan(team, { ...emptyOrders(), points, coverage });
     const attack = m["positions"](own, { x: 19, z: 9 });
     const defense = m["positions"](visitor, { x: -19, z: 9 });
@@ -153,6 +153,10 @@ test("defence instructions change routes, while loose puck retrieval still takes
   const safe = read("hold", "slot"),
     pressure = read("pinch", "walls");
   assert.ok(Math.max(...pressure.points) > Math.max(...safe.points) + 3);
+  const exchange=read("exchange","slot");
+  assert.ok(Math.max(...exchange.points)>Math.max(...safe.points)+2);
+  assert.ok(Math.min(...exchange.points)<11);
+  assert.ok(Math.max(...exchange.points)<Math.max(...pressure.points));
   assert.notDeepEqual(safe.lanes, pressure.lanes);
   assert.deepEqual(m["positions"](undefined, { x: 0, z: 1 }), loose);
 });

@@ -339,7 +339,16 @@ export function reportPotential(report: {
   return { low, high, mid, stars: potentialStars(mid), exact: low === high };
 }
 
+export function baseHeadroom(p:Player){
+  return (p.potentialBeforeForm ?? p.potential)-baseOverall(p);
+}
+
 export function scoutedPotentialFor(g: Game | undefined, player: Player) {
+  // All scouting screens compare an unboosted player with an unboosted
+  // ceiling. Never modify the live player or reveal an unscouted rating.
+  if(player.formAdjustment || player.potentialBeforeForm != null)
+    player={...player,ovr:baseOverall(player),formAdjustment:0,
+      potential:player.potentialBeforeForm??player.potential};
   const report = g?.draft?.reports[player.id];
   const prospect = g?.draft?.prospects.find((p) => p.player.id === player.id);
   if (report && prospect && !prospect.draftedBy) return reportPotential(report, player.ovr);

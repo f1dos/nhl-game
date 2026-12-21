@@ -1,0 +1,52 @@
+.arena-load{
+  position:absolute;inset:0;isolation:isolate;z-index:8;overflow:hidden;
+  container-type:size;display:grid;place-items:center;
+  color:#f1eff4;background:#12121a;font:500 16px/1.2 "Segoe UI",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;user-select:none;
+}
+.arena-load::before{
+  content:"";position:absolute;inset:0;z-index:-2;
+  background:
+    linear-gradient(180deg,#12121aed,transparent 37%,transparent 53%,#12121afc 94%),
+    radial-gradient(ellipse 52% 80% at 20% 45%,color-mix(in srgb,var(--away-ink) 44%,transparent),transparent),
+    radial-gradient(ellipse 52% 80% at 80% 45%,color-mix(in srgb,var(--home-ink) 55%,transparent),transparent),
+    linear-gradient(108deg,#262532 0%,#191921 48%,#23222d 100%);
+}
+.al-ice{position:absolute;width:100%;height:100%;z-index:-1;opacity:.12;color:#e4d7ff;mask-image:linear-gradient(transparent 3%,#000 38%,#000 52%,transparent 90%)}
+.al-content{display:grid;justify-items:center;gap:clamp(24px,8cqh,98px);width:min(94cqw,1000px);text-align:center}
+.al-brand{font:bold italic clamp(15px,2.2cqh,24px)/1 Arial,sans-serif;letter-spacing:-.04em;color:#d2c4e7;text-transform:uppercase;display:flex;align-items:center;gap:.45em}
+.al-brand span{background:#d2c4e7;color:#1b1924;transform:skewX(-13deg);font-style:normal;padding:.18em .38em;letter-spacing:-.025em}
+.al-pair{display:grid;grid-template-columns:1fr 1fr;width:min(100%,108cqh);position:relative;column-gap:10%;--logo:clamp(68px,min(22cqh,19cqw),210px)}
+.al-side{display:grid;grid-template-rows:var(--logo) auto;justify-items:center;align-items:center;gap:clamp(12px,2.4cqh,28px)}
+.al-side img,.al-side>span{width:var(--logo);height:var(--logo);object-fit:contain;filter:drop-shadow(0 10px 19px #05041077)}
+.al-side>span{display:grid;place-items:center;font-size:calc(var(--logo)*.36);font-weight:800}
+.al-side>div{align-self:start;font-size:clamp(16px,min(3.55cqh,3cqw),36px);font-weight:750;line-height:1.08;letter-spacing:-.04em;text-wrap:balance;text-shadow:0 2px 6px #0005}
+.al-city{display:block;color:#e3dded;font-size:clamp(10px,1.42cqh,14px);line-height:1.4;text-transform:uppercase;letter-spacing:.18em;font-weight:600;margin:0 0 .36em}
+.al-versus{position:absolute;top:calc(var(--logo)*.5);left:50%;transform:translate(-50%,-50%);font:900 italic clamp(18px,3.8cqh,42px)/1 Arial,sans-serif;letter-spacing:-.06em;opacity:.86;text-shadow:0 1px 14px #15131d}
+.al-meter{width:min(83cqw,540px);text-align:left}
+.al-label{display:flex;align-items:baseline;justify-content:space-between;font-size:clamp(15px,2.1cqh,21px);font-weight:600;letter-spacing:-.02em}
+.al-label>span{font-size:clamp(24px,4cqh,40px);font-weight:700;color:#dacbf5;letter-spacing:-.05em}
+.al-label em{font-size:.64em;font-style:normal;margin-left:.14em}
+.al-track{height:6px;border-radius:4px;background:#ffffff24;margin:12px 0;overflow:hidden}
+.al-track>div{height:100%;background:linear-gradient(90deg,#ad98d0,#ddcffa);transform-origin:left;transition:transform .23s ease-out;border-radius:inherit;position:relative;overflow:hidden}
+.al-track>div::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#fff9,transparent 68%);animation:al-sheen 1.65s ease-in-out infinite}
+.al-stage{color:#bab6ca;font-size:clamp(13px,1.8cqh,16px);line-height:1.35}
+.arena-load[data-complete=true] .al-track>div{transition-duration:.1s}
+.arena-load[data-complete=true]{opacity:0;transition:opacity .15s .11s}
+.al-embedded{position:relative;min-height:clamp(320px,45vw,580px)}
+.keygame[data-loading=true]>:is(header,main,footer){display:none}
+@keyframes al-sheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@container (max-width:560px){
+  .al-pair{--logo:clamp(64px,min(25cqw,22cqh),138px);column-gap:13%}
+  .al-side>div{max-width:100%;font-size:clamp(15px,4.6cqw,22px)}
+  .al-versus{font-size:5.5cqw}
+}
+@container (max-height:490px){
+  .al-content{gap:4.5cqh}
+  .al-pair{width:min(100%,145cqh);--logo:min(23cqh,19cqw)}
+  .al-side{gap:8px}
+  .al-track{margin:8px 0;height:5px}
+  .al-meter{width:min(80cqw,400px)}
+}
+@container (max-height:300px){.al-city,.al-brand{display:none}.al-content{gap:3cqh}.al-side>div{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.al-track>div::after{animation:none}.al-track>div,.arena-load[data-complete=true]{transition:none}}

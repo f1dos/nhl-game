@@ -39,7 +39,7 @@ function play(kind:"goal"|"tip"|"rebound"){
     }
   };
   const shown:Sample[]=[];
-  for(let i=0;i<190;i++){
+  for(let i=0;i<225;i++){
     const s=source.next();
     if(s.show)shown.push(s);
   }
@@ -56,7 +56,8 @@ test("a goal includes the buildup and full celebration, stopping before the next
   assert.equal(clip[0].frame.tick,25);
   const end=clip.at(-1)!.frame.stoppage!;
   assert.equal(end.phase,"celebrate");
-  assert.equal(end.t,9.3);
+  assert.equal(end.t,12.3);
+  assert.ok(clip.some(s=>s.frame.bodies.some(b=>b.id===end.actor && b.z<-12 && Math.abs(b.x+8.5)<2)));
 });
 
 test("an isolated tip includes the pass and the ensuing play",()=>{

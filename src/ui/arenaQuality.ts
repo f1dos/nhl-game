@@ -47,7 +47,10 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
   const keyPos=key?.position.clone(),keyColor=key?.color.clone(),keyPower=key?.intensity;
   let cuts:THREE.CanvasTexture|undefined,rim:THREE.DirectionalLight|undefined;
   let probe:THREE.DataTexture|undefined, detail:THREE.DataTexture|undefined,disposed=false;
+  let ready:Promise<void>=Promise.resolve();
+  let finishProbe=()=>{};
   if(quality!=="low"){
+    ready=new Promise<void>(resolve=>{finishProbe=resolve;});
     const size=quality==="high"?512:256, data=new Uint8Array(size*size);
     let seed=148233;
     for(let i=0;i<data.length;i++){
@@ -69,10 +72,11 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     rim=new THREE.DirectionalLight(high?0xb7d8ff:0xd2e3ff,high?2.04:.45);
     rim.position.set(10,high?7:4,-18);scene.add(rim);
     probe=new HDRLoader().load(probeUrl,tex=>{
+      finishProbe();
       if(disposed){tex.dispose();return;}
       tex.mapping=THREE.EquirectangularReflectionMapping;
       scene.environment=tex;scene.environmentIntensity=quality==="high"?.39:.29;
-    });
+    },undefined,finishProbe);
   }
   if(quality==="high"){
     cuts=skateCuts();
@@ -184,6 +188,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     mat.needsUpdate=true;
   }
   return {
+    ready,
     update(players:{side:number;x:number;z:number;id:string}[],posed:ReadonlyMap<string,{root:THREE.Object3D}>){
       if(quality!=="high")return;
       for(let i=0;i<bodies.length;i++){
@@ -194,7 +199,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         }else bodies[i].set(1e4,0,1e4);
       }
     },
-    dispose(){disposed=true;scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
+    dispose(){disposed=true;finishProbe();scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
       if(rim)scene.remove(rim);
       if(key && keyPos && keyColor && keyPower!==undefined){key.position.copy(keyPos);key.color.copy(keyColor);key.intensity=keyPower;}
       mat.opacity=opacity;

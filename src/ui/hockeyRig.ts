@@ -27,13 +27,15 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
  */
 
 export interface TeamKit {
+  away?: boolean;
   jersey: string;
   trim: string;
   pants: string;
   helmet: string;
   socks: string;
   accent?: string;
-  cut?: "twin"|"yoke"|"hoop"|"stripe";
+  captainId?: string;
+  alternateCaptainIds?: readonly string[];
   /** Club crest image URL for the jersey front (optional). */
   logo?: string;
   /** Club abbreviation, used when the crest image cannot be drawn. */
@@ -92,6 +94,8 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  scrap?:{t:number;index:number;style:number;otherX:number;otherZ:number;dropX:number;dropZ:number;angle:number};
+  railTap?:{x:number;y:number;z:number;weight:number};
   /** Rink-side action in the bench player's own local frame. */
   railStep?:number;
   benchLean?:number;
@@ -120,6 +124,8 @@ export interface RigInput {
   face?: number;
   /** Net bearing while loading and releasing a forehand shot. */
   shotFacing?: number;
+  shooting?:import("../engine/shootingEdge").ShootingEdge;
+  wristContact?:{x:number;z:number;lift:number;weight:number};
   /** Distance to the nearest opponent (puck carrier context). */
   pressure?: number;
   pressureBearing?: number;
@@ -129,19 +135,24 @@ export interface RigInput {
   shoulder?:{angle:number;strength:number;carrier:boolean};
   loadCheck?:{bearing:number;weight:number;receiving:boolean};
   goalVariant?:number;
+  goalReaction?:import("../engine/goalReaction").GoalReaction;
   stickObstacles?:readonly {x:number;z:number;goalie?:boolean}[];
   /** Projected separation from the puck carrier a quarter-second ahead. */
   challengeGap?: number;
   laneRead?: LaneIntent;
   slotRead?:CreaseRead;
+  brace?:import("../engine/shotBlock").LaneBlock;
   expectingPass?: boolean;
   creaseDuel?: boolean;
-  padContact?:{x:number;z:number;load:number;checking:boolean};
+  padContact?:{x:number;z:number;vx?:number;vz?:number;load:number;checking:boolean};
   scrum?:import("./scrumMotion").ScrumRead;
   dig?:{load:number;sweep:number;lane:number;defending:boolean};
   insideFight?:{angle:number; drive:number; counter:number; lean:number; elbow:number; box:boolean; exitLoad?:number; phase?:number; compression?:number; zone?:'screen'|'puck'|'boards'};
   screened?: boolean;
   shotThreat?: number;
+  /** A controlled approach down the middle, distinct from a released shot. */
+  closingRush?: number;
+  showingStick?: boolean;
   leavingDot?: boolean;
   holdingPuck?:boolean;
   /** Time to the dot on the same display clock used by the official. */
@@ -1421,6 +1432,10 @@ export class HockeyRig {
       const shoulder=check.bearing+lead*(check.receiving?1.50:1.04);
       want+=clamp(wrap(shoulder-want),-.98,.98)*weight*(check.receiving?.45:.91);
     }
+    if(inp.brace && !this.goalie && !inp.hasPuck){
+      const lock=inp.brace;
+      want+=wrap(lock.bearing-.13*lock.side-want)*smooth(clamp(lock.weight*1.6,0,1));
+    }
     const slot=inp.slotRead;
     if(slot && !inp.hasPuck && !inp.receiving && !inp.bladeAim && !this.goalie)
       want=openToLane(slot,inp,want,this.hs,sp);
@@ -1469,6 +1484,12 @@ export class HockeyRig {
     const plantedOfficial=this.state==="official-drop";
     if (this.stopT > 0 && !plantedOfficial && !inp.bladeAim) want = this.yaw;
     if(inp.shotFacing!==undefined)want=inp.shotFacing;
+    if(inp.shooting){
+      // Stay with the physical pivot through contact, easing back to the
+      // skating course only after the trailing foot has come off its edge.
+      const k=smooth(clamp((inp.shooting.age-.12)/.28,0,1));
+      want=inp.shooting.yaw+wrap(want-inp.shooting.yaw)*k;
+    }
     const before = this.yaw;
     const diff = wrap(want - this.yaw);
     if(plantedOfficial && inp.face!==undefined){
@@ -1476,11 +1497,11 @@ export class HockeyRig {
       this.turningRate=0;
     }else{
       const carrying=!!inp.bladeAim;
-      const limit=inp.shotFacing!==undefined?10:this.goalie?5.6:carrying?8.8:inp.padContact?3.7:7;
+      const limit=inp.shooting?8.6:inp.shotFacing!==undefined?10:this.goalie?5.6:carrying?8.8:inp.padContact?3.7:7;
       const locked=inp.impactPlant??0;
-      const desired=clamp(diff*(carrying?13:9),-limit,limit)*(1-.91*locked);
+      const desired=clamp(diff*(inp.shooting?21:carrying?13:9),-limit,limit)*(1-.91*locked);
       if(locked>0)this.turningRate*=Math.exp(-dt*locked*22);
-      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*(carrying?22:15)));
+      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*(inp.shooting?34:carrying?22:15)));
       const step=this.turningRate*dt;
       this.yaw=wrap(this.yaw+(step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));
     }

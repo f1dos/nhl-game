@@ -1,3 +1,4 @@
+import {clearGoalView,goalLens} from "./goalGlide";
 import {blendAction} from "../engine/bladeAction";
 import * as THREE from "three";
 import { BENCH,RINK } from "../engine/rink";
@@ -148,13 +149,17 @@ export class BroadcastDirector {
     const a = r.frames[i], b = r.frames[Math.min(span, i + 1)];
     const bodies = a.bodies.map((x) => {
       const y = b.bodies.find((q) => q.id === x.id) ?? x;
-      return { ...x, x: x.x + (y.x - x.x) * k, z: x.z + (y.z - x.z) * k, vx: (x.vx + (y.vx - x.vx) * k) * .5, vz: (x.vz + (y.vz - x.vz) * k) * .5 };
+      const aSet=x.shooting,bSet=y.shooting;
+      const shooting=aSet && bSet && aSet.kind===bSet.kind && aSet.age<=bSet.age
+        ? {...aSet,yaw:aSet.yaw+(bSet.yaw-aSet.yaw)*k,age:aSet.age+(bSet.age-aSet.age)*k}
+        : aSet;
+      return { ...x, shooting, x: x.x + (y.x - x.x) * k, z: x.z + (y.z - x.z) * k, vx: (x.vx + (y.vx - x.vx) * k) * .5, vz: (x.vz + (y.vz - x.vz) * k) * .5 };
     });
     return {
       ...live,
       bodies,
       puck: { x: a.puck.x + (b.puck.x - a.puck.x) * k, y:a.puck.y+(b.puck.y-a.puck.y)*k, z: a.puck.z + (b.puck.z - a.puck.z) * k,spin:(a.puck.spin??0)*(1-k)+(b.puck.spin??0)*k },
-      carrierId: a.carrierId,
+      carrierId: a.carrierId,windupAge:undefined,stickPlay:undefined,
       duel:a.duel,contest:a.contest,passTarget:a.passTarget,chipPlay:undefined,
       pokePlay:b.pokePlay ? {...b.pokePlay,blade:{
         x:b.pokePlay.from.x+(b.pokePlay.blade.x-b.pokePlay.from.x)*k,
@@ -195,7 +200,7 @@ export class BroadcastDirector {
     // dt=0, so waiting for it to catch up leaves the old view on pause.
     let cut = this.lastMode !== mode;
     this.lastMode = mode;
-    if (s && (s.phase === "review" || (s.kind === "goal" && s.phase === "celebrate") || (s.kind==="penalty" && s.phase==="whistle")) && mode === "broadcast") this.maybeReplay(s, now);
+    if (s && (s.phase === "review" || (s.kind === "goal" && s.phase === "celebrate") || (s.kind==="penalty" && !s.fight && s.phase==="whistle")) && mode === "broadcast") this.maybeReplay(s, now);
     if (this.replay && (this.replay.t >= this.replay.length || !s || s.phase === "drop" || (s.review && (s.phase !== "review" || s.t >= 5.6)))) this.replay = undefined;
     const want = new THREE.Vector3(), lookAt = new THREE.Vector3();
     let fov = 42, dof: number | undefined, smooth = 0.45, lookSmooth = 0.3;
@@ -231,7 +236,7 @@ export class BroadcastDirector {
       }
       dof = want.distanceTo(lookAt);
       smooth = 0.35;
-    } else if(s?.kind==="penalty" && s.phase==="whistle" && mode==="broadcast") {
+    } else if(s?.kind==="penalty" && !s.fight && s.phase==="whistle" && mode==="broadcast") {
       shot="referee";cut ||= this.lastShot!=="referee"; const ref=find("official-1");
       const x=ref?.x??0,z=ref?.z??0;want.set(x+.65,1.65,z+3.8);lookAt.set(x,1.12,z);fov=35;smooth=.20;
     } else if (s?.phase === "review" && mode === "broadcast") {
@@ -254,10 +259,19 @@ export class BroadcastDirector {
       shot = "intro";
       dof = want.length();
       smooth = 0.8;
+    } else if (mode === "venue") {
+      // The press-box line of sight includes the rig, both nets and the
+      // lower bowl. Keep this camera outside the overhead replay route.
+      const glide=Math.sin(.115*this.clock);
+      want.set(33+6*glide,18.05,29-5*glide);
+      lookAt.set(0,7,0);
+      fov=THREE.MathUtils.clamp(57*1.65/aspect,53,92);
     } else if (mode === "stands") {
-      want.set(37,18.4,29);
-      lookAt.set(-2,5,-2);
-      fov = 56;
+      // Seated along the blue line, panning with the play.
+      want.set(-10.4,4.66,20.72);
+      lookAt.set(px*.72,1.9,pz*.35);
+      fov=THREE.MathUtils.clamp(61*1.6/aspect,48,87);
+      lookSmooth=.52;
     } else if (mode === "overhead") {
       // Keep both end boards and the benches visible in a narrow viewport.
       // Widen the lens instead of moving beyond the renderer's far plane.
@@ -290,7 +304,7 @@ export class BroadcastDirector {
       else if (s?.kind === "goal" && s.phase === "celebrate"){
         // Stay with the scorer until he reaches the row of gloves.
         const arrival=find(s.actor);
-        next=s.variant>=1/3 && s.t>4.35 && arrival && arrival.z<-10.15 &&
+        next=s.t>3.65 && arrival && arrival.z<-10.15 &&
           Math.abs(arrival.x-BENCH.centerX[s.side])<6.45 ? "bench" : "celebrate";
       }
       else if (s && (s.kind === "penalty" || s.kind === "icing") && s.phase === "whistle") next = "bench";
@@ -349,9 +363,11 @@ export class BroadcastDirector {
         const fx = scorer?.x ?? px, fz = scorer?.z ?? pz;
         // Steadicam: chest height, gentle handheld drift.
         const drift = Math.sin(this.clock * 0.7) * 0.25;
-        want.set(fx + 3.2 + drift, 1.7 + Math.sin(this.clock * 1.1) * 0.06, fz + 4.3);
-        lookAt.set(fx, 1.2, fz);
-        fov = 36;
+        const room=goalLens(s.variant,s.t,s.reaction);
+        want.set(fx - (Math.sign(fx)||1)*(3.2 + drift + .73*room), 1.7 + Math.sin(this.clock * 1.1) * 0.06 + .49*room, fz + 4.3 + .95*room);
+        lookAt.set(fx, 1.2+.65*room, fz);
+        clearGoalView(want,lookAt);
+        fov = 36+4*room;
         dof = want.distanceTo(lookAt);
         smooth = 0.55;
         lookSmooth = 0.35;

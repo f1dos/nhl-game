@@ -1,3 +1,4 @@
+import { validTransition } from "./transition";
 import { syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
@@ -210,6 +211,65 @@ function validatePreseasonAndInternational(g: Game, ids: Set<string>) {
         throw Error("Invalid international career");
 }
 import { allPlayers, ensurePotentialModel, POTENTIAL_MODEL } from "./potential";
+function validateCoaching(g:Game,ids:Set<string>){
+  const gameDate=(s:string)=>typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
+  const invalidMedia=(p:NonNullable<import("./types").ClubMatch["mediaPledge"]>)=>
+    !p || !ids.has(p.club) || !ids.has(p.opponent) || p.club===p.opponent ||
+    !["power","volume","contain"].includes(p.target) ||
+    (p.status!==undefined && (!["void","met","missed"].includes(p.status) ||
+      !Number.isInteger(p.actual) || p.actual!<0)) ||
+    (p.fanDelta!==undefined&&!Number.isFinite(p.fanDelta)) ||
+    (p.boardDelta!==undefined&&!Number.isFinite(p.boardDelta));
+  const invalidSeries=(s:import("./shootout").Shootout)=>{
+    if(!s || !Array.isArray(s.attempts) || !Array.isArray(s.tally) || s.tally.length!==2 ||
+        !Number.isInteger(s.deciding) || !s.attempts[s.deciding]?.scored)return true;
+    const tally=[0,0];
+    for(const a of s.attempts){
+      if(!a || (a.side!==0&&a.side!==1) || typeof a.name!=="string" || typeof a.player!=="string" ||
+        typeof a.goalie!=="string" || typeof a.scored!=="boolean")return true;
+      if(a.scored)tally[a.side]++;
+    }
+    const side=s.attempts[s.deciding].side;
+    return tally[0]!==s.tally[0] || tally[1]!==s.tally[1] || tally[side]<=tally[1-side];
+  };
+  if(g.last?.shootout!==undefined && invalidSeries(g.last.shootout))throw Error("Invalid shootout");
+  if(g.clubMatchHistory!==undefined && (!Array.isArray(g.clubMatchHistory) || g.clubMatchHistory.some(m=>
+    !m || (m.mediaPledge!==undefined && invalidMedia(m.mediaPledge)) ||
+    (m.shootout!==undefined && invalidSeries(m.shootout)) ||
+    (m.entryReport!==undefined && (!Array.isArray(m.entryReport) || m.entryReport.length!==2 ||
+      m.entryReport.some(e=>!e || ![e.controlled,e.carryChances,e.dumps,e.recovered,e.chipChances,e.extraShots,
+        e.extraGoals,e.againstShots,e.againstGoals].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+        e.controlled<e.carryChances || e.recovered>e.dumps || e.chipChances>e.recovered ||
+        !Number.isFinite(e.emptySeconds) || e.emptySeconds<0))) ||
+    (m.timeouts!==undefined && (!Array.isArray(m.timeouts) || m.timeouts.length>2 ||
+      m.timeouts.some(t=>!t || ![m.home,m.away].includes(t.team) || !Number.isFinite(t.time) ||
+        t.time<0 || !Number.isInteger(t.line) || t.line<0 || t.line>3 ||
+        !["attack","defence","neutral"].includes(t.zone)))))))
+    throw Error("Invalid coaching report");
+  if(g.netBookings!==undefined && (!Array.isArray(g.netBookings) || g.netBookings.some(b=>
+    !b || !gameDate(b.date) || !ids.has(b.club) || !ids.has(b.opponent) || typeof b.starter!=="string")))
+    throw Error("Invalid goalie schedule");
+  if(g.roleTrials!==undefined && (!Array.isArray(g.roleTrials) || g.roleTrials.some(a=>
+    !a || !ids.has(a.club) || typeof a.playerId!=="string" || !gameDate(a.made) ||
+    !Number.isInteger(a.year) || typeof a.name!=="string" || (a.checked!==undefined && !gameDate(a.checked)) ||
+    !["start","power","kill"].includes(a.role) || !["active","broken","void","kept"].includes(a.status) ||
+    !Number.isInteger(a.games) || a.games<0 || a.games>3 || !Array.isArray(a.log) || a.log.length!==a.games ||
+    a.log.some(m=>!m || !ids.has(m.opponent) || !Number.isFinite(m.seconds) || m.seconds<0 ||
+      typeof m.played!=="boolean" || !gameDate(m.date)) || a.used!==a.log.filter(m=>m.played).length)))
+    throw Error("Invalid player role agreement");
+  if(g.pressHistory!==undefined && (!Array.isArray(g.pressHistory)||g.pressHistory.some(a=>a?.pledge!==undefined &&
+    invalidMedia(a.pledge))))
+    throw Error("Invalid media agreement");
+  for(const t of g.teams){
+    delete t.creaseLoad;
+    if(!Array.isArray(t.players) || (t.farm!==undefined && !Array.isArray(t.farm)))throw Error("Invalid roster");
+    for(const p of [...t.players,...(t.farm??[])])
+      if(p?.goalieUse!==undefined && (!Array.isArray(p.goalieUse) || p.goalieUse.some(u=>!u ||
+           !gameDate(u.date)||typeof u.start!=="boolean"||!Number.isFinite(u.minutes)||u.minutes<0||!Number.isInteger(u.shots)||u.shots<0)))
+        throw Error("Invalid goalie workload");
+  }
+}
+
 export function validateSave(value: unknown): Game {
   const g = value as Game;
   if (
@@ -227,6 +287,7 @@ export function validateSave(value: unknown): Game {
   )
     throw Error("Неподдерживаемое или повреждённое сохранение");
   const ids = new Set(g.teams.map((t) => t.id));
+  validateCoaching(g,ids);
   if (
     ids.size !== 32 ||
     !ids.has(g.user) ||
@@ -269,6 +330,10 @@ export function validateSave(value: unknown): Game {
       )
         throw Error("Invalid tactical instruction");
     }
+    if(t.tactics.emptyNetSeconds!==undefined && ![0,90,150,210].includes(t.tactics.emptyNetSeconds))
+      throw Error("Invalid goalie pull window");
+    if (t.tactics.transition !== undefined && !validTransition(t.tactics.transition))
+      throw Error("Invalid transition plan");
     if (t.tactics.iceTime !== undefined && !isIceTimePlan(t.tactics.iceTime))
       throw Error("Invalid ice-time plan");
     // A double-shift pick who has left the club is simply dropped.

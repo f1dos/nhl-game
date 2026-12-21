@@ -59,27 +59,33 @@ test("a third body blocks the supporting stick without moving the disc",()=>{
 
 test("full TOR–MTL game prepares live strokes and records the actual tip instant",()=>{
   const g=newGame("TOR",260027,"en"),team=(id:string)=>g.teams.find(t=>t.id===id)!;
-  const match=new SpatialMatch(team("TOR"),team("MTL"),6,false,{presentation:true,clockRate:2,recordReplay:true});
-  let previous:BladeAction|undefined,shots=0,tips=0;
-  while(!match.done && match.frame.tick<50000){
-    if(match.intermission)match.resume();
-    match.step();
-    const f=match.frame,a=f.strike;
-    if(a?.age===0){
-      assert.equal(previous?.id,a.id);
-      assert.ok(Math.abs(previous!.age+.1)<1e-6);
-      assert.ok(Math.hypot(a.point.x-f.puck.x,a.point.z-f.puck.z)<.001);
-      shots++;
+  // A clean shot need not get redirected. Exercise both an unobstructed
+  // shooting game and net-front traffic, keeping the release checks in both.
+  let tips=0;
+  for(const seed of [6,1]){
+    const match=new SpatialMatch(team("TOR"),team("MTL"),seed,false,{presentation:true,clockRate:2,recordReplay:true});
+    let previous:BladeAction|undefined,shots=0;
+    while(!match.done && match.frame.tick<50000){
+      if(match.intermission)match.resume();
+      match.step();
+      const f=match.frame,a=f.strike;
+      if(a?.age===0){
+        assert.equal(previous?.id,a.id);
+        assert.ok(Math.abs(previous!.age+.1)<1e-6);
+        assert.ok(Math.hypot(a.point.x-f.puck.x,a.point.z-f.puck.z)<.001);
+        shots++;
+      }
+      const tip=f.tipPlay;
+      if(tip?.turn!==undefined){
+        assert.ok(tip.from);
+        assert.ok(tip.turn>=0&&tip.turn<=1);
+        assert.ok(Math.abs(tip.age-(1-tip.turn)*.1)<1e-6);
+        tips++;
+      }
+      previous=a;
     }
-    const tip=f.tipPlay;
-    if(tip?.turn!==undefined){
-      assert.ok(tip.from);
-      assert.ok(tip.turn>=0&&tip.turn<=1);
-      assert.ok(Math.abs(tip.age-(1-tip.turn)*.1)<1e-6);
-      tips++;
-    }
-    previous=a;
+    assert.ok(match.done,`did not finish by tick ${match.frame.tick}`);
+    assert.ok(shots>0,`no releases in game ${seed}`);
   }
-  assert.ok(match.done,`did not finish by tick ${match.frame.tick}`);
-  assert.ok(shots>0&&tips>0,`${shots} releases and ${tips} tips`);
+  assert.ok(tips>0,"no tip contacts exercised");
 });

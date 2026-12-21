@@ -143,6 +143,15 @@ test("objectives stored in either language are shown in the current one", () => 
   }
 });
 
+test("legacy special teams and recent form advice keeps its numbers", () => {
+  assert.equal(translateEnglish("Реализация за сезон — 8 из 74. Проверьте, кто завершает атаки первой бригады."),
+    "You've scored on 8 of 74 power plays. Check the finishers on the first unit.");
+  assert.equal(translateEnglish("Пропущено 21 шайб за 60 попыток соперника. Проверьте состав оборонительных бригад."),
+    "Opponents have scored 21 times in 60 power plays. Review the penalty killers.");
+  assert.equal(translateEnglish("За пять матчей забили 13, пропустили 22. Проверьте нагрузку вратаря и пар защитников."),
+    "Last five games · 13 goals for, 22 against. Check the workload of your goalie and defence pairs.");
+});
+
 test("Russian messages stored by older saves are translated in English mode", () => {
   const ru = career("ru", 70);
   // Objectives are rendered through localizeObjective (tested above).

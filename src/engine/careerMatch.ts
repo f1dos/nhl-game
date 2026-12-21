@@ -1,3 +1,4 @@
+import {withRotation,logGoalieUse} from "./creaseRotation";
 import { campLineup } from "./preseason";
 import { dateForRound } from "./season";
 import { SpatialMatch } from "./spatialMatch";
@@ -53,7 +54,7 @@ export function clubMatchTeams(g: Game, fixture: ClubFixture): [Team, Team] {
   const team = (id: string) => fixture.kind === "preseason" && id === g.user && g.preseason?.year === g.year
     ? campLineup(g, g.preseason)
     : g.teams.find(t => t.id === id)!;
-  const pair: [Team,Team] = [team(fixture.home), team(fixture.away)];
+  const pair: [Team,Team] = [withRotation(g,team(fixture.home),fixture), withRotation(g,team(fixture.away),fixture)];
   const side = fixture.home === g.user ? 0 : 1;
   const coverage = g.matchCoverage;
   if (coverage?.date === fixture.date && coverage.opponent === pair[1-side].id)
@@ -74,10 +75,27 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
   if (!preseason)
     for (const team of match.teams) {
       const index = g.teams.findIndex(t => t.id === team.id);
+      const normalStarter=g.teams[index].goalie;
+      const date=g.calendar?.date;
       g.teams[index] = structuredClone(team);
+      const club=g.teams[index];
+      delete club.creaseLoad;
+      const sheet=match.result.deployment;
+      if(date && sheet){
+        for(const p of club.players){
+          const minutes=match.result.iceMinutes?.[p.id]??0;
+          if(p.pos==="G" && minutes>0)logGoalieUse(p,{
+            date,minutes,shots:sheet.shotsFaced?.[p.id]??0,start:sheet.starters.includes(p.id)
+          });
+        }
+        // A scheduled start only replaces the depth chart for one night.
+        if(g.netBookings?.some(b=>b.club===club.id && b.date===date && sheet.starters.includes(b.starter)) &&
+          club.players.some(p=>p.id===normalStarter && !p.injury && p.pos==="G"))club.goalie=normalStarter;
+      }
       delete g.teams[index].tactics.markPlayer;
       delete g.teams[index].tactics.benchOpening;
     }
+  if(g.netBookings && g.calendar)g.netBookings=g.netBookings.filter(b=>b.date>g.calendar!.date && b.club===g.user);
   g.seed = match.rng.seed;
   return structuredClone(match.result);
 }

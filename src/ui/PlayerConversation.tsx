@@ -30,6 +30,8 @@ import {
   type ConversationTopic,
   type FollowUpKind,
 } from "../engine/conversations";
+import {agreeOnTrial,eligibleTrialRoles,roleTerms,roleNames,trialOffer} from "../engine/roleTrial";
+import RoleTrials from "./RoleTrials";
 import { dialogueLang, quote } from "../engine/dialogueText";
 import type { Game, Player } from "../engine/types";
 
@@ -479,6 +481,7 @@ export default function PlayerConversation({
               {ru ? `тур ${game.round + 1}` : `round ${game.round + 1}`}
             </small>
           </div>
+          <RoleTrials game={game} team={owner} id={player.id}/>
           {!session && (
             <div className="topic-grid">
               {(Object.keys(CONVERSATION_TOPICS) as ConversationTopic[]).map(
@@ -526,6 +529,18 @@ export default function PlayerConversation({
                   <span className="eyebrow">
                     {ru ? "ВАШ ОТВЕТ" : "YOUR REPLY"}
                   </span>
+                  {["role","development","ice-time","future"].includes(session.topic)&&
+                    eligibleTrialRoles(game,player.id).map(role=>
+                    <button className="trial-offer" key={role} onClick={()=>{
+                      const next=agreeOnTrial(game,session,role);
+                      setSession(next);
+                      conclude(next);
+                    }}>
+                      <span>{roleNames[role][lang]}<em className="closes-tag">{ru?"Обещать и завершить":"Promise & close"}</em></span>
+                      <p>{quote(trialOffer(role)[lang],lang)}
+                        <small>{roleTerms(role)[lang]}. {ru?"Назначьте игрока в тактике. Во время травмы отсчёт на паузе.":"Assign the player in Tactics. Injuries pause the count."}</small>
+                      </p>
+                    </button>)}
                   {options.map((option) => (
                     <button
                       key={option.kind}

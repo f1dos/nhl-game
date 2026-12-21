@@ -1,0 +1,217 @@
+import {Vector3,Quaternion} from "three";
+import {segmentGap} from "./limbClearance";
+import type {RigLike} from "./skinnedRig";
+import {boardEdge} from "../engine/rink";
+
+type Body={x:number;z:number;rig:RigLike;goalie:boolean};
+const up=new Vector3(0,1,0);
+const jointNames=["Hand.R","Hand.L","Forearm.R","Forearm.L","Shin.L","Shin.R","Foot.L","Foot.R"];
+const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(v,hi));
+const sq=(x:number)=>x*x;
+class Stick {
+  readonly joints=jointNames.map(()=>new Vector3());
+  readonly heel=new Vector3();
+  readonly toe=new Vector3();
+  readonly knob=this.joints[0];
+  readonly shaft=new Vector3();
+  readonly along=new Vector3();
+  yaw=0;
+  lift=0;
+  key="";
+  priority=0;
+  age=-1;
+  owner=false;
+  goalie=false;
+  get movable(){return this.priority<3}
+  constructor(readonly bodyRig:RigLike){}
+  read(b:Body,owner:string|undefined,frame:number){
+    const rig=b.rig;
+    if(!rig.bladeEnds?.(this.heel,this.toe) || !rig.contactJoint)return false;
+    const id=rig.root.userData.playerId;
+    if(this.age!==frame-1 || this.key!==id)this.yaw=this.lift=0;
+    this.age=frame;
+    this.key=id;
+    for(let i=0;i<jointNames.length;i++)if(!rig.contactJoint(jointNames[i],this.joints[i]))return false;
+    this.goalie=b.goalie;
+    this.owner=!!owner && id===owner;
+    this.priority=this.owner || b.goalie || !rig.yieldStick ? 4 : rig.stickPriority?.()??0;
+    this.shaft.subVectors(this.heel,this.knob);
+    this.along.crossVectors(this.shaft,up).normalize();
+    return this.shaft.lengthSq()>.36 && this.along.lengthSq()>.9;
+  }
+}
+
+// The goalie's paddle, a shot/receive and the puck carrier have right of way.
+// Move the checking stick about its top hand, not the puck or the skater.
+// Coordinates are metres on the displayed (interpolated) skeleton.
+export class StickTraffic {
+  private cache=new WeakMap<RigLike,Stick>();
+  private active:Stick[]=[];
+  private near:Stick[]=[];
+  private frame=0;
+  private gap=new Vector3();
+  private heel=new Vector3();
+  private toe=new Vector3();
+  private lift=new Quaternion();
+  private reach=new Vector3();
+  private handlePush=new Vector3();
+  private rotation=new Quaternion();
+  reset(){this.frame+=2;}
+  private swing(s:Stick,yaw:number,angle:number){
+    this.rotation.setFromAxisAngle(up,yaw).multiply(this.lift.setFromAxisAngle(s.along,angle));
+    this.heel.copy(s.shaft).applyQuaternion(this.rotation);
+    // Use the very same shortest arc as the mirrored glove solve. A
+    // separate yaw of the tape would tip the toe under the surface.
+    this.rotation.setFromUnitVectors(this.reach.copy(s.shaft).normalize(),this.heel.normalize());
+    this.heel.copy(s.shaft).applyQuaternion(this.rotation).add(s.knob);
+    this.toe.subVectors(s.toe,s.knob).applyQuaternion(this.rotation).add(s.knob);
+  }
+  private contact(a:Vector3,b:Vector3,c:Vector3,d:Vector3,space:number){
+    const gap2=segmentGap(a,b,c,d,this.gap);
+    if(gap2>=space*space)return 0;
+    const depth=1-Math.sqrt(gap2)/space;
+    return depth*depth;
+  }
+  private loss(s:Stick,margin:number,cutoff:number){
+    const a=s.knob,b=this.heel,c=this.toe;
+    let score=0;
+    // Grounding is solved on the taped edge. Reject a roll of the blade
+    // through the ice or through the curved boards, even on a corner pin.
+    const low=Math.min(b.y,c.y);
+    if(low<Math.min(.001,s.heel.y,s.toe.y)-.0001)return 1000;
+    if(low<.004)score+=sq((.004-low)*57);
+    if(Math.max(Math.abs(c.z),Math.abs(b.z))>4.1 || Math.max(Math.abs(c.x),Math.abs(b.x))>21){
+      const edge=Math.min(boardEdge(b.x,b.z).distance,boardEdge(c.x,c.z).distance);
+      if(edge<.017)score+=sq((.017-edge)*19);
+    }
+    for(const n of this.near){
+      const h=n.heel,t=n.toe,k=n.knob;
+      if(sq(k.x-a.x)+sq(k.z-a.z)>11)continue;
+      score+=this.contact(a,b,k,h,.044+margin)+this.contact(b,c,h,t,.068+margin)
+        +this.contact(a,b,h,t,.056+margin)+this.contact(b,c,k,h,.056+margin);
+      if(score>=cutoff)return score;
+      for(let j=0;j<2;j++){
+        const hand=n.joints[j],fore=n.joints[j+2],knee=n.joints[j+4],foot=n.joints[j+6];
+        // Ignore gloves above the handle and limbs outside the swing.
+        if(hand.y<a.y+.16 || fore.y<a.y+.16)
+          score+=1.95*this.contact(a,b,hand,fore,.114+margin)+2.55*this.contact(a,b,hand,hand,.134+margin);
+        if(sq(foot.x-b.x)+sq(foot.z-b.z)<2.56){
+          const pad=n.goalie ? .166 : .129;
+          score+=this.contact(a,b,knee,foot,pad+margin)+this.contact(b,c,knee,foot,pad+margin);
+        }
+      }
+      if(score>=cutoff)return score;
+    }
+    for(let i=0;i<2;i++)score+=this.contact(a,b,s.joints[i+4],s.joints[i+6],.104);
+    return score;
+  }
+
+  resolve(bodies:readonly Body[],owner:string|undefined,dt:number){
+    if(!(dt>0))return;
+    this.frame++;
+    const active=this.active;
+    active.length=0;
+    for(const body of bodies){
+      const rig=body.rig;
+      if(rig.currentState!=="play" && rig.currentState!=="faceoff-stance" && !body.goalie)continue;
+      let s=this.cache.get(rig);
+      // Avoid reading eight world matrices on isolated skaters.
+      let close=false;
+      for(const b of bodies)if(body!==b && sq(body.x-b.x)+sq(body.z-b.z)<10.24){close=true;break;}
+      if(!close && (!s||(!s.yaw&&!s.lift)))continue;
+      if(!s){s=new Stick(rig);this.cache.set(rig,s)}
+      if(s.read(body,owner,this.frame))active.push(s);
+    }
+    // A stable order prevents both players from raising their sticks on the
+    // same frame. The second player reacts to the first player's solved pose.
+    active.sort((a,b)=>b.priority-a.priority || (a.key<b.key?-1:a.key>b.key?1:0));
+    for(let i=0;i<active.length;i++){
+      const s=active[i];
+      if(!s.movable){s.yaw=s.lift=0;continue}
+      const near=this.near;
+      near.length=0;
+      for(let j=0;j<active.length;j++){
+        const n=active[j];
+        if(n===s || s.knob.distanceToSquared(n.knob)>10.24)continue;
+        near.push(n);
+      }
+      this.heel.copy(s.heel);this.toe.copy(s.toe);
+      const resting=near.length || Math.min(s.heel.y,s.toe.y)<.004?this.loss(s,.012,99):0;
+      // A wrist can't protect a shaft when a rival's arm bears directly
+      // against the upper glove. Feed that pressure to next frame's IK.
+      let forearm=false;
+      if(near.length && resting>0 && s.bodyRig.protectGrip){
+        this.handlePush.setScalar(0);
+        for(const n of near)for(let j=0;j<2;j++){
+          const gap=Math.sqrt(segmentGap(s.knob,s.heel,n.joints[j],n.joints[j+2],this.gap));
+          if(gap<.157)forearm=true;
+          if(gap<.15 && gap>.0001)this.handlePush.addScaledVector(this.gap,-(.15-gap)/gap);
+        }
+        if(this.handlePush.lengthSq()>.00001)s.bodyRig.protectGrip(this.handlePush.clampLength(0,.098));
+      }
+      let yaw=0,angle=0;
+      const hanging=s.lift>.035 && resting>.00001;
+      if(resting>.00001){
+        const scale=s.priority===2?.86:1;
+        const maxLift=(forearm?.27:.232)*scale, maxYaw=(forearm?.32:.22)*scale;
+        let best=resting+.026*(sq(s.yaw/.12)+sq(s.lift/.105));
+        // Minimise the lever motion in the cone of a two-handed grip.
+        // Include the previous angle so a rubbing shaft slides along the
+        // obstacle instead of switching from side to side every sample.
+        const tryPose=(turn:number,rise:number)=>{
+          turn=limit(turn,-maxYaw,maxYaw);rise=limit(rise,0,maxLift);
+          const effort=.014*(sq(turn/.13)+sq(rise/.11))+
+            .027*(sq((s.yaw-turn)/.12)+sq((s.lift-rise)/.105))
+            +(hanging && rise<s.lift?.095*sq((s.lift-rise)/.09):0);
+          if(effort>=best)return;
+          this.swing(s,turn,rise);
+          const cost=effort+this.loss(s,.006,best-effort);
+          if(cost<best){best=cost;yaw=turn;angle=rise}
+        };
+        tryPose(s.yaw,s.lift);
+        for(const sign of [-1,1]){
+          tryPose(.063*sign,0);
+          tryPose(.14*sign,0);
+          tryPose(.196*sign,.048);
+          tryPose(.105*sign,.112);
+          tryPose(.083*sign,.195);
+          if(forearm){
+            // A forearm binds high on the shaft. Roll the wrists outwards
+            // rather than levering the toe through the defender's elbow.
+            tryPose(maxYaw*sign,0);
+            tryPose(maxYaw*sign,.084);
+            tryPose(.25*sign,.16);
+            tryPose(.18*sign,maxLift);
+          }
+        }
+        tryPose(0,.067);tryPose(0,.146);tryPose(0,.226);
+        const y0=yaw,l0=angle;
+        tryPose(y0-.033,l0);tryPose(y0+.033,l0);
+        tryPose(yaw,l0+.032);tryPose(yaw,l0-.032);
+      }
+      if(!yaw&&!angle&&!s.yaw&&!s.lift)continue;
+      const t=Math.min(dt,.065);
+      const rate=resting>.025?112:resting>0?53:18;
+      const k=1-Math.exp(-rate*t);
+      const turnStep=(forearm?9.5:6.1)*t;
+      s.yaw+=limit((yaw-s.yaw)*k,-turnStep,turnStep);
+      s.lift+=limit((angle-s.lift)*k,-3.3*t,7.3*t);
+      if(Math.abs(s.yaw)+s.lift<.001){s.yaw=s.lift=0;continue}
+      this.swing(s,s.yaw,s.lift);
+      const below=.004-Math.min(this.toe.y,this.heel.y);
+      if(below>0){
+        const arm=Math.max(.24,Math.hypot(s.shaft.x,s.shaft.z));
+        s.lift=Math.min(.32,s.lift+1.12*below/arm);
+        this.swing(s,s.yaw,s.lift);
+      }
+      // Never pull an edge back through a skate when contact ends.
+      if(!resting && near.length && this.loss(s,0,.01)>.01){
+        s.yaw=s.lift=0;continue;
+      }
+      s.bodyRig.yieldStick!(s.knob,s.heel,this.heel,s.lift);
+      s.bodyRig.bladeEnds!(s.heel,s.toe);
+      s.bodyRig.contactJoint!("Hand.L",s.joints[1]);
+      s.bodyRig.contactJoint!("Forearm.L",s.joints[3]);
+    }
+  }
+}

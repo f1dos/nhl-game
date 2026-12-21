@@ -70,6 +70,22 @@ export function trainingLoad(team: Team) {
   );
 }
 
+function recoverInjury(player: Team["players"][number], days: number) {
+  player.injury = Math.max(0, player.injury - days);
+  if (player.injury > 0) return;
+  resolveOpeningInjury(player);
+  player.injuryStatus = player.injuryReason = player.injuryTimeline = undefined;
+  player.injuryReturnDate = player.injuryReport = player.injurySource = undefined;
+}
+
+// A demotion must not pause rehabilitation or grant extra NHL training.
+export function recoverFarm(team: Team, days = 1) {
+  for (const player of team.farm ?? []) {
+    if (player.injury > 0 && !team.players.some(p => p.id === player.id))
+      recoverInjury(player, days);
+  }
+}
+
 export function trainTeam(team: Team, playoffYear?: number) {
   syncGoalieRoles(team);
   const schedule = ensureTrainingSchedule(team);
@@ -84,6 +100,7 @@ export function trainTeam(team: Team, playoffYear?: number) {
     intensityAdjustment +
     (team.staff ? physioRecovery(team) + relief : 0);
   const extraHeal = !!team.staff && doctorExtraHeal(team, team.trainingTicks);
+  recoverFarm(team, extraHeal ? 2 : 1);
   const boosts = sessions.map((session) =>
     team.staff ? coachBoost(team, session) : { extraKeys: 0, extraGain: 0 },
   );
@@ -98,16 +115,7 @@ export function trainTeam(team: Team, playoffYear?: number) {
   for (const player of team.players) {
     player.fatigue = Math.max(0, Math.min(100, player.fatigue - recovery));
     const unavailable = player.injury > 0;
-    player.injury = Math.max(0, player.injury - (extraHeal ? 2 : 1));
-    if (unavailable && player.injury === 0) {
-      resolveOpeningInjury(player);
-      player.injuryStatus = undefined;
-      player.injuryReason = undefined;
-      player.injuryTimeline = undefined;
-      player.injuryReturnDate = undefined;
-      player.injuryReport = undefined;
-      player.injurySource = undefined;
-    }
+    if (unavailable) recoverInjury(player, extraHeal ? 2 : 1);
     if (
       unavailable ||
       team.trainingTicks % 6 !== 0 ||

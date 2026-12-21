@@ -72,8 +72,8 @@ export function PotentialLegend({ ru }: { ru: boolean }) {
       <PotentialStars stars={3.5} />
       <span>
         {ru
-          ? "POT — потолок по оценке штаба. Диапазон сужается, когда игрок в вашем клубе или его изучили скауты. ★5 ≈ 95+, ★4 ≈ 88, ★3 ≈ 80, ★2 ≈ 72."
-          : "POT is the staff's estimate of a player's ceiling. The range narrows for your own players and well-scouted ones. ★5 ≈ 95+, ★4 ≈ 88, ★3 ≈ 80, ★2 ≈ 72."}
+          ? "OVR — базовый рейтинг, ± рядом — временная поправка на матч. POT — потолок по оценке штаба. Диапазон сужается, когда игрок в вашем клубе или его изучили скауты. ★5 ≈ 95+, ★4 ≈ 88, ★3 ≈ 80, ★2 ≈ 72."
+          : "OVR is the base rating. The ± next to it is temporary. POT is the staff's estimate of a player's ceiling. The range narrows for your own players and well-scouted ones. ★5 ≈ 95+, ★4 ≈ 88, ★3 ≈ 80, ★2 ≈ 72."}
       </span>
     </p>
   );

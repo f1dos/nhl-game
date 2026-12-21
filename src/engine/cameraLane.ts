@@ -9,6 +9,7 @@ export interface LaneView{
   leadX:number;
   leadZ:number;
   threat:number;
+  relay?:Dot;
 }
 
 function cover(f:SpatialFrame, aim:Dot, eyeX:number, eyeZ:number,keeper=false){
@@ -56,10 +57,24 @@ export function readLane(f:SpatialFrame,future:SpatialFrame[],end:number,angle:{
   const side=end || Math.sign(f.puck.x)||1;
   const x=-side*angle.rake,z=angle.rail*Math.sqrt(1-angle.rake**2);
   let threat=0,traffic=0, leadX=0,leadZ=0;
+  let relay:Dot|undefined, longest=3.25;
+  let flight=false;
   for(let i=0;i<future.length;i++){
     const a=future[i];
-    if(a.stoppage)break;
     const p=a.puck;
+    // Buffer real travel, not the intended recipient. A broken-up pass
+    // should never pan toward a winger who never receives the puck.
+    flight ||= !!a.passTarget || a.cues.some(c=>c.kind==="shot" || c.kind==="pass" || c.kind==="save");
+    if(flight && i>0 && (!a.stoppage || a.stoppage.phase==="whistle" || a.stoppage.kind==="goal")){
+      const dx=p.x-f.puck.x,dz=p.z-f.puck.z;
+      const travel=Math.hypot(dx,dz);
+      if(travel>longest){
+        const scale=Math.min(1,13.4/travel);
+        relay={x:dx*scale,z:dz*scale};
+        longest=travel;
+      }
+    }
+    if(a.stoppage || (flight && i>0 && a.carrierId && a.carrierId!==f.carrierId))break;
     const depth=side*p.x;
     const inZone=clamp((depth-10)/11,0,1);
     const shot=a.cues.some(c=>c.kind==="shot"||c.kind==="tip"||c.kind==="save");
@@ -74,5 +89,5 @@ export function readLane(f:SpatialFrame,future:SpatialFrame[],end:number,angle:{
       leadX=dx*s;leadZ=dz*s;
     }
   }
-  return {...angle,traffic,leadX,leadZ,threat};
+  return {...angle,traffic,leadX,leadZ,threat,relay};
 }

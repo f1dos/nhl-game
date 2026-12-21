@@ -144,11 +144,13 @@ test("retired player stays searchable, keeps the pre-save archive and can be hir
   cleanup();
 });
 
-test("profile heading compares the displayed OVR and distinguishes playoff games", async () => {
+test("profile separates temporary match bonuses from growth and distinguishes playoff games", async () => {
   const { default: Card } = await import("../src/ui/PlayerCard");
   const g=career();
   const p=g.teams.flatMap(t=>t.players).find(p=>p.name==="David Pastrnak")!;
   p.seasonOpeningOverall=91;
+  p.potential=92;
+  p.potentialBeforeForm=91;
   p.ovr=92;
   p.formAdjustment=1;
   p.moraleOvrBonus=1;
@@ -156,9 +158,26 @@ test("profile heading compares the displayed OVR and distinguishes playoff games
   g.phase="playoffs";
   g.round=84;
   const view=render(React.createElement(Card,{game:g,player:p,tr,onClose:()=>{},onConversation:()=>{}}));
-  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/\+2 this season/);
-  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/91 → 93/);
+  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/0 this season/);
+  assert.match(view.container.querySelector(".pc-trend")!.textContent!,/91 → 91/);
+  assert.equal(view.container.querySelector(".pc-dial.ovr b")!.textContent,"91");
+  assert.equal(view.container.querySelector(".pc-dial.pot b")!.textContent,"91");
+  assert.equal(view.container.querySelector(".pc-match-rating b")!.textContent,"93");
+  assert.match(view.container.querySelector(".pc-match-rating")!.textContent!,/Temporarily above POT/);
   const table=view.container.querySelector(".pc-table .current")!;
   assert.match(table.textContent!,/Playoffs/);
+  assert.equal(table.querySelectorAll("td")[1].textContent,"91");
+  const {AbilityRating}=await import("../src/ui/components");
+  const {baseHeadroom,scoutedPotentialFor}=await import("../src/engine/potential");
+  assert.equal(baseHeadroom(p),0);
+  assert.equal(scoutedPotentialFor(g,p).high,91);
+  const rating=render(React.createElement(AbilityRating,{player:p,ru:false}));
+  assert.equal(rating.container.querySelector(".rating")!.textContent,"91");
+  assert.equal(rating.container.querySelector("sup")!.textContent,"+2");
+  const cold={...p,ovr:89,formAdjustment:-2,moraleOvrBonus:0};
+  rating.rerender(React.createElement(AbilityRating,{player:cold,ru:true}));
+  assert.equal(rating.container.querySelector(".rating")!.textContent,"91");
+  assert.equal(rating.container.querySelector("sup")!.textContent,"-2");
+  assert.equal(scoutedPotentialFor(g,cold).high,91);
   cleanup();
 });

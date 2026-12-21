@@ -185,6 +185,14 @@ export const englishMatch: Record<string, string> = {
     "This team is expected to win. We are here for the result and will not make excuses.",
   "Комментарий опубликован": "Comment published",
   "Последние выступления": "Recent appearances",
+  "Проверьте большинство": "Review the power play",
+  "Проверьте меньшинство": "Review the penalty kill",
+  "Не хватает голов": "Scoring has dried up",
+  "Слишком много пропускаем": "Leaking goals",
+  "Проверьте, кто завершает атаки первой бригады.": "Check the finishers on the first unit.",
+  "Проверьте состав оборонительных бригад.": "Review the penalty killers.",
+  "Проверьте сыгранность первых двух звеньев.": "Check your top two lines for chemistry.",
+  "Проверьте нагрузку вратаря и пар защитников.": "Check the workload of your goalie and defence pairs.",
   "До матча": "Pregame",
   "Медицинский отчёт: недоступны 3": "Medical report: 3 unavailable",
   "Проверьте состав и варианты замены из AHL.":
@@ -381,6 +389,9 @@ export function englishDynamic(value: string): string {
 function chainedEnglish(value: string): string {
   return value
     .replace(/ПЕРИОД (\d+)/g, "PERIOD $1")
+    .replace(/^Реализация за сезон — (\d+) из (\d+)\.$/, "You've scored on $1 of $2 power plays.")
+    .replace(/^Пропущено (\d+) шайб за (\d+) попыток соперника\.$/, "Opponents have scored $1 times in $2 power plays.")
+    .replace(/^За пять матчей забили (\d+), пропустили (\d+)\.$/, "Last five games · $1 goals for, $2 against.")
     .replace(/^Звено (\d+)/, "Line $1")
     .replace(/^Пара (\d+)/, "Pair $1")
     .replace(

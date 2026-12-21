@@ -1,4 +1,6 @@
 import { syncGoalieRoles } from "./ratings";
+import { resolveShootout } from "./shootout";
+import { transitionMatchup } from "./transition";
 import { RULES } from "./rules";
 import {
   skaterCounts,
@@ -37,6 +39,7 @@ export function simulateMatch(
   const teams = [home, away];
   teams.forEach(syncGoalieRoles);
   const statsBefore = snapshotStats(teams);
+  const transition=teams.map((team,i)=>transitionMatchup(team,teams[1-i]));
   for (const t of teams) {
     if (
       !t.players.some((p) => p.pos === "G" && p.injury === 0) ||
@@ -281,13 +284,14 @@ export function simulateMatch(
       !playoffs && time > RULES.regulationSeconds,
     );
     const emptyNet = [false, false];
-    if (time >= 3480 && time <= RULES.regulationSeconds) {
+    if (time >= 3390 && time <= RULES.regulationSeconds) {
       const trailing =
         res.goals[0] < res.goals[1] ? 0 : res.goals[1] < res.goals[0] ? 1 : -1;
       if (
         trailing >= 0 &&
         Math.abs(res.goals[0] - res.goals[1]) <= 2 &&
-        counts[trailing] === 5
+        counts[trailing] === 5 && (teams[trailing].tactics.emptyNetSeconds??120)>0 &&
+        time>=3600-(teams[trailing].tactics.emptyNetSeconds??120)
       ) {
         counts[trailing] = 6;
         emptyNet[trailing] = true;
@@ -320,6 +324,7 @@ export function simulateMatch(
     goalies.forEach((p, i) => {
       if (!emptyNet[i]) participate(p, dt);
     });
+    const five=counts[0]===5 && counts[1]===5 && !emptyNet[0] && !emptyNet[1];
     const control = teams.map(
       (t, i) =>
         avg(ice[i], "passing") +
@@ -331,7 +336,7 @@ export function simulateMatch(
             : 0) +
         ((t.strengthRating ?? 75) - 75) * 0.35 +
         (counts[i] > counts[1 - i] ? 15 : 0) +
-        specialStyles[i].control,
+        specialStyles[i].control + (five?transition[i].control:0),
     );
     const side =
       r.next() < clamp(0.515 + (control[0] - control[1]) * 0.004, 0.3, 0.7)
@@ -378,7 +383,7 @@ export function simulateMatch(
     }
     if (
       roll >
-      RULES.baseShotThreshold +
+      RULES.baseShotThreshold + (five?transition[side].volume:0) +
         (t.tactics.shooting - 50) * 0.001 +
         (t.tactics.pace - 50) * 0.0005
     )
@@ -389,7 +394,7 @@ export function simulateMatch(
     const defense = avg(ice[other], "defensivePosition");
     const chemistry = lineChemistry(ice[side]);
     const xg = clamp(
-      RULES.baseExpectedGoal +
+      RULES.baseExpectedGoal + (five?transition[side].danger:0) +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
         (chemistry - 75) * 0.0004 +
@@ -461,18 +466,12 @@ export function simulateMatch(
     }
     if (res.goals[0] === res.goals[1]) {
       res.so = true;
-      const side =
-        r.next() < 0.5 + (goalies[0].ovr - goalies[1].ovr) * 0.003 ? 0 : 1;
-      res.goals[side]++;
-      emit(
-        3900,
-        "shootout",
-        side,
-        r.pick(
-          teams[side].players.filter((p) => p.pos !== "G" && p.injury === 0),
-        ),
-        "Победа по буллитам / Shootout winner",
-      );
+      const blocked=penalty.map(ps=>ps.filter(p=>p.expires>3900).map(p=>p.playerId));
+      const series=res.shootout=resolveShootout(teams,goalies,new RNG(r.int(0,0xffffffff)^0x3c6ef372),[],blocked);
+      const winner=series.attempts[series.deciding];
+      res.goals[winner.side]++;
+      emit(3900,"shootout",winner.side,teams[winner.side].players.find(p=>p.id===winner.player)!,
+        "Победа по буллитам / Shootout winner");
     }
   }
   const winner = res.goals[0] > res.goals[1] ? 0 : 1;

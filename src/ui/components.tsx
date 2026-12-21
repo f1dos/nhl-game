@@ -3,6 +3,7 @@ import crests from "../assets/scoreboard-crests.json";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Team, Player } from "../engine/types";
+import { baseOverall } from "../engine/potential";
 import { effectiveOverall } from "../engine/franchiseWorld";
 import { averageRating, ratingTone } from "../engine/matchRatings";
 import { ClubLink, playerClub, useEntityLinks } from "./links";
@@ -59,6 +60,17 @@ export function Panel({
     </section>
   );
 }
+export function AbilityRating({player,ru}:{player:Player;ru:boolean}){
+  const base=baseOverall(player), match=effectiveOverall(player), bonus=match-base;
+  if(!bonus)return <Rating value={base} />;
+  return <span className="ability-rating" title={ru?
+    `Базовый OVR ${base} · На матч ${match} с учётом формы и морали`:
+    `Base OVR ${base} · Game OVR ${match} including form and morale`}>
+    <Rating value={base} />
+    <sup className={bonus>0?"gain":"loss"}>{bonus>0?"+":""}{bonus}</sup>
+  </span>;
+}
+
 export function Rating({ value }: { value: number }) {
   return (
     <span
@@ -109,7 +121,7 @@ export function PlayerTable({
     .slice()
     .sort((a, b) =>
       sort === "rating"
-        ? b.ovr - a.ovr
+        ? baseOverall(b) - baseOverall(a)
         : sort === "potential"
           ? potentialSortValue(links?.game, b) -
             potentialSortValue(links?.game, a)
@@ -222,7 +234,7 @@ export function PlayerTable({
               </td>
               <td>{p.age}</td>
               <td>
-                <Rating value={effectiveOverall(p)} />
+                <AbilityRating player={p} ru={ru} />
               </td>
               <td>
                 <PotentialCell player={p} compact />

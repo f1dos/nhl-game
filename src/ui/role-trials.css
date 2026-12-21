@@ -1,0 +1,12 @@
+.trial-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(465px,100%),1fr));gap:10px;margin:12px 0}
+.trial-card{border:1px solid #554963;border-radius:12px;background:linear-gradient(112deg,#362f44,#24232d 90%);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:14px 18px;font-size:12px;line-height:1.45;color:#d4cbdd}
+.trial-card>div:first-child{display:grid;gap:3px;flex:1 1 190px}
+.trial-card small{letter-spacing:.065em;text-transform:uppercase;color:#dfcafa;font-size:11px}
+.trial-card strong{font-size:16px;color:#fbf9ff}
+.trial-card.kept strong,.trial-games .took b{color:#92efcd}
+.trial-card.broken strong,.trial-games .missed b,.trial-card .needs-role{color:#ffc49c}
+.trial-games{display:flex;gap:4px}
+.trial-games>div{display:grid;place-items:center;min-width:55px;gap:3px;border-radius:7px;background:#1f1d26;padding:9px 5px}
+.trial-games b{font-size:14px;font-variant-numeric:tabular-nums}
+.conversation-follow-up button.trial-offer{background:#332b42;border:1px solid #75658c;border-radius:8px}
+.conversation-follow-up button.trial-offer:hover{background:#453853}

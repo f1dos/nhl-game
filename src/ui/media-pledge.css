@@ -1,0 +1,6 @@
+.press-room .pledge-card,.press-studio .pledge-card,.pledge-card.pledge-card{--signal:#ddc8fc;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;border-left:3px solid var(--signal);background:#292835;color:#efeafc;font-size:13px;border-radius:4px 10px 10px 4px;margin:12px 0;padding:13px 15px}
+.pledge-card.pledge-card.met{--signal:#93e5c4}
+.pledge-card.pledge-card.missed{--signal:#ffab9c}
+.pledge-card.pledge-card strong{color:var(--signal);font-weight:650}
+.pledge-card.pledge-card span:first-child{margin-right:auto}
+.presser .pledge-risk{font-size:11px;line-height:1.55;color:#d9c3f5}

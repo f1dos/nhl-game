@@ -34,6 +34,8 @@ import {
 
 export type { ConversationMood, FollowUpKind } from "./conversationLines";
 
+import {registerTrial,trialMemory,roleNames,roleTerms,type TrialRole} from "./roleTrial";
+
 export type ConversationTopic =
   | "role"
   | "form"
@@ -99,6 +101,7 @@ export interface ConversationState {
   promise?: boolean;
   target?: boolean;
   ultimatum?: boolean;
+  roleTrial?:TrialRole;
 }
 
 export interface FollowUpOption {
@@ -621,10 +624,14 @@ export function openConversation(
   const ctx = conversationContext(player, team, game);
   const agreement = topic === "ice-time" && game.iceAgreements?.find(a => a.player === playerId && a.status === "open");
   const expected = agreement ? agreement.expected ?? expectedMinutes(team, player) : 0;
-  const score = agreement ? (agreement.target >= expected ? 65 : 35) : openingFit(player, ctx, topic, tone);
+  const memory=!agreement && (topic==="role" || topic==="ice-time" || topic==="future")
+    ? trialMemory(game,playerId):undefined;
+  const score = agreement ? (agreement.target >= expected ? 65 : 35) :
+    memory ? Math.round(memory.fit*.8+openingFit(player,ctx,topic,tone)*.2) : openingFit(player, ctx, topic, tone);
   const mood = moodFor(score);
   const managerText = openingLine(topic, tone, player, game);
   const reply = agreement ? agreementReply(agreement.target, expected)
+    : memory ? memory.text
     : topic === "ice-time" && tone === "challenge"
       ? mood === "negative"
         ? {ru:"Я готов сыграть против их лидеров. Но хочу понимать, какую роль вы мне отведёте.", en:"I'll take their top line. But I want to know what role you see for me."}
@@ -916,7 +923,9 @@ export function concludeConversation(
     throw Error(tx(game, "С этим игроком уже говорили в текущем туре", "You have already spoken with this player this round"));
   const abrupt = !!options.abrupt && !state.finished && state.exchanges > 1;
   const effects = conversationEffects(state, abrupt);
-  const summary = outcomeSummary(game, state, abrupt);
+  const role=state.roleTrial;
+  if(role)registerTrial(game,player,role);
+  const summary = role?joinL(roleNames[role],roleTerms(role)):outcomeSummary(game, state, abrupt);
   const lang = dialogueLang(game.language);
   const managerLineI18n = state.turns[0].text;
   const responseI18n = [...state.turns]

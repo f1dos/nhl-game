@@ -1,5 +1,6 @@
 import type {CSSProperties} from "react";
 import {ArrowUpRight,CalendarDays,SlidersHorizontal,Trophy} from "lucide-react";
+import {belongsTo,clubForm,opponentOf,seasonOf} from "../engine/clubForm";
 import {nextClubFixture} from "../engine/careerMatch";
 import type {Game,Team} from "../engine/types";
 import {teamOverall} from "../engine/database";
@@ -18,11 +19,14 @@ function Club({team,ru}:{team:Team;ru:boolean}){
   </ClubLink>
 }
 
-export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team:Team;go:(page:string)=>void;openResult:(date:string)=>void}){
+export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team:Team;go:(page:string)=>void;openResult:(date:string,opponent?:string)=>void}){
   const ru=g.language==="ru";
   const f=nextClubFixture(g);
   const opponent=g.teams.find(t=>t.id===(f?.home===g.user?f.away:f?.home));
-  const recent=(g.clubMatchHistory??[]).filter(m=>m.date>=g.year+"-09-01"&&[m.home,m.away].includes(g.user)).slice(-5);
+  const season=(g.clubMatchHistory??[]).filter(m=>seasonOf(m.date)===g.year && belongsTo(m,g.user));
+  const recent=season.slice(-5);
+  const meetings=opponent ? season.filter(m=>opponentOf(m,g.user)===opponent.id && m.kind===f?.kind) : [];
+  const record=clubForm(meetings,g.user);
   const today=f && f.date===g.calendar?.date;
   const full=(date:string)=>new Date(date+"T12:00:00Z").toLocaleDateString(ru?"ru-RU":"en-GB",{day:"numeric",month:"short",timeZone:"UTC"});
   const year=g.year+" / "+String(g.year+1).slice(-2);
@@ -59,6 +63,10 @@ export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team
           <img alt={rival} src={badgeFor(rival)}/>{m.goals[i]}–{m.goals[1-i]}{m.so?" SO":m.ot?" OT":""}
         </button>
       })}
+      {meetings.length>0&&opponent&&f?.kind==="regular"&&
+        <button className="brief-series" onClick={()=>openResult(meetings[meetings.length-1].date, opponent.id)}>
+          {ru?"Серия с":"vs"} {opponent.id} · {record.wins}–{record.losses}–{record.extra} <ArrowUpRight size={14}/>
+        </button>}
       {!recent.length&&<span>{ru?"Сезон стартует":"Opening week"}</span>}
       {f&&!fired?<button className="brief-action" onClick={()=>go(today?"match":"tactics")}><SlidersHorizontal size={15}/>{today?(ru?"К матчу":"Matchday"):(ru?"Подготовка к матчу":"Game plan")}</button>:
         <button className="brief-action" onClick={()=>go("league")}>{ru?"Таблица и сетка":"Standings & bracket"} <ArrowUpRight size={14}/></button>}

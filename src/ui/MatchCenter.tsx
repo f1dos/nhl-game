@@ -11,6 +11,7 @@ import {
   SPECIAL_TEAM_STYLES,
 } from "../engine/tactics";
 import Select from "./Select";
+import {ArenaLoading,useArenaLoading} from "./ArenaLoading";
 
 type Edit = (fn: (game: Game) => void) => void;
 const MatchArena3D = lazy(() => import("./MatchArena3D"));
@@ -29,6 +30,8 @@ export default function MatchCenter({
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [view, setView] = useState<"2d" | "3d">("2d");
+  const arena=useArenaLoading();
+  const loading=view==="3d" && !arena.done;
   const [control, setControl] = useState<"lines" | "tactics" | "special">(
     "lines",
   );
@@ -37,7 +40,7 @@ export default function MatchCenter({
     setRunning(false);
   }, [result]);
   useEffect(() => {
-    if (!running || !result) return;
+    if (loading || !running || !result) return;
     const timer = setInterval(
       () =>
         setCursor((current) => {
@@ -57,7 +60,7 @@ export default function MatchCenter({
       900 / speed,
     );
     return () => clearInterval(timer);
-  }, [running, speed, result]);
+  }, [running, speed, result, loading]);
   const ru = game.language === "ru";
   if (!result)
     return (
@@ -182,12 +185,16 @@ export default function MatchCenter({
             </div>
           </header>
           <div style={{ display: "flex", gap: 8, padding: 12 }}>
-            <button onClick={() => setView("3d")} aria-pressed={view === "3d"}>3D-арена</button>
+            <button onClick={() => {if(view!=="3d"){arena.reset();setView("3d");}}} aria-pressed={view === "3d"}>3D-арена</button>
             <button onClick={() => setView("2d")} aria-pressed={view === "2d"}>2D-схема</button>
           </div>
-          {view === "3d" ? <Suspense fallback={<p>Загрузка 3D-арены…</p>}>
-            <MatchArena3D home={home} away={away} event={cursor ? event : undefined} running={running} />
-          </Suspense> : <Rink>
+          {view === "3d" ? <div className="al-embedded">
+            {loading&&<ArenaLoading home={home} away={away} ru={ru} percent={arena.percent}/>}
+            <Suspense fallback={null}>
+              <MatchArena3D home={home} away={away} event={cursor ? event : undefined} running={running}
+                language={ru?"ru":"en"} onProgress={arena.report} onFailure={()=>setView("2d")} />
+            </Suspense>
+          </div> : <Rink>
             {event && (
               <>
                 <span

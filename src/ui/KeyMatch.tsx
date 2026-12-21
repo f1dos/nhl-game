@@ -11,6 +11,10 @@ import logos from "../assets/scoreboard-crests.json";
 import {Component,lazy,Suspense,type ReactNode} from "react";
 const Arena = lazy(()=>import("./MatchArena3D"));
 import KeyBench from "./KeyBench";
+import ShootoutRecap from "./Shootout";
+import PeriodAdvice from "./PeriodAdvice";
+import type {TransitionPlan} from "../engine/transition";
+import {ArenaLoading,useArenaLoading} from "./ArenaLoading";
 import {RINK} from "../engine/rink";
 
 const mark=(team:Team)=>logos[team.id as keyof typeof logos];
@@ -22,7 +26,7 @@ class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{
   componentDidCatch(){this.props.failed()}
   render(){return this.state.failed?null:this.props.children}
 }
-const labels:Record<Action,string>={penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
+const labels:Record<Action,string>={fight:"Драка · по 5 минут",penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
 function eventTitle(row:Sample){
   if(row.event==="penalty")return row.frame.stoppage?.infraction==="holding"?"2 мин · задержка":"2 мин · грубость";
   if(row.event==="save")return row.frame.cues.find(c=>c.kind==="save")?.saveOutcome==="rebound"?"Сейв · отскок":"Сейв · фиксация";
@@ -134,6 +138,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const [running,play]=useState(false);
   const [seek,skip]=useState(false);
   const [bench,openBench]=useState(false);
+  const [proposal,suggest]=useState<TransitionPlan>();
   const [frequency,choose]=useState<Frequency>(source.frequency);
   const [list,showList]=useState(false);
   const picker=useRef<HTMLDivElement>(null);
@@ -149,15 +154,17 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
     return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",escape)}
   },[list]);
   const [accepted,setDecision]=useState(-1000);
+  const timeout=source.match.calledTimeout(side);
   const resume=useRef(false);
   const edit=()=>{resume.current=running;play(false);skip(false);openBench(true)};
   const close=(ok:boolean)=>{
     if(ok)setDecision(source.nextDecision);
-    openBench(false);play(resume.current&&!document.hidden);
+    suggest(undefined);openBench(false);play(resume.current&&!document.hidden);
   };
   const [full,expand]=useState(false);
   const [failed,unavailable]=useState(false);
-  const [started,mount]=useState(false);
+  const [started,setStarted]=useState(false);
+  const arena=useArenaLoading();
   const [ready,setReady]=useState(false);
   const [camera,angle]=useState<CameraMode>("close");
   const ack=useRef(-1);
@@ -170,18 +177,24 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const returnToGame=()=>{play(replay?.resume??false);replayAt(undefined)};
   const replayClip=(clip:Sample[])=>{
     if(!clip.length || failed || skipping)return;
-    mount(true);
     ack.current=-1;setReady(false);skip(false);
     replayAt({clip,at:0,resume:running});play(true);
   };
-  const theatre=s.show && !failed && !skipping && !s.final && !s.pause;
-  // Cancelling a fast-forward or switching tabs can land inside the first
-  // cut without going through advance()'s regular mount branch.
-  useLayoutEffect(()=>{if(theatre&&!started)mount(true)},[theatre,started]);
+  // All ways to begin play (including Space, seek and skip) must wait at
+  // the opening sample. Keep the same arena mounted across every cut.
+  const startRequested=running || skipping;
+  useLayoutEffect(()=>{if(startRequested)setStarted(true);},[startRequested]);
+  const loading=(startRequested || started) && !failed && !arena.done;
+  const theatre=arena.done && s.show && !failed && !skipping && !s.final && !s.pause;
   const overtime=(period:number)=>(period>4?String(period-3):"")+t("ОТ");
   const manpower=[0,1].map(side=>s.frame.bodies.filter(b=>b.side===side&&!b.goalie).length);
-  const penalty=s.frame.penaltyBox.reduce((left,p)=>Math.min(left,p.until-s.time),Infinity);
-  const label=(sample:Sample)=>roster.get(sample.actor??"")?.player.name;
+  const penalty=s.frame.penaltyBox.reduce((left,p)=>p.coincidental?left:Math.min(left,p.until-s.time),Infinity);
+  const label=(sample:Sample)=>{
+    const fight=sample.frame.stoppage?.fight;
+    if(sample.event==="fight" && fight)
+      return [fight.a,fight.b].map(id=>roster.get(id)?.player.name).filter(Boolean).join("  /  ");
+    return roster.get(sample.actor??"")?.player.name;
+  };
   useEffect(()=>{
     const onFull=()=>expand(!!document.fullscreenElement);
     const onHidden=()=>{if(document.hidden){play(false);skipPeriod(false)}};
@@ -190,7 +203,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
     return ()=>{document.removeEventListener("fullscreenchange",onFull);document.removeEventListener("visibilitychange",onHidden)};
   },[]);
   useLayoutEffect(()=>{
-    if((!running&&!skipping) || s.final){nextIceTick.current=0;return}
+    if(loading || (!running&&!skipping) || s.final){nextIceTick.current=0;return}
     const advance=()=>{
       if(skipping){
         const events:Sample[]=[];
@@ -222,7 +235,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
         if(next.show||next.event||next.pause||next.final)break;
       }
       if(next.show){
-        if(!s.show){mount(true);setReady(false);showBadge(undefined)}
+        if(!s.show){setReady(false);showBadge(undefined)}
         skip(false);
       }
       if(next.event){
@@ -244,28 +257,32 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
     nextIceTick.current=theatre?Math.max(now+iceStepMs*.45,Math.min(now+iceStepMs,(nextIceTick.current||now)+iceStepMs)):0;
     let timer=window.setTimeout(tick,theatre?nextIceTick.current-now:skipping?0:seek?8:50);
     return ()=>window.clearTimeout(timer);
-  },[s,running,speed,theatre,seek,source,replay,failed,iceStepMs,skipping]);
+  },[s,running,speed,theatre,seek,source,replay,failed,iceStepMs,skipping,loading]);
   useEffect(()=>{
     function key(e:KeyboardEvent){
-      if(bench||list||skipping||e.repeat||e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement)?.tagName))return;
+      if(loading||bench||list||skipping||e.repeat||e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement)?.tagName))return;
       if(e.key==="Escape"&&replay)return returnToGame();
       if(e.code==="Space"&&!s.final&&(e.target as HTMLElement)?.tagName!=="BUTTON"){e.preventDefault();play(v=>!v)}
-      if(/^[1-5]$/.test(e.key))angle(CAMERA_MODES[+e.key-1].value);
+      const preset = CAMERA_MODES[Number(e.key) - 1];
+      if (preset) angle(preset.value);
     }
     window.addEventListener("keydown",key);
     return ()=>window.removeEventListener("keydown",key);
-  },[bench,list,skipping,s.final,replay]);
+  },[bench,list,skipping,s.final,replay,loading]);
   const end=s.final||s.pause&&!running;
   const board=!theatre || !ready || end;
   const leader=s.score[1]>s.score[0]?1:0;
   const who=s.frame.bodies.find(b=>b.id===s.frame.carrierId);
   const player=who && roster.get(who.id)?.player;
-  return <div ref={controls} className={"keygame "+(board?"flat":"live")} data-phase={replay?"replay":s.final?"final":s.pause?"break":theatre?"ice":"tactics"} data-tick={s.seq} data-score={s.score.join("-")}>
-    {bench&&<KeyBench source={source} s={s} side={side} ru={ru} close={close} logo={mark(teams[side])}/>}
+  return <div ref={controls} data-loading={loading} className={"keygame "+(board?"flat":"live")} data-phase={loading?"loading":replay?"replay":s.final?"final":s.pause?"break":theatre?"ice":"tactics"} data-tick={s.seq} data-score={s.score.join("-")}>
+    {bench&&<KeyBench proposal={proposal} source={source} s={s} side={side} ru={ru} close={close} logo={mark(teams[side])}/>}
+    {loading&&<ArenaLoading home={teams[0]} away={teams[1]} ru={ru} percent={arena.percent}/>}
+    {/* Render the opening pose once behind the loader. It must not
+        acknowledge a live sample, play audio or run the 3D loop. */}
     {started&&!failed&&<div className="kg-arena" style={{visibility:board?"hidden":"visible"}}>
-      <ArenaBoundary failed={()=>unavailable(true)}><Suspense fallback={null}><Arena home={teams[0]} away={teams[1]} running={running} visible={theatre&&!end}
+      <ArenaBoundary failed={()=>unavailable(true)}><Suspense fallback={null}><Arena home={teams[0]} away={teams[1]} running={theatre&&running} visible={theatre || (loading && arena.percent<100)}
         language={ru?"ru":"en"} camera={camera} spatial={s.frame} height="100%" cutEnd={s.attackEnd} sequence={s.seq} playback={100/iceStepMs}
-        presented={n=>{ack.current=n;if(!ready)setReady(true)}} onFailure={()=>unavailable(true)}
+        onProgress={arena.report} presented={theatre?n=>{ack.current=n;if(!ready)setReady(true)}:undefined} onFailure={()=>unavailable(true)}
         scoreboard={{home:s.score[0],away:s.score[1],clock:clock(s),period:s.period>=4?overtime(s.period):"P"+s.period}}/></Suspense></ArenaBoundary>
     </div>}
     <header>
@@ -295,6 +312,9 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
           {player&&!end&&<b className="kg-player">{teams[who!.side].id} · #{player.number}</b>}
         </div>
         {end?<MatchSplits periods={periods} teams={teams} ru={ru}/>:<Rink ru={ru} s={s} teams={teams}/>}
+        {s.final&&match.result.shootout&&<ShootoutRecap series={match.result.shootout} home={teams[0].id} away={teams[1].id} ru={ru}/>}
+        {s.pause&&!running&&!s.final&&!replay&&<PeriodAdvice periods={periods} side={side} team={teams[side].id}
+          plan={teams[side].tactics.transition} ru={ru} review={change=>{suggest(change);edit()}}/>}
         {s.pause&&!running&&!s.final&&<BreakTalk key={s.period} match={match} side={side} ru={ru}/>}
         {error&&<p role="alert">{error}</p>}
         <div className="kg-teamline">{[1,0].map(id=><b key={id}><img src={mark(teams[id])}/>{teams[id].name}</b>)}</div>
@@ -335,7 +355,10 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
       {replay&&<button className="back-live" onClick={returnToGame}>{t("К матчу")}</button>}
       <div className="kg-space"/>
       {source.frequency!==frequency&&!replay&&<span className="kg-queued">{t("Со следующего эпизода")}</span>}
-      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?t("План передан · ")+Math.ceil((accepted-s.seq)/10)+t(" с"):s.pulled[side]?t("Пустые ворота"):teams[side].id+" · "+s.forecheck[side]}</span>}
+      {!s.final&&!replay&&<span className="kg-order">{accepted>s.seq?t("План передан · ")+Math.ceil((accepted-s.seq)/10)+t(" с"):
+        timeout && s.time>=timeout.time && s.time<timeout.time+9?
+          (ru?"Тайм-аут · Звено ":"Timeout · Line ")+(timeout.line+1):
+        s.pulled[side]?t("Пустые ворота"):teams[side].id+" · "+s.forecheck[side]}</span>}
       {!theatre&&!s.final&&<label>{t("Скорость схемы")}<select value={speed} onChange={e=>pace(+e.target.value)}>{[12,24,48,96].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>}
       {s.final&&<b>{source.totals.clips} {t("эпизодов · ")}{(100*source.totals.sim/(s.seq+1)).toFixed(1)}{t("% матча на схеме")}</b>}
       <button aria-label={t("Полный экран")} onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>

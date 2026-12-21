@@ -20,7 +20,8 @@ import { effectiveOverall, likelyStrategy } from "../engine/franchiseWorld";
 import { standings } from "../engine/season";
 import { teamOverall } from "../engine/database";
 import { averageRating } from "../engine/matchRatings";
-import { Crest, Rating, RatingBadge } from "./components";
+import { baseOverall } from "../engine/potential";
+import { AbilityRating, Crest, Rating, RatingBadge } from "./components";
 import { PotentialCell, potentialSortValue } from "./Potential";
 import { ClubLink, PlayerLink } from "./links";
 import { PlayerPortrait } from "./PlayerCard";
@@ -378,7 +379,7 @@ export default function ClubCenter({
                 </thead>
                 <tbody>
                   {[...players]
-                    .sort((a, b) => effectiveOverall(b) - effectiveOverall(a))
+                    .sort((a, b) => baseOverall(b) - baseOverall(a))
                     .map((player) => (
                       <tr key={player.id}>
                         <td className="muted">{player.number}</td>
@@ -396,7 +397,7 @@ export default function ClubCenter({
                         </td>
                         <td>{player.age}</td>
                         <td>
-                          <Rating value={effectiveOverall(player)} />
+                          <AbilityRating player={player} ru={ru} />
                         </td>
                         <td>
                           <PotentialCell player={player} game={game} compact />
@@ -612,7 +613,7 @@ export default function ClubCenter({
                 <li key={p.id}>
                   <PlayerLink player={p} />
                   <span>
-                    {p.pos} · {p.age} · {p.ovr} ·{" "}
+                    {p.pos} · {p.age} · {baseOverall(p)} ·{" "}
                     <PotentialCell player={p} game={game} />
                   </span>
                 </li>

@@ -57,6 +57,43 @@ export function drawFall(handHeight:number, remaining:number) {
 }
 
 
+/** Inertial motion of the disc axis, independent of the logo's spin. */
+export class DiscTilt {
+  angle=0;
+  rate=0;
+  phase=0;
+  private height=.018;
+  private descent=0;
+  reset(y=.018){
+    this.height=y;
+    this.angle=this.rate=this.phase=this.descent=0;
+  }
+  advance(y:number,spin:number,dt:number){
+    if(!(dt>0))return;
+    if(dt>.12 || Math.abs(y-this.height)>.6){this.reset(y);return}
+    const air=Math.min(1,Math.max(0,(y-.023)/.27));
+    const fall=(this.height-y)/dt;
+    // A flat pass stays flat. A falling disc rocks on its rim, then
+    // settles. Fast axial spin stabilises the flight but not the landing.
+    if(this.height>.026 && y<=.026){
+      this.rate-=Math.min(5,.91*Math.max(this.descent,fall));
+    }
+    this.descent=fall;
+    this.height=y;
+    const target=air*.31/(1+Math.abs(spin)*.008);
+    const ice=y<=.026;
+    this.phase+=dt*(ice?11:5+Math.min(10,Math.abs(spin)*.09));
+    for(let t=dt;t>0;t-=1/120){
+      const h=Math.min(t,1/120);
+      this.rate+=((target-this.angle)*(ice?810:240)-(ice?24:16)*this.rate)*h;
+      this.angle=Math.max(-.24,Math.min(.38,this.angle+h*this.rate));
+    }
+  }
+  get floor(){
+    return .0127*Math.cos(this.angle)+.0381*Math.abs(Math.sin(this.angle));
+  }
+}
+
 /** Integrate one uninterrupted release per shot. A new simulation update
  * must not restart the curve: ticks are nominally 100 ms while renders
  * can straddle the boundary by a whole refresh. Catch up gradually after

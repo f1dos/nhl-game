@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import type { Game, Player } from "../engine/types";
 import { askingSalary } from "../engine/contracts";
 import { PlayerLink } from "./links";
-import { formatPotential, scoutedPotentialFor } from "../engine/potential";
+import { AbilityRating } from "./components";
+import { baseOverall, formatPotential, scoutedPotentialFor } from "../engine/potential";
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 type Entry = { player: Player; club: string; level: string };
@@ -49,14 +50,14 @@ export default function PlayerDirectory({ game, onNegotiate }: {
     normalize([p.name,club,league,p.nation].join(" ")).includes(needle));
   const cost = (p:Player) => market ? askingSalary(p,game,game.user) : p.salary;
   filtered.sort((a,b) => (order === "age" ? a.player.age-b.player.age :
-    order === "salary" ? cost(a.player)-cost(b.player) : b.player.ovr-a.player.ovr) || a.player.name.localeCompare(b.player.name));
+    order === "salary" ? cost(a.player)-cost(b.player) : baseOverall(b.player)-baseOverall(a.player)) || a.player.name.localeCompare(b.player.name));
   function change(set:(v:string)=>void,v:string) {set(v);setLimit(25)}
   return <section className="player-directory">
     {market ? <h2>{tr("Рынок свободных агентов","Free agent market")}</h2> : <h1>{tr("Поиск игроков","Player search")}</h1>}
     <div className="directory-tools">
       {market ? <label>{tr("Свободный агент","Free agent")}<Select aria-label={tr("Свободный агент","Free agent")} value={chosenAgent} disabled={!rows.length} onChange={e=>change(setAgent,e.target.value)}>
         <option value="">{rows.length ? tr("Все доступные игроки","All available players") : tr("Рынок пуст","No free agents available")}</option>
-        {rows.filter(x=>!position || x.player.pos===position).sort((a,b)=>a.player.name.localeCompare(b.player.name)).map(({player:p})=><option key={p.id} value={p.id}>{p.name} · {p.pos} · {p.ovr}</option>)}
+        {rows.filter(x=>!position || x.player.pos===position).sort((a,b)=>a.player.name.localeCompare(b.player.name)).map(({player:p})=><option key={p.id} value={p.id}>{p.name} · {p.pos} · {baseOverall(p)}</option>)}
       </Select></label> : <label>{tr("Поиск","Search")}<input type="search" value={query} placeholder={tr("Фамилия, клуб или страна","Name, club or country")} onChange={e=>change(setQuery,e.target.value)}/></label>}
       <label>{tr("Позиция","Position")}<select value={position} onChange={e=>{change(setPosition,e.target.value);setAgent("")}}><option value="">{tr("Все позиции","All positions")}</option>{["C","LW","RW","D","G"].map(v=><option key={v}>{v}</option>)}</select></label>
       {!market && <label>{tr("Лига / статус","League / status")}<select value={level} onChange={e=>change(setLevel,e.target.value)}><option value="">{tr("Весь мир","Worldwide")}</option>{levels.map(v=><option key={v} value={v}>{v==="RET"?tr("Завершил карьеру","Retired"):v}</option>)}</select></label>}
@@ -66,11 +67,11 @@ export default function PlayerDirectory({ game, onNegotiate }: {
     {market && !rows.length && <p className="market-empty">{tr("Сейчас свободных агентов нет. Ниже можно обсудить продление с игроками своего клуба.", "No free agents are available. Players on expiring deals can discuss extensions below.")}</p>}
     {market && <div className="agent-shortlist">{filtered.slice(0,limit).map(({player:p})=><article className="agent-profile" key={p.id}>
       <PlayerPortrait player={p} size={58}/><div><small>{p.pos} · {p.age} {tr("лет","yrs")} · {p.nation}</small><strong><PlayerLink player={p}/></strong></div>
-      <div className="agent-ovr"><b>{p.ovr}</b><small>OVR</small></div>
+      <div className="agent-ovr"><b>{baseOverall(p)}</b><small>OVR</small></div>
       <footer><span><small>{tr("Запрос за сезон","Asking AAV")}</small><b>${cost(p).toFixed(2)}M</b></span><button onClick={()=>onNegotiate?.(p)}>{tr("Переговоры","Negotiate")} ↗</button></footer>
     </article>)}</div>}
     {!market && !!filtered.length && <div className="table-scroll"><table><thead><tr><th>{tr("Хоккеист","Player")}</th><th>{tr("Возраст","Age")}</th><th>OVR</th><th>{tr("Потенциал","Potential")}</th><th>{tr("Клуб / статус","Club / status")}</th></tr></thead><tbody>
-      {filtered.slice(0,limit).map(({player:p,club,level})=><tr key={p.id}><td><small>{p.pos}</small> <PlayerLink player={p}/></td><td>{p.age}</td><td><b>{p.ovr}</b></td><td>{formatPotential(scoutedPotentialFor(game,p))}</td><td>{[club,level==="RET"?tr("Завершил карьеру","Retired"):level].filter(Boolean).join(" · ")}</td></tr>)}
+      {filtered.slice(0,limit).map(({player:p,club,level})=><tr key={p.id}><td><small>{p.pos}</small> <PlayerLink player={p}/></td><td>{p.age}</td><td><AbilityRating player={p} ru={ru}/></td><td>{formatPotential(scoutedPotentialFor(game,p))}</td><td>{[club,level==="RET"?tr("Завершил карьеру","Retired"):level].filter(Boolean).join(" · ")}</td></tr>)}
     </tbody></table></div>}
     {filtered.length>limit && <button onClick={()=>setLimit(limit+25)}>{tr("Показать ещё","Show more")}</button>}
   </section>;

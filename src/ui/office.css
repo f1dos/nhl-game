@@ -184,6 +184,36 @@
 /* Season archive */
 .club-results{container-type:inline-size;font-variant-numeric:tabular-nums}
 .club-results :is(header,footer,.cr-title){display:flex;align-items:center;gap:12px;padding:14px 20px}
+.club-results header{flex-wrap:wrap;gap:8px}
+.club-results .cr-range{display:flex;padding:3px;border-radius:9px;background:#15151d;gap:2px}
+.club-results .cr-range button{border:0;border-radius:7px;padding:7px 10px;font-size:12px;min-height:28px;background:transparent;color:#c5c0d0}
+.club-results .cr-range button[aria-pressed=true]{background:#c1b4d8;color:#1f2026}
+.club-results .cr-empty{display:flex;gap:12px;align-items:center;padding:18px;flex-wrap:wrap}
+.club-results .cr-report{display:flex;gap:1px;flex-wrap:wrap;background:#ffffff0b;border-top:1px solid #ffffff0f}
+.cr-report>div{flex:1 1 152px;padding:16px 18px;display:grid;align-content:start;gap:5px;background:linear-gradient(120deg,#302e3c,#24232e)}
+.cr-report>div:first-child{background:linear-gradient(120deg,#4a405f,#322e40)}
+.cr-report strong{font-size:clamp(20px,2.4cqw,29px);line-height:1.15;font-weight:650;letter-spacing:-.03em;color:#faf8ff}
+.cr-report span{font-size:11px;color:#c0bbcf}
+.cr-report>small{width:100%;padding:8px 18px}
+.cr-report .cr-lead{min-width:0;background:linear-gradient(120deg,#38333c,#292631)}
+.cr-report .cr-lead strong{font-size:clamp(15px,1.4cqw,20px);line-height:1.28;overflow-wrap:anywhere;align-self:center}
+.cr-report .cr-lead strong span{color:#f5dcad;font:inherit}
+.cr-report .cr-lead>span{align-self:end;display:flex;align-items:center;justify-content:space-between}
+.cr-lead>span button{display:inline-flex;align-items:center;gap:4px;line-height:1;font-size:11px;padding:4px 6px;min-height:22px;border:1px solid #f5dcad38;color:#f5dcad;background:#f5dcad09}
+.cr-lead>span button:hover{background:#f5dcad1e}
+.club-results .cr-goal strong span{font:inherit;color:inherit}
+.cr-duel{display:grid;gap:7px;padding:12px;border-top:1px solid #ffffff10}
+.cr-duel>div{display:grid;grid-template-columns:1fr minmax(105px,26%) 1fr;gap:12px;align-items:center}
+.cr-duel b{font-size:15px;color:#e5dcf4}
+.cr-duel b:first-child{text-align:right}
+.cr-duel span{text-align:center;color:#c5c0d0;font-size:12px}
+@container(max-width:540px){
+ .club-results header{gap:7px}
+ .club-results header select{flex:1 1 45%}
+ .cr-report>div{flex-basis:130px;padding:11px}
+ .club-results .cr-range{width:100%}
+ .cr-range button{flex:1}
+}
 .club-results header select{width:auto;max-width:48%;min-width:0;color-scheme:dark;font-size:13px;border-radius:8px}
 .club-results header small{margin-left:auto;color:#c5c0d0}
 .club-results article{border-top:1px solid #ffffff0f}
@@ -214,7 +244,7 @@
  .cr-score .cr-team span,.club-results header small{display:none}
  .club-results .cr-score strong{font-size:15px}
  .club-results .cr-goal{grid-template-columns:65px 24px 33px 1fr;gap:5px}
- .club-results .cr-goal span{grid-column:4}
+ .club-results .cr-goal>span{grid-column:4}
  .club-results .cr-sheet{padding-inline:12px}
 }
 @container(max-width:440px){

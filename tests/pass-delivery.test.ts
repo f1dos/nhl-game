@@ -42,9 +42,10 @@ test("lateral delivery mirrors without moving the puck or waiting for the next r
 
 // The score and tick of an assist can change with defensive routes. Check
 // the whole delivery, arrival and goal tape rather than assuming a tick.
-// With the new controlled entries, run 3 ends a three-tick power-play
-// delivery in a goal. Keep all earlier full-game coverage.
-for(const index of [11,31,27,212,3]){
+// Retain the old runs for passing. With spin-sensitive rebounds, run 147
+// has the uninterrupted three-tick assist and replay in the new timeline.
+const powerPlayTape=147;
+for(const index of [11,31,27,212,3,132,425,221,powerPlayTape]){
   test(`VAN vs ANA: release, period boundary and power-play replay (run ${index})`,()=>{
     const game=newGame("VAN",260027+7919*index);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
@@ -91,7 +92,6 @@ for(const index of [11,31,27,212,3]){
       if(f.stoppage)feed=undefined;
     }
     assert.ok(feeds>100 && breaks>=1);
-    // With contact-gated poke checks this seed has the goal off a three-tick feed.
-    if(index===212)assert.ok(verified,"expected a full three-tick power-play delivery and a goal replay");
+    if(index===powerPlayTape)assert.ok(verified,"expected a full three-tick power-play delivery and a goal replay");
   });
 }

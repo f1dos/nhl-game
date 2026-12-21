@@ -232,6 +232,49 @@ for(const side of [-1,1]){
   assert(a.butterflyWeight<.01);
 }
 
+// A low goal at the far post. Inspect the dressed rig, not only the
+// envelope. Keep the stick and a pad grounded while the catcher drops,
+// then plant one skate before raising the hips. Test both sides of the
+// net because only one arm carries the blocker.
+const glove=a.catcher.mesh,hand=a.bones.get('Hand.L');
+const handIndex=glove.skeleton.bones.indexOf(hand);
+const glovePoints=[];
+const bind=glove.skeleton.boneInverses[handIndex].clone().multiply(glove.bindMatrix);
+const {skinIndex,skinWeight,position}=glove.geometry.attributes;
+for(let j=0;j<position.count;j++){
+  if(skinIndex.getX(j)===handIndex && skinWeight.getX(j)>.98)
+    glovePoints.push(new T.Vector3().fromBufferAttribute(position,j).applyMatrix4(bind));
+}
+assert(glovePoints.length>30);
+for(const hz of [30,60,120])for(const side of [-1,1]){
+  const dt=1/hz,x=1.04*side;
+  warm(dt);
+  a.prepareForShot({x,y:.136,z:-.85,ticks:4,goal:true},side>0);
+  for(let i=0;i<.4*hz;i++)step(dt);
+  a.setState('goalie-beaten');
+  a.trigger('beaten',{x,z:-.85},.112);
+  let minGlove=Infinity,split=0;
+  let head=point(a,'Head'),catcher=point(a,'Hand.L');
+  for(let i=1;i<=2*hz;i++){
+    const t=i/hz;
+    a.update(dt,dt,{x:0,z:0,tracked:true,vx:0,vz:0,puckX:x,puckZ:-.85,goalAge:t,face:0,hasPuck:false});
+    const mask=point(a,'Head'),wrist=point(a,'Hand.L');
+    assert(mask.distanceTo(head)*hz<8 && wrist.distanceTo(catcher)*hz<10,"jump after low goal");
+    head=mask;catcher=wrist;
+    minGlove=Math.min(minGlove,low({bone:hand,points:glovePoints}));
+    assert(low({bone:a.paddle.hand,points:a.paddle.sole})>.002,"paddle pierced ice after goal");
+    const support=Math.min(...a.legPads.map(p=>low(p)),...a.runners.map(p=>low(p)));
+    assert(Math.abs(support-.002)<.001,"lost the supporting skate or knee");
+    if(t>.50 && t<.84){
+      assert(mask.y>.54 && mask.y<.92,"mask outside low sprawl");
+      assert(a.butterflyWeight>.95);
+    }
+    if(t>1 && t<1.46)split=Math.max(split,Math.abs(point(a,'Shin.L').y-point(a,'Shin.R').y));
+  }
+  assert(minGlove>.001 && minGlove<.15,"glove support outside the ice surface zone");
+  assert(split>.06 && a.butterflyWeight<.01,"both knees lifted at once");
+}
+
 // On a wraparound the near pad seals the ice and the opposite blade
 // remains planted. The blade and post cannot occupy the same space.
 for(const side of [-1,1]){

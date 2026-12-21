@@ -14,7 +14,12 @@ import type { Game } from "../engine/types";
 
 type Edit = (fn: (game: Game) => void) => void;
 
+import { PledgeCard } from "./PledgeCard";
+import { mediaPledgeFor } from "../engine/mediaPledge";
+
 const topics: Record<string, [string,string]> = {
+  "extra-attacker":["Шестой полевой","Extra attacker"],retrieval:["Вход в зону","Entries"],
+  pledge:["Публичная цель","On the record"],accountability:["Проверка обещания","On the record"],
   opponent:["Соперник","Opponent"], rivalry:["Дерби","Rivalry"], streak:["Серия команды","Team form"],
   injury:["Лазарет","Injuries"], "star-form":["Форма лидеров","Player form"], goalie:["Вратарская бригада","Goaltending"],
   standings:["Турнирное положение","Standings"], series:["Серия плей-офф","Playoff series"], preseason:["Предсезонка","Training camp"],
@@ -77,6 +82,7 @@ export default function PressConference({
   const ru = game.language === "ru";
   const lang = dialogueLang(game.language);
   const conference = buildPressConference(game, type, date);
+  const pledge=conference.opponentId&&mediaPledgeFor(game,date,conference.opponentId)?.pledge;
   const entries = pressAppearances(game, date, type);
   const legacy = entries.find((entry) => !entry.questionId);
   const complete = pressConferenceComplete(game, conference);
@@ -114,6 +120,7 @@ export default function PressConference({
     <div className="presser press-studio">
       <header className="press-mast"><div><small>{game.user} · {ru ? "Пресс-служба клуба" : "Club media"}</small>
       <h3>{type === "pre-match" ? (ru ? "Перед стартовым вбрасыванием" : "Before puck drop") : (ru ? "После финальной сирены" : "After the final horn")}</h3></div><time>{date}</time></header>
+      {pledge&&<PledgeCard ru={ru} promise={pledge}/>}
       <div className="presser-progress">
         <span>
           <Mic2 size={14} /> {complete ? (ru ? "Архив" : "Archive") : (ru ? "В эфире" : "Live")}
@@ -165,7 +172,7 @@ export default function PressConference({
             </div>
             <div className="presser-reaction">
               <span>{text.reaction}</span>
-              <PressEffects
+              {entry.pledge?<span className="press-chip">{ru?"По итогам игры":"After the game"}</span>:<PressEffects
                 ru={ru}
                 answer={{
                   fan: entry.fanDelta,
@@ -178,7 +185,7 @@ export default function PressConference({
                     : undefined,
                   playerMorale: entry.playerMoraleDelta,
                 }}
-              />
+              />}
             </div>
           </div>
         );
@@ -201,7 +208,10 @@ export default function PressConference({
               <button key={item.id} onClick={() => answer(current.id, item.id)}>
                 <b>{item.style[lang]}</b>
                 <span>{quote(item.line[lang], lang)}</span>
-                <PressEffects answer={item} ru={ru} />
+                {item.target?<span className="pledge-risk">
+                  {ru?"После игры · Фанаты ±2 · Совет ±1":"After the game · Fans ±2 · Board ±1"}
+                  {item.target==="power"&&(ru?" · Без большинства не учитывается":" · Waived without a power play")}
+                </span>:<PressEffects answer={item} ru={ru} />}
               </button>
             ))}
           </div>

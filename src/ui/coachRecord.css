@@ -1,0 +1,11 @@
+.coach-record{margin-top:22px;text-align:left}
+.coach-record>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px}
+.coach-record>div>div{background:linear-gradient(110deg,#3b3547,#302e39);display:grid;gap:6px;align-content:space-between;border-top:2px solid #c6aedf;border-radius:4px 4px 10px 10px;padding:13px;font-size:13px;color:#ddd5e7}
+.coach-record>div b{font-size:26px;font-variant-numeric:tabular-nums;color:#f5eefc}
+.coach-record summary{padding:10px 0;color:#d4c3e9;font-size:13px;cursor:pointer}
+.coach-record ol{padding:0 6px;margin:0;max-height:230px;overflow:auto;list-style:none}
+.coach-record ol li{display:flex;flex-wrap:wrap;align-items:center;gap:7px 18px;font-size:13px;border-top:1px solid #ffffff20;padding:9px 0}
+.coach-record ol time{font-variant-numeric:tabular-nums;color:#c5bdce}
+.coach-record ol span{flex:1 1 200px}
+.coach-record ol strong{min-width:105px;color:#a6e2c7;text-align:right}
+.coach-record ol .missed{color:#ffb19a}

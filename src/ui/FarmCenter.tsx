@@ -4,7 +4,8 @@ import { useState } from "react";
 import { callUpFromFarm, sendToFarm } from "../engine/roster";
 import { salaryTotal } from "../engine/contracts";
 import type { Game, Player } from "../engine/types";
-import { Panel, Rating } from "./components";
+import { baseOverall } from "../engine/potential";
+import { Panel, AbilityRating } from "./components";
 import { PotentialCell, PotentialLegend, potentialSortValue } from "./Potential";
 import Select from "./Select";
 
@@ -21,7 +22,7 @@ export default function FarmCenter({
     (position === "ALL" || p.pos === position) &&
     (p.name + " " + (p.currentClub || "")).toLowerCase().includes(query.toLowerCase()),
   ).sort((a, b) => sort === "potential" ? potentialSortValue(game, b) - potentialSortValue(game, a) :
-    sort === "age" ? a.age - b.age : b.ovr - a.ovr);
+    sort === "age" ? a.age - b.age : baseOverall(b) - baseOverall(a));
 
   return <section className="farm-below-roster">
     <div className="farm-heading">
@@ -51,7 +52,7 @@ export default function FarmCenter({
             {portraitUrl(p) && <img src={portraitUrl(p)} alt="" />}
             <span><b>{p.name}</b><small>{p.nation} · {p.archetype || p.league || ""}</small></span>
           </button></td><td><span className="position-pill">{p.pos}</span></td>
-          <td>{p.age}</td><td><Rating value={p.ovr}/></td><td><PotentialCell player={p} game={game} compact /></td>
+          <td>{p.age}</td><td><AbilityRating player={p} ru={ru}/></td><td><PotentialCell player={p} game={game} compact /></td>
           <td>{p.currentClub || team.ahlAffiliate || "—"}<small>{p.contractType || "NHL"}</small></td>
           <td><button disabled={p.contractType === "AHL"} title={p.contractType === "AHL"
               ? (ru ? "Требуется контракт NHL/ELC" : "Requires an NHL/ELC deal") : ""}

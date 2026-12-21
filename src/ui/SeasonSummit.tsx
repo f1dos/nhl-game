@@ -9,6 +9,7 @@ import { Crest } from "./components";
 import { SeasonCupTree } from "./LeagueStandings";
 import { portraitUrl } from "./portrait";
 
+import CoachRecord from "./CoachRecord";
 const stages = ["league","awards","club","board"] as const;
 
 export default function SeasonSummit({game, edit, finish}: {
@@ -79,6 +80,7 @@ export default function SeasonSummit({game, edit, finish}: {
         const other=game.teams.find(t=>t.id===(own===0?s.b:s.a))!;
         return <article key={i}><small>{rounds[i]}</small><Crest team={other} size={32}/><strong>{other.city} {other.name}</strong><b>{s.wins[own]} – {s.wins[1-own]}</b><span>{s.winner===club.id?tr("Победа","Won"):tr("Поражение","Lost")}</span></article>;
       })}</div></>}
+      <CoachRecord game={game}/>
     </>}
     {stage==="board" && <>
       <div className={"summit-feature board-verdict "+(fired?"dismissed":status==="under-pressure"?"warning":"")}><div><small>{tr("Решение руководства","Board decision")}</small><h2>{fired?tr("Вы уволены","You have been dismissed"):status==="under-pressure"||status==="final-warning"?tr("Руководство недовольно","The board is dissatisfied"):objectives.length?tr("Совет принимает итоги сезона","The board accepts your season"):tr("Обсуждение сезона","Season assessment")}</h2><span>{tr("Доверие совета","Board confidence")} · {game.managerEmployment?.confidence ?? 50}%</span></div>

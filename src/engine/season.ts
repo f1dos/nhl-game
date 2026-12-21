@@ -5,6 +5,7 @@ import { autoLines, advanceOpeningAgeing, rankTeams } from "./database";
 import { tx } from "./text";
 import { RNG } from "./random";
 import { overall } from "./ratings";
+import { baseOverall } from "./potential";
 import { expireContracts } from "./contracts";
 import { belowScoringRole, reconcileFinishedSeason } from "./seasonReview";
 import { setPlayerOverall } from "./ratings";
@@ -221,11 +222,11 @@ export function advance(
       g.teams.forEach((t) =>
         t.players.forEach((p) => {
           if (belowScoringRole(p,p.stats) && !g.awards?.some(a => a.year === g.year && a.playerId === p.id)) {
-            const opening = p.seasonOpeningOverall ?? p.ovr;
-            if (p.ovr - (p.formAdjustment ?? 0) > opening)
+            const opening = p.seasonOpeningOverall ?? baseOverall(p);
+            if (baseOverall(p) > opening)
               setPlayerOverall(p, opening + (p.formAdjustment ?? 0));
           }
-          p.history.push({ year: g.year, ovr: p.ovr, stats: { ...p.stats } });
+          p.history.push({ year: g.year, ovr: baseOverall(p), stats: { ...p.stats } });
           p.stats = emptyStats();
         }),
       );

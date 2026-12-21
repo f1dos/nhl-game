@@ -1,3 +1,5 @@
+import { nextClubFixture } from "../engine/careerMatch";
+import { PledgeCard } from "./PledgeCard";
 import { useState } from "react";
 import { Mic2, Radio } from "lucide-react";
 import type { Game, PressAppearance } from "../engine/types";
@@ -24,7 +26,7 @@ export default function PressCenter({
     game.last ? "post-match" : "pre-match",
   );
   const team = game.teams.find((club) => club.id === game.user)!;
-  const date = game.calendar?.date ?? "";
+  const date = (type==="post-match"?game.last?.date:nextClubFixture(game)?.date) ?? game.calendar?.date ?? "";
   const opponentId =
     type === "post-match" && !game.last
       ? undefined
@@ -115,6 +117,7 @@ export default function PressCenter({
               </b>
               <span>
                 {text.outlet ? <em>{text.outlet}: </em> : null}{quote(text.headline, game.language)}
+                {item.pledge&&<PledgeCard promise={item.pledge} ru={ru}/>}
               </span>
             </p>
           );

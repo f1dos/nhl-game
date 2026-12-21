@@ -1,22 +1,29 @@
+import {leadershipPatch,makeBands,patternFor} from "./uniformPattern";
+import {shotGrip} from "./strikeMotion";
 import {drawStance} from "./dotStance";
 import {LanePosture} from "./lanePosture";
 import {CreasePose} from "./creaseMotion";
 import {helmetCut} from "./helmetProfiles";
 import {HelmetFlow} from "./helmetFlow";
 import {attachHelmetFittings} from "./helmetHardware";
+import {SkaterPosture} from "./skaterPosture";
+import {flight,glideBeat,goalStyle,goalGesture} from "./goalGlide";
 import {celebrationLane,clearLane,type LaneBody} from "./stickLane";
+import {ReleaseFootwork,receiveGive} from "./releaseFootwork";
 import {SkatingEdges,SkatingStroke} from "./skatingEdges";
-import {battleBase, checkResponse, ContactGuard, padShift, type ContactBase} from "./contactStance";
+import {battleBase, checkResponse, ContactGuard, PadFriction, padShift, type ContactBase} from "./contactStance";
 import {SweaterDynamics} from "./sweaterDynamics";
 import {fitEquipment} from "./equipmentFit";
+import {releaseGloves} from "./fightGloves";
 import {makeCuff,WristFit} from "./gloveFit";
 import {gauntletStitch,positionUnderCuff} from "./gauntletFit";
 import {loadHeadSurfaces, PlayerHead, type HeadSurfaces} from "./playerHead";
 import clubCrests from "../assets/scoreboard-crests.json";
 import {WRIST_LOAD,WRIST_RELEASE,WRIST_END} from "../engine/wristShot";
 import {paintMask} from "./maskPaint";
-import {readFlight,saveMotion,type KeeperFlight,type SaveMotion} from "./goalieSave";
+import {PadSlide,readFlight,saveMotion,type KeeperFlight,type SaveMotion} from "./goalieSave";
 import {wallLatch} from "./scrumMotion";
+import {freeStickArc} from "./stickClearance";
 import {boardEdge,RINK} from "../engine/rink";
 import {GOAL_HALF_WIDTH,GOAL_HEIGHT,POST_RADIUS} from "../engine/goalGeometry";
 import faceData from "../assets/match-night/player-faces.json";
@@ -25,6 +32,7 @@ import {staffHead,staffShirt} from "./staffHead";
 import { PORTRAIT_COUNT, regenPortraitIndex } from "../engine/regenPortraitIndex";
 import benchMotion from "../assets/match-night/bench-motion.json";
 import * as THREE from "three";
+import {fightBeat,ramp} from "../engine/afterWhistle";
 import {TorsoBalance} from "./torsoBalance";
 import {PoseHandoff} from "./poseHandoff";
 import {ElbowRoom} from "./elbowRoom";
@@ -40,6 +48,8 @@ import {
   type RigState,
   type TeamKit,
 } from "./hockeyRig";
+import { cachePoseTransforms, lowestContact } from "./poseMath";
+import { SkinnedBounds } from "./skinnedBounds";
 import type { RigLike } from "./skinnedRig";
 
 const urls = {
@@ -64,7 +74,8 @@ function markSweaterPanels(mesh:THREE.SkinnedMesh){
   }
   geometry.setAttribute("torsoWeight",new THREE.BufferAttribute(weights,1));
 }
-function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{value:number},crest?:THREE.Texture) {
+function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{value:number},bands:THREE.Texture,crest?:THREE.Texture) {
+  const pattern=patternFor(kit);
   material.color.set(0xffffff);
   material.roughness=.91;
   material.normalScale.set(.195,.195);
@@ -75,16 +86,10 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       knitFinish:finish,
-      clubBody:{value:new THREE.Color(kit.jersey)},
-      clubEdge:{value:new THREE.Color(kit.trim)},
-      clubAccent:{value:new THREE.Color(kit.accent??kit.trim)},
-      clubCut:{value:kit.cut==="hoop"?2:kit.cut==="yoke"?1:kit.cut==="twin"?3:0},
-      // Mixing unrelated pants and sweater colours made blue yokes purple.
-      // Keep the tonal panel in the fabric dye, even under the arena rim.
-      clubYoke:{value:new THREE.Color(kit.jersey).multiplyScalar(.92)},
-      roadWhite:{value:kit.helmet==="#e8ecee"?1:0},
-      hemStripe:{value:kit.abbr==="TOR" ? 1 : 0},
-      roadYoke:{value:kit.abbr==="MTL" && new THREE.Color(kit.jersey).getHSL({h:0,s:0,l:0}).l>.65?1:0},
+      sweaterDyes:{value:bands},
+      clubYoke:{value:new THREE.Color(pattern.yoke)},
+      clubEdge:{value:new THREE.Color(pattern.piping)},
+      shoulderSlope:{value:pattern.shoulder},
     });
     shader.vertexShader="attribute vec4 _relief; varying float sewnAO;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nsewnAO=mix(1.,_relief.x,.43);");
     shader.fragmentShader="varying float sewnAO;\n"+shader.fragmentShader.replace("#include <lights_fragment_end>",`
@@ -106,7 +111,7 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
     // Shoulder volume is recovered once, inside SweaterDynamics, in the
     // frame of the posed pad. A second expansion after the arm solve
     // pulls apart the underarm seam as soon as the elbow rises.
-    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubBody,clubEdge,clubYoke,clubAccent;uniform float hemStripe,clubCut,roadYoke,roadWhite;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
+    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubEdge,clubYoke;uniform sampler2D sweaterDyes;uniform float shoulderSlope;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       // Old vertex tints included tight shadows around both deltoids.
       // Preserve weave contrast without baking the previous fit into it.
@@ -118,43 +123,22 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       // The waist and cuff occupy independent pieces of the sewing pattern.
       float band=cut.w-.096;
       if(bodyPanel>.5)band=hem;
-      // Pattern-space join of the shoulder yoke, even over a bent arm.
-      float yokeLine=patternPoint.y+.24*lateral-1.467;
-      if(clubCut==1.)yokeLine=patternPoint.y+.28*lateral-1.483;
-      if(roadYoke>.5)yokeLine=patternPoint.y+.082*lateral+.014*smoothstep(.05,.18,abs(patternPoint.z-.17))-1.4135;
-      vec3 dye=mix(clubBody,clubYoke,smoothstep(-.002,.002,yokeLine));
-      float edge=smoothstep(.033,.037,band)*(1.-smoothstep(.133,.137,band));
-      float inset=smoothstep(.051,.055,band)*(1.-smoothstep(.108,.112,band));
-      dye=mix(dye,clubEdge,edge);
-      // Road cuffs need their contrast colour against a white sleeve.
-      vec3 stripeInk=mix(vec3(.85,.876,.89),clubAccent,roadWhite);
-      dye=mix(dye,mix(stripeInk,clubBody,hemStripe),inset);
+      // The rear saddle rises above the name tape and meets the sleeve
+      // at the same seam as the front. Avoid crossing lettering with piping.
+      float rear=1.-smoothstep(-.05,.05,patternPoint.z-.66*(patternPoint.y-1.22));
+      float shoulderRoll=rear*(1.-smoothstep(.143,.24,lateral));
+      float yokeLine=patternPoint.y+shoulderSlope*(lateral-.105)*(1.-shoulderRoll)-1.438-.052*shoulderRoll;
       float bandAA=clamp(fwidth(band),.00065,.016);
-      float cord=1.-smoothstep(.002,.003+bandAA,abs(abs(band-.085)-.058));
-      if(clubCut==0.)dye=mix(dye,clubEdge,cord*.84);
-      if(clubCut==1.)dye=mix(dye,clubEdge,smoothstep(-.003,.003,yokeLine));
-      if(clubCut==2.){
-        float level=bodyPanel>.5?patternPoint.y-1.305:cut.w-.23;
-        dye=mix(dye,clubAccent,1.-smoothstep(.067,.071,abs(level)));
-        dye=mix(dye,clubEdge,1.-smoothstep(.055,.058,abs(level)));
-      }
-      if(clubCut==3.){
-        dye=mix(dye,clubBody,inset);
-        // Keep the two bars broad enough to read at television distance.
-        float bars=1.-smoothstep(.013,.015+bandAA,abs(abs(band-.085)-.034));
-        dye=mix(clubBody,clubEdge,bars);
-      }
-      if(roadYoke>.5){
-        float top=smoothstep(-.0025,.0025,yokeLine);
-        float wrist=1.-smoothstep(.165,.171,cut.w);
-        float hoop=1.-smoothstep(.049,.053,abs(hem-.083));
-        float trim=1.-smoothstep(.027,.031,abs(hem-.083));
-        vec3 body=mix(clubBody,clubEdge,hoop);
-        body=mix(body,vec3(.010,.036,.145),trim);
-        vec3 sleeveDye=mix(clubBody,clubEdge,wrist);
-        sleeveDye=mix(sleeveDye,clubAccent,1.-smoothstep(.004,.006,abs(cut.w-.181)));
-        dye=mix(mix(body,sleeveDye,sleeve),clubEdge,top);
-      }
+      float shoulderAA=clamp(fwidth(yokeLine),.001,.012);
+      // Filter along the actual seam. Sampling between the two chart rows
+      // would smear sleeve colours onto the body at broadcast distances.
+      vec2 uvBand=vec2(bodyPanel>.5 ? hem : cut.w,bodyPanel>.5 ? .25 : .75);
+      uvBand.x/=.768;
+      vec2 halfStep=vec2(bandAA*.47,0.);
+      vec3 dye=texture2D(sweaterDyes,uvBand).rgb;
+      dye=.5*dye+.25*(texture2D(sweaterDyes,uvBand-halfStep).rgb+texture2D(sweaterDyes,uvBand+halfStep).rgb);
+      dye=mix(dye,clubEdge,smoothstep(-.008-shoulderAA,-.008+shoulderAA,yokeLine));
+      dye=mix(dye,clubYoke,smoothstep(-shoulderAA,shoulderAA,yokeLine));
       diffuseColor.rgb*=dye;
     `);
     shader.fragmentShader="uniform float knitFinish;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
@@ -191,7 +175,7 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
         dye*=1.+knitFinish*(panel*(.078*twillLine*threadFade-.061)-.32*lace+
           .36*threadFade*darts*topThread+.036*panel*topThread*threadFade);
         dye*=1.+knitFinish*(.152*knit+.03*fold*(.18+.82*belly)-.3*neckShadow-.152*underarm);
-        float cuffEdge=abs(band-.136);
+        float cuffEdge=abs(band-.016);
         float piping=1.-smoothstep(.0012,.0045+fwidth(cuffEdge)*.45,cuffEdge);
         float sleevePanel=sleeve*(1.-smoothstep(.001,.0035+fwidth(cut.y),abs(cut.y-.104)));
         dye*=1.-knitFinish*(seam*(.14+.075*stitch)+hemStitch*.15+piping*.19+sleevePanel*.15);
@@ -300,26 +284,31 @@ const sweaterDigits=[
   "M11 0 H53 L64 11 V39 L55 48 L64 57 V85 L53 96 H11 L0 85 V57 L9 48 L0 39 V11 Z M17 20 V36 L21 40 H43 L47 36 V20 L44 17 H20 Z M17 60 V76 L20 79 H44 L47 76 V60 L43 56 H21 Z",
   "M0 11 L11 0 H53 L64 11 V85 L53 96 H11 L0 85 V68 H17 V76 L20 79 H44 L47 76 V59 H11 L0 48 Z M17 20 V40 L20 43 H47 V20 L44 17 H20 Z"
 ];
-function sewNumber(ctx:CanvasRenderingContext2D,value:string){
+function sewNumber(ctx:CanvasRenderingContext2D,value:string,border?:string){
   if(typeof Path2D==="undefined" || !/^\d{1,2}$/.test(value)){
     ctx.font="bold 158px Arial";ctx.lineWidth=7;
     ctx.strokeText(value,128,144,194);ctx.fillText(value,128,144,194);
     return;
   }
   ctx.save();
-  ctx.translate(128,144);ctx.scale(1.33,1.31);
-  ctx.translate(-32-37*(value.length-1),-48);
+  ctx.translate(128,144);ctx.scale(1.29,1.31);
+  ctx.translate(-32-39*(value.length-1),-48);
   for(const digit of value){
     const outline=new Path2D(sweaterDigits[Number(digit)]);
-    ctx.lineJoin="miter";ctx.lineWidth=5.1;
+    ctx.lineJoin="miter";
+    if(border){
+      ctx.save();ctx.lineWidth=9;ctx.strokeStyle=border;ctx.stroke(outline);ctx.restore();
+    }
+    ctx.lineWidth=5.1;
     ctx.stroke(outline);ctx.fill(outline,"evenodd");
     ctx.save();ctx.globalAlpha=.54;ctx.lineWidth=.9;
     ctx.setLineDash([1.45,.81]);ctx.stroke(outline);ctx.restore();
-    ctx.translate(74,0);
+    ctx.translate(78,0);
   }
   ctx.restore();
 }
 function uniformTexture(kit: TeamKit, kind: string) {
+  if(kind==="Bands" || kind==="Sock")return makeBands(kit,kind==="Sock");
   const size = 256,
     rgba = new Uint8Array(size * 4);
   const body = new THREE.Color(kit.jersey),
@@ -329,7 +318,6 @@ function uniformTexture(kit: TeamKit, kind: string) {
     0.45,
   );
   const chalk = new THREE.Color("#e8ece9");
-  const stocking=new THREE.Color(kit.socks),accent=new THREE.Color(kit.accent??kit.trim);
   for (let row = 0; row < size; row++) {
     // glTF converts the Blender vertical fabric coordinate to top-down UVs.
     const h = 1 - row / (size - 1);
@@ -338,9 +326,7 @@ function uniformTexture(kit: TeamKit, kind: string) {
         ? Math.floor(h * 28) % 2
           ? dark
           : chalk
-        : kind === "Sock"
-          ? h>.163 && h<.342 ? (h>.22 && h<.285 ? (kit.cut==="twin"?stocking:accent) : trim) : stocking
-          : h > 0.79 || h < 0.04
+        : h > 0.79 || h < 0.04
             ? dark
             : h < 0.077 || (h > 0.128 && h < 0.14)
               ? trim
@@ -372,11 +358,6 @@ const shotClips: Partial<Record<RigActionKind, string>> = {
   "stick-tap": "Draw",
 };
 
-// Each vertex is a weighted average of points transformed by its joints.
-// Bound those points in joint space once per shared geometry; their union
-// bounds every subsequent pose, including procedural IK and one-shot clips.
-type JointEnvelope = { bind: THREE.Matrix4; inverses: THREE.Matrix4[]; radii: number[] };
-const envelopes = new WeakMap<THREE.BufferGeometry, JointEnvelope>();
 const soleContacts=new WeakMap<THREE.BufferGeometry,Map<number,THREE.Vector3[]>>();
 const gearContacts=new WeakMap<THREE.BufferGeometry,Map<number,THREE.Vector3[]>>();
 const paddleContacts=new WeakMap<THREE.BufferGeometry,THREE.Vector3[]>();
@@ -396,13 +377,6 @@ function keeperContacts(mesh:THREE.SkinnedMesh,joint:number,paddle:boolean){
   return points;
 }
 const contactMorphs=new WeakMap<THREE.BufferGeometry,Map<string,number>>();
-// Bone world matrices are affine. Ice contact needs just the vertical coordinate.
-function lowestContact(points: readonly THREE.Vector3[], matrix: THREE.Matrix4) {
-  const e=matrix.elements;
-  let lowest=Infinity;
-  for (const p of points) lowest=Math.min(lowest,e[1]*p.x+e[5]*p.y+e[9]*p.z+e[13]);
-  return lowest;
-}
 type BladeProfile={ forehand:number; sections:THREE.Vector3[][]; sole:THREE.Vector3[] };
 const bladeProfiles=new WeakMap<THREE.BufferGeometry,BladeProfile>();
 function bladeProfile(mesh:THREE.SkinnedMesh,heel:number,toe:number,joint:number){
@@ -440,26 +414,6 @@ function bladeProfile(mesh:THREE.SkinnedMesh,heel:number,toe:number,joint:number
   const result={forehand,sections,sole:[...supports].map(v=>v.clone().applyMatrix4(toBone))};
   bladeProfiles.set(geo,result);return result;
 }
-function jointRadii(mesh: THREE.SkinnedMesh) {
-  const geometry = mesh.geometry, inverses = mesh.skeleton.boneInverses;
-  const cached = envelopes.get(geometry);
-  if (cached?.inverses === inverses && cached.bind.equals(mesh.bindMatrix)) return cached.radii;
-  const {position, skinIndex, skinWeight} = geometry.attributes;
-  const radii = inverses.map(() => -1);
-  const point = new THREE.Vector3(), bound = new THREE.Vector3();
-  for (let i=0; i<position.count; i++) {
-    bound.fromBufferAttribute(position,i).applyMatrix4(mesh.bindMatrix);
-    for (let k=0; k<4; k++) {
-      if (skinWeight.getComponent(i,k) === 0) continue;
-      const joint = skinIndex.getComponent(i,k);
-      radii[joint] = Math.max(radii[joint],point.copy(bound).applyMatrix4(inverses[joint]).lengthSq());
-    }
-  }
-  for (let i=0; i<radii.length; i++) if (radii[i]>=0) radii[i]=Math.sqrt(radii[i]);
-  envelopes.set(geometry,{bind:mesh.bindMatrix.clone(),inverses,radii});
-  return radii;
-}
-
 // The cloth at the waistband moves with the hips, not the stride. Both
 // trouser legs were rigidly weighted up to the waist, punching through
 // the stripes when a referee changed edge or stopped for an announcement.
@@ -548,7 +502,10 @@ function batchMatchModel(model:GLTF,role:Role){
     if(role==="official" && node instanceof THREE.SkinnedMesh && mat.name==="official Official stripes")fitOfficialSleeves(node);
     const cloth=node instanceof THREE.SkinnedMesh && mat.name.startsWith(role+" Cloth ");
     if(role==="coach")seatStaffCollar(node,mat);
-    const rigid=role==="coach" && /^(Finger|Thumb|Palm|Pocket welt|Horn jacket button|Notched lapel|Trouser leg|Derby)/.test(node.name);
+    // GLTFLoader replaces spaces in node.name with underscores. Use
+    // the authored name so the jacket, cuffs and collar actually batch.
+    const rigid=role==="coach" && !node.children.length &&
+      /^(Finger|Thumb|Palm|Breast pocket|Pocket welt|Horn jacket button|Notched lapel|Trouser leg|Derby|Shirt collar|Shirt placket|Collar point)/.test(node.userData.name??node.name);
     if(!cloth && !rigid)return;
     let byMaterial=groups.get(node.parent);
     if(!byMaterial)groups.set(node.parent,byMaterial=new Map());
@@ -562,7 +519,14 @@ function batchMatchModel(model:GLTF,role:Role){
     const first=parts[0], skin=first instanceof THREE.SkinnedMesh;
     if(skin && parts.some(p=>!(p instanceof THREE.SkinnedMesh) || p.skeleton!==first.skeleton ||
       !p.bindMatrix.equals(first.bindMatrix) || !p.matrix.equals(first.matrix)))continue;
+    if(!skin)for(const part of parts)part.updateMatrix();
     const geometries=parts.map(p=>skin ? p.geometry : p.geometry.clone().applyMatrix4(p.matrix));
+    // GLTFLoader supplies (0,0) for missing UVs. Preserve those values
+    // when an untextured lapel shares a draw with its pocket welt.
+    if(!skin && geometries.some(g=>g.attributes.uv)){
+      for(const g of geometries)if(!g.attributes.uv)
+        g.setAttribute("uv",new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
+    }
     const merged=mergeGeometries(geometries);
     if(!merged)continue;
     first.geometry=merged;
@@ -580,7 +544,13 @@ export class MatchNightFactory {
   private readonly drivers = new RigFactory();
   private readonly loader = new GLTFLoader();
   private readonly palettes = new Map<string, Map<THREE.Material, THREE.Material>>();
-  whenLoaded(){return Promise.allSettled([...this.models.values(),this.heads]);}
+  whenLoaded(onAsset?:(finished:number,total:number)=>void){
+    const assets=[...this.models.values(),this.heads];
+    let finished=0;
+    return Promise.allSettled(assets.map(asset=>Promise.resolve(asset).finally(()=>{
+      if(!this.disposed)onAsset?.(++finished,assets.length);
+    })));
+  }
   private readonly models = new Map<Role, Promise<GLTF>>();
   private readonly uniforms = new Map<string, THREE.Texture>();
   private faces?: THREE.Texture;
@@ -594,7 +564,7 @@ export class MatchNightFactory {
       this.models.set(role, model);
     }
     const fabric = (kind: string) => {
-      const key = [kit.jersey, kit.trim, kit.pants, kit.socks, kit.accent,kit.cut, kind].join("/");
+      const key = [kit.abbr,kit.away,kit.jersey, kit.trim, kit.pants, kit.socks, kit.accent,kind].join("/");
       let tex = this.uniforms.get(key);
       if (!tex) {
         tex = uniformTexture(kit, kind);
@@ -611,7 +581,8 @@ export class MatchNightFactory {
       this.faces.flipY=false;
     }
     const mark=kit.abbr && clubCrests[kit.abbr as keyof typeof clubCrests];
-    if(mark && !this.crests.has(mark)){
+    const crestKey=mark && kit.abbr+"/"+kit.away;
+    if(mark && crestKey && !this.crests.has(crestKey)){
       // Scoreboard crests have only a viewBox. Give WebGL a concrete raster
       // of fixed size on first upload, including on offline file:// builds.
       const canvas=document.createElement("canvas");
@@ -619,19 +590,36 @@ export class MatchNightFactory {
       canvas.width=canvas.height=size;
       const tex=new THREE.CanvasTexture(canvas);
       tex.colorSpace=THREE.SRGBColorSpace;
-      this.crests.set(mark,tex);
-      const svg=atob(mark.slice(mark.indexOf(",")+1)).replace("<svg ",`<svg width='${size}' height='${size}' `);
-      const image=new Image();
-      image.onload=()=>{
-        if(this.disposed)return;
-        canvas.getContext("2d")?.drawImage(image,0,0,size,size);
+      this.crests.set(crestKey,tex);
+      const print=patternFor(kit);
+      if(print.word){
+        const ctx=canvas.getContext("2d")!;
+        const step=382/(print.word.length-1);
+        ctx.font="900 "+Math.round(step*1.52)+"px Arial";
+        ctx.lineJoin="round";ctx.textAlign="center";ctx.textBaseline="middle";
+        // Separate upright tackle-twill letters, staggered across the bib.
+        [...print.word].forEach((letter,i)=>{
+          const x=65+step*i,y=92+step*i*.86;
+          ctx.save();ctx.translate(x,y);ctx.transform(1,0,-.14,1,0,0);
+          ctx.lineWidth=15;ctx.strokeStyle=print.outline;ctx.strokeText(letter,0,0,step*1.12);
+          ctx.lineWidth=6;ctx.strokeStyle="#f5f6f7";ctx.strokeText(letter,0,0,step*1.12);
+          ctx.fillStyle=print.ink;ctx.fillText(letter,0,0,step*1.12);ctx.restore();
+        });
         tex.needsUpdate=true;
-      };
-      image.src="data:image/svg+xml;base64,"+btoa(svg);
+      }else{
+        const svg=atob(mark.slice(mark.indexOf(",")+1)).replace("<svg ",`<svg width='${size}' height='${size}' `);
+        const image=new Image();
+        image.onload=()=>{
+          if(this.disposed)return;
+          canvas.getContext("2d")?.drawImage(image,0,0,size,size);
+          tex.needsUpdate=true;
+        };
+        image.src="data:image/svg+xml;base64,"+btoa(svg);
+      }
     }
     if ((role==="skater" || role==="goalie" || role==="official" || role==="coach") && !this.heads)
       this.heads=loadHeadSurfaces().catch(error=>{console.error(error);return undefined;});
-    return new MatchNightPlayer(driver, role, kit, model, fabric, palette,this.knitFinish,this.faces,mark ? this.crests.get(mark) : undefined,this.heads);
+    return new MatchNightPlayer(driver, role, kit, model, fabric, palette,this.knitFinish,this.faces,crestKey ? this.crests.get(crestKey) : undefined,this.heads);
   }
   skater(kit: TeamKit) {
     return this.player(this.drivers.skater(kit), kit, "skater");
@@ -689,7 +677,6 @@ class MatchNightPlayer implements RigLike {
   private hemDrag=0;
   private hemTurn=0;
   setIceShadows(quality:"low"|"medium"|"high") {
-    if(quality==="low" && this.iceShadows!=="low")this.sweater.reset();
     this.iceShadows=quality;
     this.visual?.traverse(node=>{
       if(!(node instanceof THREE.Mesh))return;
@@ -705,12 +692,14 @@ class MatchNightPlayer implements RigLike {
   private skeletons = new Set<THREE.Skeleton>();
   private active?: THREE.AnimationAction;
 
-  private bounds = new Map<THREE.Skeleton, {meshes: THREE.SkinnedMesh[]; radii: number[]}>();
+  private readonly bounds = new SkinnedBounds();
   private jointMatrix = new THREE.Matrix4();
   private heel=0;
   private toe=0;
   private wristAge=WRIST_END;
+  private gripAction?:ReturnType<typeof shotGrip>;
   private wristAim=0;
+  private trackedWrist=false;
   private bladeRoll=0;
   private bladeAnchors:{bone:THREE.Bone;local:THREE.Vector3;weight:number}[][]=[];
   private bladeSample=new THREE.Vector3();
@@ -737,16 +726,19 @@ class MatchNightPlayer implements RigLike {
   private edgeLean = 0;
   private readonly edges=new SkatingEdges();
   private readonly stroke=new SkatingStroke();
+  private readonly releaseSteps=new ReleaseFootwork();
   private readonly skateRest=new Map<THREE.Object3D,THREE.Quaternion>();
   private readonly edgeTransform=new THREE.Matrix4();
   private previousSpeed = 0;
   private plantedLoad = 0;
   private goaliePush = 0;
   private seamDrive=0;
+  private rushSet=0;
   private maskTrack=0;
   private gazeTurn = 0;
   private previousYaw = 0;
   private glide = 0;
+  private readonly posture=new SkaterPosture();
   private motionTime=0;
   private shieldLean=0;
   private reactionAge=0;
@@ -771,6 +763,7 @@ class MatchNightPlayer implements RigLike {
   private padApproach=0;
   private openAfterHit=0;
   private readonly guard=new ContactGuard();
+  private readonly friction=new PadFriction();
   private escapeSide=0;
   private elbowPlanes={L:new THREE.Vector3(),R:new THREE.Vector3()};
   private bendStart={L:new THREE.Vector3(),R:new THREE.Vector3()};
@@ -778,6 +771,67 @@ class MatchNightPlayer implements RigLike {
   private boxWeight=0;
   private boardWeight=0;
   refitStrike?:()=>void;
+  private stickRank=4;
+  private shaftLoad=0;
+  private shaftPulse=0;
+  private guardPressure=new THREE.Vector3();
+  private yieldingHand=new THREE.Vector3();
+  protectGrip(pressure:THREE.Vector3){
+    if(!this.visual)return;
+    const start=this.visual.worldToLocal(this.root.position.clone());
+    this.guardPressure.copy(this.visual.worldToLocal(this.root.position.clone().add(pressure))).sub(start);
+  }
+  stickPriority(){return this.stickRank}
+
+  // The blade and knob share a bind frame; rotate the rigid tool from the
+  // top wrist, then close the lower arm to a point on the moving shaft.
+  // Localising both rays first handles left and right shooters identically.
+  yieldStick(origin:THREE.Vector3,heel:THREE.Vector3,goal:THREE.Vector3,lift:number){
+    const visual=this.visual,top=this.bones.get("Hand.R"),lower=this.bones.get("Hand.L");
+    const slider=this.bones.get("StickSlide"),knob=this.bones.get("StickKnob");
+    if(!visual || !top?.parent || !slider || slider.parent!==top || !lower?.parent)return;
+    const pivot=visual.worldToLocal(origin.clone());
+    const from=visual.worldToLocal(heel.clone()).sub(pivot).normalize();
+    const to=visual.worldToLocal(goal.clone()).sub(pivot).normalize();
+    const arc=new THREE.Quaternion().setFromUnitVectors(from,to);
+    const turn=this.modelRotation(top).premultiply(arc);
+    this.saveRotation(top);this.saveRotation(slider);
+    top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn));
+    const grip=this.wristLinks.find(w=>w.hand===top);
+    if(grip)this.wristFit.apply(top,grip.axis,grip.inverse,slider,0);
+    if(knob){
+      this.saveRotation(knob);
+      knob.quaternion.copy(slider.quaternion);
+      knob.position.copy(slider.position);
+    }
+    const force=Math.min(1,Math.hypot(arc.y*11,lift*8));
+    this.shaftPulse=force;
+    if(this.freeArm<.055 && this.gripOffset && this.gripRotation){
+      const offset=this.gripOffset.clone().applyQuaternion(slider.quaternion);
+      const socket=visual.worldToLocal(top.localToWorld(offset));
+      const span=this.palmSpacing??.311;
+      // Cushion the clash by sliding the lower glove a little towards
+      // the knob. Use its actual reach sphere to avoid opening the palm.
+      const palm=visual.worldToLocal(lower.getWorldPosition(new THREE.Vector3()));
+      const elbow=visual.worldToLocal(lower.parent.getWorldPosition(new THREE.Vector3()));
+      const upper=this.bones.get("UpperArm.L");
+      const target=socket.addScaledVector(to,Math.max(.209,span-.024*this.shaftLoad)-socket.clone().sub(pivot).dot(to));
+      if(upper){
+        const shoulder=visual.worldToLocal(upper.getWorldPosition(new THREE.Vector3()));
+        const reach=.938*(elbow.distanceTo(palm)+elbow.distanceTo(shoulder));
+        const arm=target.clone().sub(shoulder);
+        const parallel=arm.dot(to);
+        const room=Math.sqrt(Math.max(0,reach*reach-arm.lengthSq()+parallel*parallel));
+        target.addScaledVector(to,THREE.MathUtils.clamp(-parallel+room,-.078,0));
+      }
+      this.reachArm("L",target,elbow);
+      this.saveRotation(lower);
+      lower.quaternion.copy(this.modelRotation(lower.parent).invert().multiply(this.modelRotation(slider)).multiply(this.gripRotation));
+      const link=this.wristLinks.find(w=>w.hand===lower);
+      if(link)this.wristFit.apply(lower,link.axis,link.inverse,undefined,0);
+      if(this.clothMeshes.length)this.sweater.fitHem(this.clothMeshes[0],this.bones);
+    }
+  }
   private thirdLoad=0;
   private denyExit=0;
   private thirdSide=0;
@@ -795,8 +849,10 @@ class MatchNightPlayer implements RigLike {
   private wristCross=0;
   private wallReach=new THREE.Vector2();
   private clearGripHistory(){
+    this.posture.reset();
     this.upperGrip=undefined;
     this.lanePosture.reset();
+    this.postArc=0;
     this.slotPose.reset();
     this.gripBearing=undefined;
     this.gripTurnRate=0;
@@ -809,6 +865,8 @@ class MatchNightPlayer implements RigLike {
     this.freeArm=0;
     this.openStrideTime=0;
     this.palmSpacing=this.palmStart=undefined;
+    this.shaftPulse=this.shaftLoad=0;
+    this.guardPressure.setScalar(0);this.yieldingHand.setScalar(0);
     this.pokeTime=this.contactTuck=this.escapeSide=this.padApproach=this.openAfterHit=0;
     this.guard.reset();
     this.elbowPlanes.L.set(0,0,0);this.elbowPlanes.R.set(0,0,0);
@@ -853,6 +911,7 @@ class MatchNightPlayer implements RigLike {
   private beatenSide=1;
   private maskYaw=0;
   private savePose?:SaveMotion;
+  private readonly padSlide=new PadSlide();
   prepareForShot(path?:KeeperFlight,screened=false){
     this.setTimer=.42;
     this.flightRead=path ? readFlight(path,screened):undefined;
@@ -860,7 +919,7 @@ class MatchNightPlayer implements RigLike {
   private resetCrease(){
     this.flightRead=this.shotPlane=this.savePose=undefined;
     this.freezePose=false;
-    this.postClearance=this.nearPost=this.postSeal=0;
+    this.postClearance=this.nearPost=this.postSeal=this.rushSet=0;
     this.arrival=.18;
     this.reboundAge=this.saveReachAge=this.coverAge=1;
     this.setWeight=this.setTimer=this.initialSeal=this.butterflyWeight=0;
@@ -883,6 +942,7 @@ class MatchNightPlayer implements RigLike {
   private palmSample=new THREE.Vector3();
   private palmBasis?:THREE.Quaternion;
   private gripFold=0;
+  private postArc=0;
   private carryBlend=0;
   private upperGrip?:THREE.Vector3;
   private chestBindInverse?:THREE.Quaternion;
@@ -1053,7 +1113,7 @@ class MatchNightPlayer implements RigLike {
   private readonly runnerPoint=new THREE.Vector3();
   private readonly edgeDirection=new THREE.Vector3();
   fitContactFabric(opponent?:RigLike,other?:RigLike){
-    if(this.clothMeshes.length && this.iceShadows!=="low")
+    if(this.clothMeshes.length)
       this.sweater.panels.fit(this.clothMeshes[0],this.root.position,opponent,other);
   }
   contactJoint(name:string,target:THREE.Vector3){
@@ -1086,6 +1146,14 @@ class MatchNightPlayer implements RigLike {
   private gripRotation?:THREE.Quaternion;
   private shaftRest?:THREE.Vector3;
   private wristFit=new WristFit();
+  private gearSkin?:THREE.SkinnedMesh;
+  private wristLining?:THREE.Object3D;
+  private looseGloves?:ReturnType<typeof releaseGloves>;
+  get fallenGloves(){return this.looseGloves?.centres}
+  private recoverEquipment(){
+    this.looseGloves?.restore();
+    this.looseGloves=undefined;
+  }
   private cuff?:ReturnType<typeof makeCuff>;
   private toeRest?:THREE.Vector3;
   private palmRest?:THREE.Quaternion;
@@ -1124,6 +1192,7 @@ class MatchNightPlayer implements RigLike {
         this.visual.name = "Match Night " + role;
 
         let faceCarrier: THREE.SkinnedMesh | undefined;
+        const staffMaterials=new Map<THREE.Material,THREE.MeshStandardMaterial>();
         this.visual.traverse((o) => {
           if(o instanceof THREE.Bone){
             // GLTFLoader sanitizes periods for its animation binding paths.
@@ -1150,6 +1219,10 @@ class MatchNightPlayer implements RigLike {
                 update();uploadedPose=this.renderPoseVersion;
               };
             }
+          }
+          if(role==="skater" && o instanceof THREE.SkinnedMesh && !Array.isArray(o.material)){
+            if(o.material.name==="skater Equipment")this.gearSkin=o;
+            if(o.material.name==="skater Wrist gusset")this.wristLining=o;
           }
           if(role==="official" && o instanceof THREE.SkinnedMesh && !Array.isArray(o.material) && o.material.name==="official Equipment"){
             const hand=o.skeleton.bones.findIndex(b=>(b.userData.name??b.name).replace(".","")==="HandR");
@@ -1368,15 +1441,15 @@ class MatchNightPlayer implements RigLike {
                       // The visor has a gently tinted lip and a wide soft image
                       // of the ice. Keep the centre transparent over the eyes.
                       float field=exp(-abs(reflected.y+.19)*5.8);
-                      float light=.89*bars+.30*ribbon+.23*lower+.29*strip+.105*field;
+                      float light=.78*bars+.22*ribbon+.104*lower+.133*strip+.083*field;
                       outgoingLight=vec3(.11,.161,.20)+vec3(.90,.975,1.)*
-                        (.79*edge+light*1.51+.84*bevel);
-                      diffuseColor.a=clamp(.081+.41*edge+.38*bevel+.34*light,.055,.65);
+                        (.61*edge+light*1.33+.67*bevel);
+                      diffuseColor.a=clamp(.041+.34*edge+.28*bevel+.25*light,.038,.55);
                       #include <opaque_fragment>
                     `);
                 };
               }
-              if(m.name.includes("Cloth ")) jerseyPanels(local,kit,knitFinish,crest);
+              if(m.name.includes("Cloth ")) jerseyPanels(local,kit,knitFinish,fabric("Bands"),crest);
               if(m.name.endsWith("Knit collar")){
                 local.side=THREE.DoubleSide;
                 local.onBeforeCompile=shader=>{
@@ -1386,11 +1459,9 @@ class MatchNightPlayer implements RigLike {
                     float yarn=atan(ribPos.x,ribPos.y)*155.;
                     diffuseColor.rgb*=.82+.14*cos(yarn)*(1.-smoothstep(.6,3.,fwidth(yarn)));
                   `);
-                  const redYoke=kit.abbr==="MTL" && new THREE.Color(kit.jersey).getHSL({h:0,s:0,l:0}).l>.65;
-                  // A darkened jersey knit. Mixing in pant dye turned a blue
-                  // sweater purple when the shorts used a contrasting red.
-                  shader.uniforms.neckBinding={value:new THREE.Color(redYoke?kit.trim:kit.jersey).multiplyScalar(.92)};
-                  shader.uniforms.neckPiping={value:new THREE.Color(redYoke?kit.jersey:kit.trim)};
+                  const {yoke}=patternFor(kit);
+                  shader.uniforms.neckBinding={value:new THREE.Color(yoke).multiplyScalar(.92)};
+                  shader.uniforms.neckPiping={value:new THREE.Color(yoke===kit.trim?kit.jersey:kit.trim)};
                   shader.vertexShader="uniform vec3 neckBinding,neckPiping;\n"+shader.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\nvColor.rgb=color.r<0.?vec3(.024,.027,.035):mix(neckBinding,neckPiping,step(.5,color.r));");
                 };
               }
@@ -1543,6 +1614,9 @@ class MatchNightPlayer implements RigLike {
                       }
                     `);
                   const primary=new THREE.Color(kit.jersey),trim=new THREE.Color(kit.trim);
+                  const piping=patternFor(kit);
+                  shader.uniforms.pantTape={value:new THREE.Color(piping.tape)};
+                  shader.uniforms.pantWelt={value:new THREE.Color(piping.welt)};
                   shader.uniforms.clubBreezers={value:new THREE.Color(kit.pants)};
                   const brightness=(c:THREE.Color)=>.2126*c.r+.7152*c.g+.0722*c.b;
                   shader.uniforms.gloveShell={value:brightness(primary)<brightness(trim)?primary:trim};
@@ -1574,7 +1648,7 @@ class MatchNightPlayer implements RigLike {
                       if(distance(color.rgb,vec3(.371,.429,.451))<.003)shellSurface.y=1.;
                     }
                   `);
-                  shader.fragmentShader="varying vec2 shellSurface; varying vec3 pantCut; varying float gloveLeather; uniform vec3 maskAccent,clubBreezers;\n"+shader.fragmentShader
+                  shader.fragmentShader="varying vec2 shellSurface; varying vec3 pantCut; varying float gloveLeather; uniform vec3 maskAccent,clubBreezers,pantTape,pantWelt;\n"+shader.fragmentShader
                     .replace("#include <color_fragment>",`
                       #include <color_fragment>
                       if(pantCut.z>.5){
@@ -1593,7 +1667,8 @@ class MatchNightPlayer implements RigLike {
                         float matte=1.-smoothstep(.003,.022,aa+fwidth(v));
                         vec3 shell=mix(clubBreezers,vec3(.008,.012,.024),.34);
                         diffuseColor.rgb=shell*(.90+insert*facing*.09+.044*roll+.08*weave*matte);
-                        diffuseColor.rgb=mix(diffuseColor.rgb,maskAccent,facing*.84*max(tape,welt));
+                        diffuseColor.rgb=mix(diffuseColor.rgb,pantTape,facing*.92*tape);
+                        diffuseColor.rgb=mix(diffuseColor.rgb,pantWelt,facing*.93*welt);
                         diffuseColor.rgb*=1.-facing*binding*.33;
                       }
                     `)
@@ -1813,8 +1888,10 @@ class MatchNightPlayer implements RigLike {
                 base(shader,renderer);
                 this.sweater.install(shader);
                 shader.uniforms.rosterInk=this.jerseyInk;
+                shader.uniforms.contrastArm={value:kit.away && kit.abbr==="DET"?1:0};
+                shader.uniforms.nameTape={value:new THREE.Color(kit.jersey)};
                 shader.uniforms.readDirection=this.inkMirror;
-                shader.fragmentShader="uniform sampler2D rosterInk; uniform float readDirection;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
+                shader.fragmentShader="uniform sampler2D rosterInk; uniform float readDirection,contrastArm; uniform vec3 nameTape;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
                   diffuseColor.rgb*=dye;
                   // Unroll around the outer biceps in bind space. Avoid
                   // ghost digits on the forearm when the wrist bends back.
@@ -1823,14 +1900,30 @@ class MatchNightPlayer implements RigLike {
                     vec2 digits=vec2(.5-.425*arc*readDirection,.56+(cut.y-.166)/.184);
                     if(digits.x>.04 && digits.x<.96 && digits.y>.283 && digits.y<.844){
                       vec4 mark=texture2D(rosterInk,digits);
-                      diffuseColor.rgb=mix(diffuseColor.rgb,mark.rgb,mark.a);
+                      diffuseColor.rgb=mix(diffuseColor.rgb,mix(mark.rgb,vec3(.92),contrastArm),mark.a);
                     }
                   }
                   vec2 uvInk=vec2(.5-(patternPoint.x+.037)*readDirection/.408,(1.502-patternPoint.y)/.46);
+                  // The letter sits above the crest on the player's left.
+                  // Use the physical coordinates of the bib on mirrored rigs.
+                  if(bodyPanel>.5 && patternPoint.z>.025+.68*(patternPoint.y-1.22)){
+                    vec2 localLetter=vec2((patternPoint.x+.037)*readDirection-.124,1.412-patternPoint.y);
+                    vec2 markUV=vec2(.5,.922)+localLetter*vec2(2.04,1.91);
+                    if(abs(markUV.x-.5)<.087 && abs(markUV.y-.922)<.069){
+                      vec4 badgeInk=texture2D(rosterInk,markUV);
+                      diffuseColor.rgb=mix(diffuseColor.rgb,badgeInk.rgb,badgeInk.a);
+                    }
+                  }
                   // Test against the sloping back, not a fixed Z plane:
                   // a flat cutoff clips the first letters over a raised pad.
                   float backDepth=patternPoint.z-.66*(patternPoint.y-1.22);
-                  if(all(greaterThanEqual(uvInk,vec2(0.))) && all(lessThanEqual(uvInk,vec2(1.))) && bodyPanel>.5 && backDepth<-.016){
+                  if(all(greaterThanEqual(uvInk,vec2(0.))) && all(lessThanEqual(uvInk,vec2(1.,.839))) && bodyPanel>.5 && backDepth<-.016){
+                    vec2 tapeDist=abs(uvInk-vec2(.5,.117))-vec2(.483,.075);
+                    float edgeDist=max(tapeDist.x,tapeDist.y);
+                    float edgeAA=clamp(fwidth(edgeDist),.001,.014);
+                    float facing=1.-smoothstep(-edgeAA,edgeAA,edgeDist);
+                    float hemThread=1.-smoothstep(.001,.0035+edgeAA,abs(edgeDist+.006));
+                    diffuseColor.rgb=mix(diffuseColor.rgb,nameTape*(.89-.18*hemThread),.67*facing);
                     vec4 ink=texture2D(rosterInk,uvInk);
                     float sewn=texture2D(rosterInk,uvInk-vec2(.0028,.004)).a;
                     float braid=sin(uvInk.x*451.+uvInk.y*588.)*
@@ -1843,7 +1936,10 @@ class MatchNightPlayer implements RigLike {
               return cloth;
             }
             if(role==="coach"){
+              const shared=staffMaterials.get(copy);
+              if(shared)return shared;
               const mat=copy.clone() as THREE.MeshStandardMaterial;
+              staffMaterials.set(copy,mat);
               const seed=stableHash(this.identity?.id ?? "staff");
               const profile=faceData.profiles[("r"+seed%PORTRAIT_COUNT) as keyof typeof faceData.profiles];
               const skin=new THREE.Color().setRGB(profile[1],profile[2],profile[3],THREE.SRGBColorSpace);
@@ -2001,13 +2097,7 @@ class MatchNightPlayer implements RigLike {
           o.material = Array.isArray(o.material)
             ? o.material.map(tint)
             : tint(o.material);
-          if (o instanceof THREE.SkinnedMesh && (!o.geometry.morphAttributes.position?.length || this.clothMeshes.includes(o) || o===this.catcher?.mesh)) {
-            const radii = jointRadii(o);
-            let group = this.bounds.get(o.skeleton);
-            if (!group) this.bounds.set(o.skeleton, group = { meshes: [], radii: radii.slice() });
-            else for (let i=0; i<radii.length; i++) group.radii[i] = Math.max(group.radii[i],radii[i]);
-            group.meshes.push(o);
-          }
+          if (o instanceof THREE.SkinnedMesh) this.bounds.add(o);
           o.frustumCulled = !(o instanceof THREE.SkinnedMesh);
           o.userData.shared = true;
         });
@@ -2129,6 +2219,7 @@ class MatchNightPlayer implements RigLike {
         }
         driver.useModelJoints();
         this.root.add(this.visual);
+        cachePoseTransforms(this.root,this.bones.values());
         // A rendered slot can dress many different players. Take the
         // reference pose once, before the first clip or procedural solve.
         for(const bone of this.bones.values()){
@@ -2274,7 +2365,7 @@ class MatchNightPlayer implements RigLike {
     // over the pads. Keep the low cover independent of the ready stance.
     const threatLean=Math.max(this.readyLoad,this.setWeight)*(1-this.butterflyWeight);
     const limit=keeper?.375+.146*threatLean+.056*this.butterflyWeight+.51*cover:
-      celebrating?.265:.745+.063*pressure;
+      celebrating?.265:.745+.063*pressure-.585*this.posture.rise;
     const correction=THREE.MathUtils.clamp((angle-limit)*(keeper?.92:celebrating?.76:.82),
       keeper?-.045-.48*cover:0,.51);
     if(Math.abs(correction)<.0001)return;
@@ -2300,11 +2391,17 @@ class MatchNightPlayer implements RigLike {
     const origin=visual.worldToLocal(shoulder.getWorldPosition(new THREE.Vector3()));
     this.carryBlend=THREE.MathUtils.damp(this.carryBlend,carry?1:0,9,dt);
     const age=this.wristAge;
+    const edge=input.shooting,action=input.strike;
+    // Keep the hand targets stable through every secondary heel adjustment.
+    const grip=this.gripAction=faceoff?undefined:
+      action?.tip?shotGrip("tip",action.age,.17):
+      edge?shotGrip(edge.kind,edge.age,edge.load):
+      action?shotGrip(action.slap?"slap":action.reverse?"backhand":"snap",action.age,action.slap?.3:.16):
+      age<WRIST_END?shotGrip("wrist",age-WRIST_RELEASE,WRIST_RELEASE):undefined;
     const windup=age<WRIST_END ? THREE.MathUtils.smoothstep(age,0,WRIST_LOAD) : 0;
     const release=THREE.MathUtils.smoothstep(age,WRIST_LOAD,WRIST_RELEASE);
     const finish=1-THREE.MathUtils.smoothstep(age,WRIST_RELEASE+.10,WRIST_END);
-    const catchPhase=1-this.catchTime/.36;
-    const cushion=Math.sin(Math.PI*catchPhase)**2*this.catchForce*(this.catchBody?0:1);
+    const cushion=receiveGive(this.catchTime)*this.catchForce*(this.catchBody?0:1);
     const sweep=this.carryBlend*(1-windup)*this.stickStroke;
     const stride=this.upperFollow*this.driveWeight;
     const swing=stride*(1-this.carryBlend)*(1-this.tieWeight)*(1-windup);
@@ -2325,10 +2422,14 @@ class MatchNightPlayer implements RigLike {
     // The top hand sweeps across the chest and pulls the knob back at release.
     // The lower hand pushes the shaft through the puck around that moving pivot.
     const hand=new THREE.Vector3(
-      .105+sweep*.071+.035*cushion*this.catchSide*this.driver.skeletonSource().hs+.105*swing+.067*load-.117*drive,
-      faceoff?-.24:-.165-.066*freeReach+pulse-.045*load+.038*drive,
+      .105+sweep*.071+.035*cushion*this.catchSide*this.driver.skeletonSource().hs+.105*swing+.083*load-.142*drive,
+      faceoff?-.24:-.165-.066*freeReach+pulse-.057*load+.063*drive,
       faceoff?.29:.333+.049*freeReach-.098*this.gripFold+sweep*.022-.075*cushion+(.098+.072*pumpPower)*swing+.135*load-.019*drive);
     hand.z+=.088*this.offerBlade+.063*cushion*this.catchForward;
+    // Keep relaxed gloves below the ribs even on a tall, straight glide.
+    const rest=this.posture.rise*(1-.68*this.carryBlend);
+    hand.y-=.151*rest;
+    hand.z-=.018*rest;
     // The carrier keeps his lower hand away from pressure. The checker
     // shortens the gap, extending his stick without opening up his elbow.
     if(!faceoff && !windup){
@@ -2400,8 +2501,8 @@ class MatchNightPlayer implements RigLike {
       const across=(x*Math.cos(this.motion.yaw)-z*Math.sin(this.motion.yaw))*this.driver.skeletonSource().hs;
       const power=tip?.53:slap?1.19:1;
       hand.x+=power*((reverse?-1:1)*(.069*wind-.086*drive)+across*(.065*wind-.088*drive));
-      hand.y+=power*((slap?.126:-.039)*wind+.079*drive);
-      hand.z+=power*(.091*wind-.118*drive);
+      hand.y+=power*((slap?.161:reverse?-.067:-.039)*wind+(reverse?.143:tip?.027:.091)*drive);
+      hand.z+=power*((slap?.061:.091)*wind-(tip?.02:reverse?.064:.118)*drive);
       // Put the lower hand down the shaft and reach into the incoming
       // lane with the upper hand before the deflection, not on recoil.
       if(tip){
@@ -2454,25 +2555,31 @@ class MatchNightPlayer implements RigLike {
       Math.sin(Math.PI*THREE.MathUtils.smoothstep(1-this.pokeTime/.43,0,1)) : 0;
     hand.z+=.118*poke;
     hand.y-=.068*poke;
-    const freeGrip=!faceoff && age>=WRIST_END && this.shotTime<=0 && this.passTime<=0;
+    const freeGrip=!faceoff && !input.strike && !edge && age>=WRIST_END && this.shotTime<=0 && this.passTime<=0;
     // On a pursuit the top hand carries the stick. The free glove swings
     // opposite the same-side skate and finds its socket before a catch.
     // Gate on distance and traffic so a rush through a crowd stays compact.
-    const sprint=freeGrip && !carry && !input.receiving && this.currentState==="play" &&
+    const freeToCoast=freeGrip && !carry && !input.receiving && !input.expectingPass && this.currentState==="play" &&
       !input.padContact && !input.insideFight && this.catchTime<=0 && this.pokeTime<=0 &&
       this.impact<=0 && this.blockTime<=0 && !this.driver.skeletonSource().stopping;
     const ease=THREE.MathUtils.smoothstep;
-    const room=sprint ? ease(Math.hypot(input.puckX-input.x,input.puckZ-input.z),3.7,6.1)*
-      ease(input.pressure??6,1.35,2.77)*ease(this.previousSpeed,4.1,6.8)*
-      (1-this.edges.reverse)*(1-this.tieWeight) : 0;
+    const loose=ease(rest,.56,.88)*ease(this.previousSpeed,.7,1.9);
+    const preparing=input.showingStick ? 1:ease(input.laneRead?.weight??0,.2,.9);
+    const room=freeToCoast ? ease(Math.hypot(input.puckX-input.x,input.puckZ-input.z),3.7,6.1)*
+      ease(input.pressure??6,1.35,2.77)*Math.max(loose,ease(this.previousSpeed,4.1,6.8))*
+      (1-this.edges.reverse)*(1-this.tieWeight)*(1-preparing) : 0;
     // Let a shot or pass settle before changing grip. Brief openings
     // between two defenders shouldn't trigger a reach and an instant grab.
     this.openStrideTime=room>.1 ? Math.min(.38,this.openStrideTime+dt) : 0;
     const targetReach=room*ease(this.openStrideTime,.245,.37);
-    this.freeArm=THREE.MathUtils.damp(this.freeArm,targetReach,targetReach>this.freeArm?8:21,dt);
+    // A long pass gives the off hand time to come back around the hip.
+    // Close up faster only if contact or the catch itself is imminent.
+    const urgent=input.receiving || input.hasPuck || !freeGrip || input.padContact || input.loadCheck;
+    const minReach=this.freeArm-(urgent?13:5.1)*dt;
+    this.freeArm=Math.max(minReach,THREE.MathUtils.damp(this.freeArm,targetReach,targetReach>this.freeArm?8:21,dt));
     if(faceoff || this.currentState!=="play")this.freeArm=this.openStrideTime=0;
     const strideReach=ease(this.freeArm,.055,.94);
-    hand.x-=.109*strideReach;
+    hand.x-=(.109+.116*rest)*strideReach;
     hand.z+=.100*strideReach;
     hand.y-=.036*strideReach;
     // The defender rolls the shaft up on the free side, the puck carrier
@@ -2502,10 +2609,17 @@ class MatchNightPlayer implements RigLike {
     hand.z+=.072*post-.061*absorb+.069*Math.abs(roll)-.017*this.contactTuck;
     hand.y+=.028*this.contactTuck-.078*this.boardWeight+.041*absorb+.045*post;
     hand.x+=.094*roll+.049*this.escapeSide*absorb;
-    if(this.upperGrip)this.upperGrip.lerp(hand,1-Math.exp(-16*dt));
+    // The top elbow clears the ribs as the low arm punches out. On a
+    // short touch in traffic the knob stays near the hip.
+    const flare=grip?.flare??0,pull=grip?.pull??0;
+    hand.z-=.066*pull;
+    hand.x-=.036*pull;
+    hand.y-=.036*flare+.022*this.carryBlend*(1-this.contactTuck);
+    if(this.upperGrip)this.upperGrip.lerp(hand,1-Math.exp(-(16+6*flare)*dt));
     else {this.upperGrip=hand;this.previousTop=undefined;}
     // Filter the reach in chest space so a moving shoulder carries the glove.
-    const gripTarget=this.upperGrip.clone(),pole=new THREE.Vector3(-.255,-.245,.087);
+    const gripTarget=this.upperGrip.clone(),pole=new THREE.Vector3(
+      -.255-.077*flare-.022*this.carryBlend,-.245+.119*flare,.087-.186*pull-.065*flare);
     gripTarget.z+=.033;
     const chest=this.bones.get("Chest");
     if(chest && this.chestBindInverse){
@@ -2528,7 +2642,8 @@ class MatchNightPlayer implements RigLike {
       const palmPoint=visual.worldToLocal(lowerPalm.getWorldPosition(new THREE.Vector3()));
       const reach=.87*(shoulderPoint.distanceTo(elbowPoint)+elbowPoint.distanceTo(palmPoint));
       const angle=age<WRIST_END ? shotBearing : this.gripBearing??.65;
-      const spacing=age<WRIST_END || this.shotTime>0 ? .39 : .29;
+      const neutral=this.shotTime>0?.39:.293+.057*this.carryBlend;
+      const spacing=grip?THREE.MathUtils.lerp(neutral,grip.span,grip.weight):neutral;
       const lowerTarget=new THREE.Vector3(.74*Math.sin(angle),-.67,.74*Math.cos(angle)).multiplyScalar(spacing).add(gripTarget);
       const excess=lowerTarget.sub(shoulderPoint);
       if(!faceoff && excess.lengthSq()>reach*reach)gripTarget.addScaledVector(excess,reach/excess.length()-1);
@@ -2565,7 +2680,7 @@ class MatchNightPlayer implements RigLike {
           if(lateral<-.296)p.addScaledVector(across,-.296-lateral);
           const side=Math.abs(Math.max(-.296,lateral));
           const outside=THREE.MathUtils.smoothstep(side,.149,.39);
-          p.y=Math.min(p.y,mid.y-.091+.093*outside);
+          p.y=Math.min(p.y,mid.y-.091+.093*outside-.284*rest);
           const high=THREE.MathUtils.smoothstep(p.y-mid.y,-.405,-.098);
           const clearance=Math.max(.217*crossed,(.133+.124*high+.024*this.contactTuck)*(1-.43*outside));
           const depth=relative.dot(front);
@@ -2625,6 +2740,7 @@ class MatchNightPlayer implements RigLike {
     const relax=retreatX**2+retreatZ**2>this.gripRetreat.lengthSq()?42:18;
     this.gripRetreat.x=THREE.MathUtils.damp(this.gripRetreat.x,retreatX,relax,dt);
     this.gripRetreat.y=THREE.MathUtils.damp(this.gripRetreat.y,retreatZ,relax,dt);
+    if(freeGrip && !carry && !faceoff && !input.strike)gripTarget.add(this.yieldingHand);
     gripTarget.x+=this.gripRetreat.x;
     gripTarget.z+=this.gripRetreat.y;
     pole.add(origin);
@@ -2638,7 +2754,7 @@ class MatchNightPlayer implements RigLike {
     const wonDraw=this.drawTime>0 && this.drawWinner && input.hasPuck;
     const delivery=input.passDelivery;
     const plant=delivery ? 1-ease(Math.abs(delivery.age),.017,.1) : 0;
-    const follow=!faceoff && (input.hasPuck||input.receiving||delivery) && input.bladeAim && (this.drawTime<=0 || wonDraw)
+    const follow=!faceoff && (input.hasPuck||input.receiving||delivery||input.brace) && input.bladeAim && (this.drawTime<=0 || wonDraw)
       ? (input.bladeAim.weight??1)*(1-.075*this.contactTuck)*(input.strike?.settle??(delivery?1-ease(delivery.age,.075,.2):1)) : 0;
     let tuck=0;
     if(follow){
@@ -2705,6 +2821,21 @@ class MatchNightPlayer implements RigLike {
         gripTarget.y+=plant*.074*(1-ease(straight,.24,.63));
       }
       pole.x-=.058*(1-room);
+    }
+    // With a short puck the initial reach estimate points straight down.
+    // Work back up the actual shot line from the low hand. Move the top
+    // glove into reach of the other shoulder before shortening the lever.
+    if(grip && grip.weight>0 && lowerShoulder && lowerPalm && lowerElbow){
+      const onRig=(b:THREE.Object3D)=>visual.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+      const joint=onRig(lowerShoulder),fore=onRig(lowerElbow);
+      const reach=.902*(joint.distanceTo(fore)+fore.distanceTo(onRig(lowerPalm)));
+      const heel=visual.worldToLocal(target.clone());heel.y+=lift;
+      const axis=heel.sub(gripTarget).normalize();
+      const push=gripTarget.clone().addScaledVector(axis,grip.span).sub(joint);
+      const reachError=push.length()-reach;
+      if(reachError>0){
+        gripTarget.addScaledVector(push.normalize(),-grip.weight*Math.min(.187,reachError*1.14));
+      }
     }
     clearKnob?.(gripTarget);
     this.reachArm("R",gripTarget,pole.clone());
@@ -2796,9 +2927,8 @@ class MatchNightPlayer implements RigLike {
     const flatLength=(palm.y-local.y-lift)/Math.sqrt(Math.max(.1,1-lie*lie))+.025;
     const shaftGap=local.clone().sub(palm);shaftGap.y+=lift;
     // Choke up on the handle when the puck is close to the toes.
-    // The shaft length is fixed. Only the glove socket slides.
-    // Choking up to receive a close puck can put the knob well above
-    // the glove. Give it time to slide back after the puck departs.
+    // The taped end stays in the upper palm. Recover the working length
+    // progressively after receiving an underfoot puck.
     const remaining=!faceoff && !follow ? Math.max(0,this.lastSlide-1.6*dt) : 0;
     // The projected lever arm collapses as the puck crosses under the glove.
     // Use the glove-to-puck gap as well as the distance to the skates:
@@ -2913,6 +3043,18 @@ class MatchNightPlayer implements RigLike {
         }
       }
     }
+    // Only steer an idle stick. A pass, shot or puck touch must keep
+    // the simulator's actual contact point. Resolve knees after the net.
+    if(freeGrip && !carry && !input.bladeAim && !input.receiving && !input.hasPuck &&
+       Math.abs(input.x)>RINK.goalLine-2.6 && Math.abs(input.z)<3.6 &&
+       this.bladeEnds(this.lipA,this.bladeToe)){
+      this.postArc=freeStickArc(top.getWorldPosition(new THREE.Vector3()),this.lipA,this.bladeToe,this.postArc,dt);
+      if(Math.abs(this.postArc)>.0005){
+        const up=new THREE.Vector3(0,1,0).transformDirection(visual.matrixWorld.clone().invert());
+        turn.premultiply(new THREE.Quaternion().setFromAxisAngle(up,this.postArc*Math.sign(visual.scale.x)));
+        top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn).multiply(this.palmRest));
+      }
+    }else this.postArc=0;
     if(freeGrip && this.guard.weight>.015 && this.bladeEnds(this.lipA,this.bladeToe)){
       // Check the posed boots and knees in the same model frame as
       // the shaft. Rotate the whole stick about the glove *before*
@@ -2990,11 +3132,12 @@ class MatchNightPlayer implements RigLike {
       // Settle a check on the same part of the blade used by the collision
       // sweep, even if the body was separated from another skater after IK.
       const swing=input.strike;
-      const aim=swing?.blade??(input.dig && follow ? input.bladeAim : undefined);
+      const aim=swing?.blade??input.wristContact??(input.dig && follow ? input.bladeAim : undefined);
       if(aim && slider?.parent===top && this.profile && !faceoff){
         const weight=swing?ease(swing.age,-.26,-.048)*(1-ease(swing.age,.068,.247))
-          :ease(input.dig!.load,.16,.98)*follow;
-        const handle=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert());
+          :input.wristContact?.weight??(ease(input.dig!.load,.16,.98)*follow);
+        const handle=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert())
+          .applyQuaternion(slider.quaternion);
         const edge=new THREE.Vector3(),toe=new THREE.Vector3(),goal=new THREE.Vector3();
         const rot=new THREE.Quaternion(),identity=new THREE.Quaternion();
         const sole=.001+aim.lift;
@@ -3024,25 +3167,28 @@ class MatchNightPlayer implements RigLike {
       // The grounded shaft can rotate after the two-arm solve. Seat the
       // lower palm on the final line without changing the heel, the knob,
       // or the distance already slid along the shaft on this frame.
-      if(lowerPalm?.parent && this.gripOffset && this.gripRotation && strideReach===0 && !faceoff){
+      if(lowerPalm?.parent && this.gripOffset && this.gripRotation && strideReach===0){
         const axis=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert());
-        const socket=visual.worldToLocal(top.localToWorld(this.gripOffset.clone()));
+        const offset=this.gripOffset.clone();
+        if(slider)offset.applyQuaternion(slider.quaternion);
+        const socket=visual.worldToLocal(top.localToWorld(offset));
+        if(slider)axis.applyQuaternion(slider.quaternion);
         axis.applyQuaternion(this.modelRotation(top));
         const palm=visual.worldToLocal(lowerPalm.getWorldPosition(new THREE.Vector3()));
         socket.addScaledVector(axis,palm.clone().sub(socket).dot(axis));
         const error=socket.distanceTo(palm);
-        if(error>.006){
+        if(error>.003){
           const pole=visual.worldToLocal(lowerPalm.parent.getWorldPosition(new THREE.Vector3()));
-          this.reachArm("L",palm.lerp(socket,ease(error,.006,.017)),pole);
+          this.reachArm("L",palm.lerp(socket,ease(error,.003,.012)),pole);
           lowerPalm.quaternion.copy(this.modelRotation(lowerPalm.parent).invert()
-            .multiply(this.modelRotation(top)).multiply(this.gripRotation));
+            .multiply(this.modelRotation(slider??top)).multiply(this.gripRotation));
         }
       }
     };
     finishGrip();
     // Separation from a nearby screen can translate the entire rig after
     // animation. Re-seat a live stroke in world space with both palms.
-    if(input.strike || input.dig && follow)this.refitStrike=finishGrip;
+    if(input.strike || input.wristContact || input.dig && follow)this.refitStrike=finishGrip;
     this.previousTop=clearKnob||faceoff?visual.worldToLocal(top.getWorldPosition(new THREE.Vector3())):undefined;
     if(handleDrag && this.bladeEnds(this.lipA,this.bladeToe)){
       this.lastDrag??=new THREE.Vector3();
@@ -3054,11 +3200,13 @@ class MatchNightPlayer implements RigLike {
       // from bind pose would pop the hand whenever the stick changes lie.
       const shoulder=visual.worldToLocal(lowerShoulder.getWorldPosition(new THREE.Vector3()));
       const from=visual.worldToLocal(lowerPalm.getWorldPosition(new THREE.Vector3()));
-      const pump=-this.upperFollow;
+      const pump=-this.upperFollow*(1-.82*rest);
       // The return stroke passes the hip before coming up in front of the ribs.
       // Keep the elbow behind the wrist throughout the recovery, even part way
       // between the shaft and a full swing. A lateral pole flares the sleeve.
       const arm=new THREE.Vector3(.101-.039*pump,-.481+.072*pump*pump,.131+.399*pump).add(shoulder);
+      arm.y-=.065*rest;
+      arm.z-=.066*rest;
       from.lerp(arm,strideReach);
       from.x+=.066*4*strideReach*(1-strideReach);
       const pole=shoulder.add(new THREE.Vector3(.083,-.308,-.46+.092*pump));
@@ -3196,20 +3344,21 @@ class MatchNightPlayer implements RigLike {
       const shot=this.shotTime>0?Math.sin(Math.PI*this.shotTime/this.shotLength):0;
       // Leave space between the cuffs for leverage. The lower glove
       // slides down to drive a shot and back up to absorb a check.
-      const drive=Math.max(lever,shot);
-      const relaxed=.304+.043*this.carryBlend+.028*this.offerBlade-.022*this.gripFold+.052*this.openAfterHit;
-      const desiredGap=THREE.MathUtils.lerp(relaxed,.389+.031*this.gripFold,drive)
-        -.046*this.contactTuck-.021*this.engagement+.067*Math.abs(this.edgeCross)-.032*this.padCrush;
+      const grip=this.gripAction;
+      const drive=grip?.weight??Math.max(lever,shot);
+      const relaxed=.304+.061*this.carryBlend+.028*this.offerBlade-.022*this.gripFold+.052*this.openAfterHit;
+      const desiredGap=THREE.MathUtils.lerp(relaxed,grip?.span??(.389+.031*this.gripFold),drive)
+        -.046*this.contactTuck-.021*this.engagement-.022*this.shaftLoad+.067*Math.abs(this.edgeCross)-.032*this.padCrush;
       // The lower glove can slide up the shaft as the wrists turn over.
       // Use the reachable intersection even when the shot lever asks for
       // more. Forcing a long lever there pulls the glove off the shaft.
-      const maxArm=.938*(shoulder.distanceTo(fore)+fore.distanceTo(wrist));
+      const maxArm=(.938+.029*drive)*(shoulder.distanceTo(fore)+fore.distanceTo(wrist));
       const base=target.clone().addScaledVector(axis,-gap).sub(shoulder);
       const projected=base.dot(axis);
       const space=Math.sqrt(Math.max(0,maxArm*maxArm-base.lengthSq()+projected*projected))-projected;
-      let achievable=Math.max(.232,Math.min(space,Math.max(desiredGap,gap)));
+      let achievable=Math.max(.232,Math.min(space,Math.max(desiredGap,gap-.075*drive)));
       const guard=this.guard;
-      if(!bladeGoal && !lever && !shot && guard.weight>.12){
+      if(!bladeGoal && !drive && !lever && !shot && guard.weight>.12){
         // Close the hands slightly when the lower glove would otherwise
         // be trapped between jerseys. Slide it along the rigid shaft,
         // leaving enough room between the cuffs for both hands.
@@ -3228,7 +3377,9 @@ class MatchNightPlayer implements RigLike {
     }
     const point=(bone:THREE.Object3D)=>this.visual!.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
     if(bladeGoal || target.distanceToSquared(point(lower))>.000025){
-      const pole=upper?point(upper).add(new THREE.Vector3(.19+.05*this.contactTuck,-.27,-.075)):point(elbow);
+      const punch=this.gripAction?.pull??0;
+      const pole=upper?point(upper).add(new THREE.Vector3(.19+.05*this.contactTuck+.045*punch+.055*this.shaftLoad,
+        -.27+.033*punch+.086*this.shaftLoad,-.075+.117*punch-.038*this.shaftLoad)):point(elbow);
       this.reachArm("L",target.clone(),pole.clone());
       // When the lower arm reaches its limit, move the knob with it. Both
       // gloves belong to a single rigid shaft throughout the loading phase.
@@ -3299,6 +3450,7 @@ class MatchNightPlayer implements RigLike {
     // Present the gloves on the shot line as the outside runner loads.
     // The final few centimetres of a save still use the real intercept.
     const leadHand=this.maskTrack*.083*load*(1-this.postSeal)*(1-s.load);
+    const rush=this.rushSet*(1-s.load)*(1-this.butterflyWeight);
     const turn=this.reboundSide*s.turn;
     for(const [side,sign] of [["L",1],["R",-1]] as const) {
       const glove=this.bones.get("Hand."+side),knee=this.bones.get("Shin."+side);
@@ -3306,6 +3458,8 @@ class MatchNightPlayer implements RigLike {
       if(!glove?.parent || !knee || !palm)continue;
       const catcher=side==="L";
       const slide=Math.max(0,sign*this.seamDrive);
+      const openPad=s.low*s.reach*(1-s.settle);
+      const follow=Math.max(0,sign*this.padSlide.travel)*(1-reach)*(1-s.settle);
       const chase=Math.max(0,turn*sign);
       const post=Math.max(0,sign*this.nearPost)*(1-s.load);
       const active=reach*(catcher?1-blockerSide:blockerSide);
@@ -3317,8 +3471,8 @@ class MatchNightPlayer implements RigLike {
           -.23-.27*s.side*active+.25*turn,.14-.23*s.settle-.31*s.low*s.reach
         )).multiply(palm);
         target.set(c.x+.433+.077*slide+.083*chase+.044*load-.125*post+leadHand,
-          c.y-.073+.037*load+.054*slide-.12*s.low*s.reach-.162*post,
-          c.z+.355+.079*slide+.076*load+.044*chase);
+          c.y-.073+.037*load+.054*slide-.045*s.low*s.reach-.162*post+.074*rush,
+          c.z+.355+.079*slide+.076*load+.044*chase+.045*rush+.057*s.low*s.read);
         const web=this.catcherSocket?.clone().applyQuaternion(face)??new THREE.Vector3();
         target.lerp(new THREE.Vector3(across-web.x,height-web.y,depth-web.z-.064*s.absorb),active);
         // Keep the puck off the body and out of the knee block on the way
@@ -3326,6 +3480,13 @@ class MatchNightPlayer implements RigLike {
         const tuck=new THREE.Vector3(c.x+.135,c.y-.045,c.z+.329);
         tuck.lerp(new THREE.Vector3(clamp(across,.036,.275),(.194-lift)/sy,.56),s.low);
         target.lerp(tuck,s.settle);
+        target.y-=.162*s.restAfterGoal;
+        target.y+=((.131-lift)/sy-target.y)*s.sprawl;
+        target.x-=.06*s.sprawl;
+        target.x+=.052*openPad+.055*follow;
+        target.y+=.041*openPad+.026*follow;
+        target.z+=.045*follow+.012*s.sprawl;
+        target.z-=.078*s.restAfterGoal;
         target.x=Math.max(c.x+.073,target.x);
         this.saveRotation(glove);
         this.clearKeeperArm(side,target,pad,c);
@@ -3334,12 +3495,17 @@ class MatchNightPlayer implements RigLike {
         const atIce=(1-ease(height,.30,.72))*active;
         target.set(c.x-.448-.058*slide-.071*chase-.026*load+.121*post+leadHand*.84,
           (1.012-lift)/sy-.195*this.butterflyWeight-.056*load+.035*chase-.123*scoop-.097*post,
-          c.z+.268+.060*load+.055*slide-.076*this.butterflyWeight);
+          c.z+.268+.060*load+.055*slide-.076*this.butterflyWeight+.087*rush+.076*s.low*s.reach);
+        target.x+=.048*rush-.052*openPad-.046*follow;
+        target.z+=.032*follow;
+        target.y-=.036*rush;
         target.x+=.12*s.low*s.reach*s.side;
         target.lerp(new THREE.Vector3(
           Math.min(-.20,across-.032),Math.max(.593,height-.026),depth+.12*atIce-.04*s.absorb
         ),active);
         target.x=Math.min(c.x-.211,target.x);
+        target.y-=.082*s.restAfterGoal;
+        target.z+=.083*s.restAfterGoal;
         this.clearKeeperArm(side,target,pad,c);
       }
     }
@@ -3381,15 +3547,20 @@ class MatchNightPlayer implements RigLike {
     const load=clamp(.91*this.readyLoad+.83*this.setWeight+.31*this.creaseSet,0,1);
     const push=this.goaliePush*(1-save.load);
     const chase=save.turn*this.reboundSide;
+    const slide=save.push*this.reboundSide;
     const lead=this.reboundAge<1?Math.sign(this.reboundSide||1):Math.sign(this.saveAcross||1);
     const recover=lead*save.recover;
     const glide=Math.sin(this.shufflePhase)*Math.abs(push);
     const drive=save.side*save.edge*save.load;
     const center=at(pelvis);
     this.pelvisRest??=pelvis.position.clone();
-    center.x=.076*push+.159*drive+.064*chase+.049*recover-.123*post;
-    center.y=blend(.879-.134*load-.034*Math.abs(push)-.035*this.postSeal,
-      .513-.022*save.absorb-.096*save.low*save.settle-.021*save.kick,w)-.043*Math.abs(post);
+    const carry=this.padSlide.travel*(1-this.postSeal)*w;
+    const arrest=this.padSlide.brake*w;
+    center.x=.058*carry+.04*arrest+.076*push+.159*drive+save.side*(.046*save.slide-.038*save.compression)+.064*chase+.052*slide+.049*recover-.123*post;
+    const rush=this.rushSet*(1-save.load);
+    center.y=blend(.879-.134*load-.034*Math.abs(push)-.035*this.postSeal-.055*rush-.063*save.compression,
+      .513-.022*save.absorb-.096*save.low*save.settle-.021*save.kick-.088*save.sprawl,w)-.043*Math.abs(post);
+    center.y-=.022*Math.abs(arrest);
     center.z=blend(-.119-.065*load,-.072+.096*save.low*save.settle,w)+.106*Math.abs(post);
     pelvis.position.copy(pelvis.parent.worldToLocal(visual.localToWorld(center.clone())));
 
@@ -3409,12 +3580,17 @@ class MatchNightPlayer implements RigLike {
       const origin=at(hip),length=at(knee).distanceTo(origin);
       // Reverse-VH: the near pad seals the ice while only the far
       // skate is loaded for a push back through the blue paint.
-      const rise=clamp(w-.13*sign*recover+(sign*post>0?.19:.80)*sign*post,0,1);
-      const kick=save.kick*save.reach*Math.max(0,save.side*sign);
+      // The pushing knee lifts first. The leading pad keeps its seal.
+      const stagger=sign*save.side*save.slide*(1-this.postSeal);
+      const outside=Math.max(0,-sign*carry);
+      const inside=Math.max(0,sign*carry);
+      const driving=outside*(1-save.absorb)*(1-save.settle)*(1-save.reach*.8);
+      const rise=clamp(w-.16*driving+.235*stagger-.21*Math.max(0,-sign*slide)-.13*sign*recover+(sign*post>0?.19:.80)*sign*post,0,1);
+      const kick=save.flare*Math.max(0,save.side*sign);
       const leading=Math.max(0,sign*push);
       const set=.5+.5*glide*sign;
-      const width=.339+.046*load+.035*leading+.027*this.postSeal;
-      const kneeX=center.x+sign*blend(width,.246+.046*kick,rise);
+      const width=.339+.046*load+.035*leading+.027*this.postSeal+.043*rush;
+      const kneeX=center.x+sign*blend(width,.246+.049*inside-.029*outside+.083*kick+.061*Math.max(0,sign*slide),rise);
       // The boot and the knee block use different bind offsets on L/R.
       const block=side==="L"?.159:.130;
       // The high leg in the post seal angles down and out from the
@@ -3432,7 +3608,7 @@ class MatchNightPlayer implements RigLike {
       // Outside edge powers the push, inside skate opens first. Do not
       // carry a standing skate's pitch through a butterfly.
       const roll=sign*blend(.10+.068*load+.084*leading,1.35,rise);
-      const turn=sign*blend(.14+.24*leading+.11*Math.abs(this.seamDrive),.63+.11*kick-.48*Math.max(0,sign*post),rise);
+      const turn=sign*blend(.14+.24*leading+.11*Math.abs(this.seamDrive),.63+.14*inside-.092*outside+.11*kick-.48*Math.max(0,sign*post),rise);
       const blade=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,turn,roll,"YXZ")).multiply(boot);
       const sole=this.runners.find(r=>r.side===side);
       const min=sole?lowestContact(sole.points,new THREE.Matrix4().makeRotationFromQuaternion(blade)):-.19;
@@ -3459,6 +3635,7 @@ class MatchNightPlayer implements RigLike {
       orient(ankle,blade);
     }
   }
+  private readonly seatInverse=new THREE.Matrix4();
   private benchSeat?:number;
   private perch=0;
   /** Seat, rubber floor and ice use three distinct heights. Keep the
@@ -3547,19 +3724,23 @@ class MatchNightPlayer implements RigLike {
     const state=this.currentState;
     const seated=state==="seated"||state==="bench-dejected"||state==="box";
     const sit=this.benchSeat=THREE.MathUtils.damp(this.benchSeat??Number(seated),Number(seated),seated?8:11,dt);
-    const at=(joint:THREE.Object3D)=>v.worldToLocal(joint.getWorldPosition(new THREE.Vector3()));
+
     const floor=input.railStep??.2;
     const breath=Math.sin(this.motionTime*2.35+this.offset*31);
     const lean=input.benchLean??0;
     this.perch=THREE.MathUtils.damp(this.perch,lean,4,dt);
     const toes=Math.sin(this.offset*35);
-    const h=at(hip);
+    const h=v.worldToLocal(hip.getWorldPosition(new THREE.Vector3()));
     // Keep head/arm travel individual while maintaining a level hip line.
     const height=THREE.MathUtils.lerp(1.13,.862+.013*toes+.025*this.perch,sit);
     v.position.y=height-h.y*v.scale.y+floor-.20;
-    const turn=(from:THREE.Object3D,to:THREE.Object3D,axis:THREE.Vector3)=>{
+    // Seat height is final. All four solves share the same model frame.
+    v.updateWorldMatrix(true,false);
+    const inverse=this.seatInverse.copy(v.matrixWorld).invert();
+    const at=(joint:THREE.Object3D)=>joint.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
+    const turn=(from:THREE.Object3D,n:THREE.Vector3,axis:THREE.Vector3)=>{
       if(!from.parent)return;
-      const n=at(to).sub(at(from)).normalize();
+      n.normalize();
       const rot=new THREE.Quaternion().setFromUnitVectors(n,axis.normalize());
       this.saveRotation(from);
       from.quaternion.copy(this.modelRotation(from.parent).invert().multiply(rot).multiply(this.modelRotation(from)));
@@ -3568,15 +3749,15 @@ class MatchNightPlayer implements RigLike {
       const leg=this.bones.get("Thigh."+suffix),knee=this.bones.get("Shin."+suffix),foot=this.bones.get("Foot."+suffix);
       if(!leg||!knee||!foot)continue;
       const ankle=this.modelRotation(foot);
-      const thigh=at(leg).distanceTo(at(knee)),calf=at(knee).distanceTo(at(foot));
+      const hipPt=at(leg),kneePt=at(knee);
+      const thigh=hipPt.distanceTo(kneePt),calf=kneePt.distanceTo(at(foot));
       const shinX=.026*side,shinZ=.052*toes*side* sit-.11*(1-sit)+.04*sit;
       const drop=Math.sqrt(Math.max(.01,calf*calf-shinX*shinX-shinZ*shinZ));
-      const hipPt=at(leg);
       const down=THREE.MathUtils.clamp(hipPt.y-(floor+.196-v.position.y)/v.scale.y-drop,-.034,thigh-.036);
       const width=side*(.068+.029*toes);
       const ext=Math.sqrt(Math.max(.002,thigh*thigh-width*width-down*down));
-      turn(leg,knee,new THREE.Vector3(width,-down,ext));
-      turn(knee,foot,new THREE.Vector3(shinX,-drop,shinZ));
+      turn(leg,kneePt.sub(hipPt),new THREE.Vector3(width,-down,ext));
+      turn(knee,at(foot).sub(at(knee)),new THREE.Vector3(shinX,-drop,shinZ));
       this.saveRotation(foot);
       foot.quaternion.copy(this.modelRotation(knee).invert().multiply(ankle));
     }
@@ -3584,7 +3765,7 @@ class MatchNightPlayer implements RigLike {
     if(!top?.parent || !slider || !this.shaftRest || !this.palmRest || this.role!=="skater")return;
     // Keep the stick in the player's own lane. His free glove can drum
     // on the dasher, or stay on the raised knee between shifts.
-    const ready=state==="bench-ready"||state==="bench-reach";
+    const ready=state==="bench-ready"||state==="bench-reach"||state==="bench-stand";
     const pulse=.5+.5*Math.cos(this.motionTime*15+this.offset*34);
     const knock=(input.stickTap??0)*pulse**3;
     const c=at(this.bones.get("Chest")!);
@@ -3593,20 +3774,24 @@ class MatchNightPlayer implements RigLike {
     right.lerp(new THREE.Vector3(-.27,1.33,.36),set);
     this.reachArm("R",right,new THREE.Vector3(-.51,c.y-.19,c.z-.12));
     const hand=at(top);
-    const up=state==="bench-cheer" || state==="bench-reach";
+    const up=state==="bench-cheer";
     const left=new THREE.Vector3(.222,c.y-.22+.09*knock+.055*toes,c.z+.38);
-    if(up)left.set(.25,c.y+.40+.16*breath,c.z+.38);
+    if(input.railTap){
+      const tap=input.railTap;
+      left.set(.23,1.19,c.z+.36).lerp(v.worldToLocal(new THREE.Vector3(tap.x,tap.y,tap.z)),tap.weight);
+    }
+    else if(up)left.set(.25,c.y+.40+.16*breath,c.z+.38);
     else if(ready)left.set(.223,1.18-v.position.y,c.z+.407);
     this.reachArm("L",left,new THREE.Vector3(.46,c.y-.23,c.z+.07));
     const shaft=this.shaftRest,full=shaft.length();
     const down=Math.max(.56,hand.y-(floor+.048+.052*knock-v.position.y)/v.scale.y);
     // Lift the blade before the skater reaches the wall. Keep the
     // shaft above the boards through the handoff to the on-ice rig.
-    const z=ready?-.14:.58+.09*toes;
+    const z=ready?-.38:.58+.09*toes;
     const dir=new THREE.Vector3(.03,-down,z);
     const length=THREE.MathUtils.lerp(THREE.MathUtils.clamp(dir.length(),full-.50,full),full*.902,set);
     const launch=v.worldToLocal(new THREE.Vector3(input.x-.48*this.driver.skeletonSource().hs,1.43,-12.04));
-    dir.normalize().lerp(launch.sub(hand).normalize(),set);
+    dir.normalize().lerp(launch.sub(hand).normalize(),state==="bench-ready"?set:0);
     const turnGrip=new THREE.Quaternion().setFromUnitVectors(shaft.clone().normalize(),dir.normalize());
     const toe=this.toeRest?.clone().applyQuaternion(turnGrip);
     if(toe && set<1){
@@ -3649,7 +3834,7 @@ class MatchNightPlayer implements RigLike {
     }
   }
   /** Move the hips while keeping each animated skate's position and edge angle. */
-  private adjustHipHeight(metres: number, trail=0, stride=0, bank=0, transfer=0, hipPitch=0, stance=0, correction?:THREE.Vector2, creaseFloor?:[number,number],base?:ContactBase,opponent?:RigInput["padContact"]) {
+  private adjustHipHeight(metres: number, trail=0, stride=0, bank=0, transfer=0, hipPitch=0, stance=0, correction?:THREE.Vector2, creaseFloor?:[number,number],base?:ContactBase,opponent?:RigInput["padContact"],brace?:RigInput["brace"]) {
     const pelvis = this.bones.get("Pelvis");
     const basis = pelvis?.parent;
     if (!pelvis || !basis || (!base && !correction && Math.max(Math.abs(metres),trail,stride,Math.abs(bank),Math.abs(transfer),Math.abs(hipPitch),Math.abs(stance)) < .002)) return;
@@ -3715,7 +3900,7 @@ class MatchNightPlayer implements RigLike {
         const near=.5+.5*sign*base.side;
         const post=1-near;
         ankle.x=sign*THREE.MathUtils.lerp(ankle.x*sign,.293,base.set*.63)
-          +sign*base.widen*(.74+.45*post);
+          +sign*(base.widen*(.74+.45*post)-near*(base.insideRecovery??0));
         ankle.y=THREE.MathUtils.lerp(ankle.y,plantedY,base.set)+near*base.step;
         // Push off one edge and post on the other. Move the free
         // skate in front while the power leg extends behind the hips.
@@ -3745,6 +3930,26 @@ class MatchNightPlayer implements RigLike {
           ankle.z-=shift*g.z;
         }
       }
+      if(brace){
+        // Roll onto the toe of the trailing skate. Set the other foot
+        // wide as an outrigger. Solve both legs once from the same pelvis.
+        const sink=brace.weight*brace.depth;
+        const trailing=sign===brace.side;
+        const sole=this.runners.find(r=>r.bone===foot);
+        const rest=this.skateRest.get(foot);
+        if(sole && rest && sink>.001){
+          const q=this.poseRotation.setFromEuler(this.poseAngles.set(
+            trailing?1.09:0,sign*(trailing?.13:.49),sign*(trailing?.15:.07),"YXZ")).multiply(rest);
+          edge.slerp(q,sink);
+          ankle.x+=(sign*(trailing?.275:.435)-ankle.x)*sink;
+          ankle.z+=((trailing?-.49:.22)-ankle.z)*sink;
+          const rock=this.edgeTransform.makeRotationFromQuaternion(edge).setPosition(ankle.x,0,ankle.z)
+            .premultiply(basis.matrixWorld);
+          const soleY=(.002-lowestContact(sole.points,rock))/Math.max(.5,basis.matrixWorld.elements[5]);
+          ankle.y+=(soleY-ankle.y)*sink;
+          kneePole.lerp(new THREE.Vector3(sign*.09,trailing?-.55:.03,trailing?.25:.30),sink);
+        }
+      }
       if(creaseFloor)ankle.y-=creaseFloor[side==="L"?0:1];
       if(side==="R" && trail>0){ankle.z-=.29*trail;ankle.x-=.085*trail;ankle.y+=.045*trail;}
 
@@ -3769,6 +3974,14 @@ class MatchNightPlayer implements RigLike {
       // one squat. Don't stack three independent full knee bends.
       const drop=this.pelvisRest.y-pelvis.position.y;
       if(drop>.148)pelvis.position.y=this.pelvisRest.y-.148-.065*Math.tanh((drop-.148)/.065);
+      if(brace){
+        // The pad supports the low side. Blend from the actual running
+        // stance, so braking cannot add a second squat on top of it.
+        const sink=brace.weight*brace.depth;
+        const floor=-basis.matrixWorld.elements[13]/Math.max(.5,basis.matrixWorld.elements[5]);
+        pelvis.position.y+=(floor+.515-pelvis.position.y)*sink;
+        pelvis.position.x+=brace.side*.035*sink;
+      }
     }
     // Pitch the whole trunk from the hips, then solve both legs back to the planted skates.
     if(hipPitch){
@@ -3802,6 +4015,34 @@ class MatchNightPlayer implements RigLike {
       turn(shin, foot, hip.clone().addScaledVector(axis,distance));
       this.saveRotation(foot);
       foot.quaternion.copy(rotation(shin).invert().multiply(edge));
+    }
+  }
+  // The goal clip already raises a skate, but can change the support
+  // side mid-gesture. Guide each segment in skater space, not in the
+  // varying bone roll of the source animation. Preserve bone lengths.
+  private goalEdge(beat:ReturnType<typeof glideBeat>){
+    const {knee,kick}=beat;
+    if(knee<.001)return;
+    const aim=(bone:THREE.Object3D,child:THREE.Object3D,toward:THREE.Vector3)=>{
+      const local=toward.normalize().applyQuaternion(this.modelRotation(bone.parent!).invert());
+      const axis=child.position.clone().applyQuaternion(bone.quaternion).normalize();
+      const rot=new THREE.Quaternion().setFromUnitVectors(axis,local);
+      this.saveRotation(bone);
+      bone.quaternion.premultiply(new THREE.Quaternion().slerp(rot,knee));
+    };
+    for(const side of ["L","R"]){
+      const thigh=this.bones.get("Thigh."+side),shin=this.bones.get("Shin."+side),foot=this.bones.get("Foot."+side);
+      if(!thigh || !shin || !foot)continue;
+      const up=side==="L";
+      aim(thigh,shin,up?new THREE.Vector3(.26,-.21+.215*kick,1):new THREE.Vector3(.055,-.95,.32));
+      aim(shin,foot,up?new THREE.Vector3(.06,-.93+.49*kick,-.19+.93*kick):new THREE.Vector3(.13,-.965,-.25));
+      const neutral=this.skateRest.get(foot);
+      if(neutral){
+        const edge=new THREE.Quaternion().setFromEuler(new THREE.Euler(up?.21-.57*kick:0,up?.17:-.05,up?-.09:.045));
+        const local=this.modelRotation(shin).invert().multiply(edge).multiply(neutral);
+        this.saveRotation(foot);
+        foot.quaternion.slerp(local,knee);
+      }
     }
   }
   private renderPoseVersion=0;
@@ -3868,28 +4109,14 @@ class MatchNightPlayer implements RigLike {
   }
   private readonly poseAngles=new THREE.Euler();
   private readonly poseRotation=new THREE.Quaternion();
+  prepareView(view:THREE.Frustum){
+    if(this.root.visible)this.head?.prepareView(view);
+  }
   updateRenderBounds() {
     this.renderPoseVersion++;
     if (!this.root.visible) return;
-    for (const [skeleton,{meshes,radii}] of this.bounds) {
-      const reference = meshes[0];
-      let radius = 0;
-      for (let i=0; i<radii.length; i++) {
-        if (radii[i]<0) continue;
-        const e = this.jointMatrix.multiplyMatrices(reference.bindMatrixInverse,skeleton.bones[i].matrixWorld).elements;
-        // Frobenius norm bounds the stretch even for sheared joint matrices.
-        const stretch = Math.sqrt(e[0]**2+e[1]**2+e[2]**2+e[4]**2+e[5]**2+e[6]**2+e[8]**2+e[9]**2+e[10]**2);
-        radius = Math.max(radius,Math.hypot(e[12],e[13]-1,e[14])+stretch*radii[i]);
-      }
-      for (const mesh of meshes) {
-        mesh.frustumCulled = mesh.bindMatrixInverse.equals(reference.bindMatrixInverse);
-        // Keep the original primitive centre for transparent depth sorting.
-        if (!mesh.boundingSphere) mesh.computeBoundingSphere();
-        const sphere = mesh.boundingSphere!;
-        const fabricAllowance=mesh.morphTargetInfluences?.length ? .11 : .01;
-        sphere.radius = radius + Math.hypot(sphere.center.x,sphere.center.y-1,sphere.center.z) + fabricAllowance;
-      }
-    }
+    this.bounds.update();
+    this.looseGloves?.include();
   }
   handPoint(target:THREE.Vector3){
     const hand=this.bones.get("Hand.R");
@@ -4007,15 +4234,22 @@ class MatchNightPlayer implements RigLike {
     canvas.width=canvas.height=512;
     const ctx=canvas.getContext("2d")!;
     ctx.scale(2,2);
-    const light=new THREE.Color(this.kit.jersey).getHSL({h:0,s:0,l:0}).l>.62;
-    ctx.fillStyle=light ? this.kit.pants : "#f8f5eb";
-    ctx.strokeStyle=light ? "#f8f5eb" : this.kit.pants;
+    const print=patternFor(this.kit);
+    ctx.fillStyle=print.ink;
+    ctx.strokeStyle=print.outline;
     ctx.lineJoin="round"; ctx.textAlign="center"; ctx.textBaseline="middle";
     const surname=id.name.trim().split(/\s+/).at(-1)!.toUpperCase();
     ctx.font="900 31px Arial";ctx.letterSpacing="1.25px";ctx.lineWidth=2;
-    ctx.save();ctx.fillStyle=light?this.kit.pants:"#fffdfa";ctx.strokeStyle=light?"#f4f4f5":"#101829";ctx.lineWidth=2.9;
+    ctx.save();ctx.fillStyle=print.name;ctx.strokeStyle=print.name==="#f3f5f4"?"#101829":"#f4f4f5";ctx.lineWidth=1.6;
     ctx.strokeText(surname,128,30,236);ctx.fillText(surname,128,30,236);ctx.restore();
-    sewNumber(ctx,String(id.number));
+    sewNumber(ctx,String(id.number),print.border);
+    // Reserve the bottom of the same ink atlas for the leadership patch.
+    // Repainting on reassignment clears the previous skater's letter.
+    const patch=leadershipPatch(this.kit,id.id);
+    if(patch){
+      ctx.font="900 40px Arial";ctx.letterSpacing="0px";ctx.lineWidth=3.5;
+      ctx.strokeText(patch,128,236,36);ctx.fillText(patch,128,236,36);
+    }
     if (!this.letteringMap) {
       this.letteringMap=new THREE.CanvasTexture(canvas);
       this.letteringMap.colorSpace=THREE.SRGBColorSpace;
@@ -4058,10 +4292,10 @@ class MatchNightPlayer implements RigLike {
     this.identity=id;
     this.assignHead(id);
     this.paintLettering();
-    this.wristAge=WRIST_END;this.bladeRoll=0;this.gripBearing=undefined;this.gripTurnRate=0;this.gripFold=0;this.carryBlend=0;this.upperGrip=undefined;this.displayedPose.clear();this.handoff.reset();this.shaftRoll=undefined;this.stridePhase=0;
+    this.trackedWrist=false;this.wristAge=WRIST_END;this.bladeRoll=0;this.gripBearing=undefined;this.gripTurnRate=0;this.gripFold=0;this.carryBlend=0;this.upperGrip=undefined;this.displayedPose.clear();this.handoff.reset();this.shaftRoll=undefined;this.stridePhase=0;
     this.drawExit=0;
     this.blockTime=this.drawTime=this.impact=this.edgeSet=0;
-    this.bodyContact=undefined;this.hitPad=0;
+    this.bodyContact=undefined;this.hitPad=0;this.friction.reset();
     this.supportingEdge.clear();
     this.catchClosed=false;this.coverAge=1;this.shoulderCompression.fill(0);
     if(this.role==="goalie")this.resetCrease();
@@ -4093,6 +4327,7 @@ class MatchNightPlayer implements RigLike {
     this.shotTime = this.busy = this.catchTime = this.passTime = this.glide = 0;
     this.edgeLean = this.supportSide = this.upperFollow = this.driveWeight = this.maskPitch = 0;
     this.lanePosture.reset();
+    this.postArc=0;
     this.slotPose.reset();
     this.brace=this.leadShoulder=this.challengeWeight=this.challengeSide=0;
     this.reactionAge=this.reactionTime=0;this.reactionState="";
@@ -4108,17 +4343,20 @@ class MatchNightPlayer implements RigLike {
     this.outletAge=this.reboundAge=this.backhandAge=1;
     this.offset = (id.number * 0.61803398875) % 1;
     this.stroke.reset(this.offset);
+    this.releaseSteps.reset();
     this.root.userData.playerId = id.id;
   }
   place(x: number, z: number, yaw: number) {
     this.clearGripHistory();
     this.edges.reset();
     this.stroke.reset(this.offset);
+    this.releaseSteps.reset();
     this.driver.place(x, z, yaw);
     this.supportingEdge.clear();
     this.previousYaw=yaw;
     this.previousSpeed=this.plantedLoad=this.goaliePush=this.gazeTurn=this.readyLoad=0;
     this.seamDrive=this.maskTrack=this.maskLean=0;
+    this.padSlide.reset();
     this.shoulderRise.fill(0);this.stickStroke=this.creaseSet=this.shufflePhase=0;
     this.hemDrag=this.hemTurn=0;
     this.catchClosed=false;this.coverAge=1;this.shoulderCompression.fill(0);
@@ -4129,6 +4367,7 @@ class MatchNightPlayer implements RigLike {
     this.driver.setState(state, variant, side);
   }
   setVisible(v: boolean) {
+    if(!v && this.looseGloves)this.recoverEquipment();
     if(!v && this.root.visible){this.displayedPose.clear();this.handoff.reset();this.supportingEdge.clear();this.clearGripHistory();}
     this.driver.setVisible(v);
   }
@@ -4332,7 +4571,7 @@ class MatchNightPlayer implements RigLike {
       const near=onPost?Math.sign(input.puckZ*input.x)*
         THREE.MathUtils.smoothstep(edge,.34,1.14)*(1-THREE.MathUtils.smoothstep(edge,3.8,5.3)):0;
       this.nearPost=THREE.MathUtils.damp(this.nearPost,near,near?10:12,animDt);
-      if(freeze || this.beatenAge<.85 || this.saveReachAge<this.arrival+.1 && this.reboundAge>.75)
+      if(freeze || this.beatenAge<1.88 || this.saveReachAge<this.arrival+.1 && this.reboundAge>.75)
         input={...input,face:this.squareYaw};
     }
     if(this.impact>0 && this.currentState==="play" && this.role==="skater"){
@@ -4340,8 +4579,16 @@ class MatchNightPlayer implements RigLike {
       const unweight=THREE.MathUtils.smoothstep(elapsed,.084,this.absorbingHit?.41:.26);
       input={...input,impactPlant:(1-unweight)*Math.min(1,this.contactWeight)};
     }
+    // A hit, turnover or shot veto can interrupt the load. Only a
+    // recorded contact may start the follow-through on a tracked wrist.
+    if(this.trackedWrist && input.shooting?.kind!=="wrist" && this.wristAge<WRIST_RELEASE){
+      this.wristAge=WRIST_END;
+      this.busy=0;this.bladeRoll=0;
+    }
+    this.trackedWrist=input.shooting?.kind==="wrist";
+    if(this.trackedWrist)this.wristAim=input.shooting!.aim;
     this.driver.update(dt, animDt, drawing ? {...input,face:this.drawYaw} :
-      this.wristAge<WRIST_END && !input.bladeAim ? {...input,shotFacing:this.wristAim} : input);
+      this.wristAge<WRIST_END && !input.bladeAim && !input.shooting ? {...input,shotFacing:this.wristAim} : input);
     if (!this.visual || !this.mixer || !this.root.visible) return;
     const source = this.driver.skeletonSource();
     const speedChange = (source.speed-this.previousSpeed) / Math.max(dt, .016);
@@ -4355,11 +4602,13 @@ class MatchNightPlayer implements RigLike {
       this.beatenAge=Math.min(2,this.beatenAge+animDt);
       this.savePose=saveMotion(this.saveReachAge,this.arrival,this.saveAcross,this.saveHeight,
         this.reboundAge,this.coverAge,this.catchClosed && this.currentState==="goalie-hold",this.initialSeal,this.beatenAge);
+      const lateral=input.vx*Math.cos(source.yaw)-input.vz*Math.sin(source.yaw);
+      this.padSlide.step(animDt,lateral,this.savePose.drop,this.nearPost);
     }
     this.previousYaw = source.yaw;
     const longitudinal=input.vx*Math.sin(source.yaw)+input.vz*Math.cos(source.yaw);
     if(this.clothMeshes.length){
-      const active=this.currentState==="play" && this.iceShadows!=="low";
+      const active=this.currentState==="play";
       const lateral=input.vx*Math.cos(source.yaw)-input.vz*Math.sin(source.yaw);
       const drag=active ? THREE.MathUtils.clamp(longitudinal*.085+speedChange*.058,-.84,1) : 0;
       const turn=active ? THREE.MathUtils.clamp((-lateral*.14+angularSpeed*source.speed*.055)*source.hs,-1,1) : 0;
@@ -4385,7 +4634,7 @@ class MatchNightPlayer implements RigLike {
     const settled = 1-THREE.MathUtils.smoothstep(speedChange, .3, 3.3);
     const straight = 1-THREE.MathUtils.smoothstep(turnRate, .35, 2.15);
     const clearIce = THREE.MathUtils.smoothstep(input.pressure ?? 8, 1.2, 3.4);
-    this.blockTime=Math.max(0,this.blockTime-animDt);
+    this.blockTime=input.hasPuck||input.receiving ? 0:Math.max(0,this.blockTime-animDt);
     // On slow frames the clip clock can advance faster than the feed.
     // Drive the load from the same subframe as the puck until it is released.
     const wasShooting=this.wristAge<WRIST_END;
@@ -4404,7 +4653,16 @@ class MatchNightPlayer implements RigLike {
       this.trackedPass=false;
     }
     this.refitStrike=undefined;
-    const handling=!!input.strike || wrist || this.passTime>0 || this.catchTime>0 || this.blockTime>0 || this.shotTime>0;
+    this.stickRank=4;
+    this.yieldingHand.lerp(this.guardPressure,1-Math.exp(-animDt*(this.guardPressure.lengthSq()>.000001?39:16)));
+    this.guardPressure.setScalar(0);
+    this.shaftLoad=THREE.MathUtils.damp(this.shaftLoad,this.shaftPulse,this.shaftPulse>this.shaftLoad?25:10,animDt);
+    this.shaftPulse=0;
+    const handling=!!input.brace || !!input.strike || wrist || this.passTime>0 || this.catchTime>0 || this.blockTime>0 || this.shotTime>0;
+    if(onEdge)this.posture.update(input,source.speed,this.plantedLoad,turnRate,this.edges.bank,
+      retreat,this.edges.coast,handling || this.busy>0 || source.stopping || this.pokeTime>0 ||
+      this.impact>0 || this.drawTime>0 || this.press>.08 || this.edgeSet>.15,this.offset,animDt);
+    else this.posture.reset();
     const upright = this.role === "skater" && this.currentState === "play" && !source.stopping && !handling && this.busy<=0
       ? THREE.MathUtils.smoothstep(source.speed,.65,2)* (1-THREE.MathUtils.smoothstep(source.speed,4.2,6.2))*settled * straight * clearIce * (1-.68*retreat) * (input.hasPuck ? .58 : 1)
       : 0;
@@ -4435,7 +4693,7 @@ class MatchNightPlayer implements RigLike {
       if (this.role === "skater") {
         if (state==="celebrate" || state==="hug" || state==="dejected")
           clip=source.speed>2 && state!=="hug" ? "Stride" : "";
-        else if(state==="fist-bump")clip="Celebrate";
+        else if(state==="fist-bump")clip="Stride";
         else if (state === "bench-cheer" || state === "bench-stand")
           clip = "Rise at goal";
         else if (state === "faceoff-stance" || drawing) clip = "Brace";
@@ -4467,6 +4725,7 @@ class MatchNightPlayer implements RigLike {
     this.previousRotations.clear();
     for(const [bone,rest] of this.scapulaRest)bone.position.copy(rest);
     this.bones.get("StickSlide")?.position.set(0,0,0);
+    this.bones.get("StickKnob")?.position.set(0,0,0);
     if (this.pelvisRest !== undefined) {
       const pelvis = this.bones.get("Pelvis");
       if (pelvis) pelvis.position.copy(this.pelvisRest);
@@ -4486,7 +4745,7 @@ class MatchNightPlayer implements RigLike {
       ? 1 : this.currentState==="play" ? Math.max(this.challengeWeight*.66,
           this.edgeSet*.72,.45*Math.max(0,this.plantedLoad)+.31*THREE.MathUtils.smoothstep(source.speed,3,9)) : 0;
     const gazeX=(input.lookX??input.puckX)-input.x,gazeZ=(input.lookZ??input.puckZ)-input.z;
-    const gazeBearing=wrist ? this.wristAim : Math.atan2(gazeX,gazeZ);
+    const gazeBearing=input.shooting?input.shooting.aim:wrist ? this.wristAim : Math.atan2(gazeX,gazeZ);
     const attending=this.currentState==="play" || this.currentState==="faceoff-stance" ||
       this.currentState==="bench-ready" || this.currentState==="seated" || this.currentState==="official-drop";
     let eyeBearing=gazeBearing;
@@ -4495,6 +4754,8 @@ class MatchNightPlayer implements RigLike {
     const goalTime=input.goalAge??this.reactionAge;
     const call=(t:number)=>Math.exp(-t*t);
     const joy=this.currentState==="celebrate"?
+      input.goalReaction==="nod"?.14+.11*call((goalTime-.85)/.32):
+      input.goalReaction==="roar"?.22+.78*call((goalTime-1.14)/.43):
       .35+.6*call((goalTime-.84)/.46)+.45*call((goalTime-1.91)/.31):
       this.currentState==="hug"?.45:this.currentState==="bench-cheer"?.65:0;
     const braceFace=Math.max(this.shove*.65,this.recoil,this.impact>0?this.contactWeight:0,
@@ -4508,8 +4769,9 @@ class MatchNightPlayer implements RigLike {
     };
     const ease=THREE.MathUtils.smoothstep;
     const gap=Math.hypot(input.puckX-input.x,input.puckZ-input.z);
-    const offer=input.expectingPass && !input.hasPuck && this.currentState==="play" && !wrist
-      ? 1-ease(gap,1.2,6) : 0;
+    const offer=!input.hasPuck && this.currentState==="play" && !wrist
+      ? Math.max(input.expectingPass ? 1-ease(gap,1.2,6) : 0,
+          input.showingStick ? .69*(1-ease(gap,8,14)) : 0) : 0;
     this.offerBlade=THREE.MathUtils.damp(this.offerBlade,offer,offer>this.offerBlade?13:8,animDt);
     this.backhandAge=Math.min(1,this.backhandAge+animDt/.56);
     if(this.backhandAge<1){
@@ -4530,11 +4792,30 @@ class MatchNightPlayer implements RigLike {
     // the last chest rotation cannot swing a planted skate into the ice.
     const shotBase=wrist ? ease(age,0,.16)*(1-ease(age,.61,WRIST_END)) : 0;
     const shotFinish=wrist ? ease(age,WRIST_RELEASE-.084,WRIST_RELEASE+.137)*(1-ease(age,.663,WRIST_END)) : 0;
+    // The inside edge takes the weight before release. At speed the free
+    // heel rises later and sweeps outside; a stationary shooter stays set.
+    const strideShot=shotBase*ease(source.speed,1.3,6.1)*(1-this.press*.78);
+    const glideOut=strideShot*ease(age,WRIST_RELEASE-.013,WRIST_RELEASE+.17);
+    const stamp=strideShot*ease(age,WRIST_RELEASE-.16,WRIST_RELEASE+.012);
     let skateDepth=0,edgeWeight=0,skateWidth=0;
+    const set=input.shooting;
+    if(set && onEdge){
+      // Head spots the lane first. The shoulder opens into the pivot,
+      // with the hips following under a loaded inside skate.
+      const turn=THREE.MathUtils.clamp(Math.sin(set.aim-set.yaw)*.62+
+        (set.yaw-set.from)*.82,-1,1)*source.hs;
+      const load=Math.abs(turn)*(1-ease(set.age,-.14,0));
+      pose("Pelvis",.072*load,-.106*turn,.089*turn);
+      pose("Spine",.027*load,.098*turn,-.05*turn);
+      pose("Chest",.058*load,.227*turn,-.073*turn);
+      pose("Neck",-.047*load,.155*turn,.031*turn);
+      pose("Head",-.034*load,.126*turn,.035*turn);
+      skateDepth-=load*.042;
+    }
     if(wrist){
       const stationary=1-ease(source.speed,.8,4);
       const shootingBase=(.48+.52*stationary)*shotBase*(1-.55*shotFinish);
-      skateDepth=-.092*shootingBase-.068*load-.026*drive;
+      skateDepth-=.092*shootingBase+.068*load+.026*drive;
       pose("Pelvis",.127*shootingBase+.061*load,0,0);
       const hipDrive=ease(age,WRIST_LOAD-.064,WRIST_RELEASE-.045)*(1-ease(age,.61,WRIST_END));
       const shoulderDrive=ease(age,WRIST_LOAD+.02,WRIST_RELEASE+.055)*(1-ease(age,.68,WRIST_END));
@@ -4545,7 +4826,13 @@ class MatchNightPlayer implements RigLike {
       pose("Spine",.025*load,.075*load-.082*drive,-.018*drive);
       pose("Chest",.095*load,.218*load-.293*shoulderDrive,.045*load-.056*shoulderDrive);
       pose("Neck",-.035*load,.085*(shoulderDrive-load),0);
-      pose("Head",-.07*load,.12*(drive-load),.04*shoulderDrive);
+      // Pelvis leads, shoulder finishes the arc, eyes stay on the lane.
+      skateDepth+=.035*glideOut-.025*stamp;
+      pose("Pelvis",.045*stamp-.071*glideOut,-.092*stamp,-.072*stamp);
+      pose("Spine",.058*stamp-.061*glideOut,.039*stamp,.062*glideOut);
+      pose("Chest",.038*glideOut,-.14*glideOut,-.069*stamp);
+      pose("Neck",-.045*stamp,.071*glideOut,.067*stamp);
+      pose("Head",-.07*load,.12*(drive-load)+.06*glideOut,.04*shoulderDrive);
     }
     if(this.shaftMesh?.morphTargetInfluences){
       // The blade presses into the ice late in the load and springs back as
@@ -4553,7 +4840,9 @@ class MatchNightPlayer implements RigLike {
       const deflect=(t:number,release:number)=>
         ease(t,release-.16,release-.025)*(1-ease(t,release-.025,release+.035))
         -.20*ease(t,release+.012,release+.048)*(1-ease(t,release+.048,release+.13));
-      const flex=wrist ? deflect(age,WRIST_RELEASE) : this.shotTime>0 ?
+      const swing=input.strike;
+      const flex=wrist ? deflect(age,WRIST_RELEASE) : swing ?
+        deflect(swing.age,0)*(swing.tip?.08:swing.slap?1:swing.reverse?.37:.69) : this.shotTime>0 ?
         deflect(this.shotLength-this.shotTime,this.shotLength*.55)*(this.shotLength>.5?1:.64) :
         this.passTime>0 ? .19*deflect(.46-this.passTime,.26) : 0;
       this.shaftMesh.morphTargetInfluences[0]=flex;
@@ -4562,13 +4851,16 @@ class MatchNightPlayer implements RigLike {
       const {wind,drive,slap,reverse,tip,age:swing,x,z}=input.strike;
       const turn=(reverse?-1:1)*(.86+.14*(x*Math.cos(source.yaw)-z*Math.sin(source.yaw))*source.hs);
       const load=wind*(slap?1.25:tip?.52:.94);
-      const fire=drive*(slap?1.19:tip?.57:1);
+      const fire=drive*(slap?1.19:tip?.39:reverse?.84:1);
+      const hip=ease(swing,slap?-.158:-.108,-.009)*(1-ease(swing,.063,slap?.33:.24));
+      const carryThrough=ease(swing,-.04,reverse?.096:.064)*(1-ease(swing,.107,slap?.405:.31));
       const brace=(tip?.48:1)*ease(swing,-.24,-.064)*(1-ease(swing,.01,.183));
       // Hands pull apart, the lead knee catches the load and the chest
       // follows the pelvis. A screen only rolls the wrists into the lane.
-      pose("Pelvis",.055*load,turn*(.12*load-.166*fire),.093*brace);
+      pose("Pelvis",.055*load,turn*(.137*load-(tip?.04:.195)*hip),turn*.089*brace);
       pose("Spine",.092*load-.063*fire+.068*brace,turn*(.147*load-.166*fire),-.077*fire);
-      pose("Chest",.058*load-.075*fire,turn*(.25*load-.268*fire),-.097*load+.12*fire);
+      pose("Chest",.058*load-(reverse?.132:.075)*fire,
+        turn*(.26*load-(tip?.092:slap?.347:.279)*carryThrough),turn*(-.097*load+.12*fire));
       pose("Neck",-.067*load+.069*fire,turn*(-.164*load+.188*fire),.04*load);
       pose("Thigh.L",.092*load-.136*fire,0,.052*brace);
       pose("Shin.L",.134*brace,0,0);
@@ -4604,6 +4896,28 @@ class MatchNightPlayer implements RigLike {
     this.bodyContact=undefined;
     this.hitPad=this.spill=0;
     let impactPressure=0;
+    const rival=this.currentState==="play" && this.role==="skater"?input.padContact:undefined;
+    this.friction.step(animDt,rival?rival.x-input.x:0,rival?rival.z-input.z:0,
+      input.vx-(rival?.vx??input.vx),input.vz-(rival?.vz??input.vz),rival?.load??0);
+    const shear=this.friction.shear*source.hs;
+    // The lower arm takes the initial check; the shoulder yields over the
+    // following frames without pulling the planted top hand off the shaft.
+    if(this.shaftLoad>.001 && !wrist && this.currentState==="play"){
+      const brace=this.shaftLoad*(1-this.spill);
+      pose("Spine",.039*brace,.038*brace,.038*brace);
+      pose("Chest",-.076*brace,.061*brace,-.065*brace);
+      pose("Neck",.027*brace,-.064*brace,.034*brace);
+    }
+    const padLoad=this.friction.crush;
+    if(Math.abs(shear)+Math.abs(padLoad)>.0001){
+      // The caught shoulder rotates behind the hips, with a delayed
+      // return. Counter-rotate the head to keep sight of the puck.
+      pose("Pelvis",.041*padLoad,-.084*shear,.042*shear);
+      pose("Spine",.076*padLoad,.081*shear,-.055*shear);
+      pose("Chest",.067*padLoad,.174*shear,-.058*shear);
+      pose("Neck",-.092*padLoad,-.096*shear,.032*shear);
+      pose("Head",-.053*padLoad,-.057*shear,.032*shear);
+    }
     if(this.impact>0 && this.role==="skater" && this.currentState==="play"){
       const side=this.impactSide, across=this.impactAcross, fore=this.impactFore;
       const r=checkResponse(this.contactDuration-this.impact,this.contactDuration,this.contactWeight,
@@ -4736,7 +5050,7 @@ class MatchNightPlayer implements RigLike {
 
     }
     if(this.catchTime>0){
-      const give=Math.sin(this.catchTime/.36*Math.PI)*this.catchForce;
+      const give=receiveGive(this.catchTime)*this.catchForce*(1-(input.strike?.drive??pass?.drive??0));
       const side=this.catchSide*source.hs;
       pose("Pelvis",.055*give,.09*side*give,-.06*side*give);
       pose("Spine",.07*give,-.05*side*give,.09*side*give);
@@ -4762,16 +5076,21 @@ class MatchNightPlayer implements RigLike {
     const reaction=input.goalAge===undefined?this.reactionAge:this.reactionTime;
     const variant=input.goalVariant??.5;
     const celebrating=st==="celebrate" || st==="hug";
-    const punch=ease(reaction,.31,.74)*(1-ease(reaction,1.26,2.18));
-    // The free glove can tap the crest, pull down in a fist pump, or
-    // cup the ear and open to the crowd. Only the scorer leads the gesture.
     const lead=st==="celebrate";
-    const crestTap=lead && variant<1/3 ? ease(reaction,.25,.60)*(1-ease(reaction,1.14,1.55)):0;
-    const listen=lead && variant>=2/3 ? ease(reaction,.32,.72)*(1-ease(reaction,1.24,1.79)):0;
-    const sweep=lead && variant>=1/3 && variant<2/3 ? ease(reaction,.61,.94)*(1-ease(reaction,1.06,1.56)):0;
-    const salute=lead?ease(reaction,1.13,1.59)*(1-ease(reaction,1.8,2.32)):0;
+    const selected=lead?input.goalReaction:undefined;
+    const style=selected??(lead && input.goalAge!==undefined?goalStyle(input.goalVariant):"normal");
+    const beat=(style==="flip" || style==="stride") && reaction<2.21?glideBeat(reaction,style):undefined;
+    const gesture=selected?goalGesture(selected,reaction):undefined;
+    // Old recordings only have the skating route in variant. Keep their
+    // original poses. New goals use a separate reaction, shared by both cameras.
+    const classic=lead && (!selected || style==="flip" || style==="stride");
+    const punch=classic?ease(reaction,.31,.74)*(1-ease(reaction,1.26,2.18)):gesture?.fist??0;
+    const crestTap=style==="crest" || (lead && !selected && variant<1/3) ? ease(reaction,.25,.60)*(1-ease(reaction,1.14,1.55)):0;
+    const listen=style==="listen" || (lead && !selected && variant>=2/3) ? ease(reaction,.32,.72)*(1-ease(reaction,1.24,1.79)):0;
+    const sweep=classic && style==="normal" && variant>=1/3 && variant<2/3 ? ease(reaction,.61,.94)*(1-ease(reaction,1.06,1.56)):0;
+    const salute=classic?ease(reaction,1.13,1.59)*(1-ease(reaction,1.8,2.32)):0;
     if(this.role==="skater" && celebrating){
-      const open=ease(reaction,.04,.65)*(1-ease(reaction,1.78,2.44));
+      const open=ease(reaction,.04,.65)*(1-ease(reaction,1.78,2.44))*(style==="nod"?.28:1);
       const pull=sweep;
       const group=st==="hug"?ease(this.reactionAge,0,.4):0;
       pose("Head",.14*crestTap-.09*salute,.24*listen,-.19*listen);
@@ -4787,6 +5106,32 @@ class MatchNightPlayer implements RigLike {
       pose("Head",.075*open+.09*group,.14*open-.11*group,-lean*.34*open);
       pose("Thigh.L",-.17*pull,0,.08*group);
       pose("Shin.L",.22*pull,0,0);
+      if(gesture){
+        const {bank,wide,dip,shout,pull,salute,wave,fist,tuck,nod}=gesture;
+        // Sit into both skates before opening the chest. Let the head
+        // turn first towards the glass and return before the embrace.
+        this.adjustHipHeight(-.124*dip-.052*tuck-.024*bank+.021*shout);
+        pose("Pelvis",.05*dip,.105*bank-.13*salute,-.088*bank+.056*fist);
+        pose("Spine",.14*dip-.126*shout-.103*salute+.108*tuck,-.18*bank+.093*shout-.13*fist,-.084*bank-.071*tuck);
+        pose("Chest",.09*dip-.072*wide-.074*fist,.13*pull-.15*tuck-.10*salute,.105*wave-.067*fist);
+        pose("Neck",.063*nod-.074*shout,.16*bank-.18*wave,0);
+        pose("Head",.164*nod-.142*shout+.094*pull-.102*fist,.19*bank-.24*wave-.15*shout,-.082*wave);
+        for(const side of ["L","R"]){
+          const sink=.32*dip+.18*tuck;
+          pose("Thigh."+side,-sink,0,(side==="L"?1:-1)*.067*dip);
+          pose("Shin."+side,1.54*sink,0,0);
+          pose("Foot."+side,-.54*sink,0,0);
+        }
+      }
+      if(beat){
+        const {knee,lean,wind,lift,catchLoad}=beat;
+        this.adjustHipHeight(-.091*wind-.047*catchLoad,0,0,-1.23*knee);
+        pose("Spine",lean,-.17*wind+.19*knee,.082*knee);
+        pose("Chest",.52*lean,.18*lift-.11*wind,.064*knee);
+        pose("Neck",-.083*lift,-.21*lift,.04*wind);
+        pose("Head",-.094*lift+.094*catchLoad,-.23*lift,0);
+        // Leg axes are solved in the final filtered pose, before ice contact.
+      }
     }
     if(this.role==="skater" && st==="dejected"){
       const sink=ease(reaction,.25+this.offset*.38,1.48+this.offset*.4);
@@ -4798,7 +5143,9 @@ class MatchNightPlayer implements RigLike {
     if(this.role==="goalie" && st==="goalie-beaten"){
       const back=ease(reaction,.1,.56)*(1-ease(reaction,1.5,2.7));
       const side=this.beatenSide;
-      pose("Chest",.095*back,0,0);
+      const sprawl=this.savePose?.sprawl??0;
+      pose("Spine",.56*sprawl,0,-.125*sprawl*side);
+      pose("Chest",.095*back+.11*sprawl,0,0);
       // The base clip can finish a push on either edge. Turn the rib cage
       // towards the scoring side from the *current* twist, then the mask
       // can look over that shoulder without corkscrewing the neck.
@@ -4811,14 +5158,25 @@ class MatchNightPlayer implements RigLike {
       }
       pose("Head",.12*ease(reaction,.49,1.78),.25*side*back,0);
     }
-    if(this.blockTime>0 && st==="play"){
+    const brace=st==="play" && !input.hasPuck && !drawing && this.impact<=0 ? input.brace:undefined;
+    if(brace){
+      const lock=brace.weight,seal=brace.depth*lock,side=brace.side;
+      skateWidth=Math.max(skateWidth,.45*lock);
+      pose("Pelvis",.032*lock,-.18*lock*side,-.053*side*seal);
+      pose("Spine",.155*lock,.113*lock*side,.107*side*seal);
+      pose("Chest",.038*lock,.16*lock*side,.044*side*seal);
+      pose("Neck",-.12*lock,-.035*lock*side,0);
+      pose("Head",-.08*lock,-.06*side*lock,-.07*side*seal);
+    }
+    if(this.blockTime>0 && st==="play" && !input.hasPuck){
+      // A late deflection checks the shoulders instead of restarting
+      // the entire knee drop after the puck is already on its way out.
       const age=.98-this.blockTime;
-      const seal=THREE.MathUtils.smoothstep(age,0,.29)*(1-THREE.MathUtils.smoothstep(age,.56,.98));
-      this.adjustHipHeight(-.32*seal,seal);
-      pose("Spine",.15*seal,0,-.13*seal);
-      pose("Chest",.07*seal,.16*seal,0);
-      pose("Head",-.12*seal,0,.08*seal);
-      pose("UpperArm.R",-.16*seal,.12*seal,0);
+      const absorb=ease(age,0,.065)*(1-ease(age,.082,.34));
+      skateDepth-=.045*absorb;
+      pose("Spine",-.105*absorb,0,-.045*absorb);
+      pose("Chest",.068*absorb,.137*absorb,0);
+      pose("Head",.053*absorb,0,.044*absorb);
     }
     if (this.role === "skater" && st === "play" && !drawing && (this.busy <= 0 || wrist)) {
       const pushLoad=Math.max(0,this.plantedLoad);
@@ -4846,8 +5204,23 @@ class MatchNightPlayer implements RigLike {
       const slip=lateral/Math.max(1.6,source.speed);
       const pressure=Math.max(this.edgeSet,this.press,input.padContact?.load??0);
       const open=1-ease(pressure,.25,.94);
+      const foot=this.releaseSteps;
+      const lane=pass?(pass.x*Math.cos(source.yaw)-pass.z*Math.sin(source.yaw))*source.hs:0;
+      foot.advance(animDt,this.offerBlade,this.catchTime,this.catchForce,this.catchSide*source.hs,
+        pass,1-2*ease(-lane,.31,.78),input.strike);
+      const blend=(1-shotBase)*open*(1-lift);
+      const skatingBase=shotBase+foot.set*blend;
       this.stroke.advance(source.speed,this.plantedLoad,slip,this.glide,this.edges,
-        open,shotBase,wrist?load:0,shotFinish,animDt);
+        open,skatingBase,(wrist?load:0)+foot.load*blend,shotFinish+foot.finish*blend,animDt,glideOut);
+      if(foot.set>.001 && blend>0){
+        const compression=foot.sink*blend;
+        const through=foot.finish*blend, coil=foot.load*blend;
+        skateDepth-=compression;
+        pose("Pelvis",.84*compression,.11*(coil-through),.051*coil-.062*through);
+        pose("Spine",.37*compression,.04*coil,-.048*coil+.032*through);
+        pose("Neck",-.62*compression,.062*(through-coil),.025*through);
+        pose("Head",-.34*compression,0,-.021*coil);
+      }
       edgeWeight=this.stroke.weight;
       this.supportSide=this.stroke.support;
       this.driveWeight=this.stroke.drive*edgeWeight;
@@ -4863,7 +5236,7 @@ class MatchNightPlayer implements RigLike {
         const shoulders=stroke*this.upperFollow*lean;
         const sink=stroke*this.stroke.bend;
         const sprint=edgeWeight*ease(source.speed,3.4,8.3)*(1-.66*retreat);
-        const riding=1-.78*shotBase;
+        const riding=1-.78*skatingBase;
         // Hold the bent knee on the glide and carry the torso over it.
         // Shoulder rotation lags the working edge, particularly with
         // both hands on the shaft. Stabilise the eyes independently.
@@ -4883,7 +5256,7 @@ class MatchNightPlayer implements RigLike {
         // During the kick the outside shoulder comes through after
         // the hips. Let the chest open for the recovery and keep the
         // eyes level. The puck and the shot take priority over pumping.
-        const strideSet=ease(source.speed,2.7,5)*(1-.81*shotBase)*(1-.74*pressure)*(handling?.22:1);
+        const strideSet=ease(source.speed,2.7,5)*(1-.81*skatingBase)*(1-.74*pressure)*(handling?.22:1);
         const swing=stroke*strideSet*(1-.65*retreat);
         const reach=swing*(.7*this.upperFollow+.3*this.supportSide);
         const extensionLoad=this.stroke.bend*swing;
@@ -4909,6 +5282,19 @@ class MatchNightPlayer implements RigLike {
         pose("Neck",-.026*sink,-.051*shoulders,-.012*hips);
         pose("Head",-.034*stroke-.068*sprint,-.04*shoulders,.065*this.edgeLean+.013*shoulders);
       }
+      // Raise the pelvis against the grounded blades, then unfold
+      // the lower back and open the ribcage. The eyes keep scanning.
+      const rise=Math.max(this.posture.rise,(input.railTap?.weight??0)*.95,input.scrap ? .63 : 0);
+      if(rise>0){
+        const tall=rise*(1-.7*skatingBase);
+        skateDepth+=tall*(.092-.81*skateDepth);
+        skateWidth*=1-.76*tall;
+        pose("Pelvis",-.105*tall,0,0);
+        pose("Spine",-.147*tall,0,0);
+        pose("Chest",-.071*tall,.055*tall*this.gazeTurn,0);
+        pose("Neck",.144*tall,0,0);
+        pose("Head",.137*tall,0,0);
+      }
       const cross=this.edgeLean*2.35;
       const edge=this.supportSide*stroke;
       const tilt=this.edgeLean;
@@ -4925,6 +5311,7 @@ class MatchNightPlayer implements RigLike {
       pose("Neck",.025*Math.abs(tilt),.065*tilt,.135*tilt);
     }else if(this.role==="skater"){
       this.stroke.reset(this.offset);
+      this.releaseSteps.reset();
       this.driveWeight=this.upperFollow=0;
     }
     // Read the carrier's projected lane. Load the inside edge before contact,
@@ -5368,6 +5755,10 @@ class MatchNightPlayer implements RigLike {
       const clearView=input.keeperLook ?? (input.screened?Math.sign((input.puckZ-input.z)*input.x):0);
       const peeking=this.busy<=0 && this.reboundAge>=1 && this.outletAge>=1 && !post;
       this.maskLean=THREE.MathUtils.damp(this.maskLean,peeking?clearView:0,peeking?8:16,animDt);
+      // Load both edges as the forward closes. Leave the actual drop and
+      // paddle contact to saveMotion once a shot or rebound is detected.
+      const close=peeking && !this.flightRead ? input.closingRush??0 : 0;
+      this.rushSet=THREE.MathUtils.damp(this.rushSet,close,close>this.rushSet?12:7,animDt);
       const side=Math.sign((input.puckZ-input.z)*Math.sign(input.x)||1);
       // A lateral shuffle starts on the opposite pad. Ease back to square
       // when the goalie sets, and yield to the dedicated rebound animation.
@@ -5445,11 +5836,12 @@ class MatchNightPlayer implements RigLike {
         pose("UpperArm."+(side>0?"L":"R"),.14*w,0,-.12*side*w);
       }
       if(this.reboundAge<1){
-        const drive=Math.sin(Math.PI*this.reboundAge)*(1-this.reboundAge);
+        const drive=.45*Math.sin(Math.PI*this.reboundAge)*(1-this.reboundAge)+.41*(this.savePose?.push??0);
         const track=ease(this.reboundAge,0,.20)*(1-ease(this.reboundAge,.38,.96));
         pose("Pelvis",.09*drive,0,-.2*this.reboundSide*drive);
         pose("Thigh."+(this.reboundSide>0?"R":"L"),-.4*drive,0,0);
         pose("Spine",.035*drive,.085*this.reboundSide*track,.07*this.reboundSide*drive);
+        pose("Chest",.058*drive,.11*this.reboundSide*drive,-.07*this.reboundSide*drive);
         pose("Neck",-.045*drive,.12*this.reboundSide*track,.065*this.reboundSide*drive);
       }
       if(this.outletAge<1){
@@ -5570,10 +5962,9 @@ class MatchNightPlayer implements RigLike {
       pose("Spine",near*(.12+.128*set),0,0);
       pose("Chest",0,(.09+.071*set)*source.hs*near,0);
       pose("Head",-.08*near,0,0);
-    } else if(this.role==="skater" && (st==="bench-reach" || st==="fist-bump")){
-      const rail=this.visual.worldToLocal(new THREE.Vector3(input.x,1.24,-13.2));
-      const side=rail.x>0 ? "L" : "R";
-      this.reachArm(side,rail,new THREE.Vector3(side==="L" ? .56 : -.56,1.03,.21));
+    } else if(this.role==="skater" && input.railTap && st==="bench-reach"){
+      pose("Chest",.11*input.railTap.weight,0,0);
+      pose("Head",.09,0,0);
     } else if(this.role==="skater" && celebrating){
       // Arms are solved after the skate and shoulder constraints below.
     } else if(this.role==="skater" && st==="bench-ready"){
@@ -5649,6 +6040,11 @@ class MatchNightPlayer implements RigLike {
       const s=this.savePose;
       const lunge=s.side*s.edge*s.load;
       const turn=this.reboundSide*s.turn;
+      const follow=this.padSlide.load*s.drop;
+      const brake=this.padSlide.brake*s.drop;
+      pose("Pelvis",.048*Math.abs(brake),-.082*follow,.045*follow);
+      pose("Chest",.074*Math.abs(brake),.11*follow,-.116*follow-.14*brake);
+      pose("Neck",-.052*Math.abs(brake),-.046*follow,.093*follow+.105*brake);
       pose("Spine",.038*s.load-.096*s.absorb+.10*s.low*s.settle,.074*lunge,-.126*lunge);
       pose("Chest",.068*s.low*s.reach+.132*s.low*s.settle,.085*lunge+.135*turn,-.089*lunge-.076*turn);
       pose("Neck",-.047*s.load+.145*s.low*s.settle,.19*turn,.051*lunge);
@@ -5758,8 +6154,10 @@ class MatchNightPlayer implements RigLike {
     // sweeps a toe several centimetres on a long extension.
     if(this.role==="skater" && st==="play" && lift<.001 && !drawing && (this.busy<=0 || wrist)){
       this.runningDrop=Math.min(.156,Math.max(0,-skateDepth))*ease(source.speed,1.9,4.4);
-      this.adjustHipHeight(skateDepth,0,edgeWeight,0,0,0,skateWidth);
+      this.adjustHipHeight(skateDepth,0,edgeWeight*(1-(brace?.weight??0)),0,0,0,skateWidth,
+        undefined,undefined,undefined,undefined,brace);
     }else this.runningDrop=0;
+    if(beat&&this.role==="skater")this.goalEdge(beat);
     // Let the socket travel with the scapula before solving the two arms.
     // Rise and protraction share a chest-local frame with the pad and neck.
     // The animation rig has no dedicated clavicle track.
@@ -5769,7 +6167,9 @@ class MatchNightPlayer implements RigLike {
         if(!bone?.parent)continue;
         if(!this.scapulaRest.has(bone))this.scapulaRest.set(bone,bone.position.clone());
         const greeting=st==="hug"?ease(this.reactionAge,.04,.45):0;
-        const high=i===0&&celebrating ? Math.max(.83*punch*(1-.78*sweep),salute,listen*.53,.52*greeting) : 0;
+        const high=i===0&&celebrating ? Math.max(.83*punch*(1-.78*sweep),salute,listen*.53,.52*greeting,
+          .62*(gesture?.wide??0),.81*(gesture?.wave??0),.6*(gesture?.shout??0)) :
+          i===1 && beat?.flip ? .92*beat.lift:i===1 && gesture ? .58*(gesture.salute+gesture.wide)+.31*gesture.shout:0;
         const reach=wrist ? ease(age,.18,.38)*(1-ease(age,.46,.74)) : 0;
         const near=Math.max(0,sign*this.hipSide);
         const contact=sign===this.impactSide?this.hitPad:0;
@@ -5817,6 +6217,9 @@ class MatchNightPlayer implements RigLike {
       const shotLift=wrist ? .30*ease(age,WRIST_RELEASE,.68)*(1-ease(age,.68,WRIST_END)) :
         this.shotTime>0 ? .28*Math.sin(Math.PI*(1-this.shotTime/this.shotLength)) : 0;
       if(drawing && !liveDraw)target.z-=.16*Math.sin(Math.PI*this.drawTime/.44)*Math.cos(this.drawYaw);
+      this.stickRank=input.hasPuck || liveDraw || input.wristContact || input.strike ||
+        input.passDelivery || (input.receiving && !input.dig) || input.shooting ? 3 :
+        input.expectingPass || input.dig || drawing && this.drawWinner ? 2 : 0;
       this.playingGrip(target,faceoff,input.hasPuck || !!input.expectingPass,shotLift,input,dt);
     }else {
       this.previousTop=undefined;
@@ -5850,7 +6253,10 @@ class MatchNightPlayer implements RigLike {
       const target=new THREE.Vector3(input.x,0,input.z);
       this.playingGrip(target,false,false,0,input,animDt);
       if(celebrating && top?.parent && glove && this.palmRest && this.shaftRest){
-        const lift=ease(reaction,.19,.64);
+        // The elbow rotates in the IK solve. Interpolate the stick in body
+        // space, or that elbow rotation will also whip the blade upward.
+        const initialPalm=this.modelRotation(top);
+        const lift=gesture && !beat ? ease(reaction,.08,.56):ease(reaction,.19,.64);
         const meet=st==="hug"?ease(this.reactionAge,.05,.48):0;
         const open=st==="hug" ? ease(this.reactionAge,0,.32) : lift;
         const tuck=sweep;
@@ -5863,6 +6269,19 @@ class MatchNightPlayer implements RigLike {
         raised.lerp(new THREE.Vector3(.095,1.34,.51-.105*knock),crestTap);
         raised.lerp(new THREE.Vector3(.31,1.63,.304),listen);
         raised.lerp(new THREE.Vector3(.389,1.791,.396),salute);
+        if(gesture){
+          const {wide,dip,shout,pull,salute,wave,fist,tuck}=gesture;
+          if(style==="nod")raised.set(.265,1.01+.095*gesture.nod,.42);
+          if(style==="wings")raised.lerp(new THREE.Vector3(.886,1.60,.135),wide);
+          if(style==="roar")raised.set(.31+.155*shout-.086*pull,
+            1.24-.245*dip+.47*shout-.346*pull,.493-.154*pull);
+          if(style==="salute")raised.set(.25+.154*wave,1.28+.115*salute+.523*wave,.447-.14*wave);
+          if(style==="pump")raised.set(.40+.074*fist-.094*tuck,1.29+.664*fist-.246*tuck,.46-.248*fist-.148*tuck);
+        }
+        if(beat){
+          raised.y-=.50*beat.wind;
+          raised.lerp(new THREE.Vector3(.55,1.37+.53*beat.fist,.19+.28*beat.wind),beat.set);
+        }
         // A brief pat on a teammate's shoulder or helmet, then relax the
         // elbow. Offset each touch to avoid a simultaneous team-wide wave.
         const arrival=this.reactionAge-.18*this.offset;
@@ -5879,11 +6298,41 @@ class MatchNightPlayer implements RigLike {
         }
         const start=this.visual.worldToLocal(top.getWorldPosition(new THREE.Vector3()));
         const wristTarget=new THREE.Vector3(-.47-.045*punch,1.01+.04*punch-.045*meet+.03*salute,.36-.13*meet-.04*sweep);
-        this.reachArm("R",start.lerp(wristTarget,open),new THREE.Vector3(-.54,1.06,.02));
+        if(gesture){
+          const {wide,dip,shout,pull,salute}=gesture;
+          if(style==="wings")wristTarget.lerp(new THREE.Vector3(-.84,1.56,.14),wide);
+          if(style==="roar")wristTarget.set(-.44-.085*shout,1.14-.245*dip+.347*shout-.266*pull,.396-.119*pull);
+          if(style==="salute")wristTarget.lerp(new THREE.Vector3(-.62,1.535,.274),salute);
+          if(style==="nod")wristTarget.set(-.36,1.04,.46);
+        }
+        if(beat?.flip){
+          wristTarget.y-=.17*beat.wind+.14*beat.catchLoad;
+          wristTarget.lerp(new THREE.Vector3(-.61,1.79,.30),beat.lift);
+          wristTarget.y-=.13*(flight(reaction)?.open??0);
+        }
+        this.reachArm("R",start.lerp(wristTarget,open),
+          new THREE.Vector3(-.54-.105*(beat?.set??0),1.06+.29*(beat?.lift??0)+
+            (gesture?.wide??0)*.35+(gesture?.salute??0)*.17,.02));
         const axis=this.shaftRest.clone().normalize();
         // Roll the blade out away from the embrace. Pointing the shaft
         // straight forward drove the stick through the next player's knees.
         const desired=new THREE.Vector3(-.75-.10*salute,-.58+.10*salute,.52-.65*meet-.12*salute).normalize();
+        // The stick hand rolls out during the lift. The shaft remains
+        // attached and is swept away from the scorer's face and teammates.
+        if(gesture){
+          const {wide,salute,shout,dip,pull}=gesture;
+          if(wide || salute){
+            // Interpolate elevation, not opposite directions: the latter
+            // rotate fastest exactly as the blade passes shoulder height.
+            const up=wide?ease(reaction,.35,.99)*(1-ease(reaction,1.42,2.18)):
+              ease(reaction,.29,.98)*(1-ease(reaction,1.21,2.15));
+            const pitch=-.565+(wide?1.41:1.9)*up;
+            const yaw=-.95-.4*up;
+            desired.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+          }
+          if(style==="roar")desired.set(-.78,-.46+.2*dip+.90*shout-.36*pull,.38).normalize();
+          if(style==="nod")desired.set(-.52,-.65,.55).normalize();
+        }
         if(input.goalGroup){
           const palm=top.getWorldPosition(new THREE.Vector3());
           const edge=boardEdge(palm.x,palm.z),m=this.visual.matrixWorld.elements;
@@ -5901,10 +6350,14 @@ class MatchNightPlayer implements RigLike {
           this.outsideStickYaw=yaw;
           desired.set(radius*Math.sin(yaw),desired.y,radius*Math.cos(yaw));
         }
+        if(beat?.flip){
+          this.bones.get("StickSlide")?.position.multiplyScalar(1-beat.set);
+          desired.lerp(new THREE.Vector3(-.085,.15,1).normalize(),beat.set).normalize();
+        }
         const turn=new THREE.Quaternion().setFromUnitVectors(axis,desired);
-        const q=this.modelRotation(top.parent).invert().multiply(turn).multiply(this.palmRest);
+        const toLocal=this.modelRotation(top.parent).invert();
         this.saveRotation(top);
-        top.quaternion.slerp(q,open);
+        top.quaternion.copy(toLocal.multiply(initialPalm.slerp(turn.multiply(this.palmRest),open)));
       }
     }
     if(this.role==="goalie"){
@@ -5965,7 +6418,7 @@ class MatchNightPlayer implements RigLike {
           goal=-.25-.17*ease(age,.69,1.39);
         }else if(save){
           const catchAt=save.side*(.73-.22*save.low);
-          gaze=THREE.MathUtils.lerp(gaze,catchAt,save.reach);
+          gaze=THREE.MathUtils.lerp(gaze,catchAt,Math.max(save.read,save.reach));
           gaze=THREE.MathUtils.lerp(gaze,.26*(1-save.low),save.settle);
           gaze=THREE.MathUtils.lerp(gaze,this.reboundSide*.82,save.turn*.69);
         }
@@ -6118,7 +6571,8 @@ class MatchNightPlayer implements RigLike {
         }
         const sweep=s.low*s.reach*(1-ease(Math.abs(this.saveAcross),.32,.56));
         const blocker=s.reach*(1-s.low)*(1-ease(this.saveHeight,.5,.75))*(1-ease(this.saveAcross,-.32,-.06));
-        let yaw=-.17*this.goaliePush+.31*this.reboundSide*s.turn+.095*this.nearPost+.29*blocker;
+        let yaw=-.17*this.goaliePush+.31*this.reboundSide*s.turn+.095*this.nearPost+.29*blocker+
+          .12*this.rushSet*this.maskTrack*(1-s.load);
         if(sweep>.001){
           const mid=this.paddle.mid;
           const grip=this.visual.worldToLocal(hand.getWorldPosition(new THREE.Vector3()));
@@ -6152,6 +6606,72 @@ class MatchNightPlayer implements RigLike {
     if((this.role==="skater"||this.role==="goalie") && (st==="seated" || st==="box" || st.startsWith("bench-"))){
       this.restOnBench(input,animDt);
     }
+    if(this.role==="skater" && st==="play" && input.railTap){
+      const tap=input.railTap,v=this.visual;
+      const goal=v.worldToLocal(new THREE.Vector3(tap.x,tap.y,tap.z));
+      const side=goal.x>0?"L":"R";
+      const top=this.bones.get("Hand.R");
+      for(const hand of ["L","R"] as const){
+        const bone=this.bones.get("Hand."+hand);
+        if(!bone)continue;
+        const sign=hand==="L"?1:-1;
+        const start=v.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+        const idle=new THREE.Vector3(.29*sign,1.03+.032*Math.sin(6*this.motionTime),.34);
+        this.reachArm(hand,start.lerp(hand===side?goal:idle,tap.weight),
+          new THREE.Vector3(.57*sign,1.08,.04));
+      }
+      // The top glove carries the shaft low and trailing. It never swings
+      // through the other players when the near glove meets the bench.
+      if(top?.parent && this.palmRest && this.shaftRest){
+        const axis=this.shaftRest.clone().normalize();
+        const hand=v.worldToLocal(top.getWorldPosition(new THREE.Vector3()));
+        const full=this.shaftRest.length();
+        const length=Math.min(full,Math.max(full-.22,hand.y+.035));
+        const drop=THREE.MathUtils.clamp((hand.y-.062)/length,0,.998);
+        const shaft=new THREE.Vector3(side==="R"?.28:-.24,0,-1).normalize()
+          .multiplyScalar(Math.sqrt(1-drop*drop));
+        shaft.y=-drop;
+        const grip=new THREE.Quaternion().setFromUnitVectors(axis,shaft);
+        if(this.toeRest){
+          const toe=this.toeRest.clone().applyQuaternion(grip);
+          const tangent=toe.clone().addScaledVector(shaft,-toe.dot(shaft));
+          const cross=shaft.clone().cross(tangent);
+          const angle=Math.atan2(cross.y,tangent.y);
+          grip.premultiply(new THREE.Quaternion().setFromAxisAngle(shaft,angle));
+        }
+        grip.multiply(this.palmRest);
+        const slide=this.bones.get("StickSlide");
+        if(slide)slide.position.lerp(this.shaftRest.clone().multiplyScalar(length/full-1)
+          .applyQuaternion(this.palmRest.clone().invert()),tap.weight);
+        this.saveRotation(top);
+        top.quaternion.slerp(this.modelRotation(top.parent).invert().multiply(grip),tap.weight);
+      }
+    }
+    const scrap=input.scrap;
+    if(scrap && this.role==="skater"){
+      const {t,index,style}=scrap;
+      const {guard,lock,load,extend,recoil,pull}=fightBeat(t,index,style);
+      const dip=.05*guard*Math.sin(4.34*t+index);
+      pose("Pelvis",.06*load-.07*recoil,.11*(extend-load),.046*pull);
+      pose("Spine",.09*lock+.075*extend-.174*recoil+dip,.15*(extend-load),-.06*pull);
+      pose("Chest",.052*lock-.066*recoil,(extend-load)*.33,.115*recoil-.05*pull);
+      pose("Neck",-.096*lock-.11*recoil,-.12*(extend-load),.06*recoil);
+      pose("Head",.05*guard-.13*recoil,.18*recoil-.095*extend,-.105*recoil);
+      const v=this.visual;
+      const target=v.worldToLocal(new THREE.Vector3(scrap.otherX,1.48,scrap.otherZ));
+      const grip=new THREE.Vector3(.24,1.37+dip,.32);
+      grip.lerp(new THREE.Vector3(target.x+.155,target.y-.104+.046*pull,target.z-.215),lock);
+      const right=new THREE.Vector3(-.286-.11*load,1.46+dip-.125*load,.24-.20*load);
+      right.lerp(new THREE.Vector3(target.x-.073,target.y+.081,target.z-.138),extend);
+      for(const hand of ["L","R"] as const){
+        const bone=this.bones.get("Hand."+hand);
+        if(!bone || guard<=0)continue;
+        const left=hand==="L";
+        const start=v.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+        this.reachArm(hand,start.lerp(left?grip:right,guard),
+          new THREE.Vector3(left?.49:-.5-.14*extend,1.07+.24*extend, .09-.17*load));
+      }
+    }
     // Pronation turns the forearm about the elbow-to-wrist axis. The inverse
     // on the hand keeps the solved palm, its glove and the stick in place.
     for(const link of this.wristLinks){
@@ -6170,8 +6690,64 @@ class MatchNightPlayer implements RigLike {
         if(top && slider)this.saveRotation(slider);
         this.wristFit.apply(link.hand,link.axis,link.inverse,top?slider:undefined,
           top ? 0 : celebrating ? ease(reaction,.18,.55) : ease(this.freeArm,.055,.94));
+        if(top){
+          // A single orientation for the tape, the shaft and the heel.
+          // Mixing wrist rotation into a sliding handle produces a kink.
+          const knob=this.bones.get("StickKnob");
+          if(knob){
+            this.saveRotation(knob);
+            knob.quaternion.copy(slider.quaternion);
+            const arc=beat?.flip?flight(reaction):undefined;
+            if(arc && this.shaftRest && this.palmRest){
+              // A rigid flip, never rotate the glove through a full turn.
+              // Use the two identical bind frames for the airborne stick so
+              // the grip tape and blade cannot drift apart on either hand.
+              const palm=this.modelRotation(link.hand);
+              const axis=this.shaftRest.clone().applyQuaternion(this.palmRest.clone().invert());
+              const pivot=axis.applyQuaternion(slider.quaternion).applyQuaternion(palm).multiplyScalar(.39);
+              const spin=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),arc.angle);
+              const shift=pivot.clone().sub(pivot.clone().applyQuaternion(spin));
+              shift.y+=arc.rise/this.visual.scale.y+.13*arc.open;
+              shift.x-=arc.out;
+              const inverse=palm.clone().invert();
+              slider.position.copy(shift.applyQuaternion(inverse));
+              slider.quaternion.premultiply(inverse.multiply(spin).multiply(palm));
+              knob.position.copy(slider.position);
+              knob.quaternion.copy(slider.quaternion);
+            }
+          }
+        }
       }
     }
+    // StickSlide and StickKnob share the palm bind frame. Release the
+    // entire stick into rink coordinates, independent of the punching arm.
+    if(scrap && this.shaftRest && this.palmRest && scrap.t>.26){
+      const slide=this.bones.get("StickSlide"),knob=this.bones.get("StickKnob");
+      if(slide?.parent && knob){
+        const t=scrap.t-.26,s=2*scrap.index-1;
+        const k=ramp(t/.49),slideOut=ramp(t/.98);
+        const a=scrap.angle+s*.46;
+        const r=s*(1.53+slideOut*.58);
+        const point=new THREE.Vector3(scrap.dropX+Math.cos(a)*r,.039+.027*Math.abs(Math.sin(t*21))*(1-slideOut),
+          scrap.dropZ+Math.sin(a)*r);
+        const goal=this.visual.worldToLocal(point.clone().add(new THREE.Vector3(-s*Math.sin(a),0,s*Math.cos(a))));
+        goal.sub(this.visual.worldToLocal(point.clone())).normalize();
+        const shaft=this.shaftRest.clone().normalize(),rot=new THREE.Quaternion().setFromUnitVectors(shaft,goal);
+        if(this.toeRest){
+          const toe=this.toeRest.clone().applyQuaternion(rot);
+          const across=goal.clone().cross(new THREE.Vector3(0,1,0));
+          rot.premultiply(new THREE.Quaternion().setFromAxisAngle(goal,Math.atan2(toe.y,toe.dot(across))));
+        }
+        const local=this.modelRotation(slide.parent).invert().multiply(rot).multiply(this.palmRest);
+        slide.quaternion.slerp(local,k);
+        slide.position.lerp(slide.parent.worldToLocal(point),k);
+        knob.position.copy(slide.position);knob.quaternion.copy(slide.quaternion);
+      }
+    }
+    if(scrap && scrap.t>=.46 && this.gearSkin){
+      this.looseGloves??=releaseGloves(this.gearSkin,this.wristLining,this.cheekColor);
+      this.looseGloves?.move(scrap);
+    }else if(this.looseGloves)this.recoverEquipment();
     // Measure the displayed hinge after IK and twist distribution so the pad
     // keeps its volume on a save, a pass or a left-handed shot alike.
     for(const pad of this.paddedJoints){
@@ -6197,7 +6773,8 @@ class MatchNightPlayer implements RigLike {
       }
       for(const panel of this.gathered)panel.mesh.morphTargetInfluences![panel.index]=this.clothLoad[panel.side];
     }
-    if(this.clothMeshes.length && this.iceShadows!=="low"){
+    const resting=st==="seated"||st==="box"||st.startsWith("bench-");
+    if(this.clothMeshes.length && !(resting && this.iceShadows==="low")){
       const liftOf=(side:string)=>{
         const arm=this.bones.get("UpperArm."+side),elbow=this.bones.get("Forearm."+side);
         if(!arm||!elbow)return 0;
@@ -6209,15 +6786,17 @@ class MatchNightPlayer implements RigLike {
       this.sweater.airflow(animDt,input.vx,input.vz,source.yaw,source.hs,
         this.impactAcross*this.spill+.64*this.hipSide*(this.recoil-this.shove));
       this.sweater.fit(animDt,liftOf("L"),liftOf("R"),this.shoulderCompression[0],this.shoulderCompression[1]);
-      const torsion=this.hemTurn+.48*this.edgeLean+.58*this.hipSide*(this.shove-this.recoil)
+      const torsion=this.hemTurn+.74*shear+.48*this.edgeLean+.58*this.hipSide*(this.shove-this.recoil)
         +this.impactAcross*this.spill+(wrist?.68*Math.sin(7*this.wristAge):0)
         +.56*this.releaseStep+.47*this.goaliePush+.46*this.reboundSide*(1-this.reboundAge);
       this.sweater.step(animDt,this.clothLoad[0]+this.shoulderCompression[0]*.43,
-        this.clothLoad[1]+this.shoulderCompression[1]*.43,torsion,this.hemDrag);
+        this.clothLoad[1]+this.shoulderCompression[1]*.43,torsion,this.hemDrag,
+        this.role==="goalie",this.butterflyWeight,this.shaftLoad);
     }
   }
   dispose() {
     this.released = true;
+    this.recoverEquipment();
     this.cuff?.geometry.dispose();this.cuff?.material.dispose();
     this.releaseMount?.();this.releaseMount=undefined;
     this.flow?.dispose();this.flow=undefined;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {homeRink} from "./homeRinks";
 import { RINK } from "../engine/rink";
 import type { Team } from "../engine/types";
 
@@ -130,6 +131,7 @@ export function installClubBoards(group:THREE.Group, home:Team, away:Team, own:<
   geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uvs,2));
   geometry.setIndex(indices);
   group.add(new THREE.Mesh(geometry,material));
+  const house=homeRink(home.id);
   let previous="";
   return (goal:boolean, homeScored:boolean)=>{
     const club=goal && !homeScored ? away : home;
@@ -165,11 +167,11 @@ export function installClubBoards(group:THREE.Group, home:Team, away:Team, own:<
       for(const [x,y] of [[748,109],[843,16],[916,109],[871,109],[840,69],[802,109]])
         c.lineTo(x,y);
       c.closePath();c.fill();
-      word("SUMMIT",1172,465,99,dark);
-      word(club.name.toUpperCase(),1998,1015,80,club.color);
+      word(club.city.toUpperCase(),1172,485,94,dark);
+      word(house.name.toUpperCase(),1998,1005,84,club.color);
       band(2605,821,dark);slash(2541,66,dark);
-      for(let i=0;i<3;i++)slash(2639+i*58,40,i===1?"#76cfe0":white);
-      word("RINKSIDE",3097,492,93,white);
+      for(let i=0;i<3;i++)slash(2639+i*58,40,i===1?house.trim:white);
+      word(club.name.toUpperCase(),3097,492,93,white);
       slash(3426,12,club.color);slash(3458,28,club.color);
       word("NORTH 27",3798,433,88,dark);
     }

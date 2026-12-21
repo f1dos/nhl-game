@@ -1,5 +1,7 @@
+import TransitionPanel from "./TransitionPanel";
 import { useState } from "react";
-import type { Player, Team } from "../engine/types";
+import EntryForm from "./EntryForm";
+import type { Game, Player, Team } from "../engine/types";
 import TacticsBoard from "./TacticsBoard";
 import IceTimePanel from "./IceTimePanel";
 
@@ -9,12 +11,16 @@ export default function TacticalCenter({
   initial = "lines",
   onPlayer,
   language,
+  opponent,
+  history,
 }: {
+  history?:Pick<Game,"user"|"year"|"clubMatchHistory">;
   team: Team;
   change: (fn: (team: Team) => void) => void;
   initial?: "lines" | "special" | "icetime" | "plan";
   onPlayer?: (player: Player) => void;
   language?: string;
+  opponent?: Team;
 }) {
   const [tab, setTab] = useState(initial);
   const controls = [
@@ -147,6 +153,10 @@ export default function TacticalCenter({
             </button>
           ))}
         </div>
+        <TransitionPanel ru={language==="ru"} rival={opponent} plan={team.tactics.transition}
+          pullWindow={team.tactics.emptyNetSeconds} onWindow={seconds=>change(t=>{t.tactics.emptyNetSeconds=seconds})}
+          onChange={plan=>change(t=>{t.tactics.transition=plan})}/>
+        {history && <EntryForm history={history} ru={language==="ru"}/>}
         <div className="instruction-grid">
           {controls.map(([key, label, min, max, fallback, hint]) => (
             <label key={key}>

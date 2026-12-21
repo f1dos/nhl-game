@@ -89,6 +89,51 @@ function passingLane(b:SkaterBody, from:Dot, target:Dot, players:SkaterBody[], l
   return move;
 }
 
+/** Pick the forward with the shortest skating route through the middle.
+ * Keep the choice across lateral stickhandling. A weak-side trailer stays
+ * above the play so a turnover doesn't leave three forwards below the dots. */
+export class RushSupport {
+  private runner?:string;
+  private carrier?:string;
+  reset(){this.runner=this.carrier=undefined}
+  set(spots:Map<string,Dot>,forwards:SkaterBody[],owner:SkaterBody,puck:Dot,
+      dir:number,rivals:SkaterBody[],width:number){
+    const adv=puck.x*dir,wing=Math.sign(puck.z);
+    const continuing=this.carrier===owner.id;
+    if(!wing || Math.abs(puck.z)<(continuing?2.45:3.3) || owner.vx*dir<(continuing?1.8:3.1)
+       || adv< -7 || adv>16.5 || forwards.length<2){
+      this.reset();return;
+    }
+    const before=adv<RINK.blueLine;
+    const lane=adv>11?-wing*1.52:-wing*.69;
+    let runner:SkaterBody|undefined,best=Infinity;
+    for(const f of forwards){
+      const x=dir*(f.x+.25*f.vx);
+      const z=f.z+.25*f.vz;
+      const cost=.78*Math.abs(z-lane)+.74*Math.max(0,adv-x)+.32*Math.max(0,x-adv-3.5)
+        +.28*Math.max(0,2-f.vx*dir)-(continuing && f.id===this.runner?3.5:0);
+      if(cost<best){runner=f;best=cost}
+    }
+    if(!runner)return;
+    this.runner=runner.id;this.carrier=owner.id;
+    // Curl short of the blue line until the puck enters. Slip around
+    // the inside shoulder of a retreating D instead of crossing his chest.
+    const lead=before?Math.min(RINK.blueLine-.76,adv+4.8):Math.min(23.55,adv+7.6);
+    const marker=rivals.find(b=>!b.goalie && (b.x-runner.x)*dir>.2 &&
+      (b.x-runner.x)*dir<5.4 && b.x*dir<lead+1 && Math.abs(b.z-lane)<1.17);
+    const cut=marker ? clamp(marker.z-wing*1.64,-2.8,2.8) : lane;
+    spots.set(runner.id,{x:dir*lead,z:cut});
+    const trailer=forwards.find(f=>f!==runner);
+    if(trailer){
+      // Give the puck carrier an actual back-pass, even before entry.
+      const drop=before?2.65:2.9;
+      const spread=clamp(width-.6,4.3,7.7);
+      spots.set(trailer.id,{x:dir*Math.min(16.7,adv-drop),z:-wing*spread});
+    }
+    return runner.id;
+  }
+}
+
 /** Solve both teams from one pre-skate snapshot. Priority decides which
  * teammate yields. An opponent is still free to take the body. */
 export class SupportRoutes{

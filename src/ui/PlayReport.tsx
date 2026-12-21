@@ -6,19 +6,24 @@ import logos from "../assets/scoreboard-crests.json";
 import {MessagesSquare} from "lucide-react";
 
 export function MatchSplits({periods,teams,ru}:{periods:Sample[],teams:Team[],ru:boolean}){
+  const last=periods.at(-1);
+  const so=last?.event==="shootout";
+  const bonus=(side:number)=>Number(so && last!.score[side]>last!.score[1-side]);
   return <div className="kg-splits">
     <table><thead><tr><th>{ru?"По периодам":"By period"}</th>
       {periods.map(s=><th key={s.period}>{s.period>3?(s.period>4?String(s.period-3):"")+(ru?"ОТ":"OT"):s.period}</th>)}
+      {so&&<th>{ru?"БУЛ":"SO"}</th>}
       <th>{ru?"Итог":"Total"}</th>
     </tr></thead><tbody>
       {[1,0].map(side=><tr key={side}>
         <th><img src={logos[teams[side].id as keyof typeof logos]} alt=""/>{teams[side].id}</th>
         {periods.map((s,i)=>{
           const prev=periods[i-1];
-          const goals=s.score[side]-(prev?.score[side]??0);
+          const goals=s.score[side]-(prev?.score[side]??0)-(s===last?bonus(side):0);
           const shots=s.shots[side]-(prev?.shots[side]??0);
           return <td key={s.period}>{goals}<small>{shots} {ru?"бр.":"SOG"}</small></td>
         })}
+        {so&&<td>{bonus(side)}</td>}
         <td>{periods.at(-1)?.score[side]}<small>{periods.at(-1)?.shots[side]} {ru?"бр.":"SOG"}</small></td>
       </tr>)}
     </tbody></table>

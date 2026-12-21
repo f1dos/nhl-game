@@ -10,6 +10,7 @@ export interface ContactBase {
   side:number;
   set:number;
   widen:number;
+  insideRecovery?:number;
   step:number;
   slide:number;
   stagger?:number;
@@ -28,7 +29,7 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   const pad=pulse(age,0,.068,.094,.213)*Math.min(1,energy);
   const drive=pulse(phase,.01,.17,.27,.68)*energy;
   const sink=pulse(phase,.005,.264,.337,.76)*energy;
-  const hold=boards?pulse(phase,.065,.205,.62,.97):0;
+  const hold=boards?pulse(phase,.065,.246,.62,.97):0;
   const tip=pulse(phase,.095,.34,.39,.78)*energy*(boards?.14:1);
   const catchEdge=pulse(phase,.34,.57,.60,.94)*energy*(boards?.21:1);
   const free=pulse(phase,.17,.38,.42,.67)*(boards?.09:1);
@@ -77,6 +78,9 @@ export function checkResponse(age:number,duration:number,load:number,receiving:b
   const base:ContactBase={
     side, set:Math.min(1,drive+.44*tip+.85*hold+.42*catchEdge),
     widen:Math.min(.10,.04*sink+.06*hold+.052*catchEdge+.024*land),
+    // Post on the far edge. As the pads separate, pull the unloaded
+    // inside foot back under the hip instead of reaching across both tracks.
+    insideRecovery:receiving&&!boards?(.035*catchEdge+.044*land)*Math.abs(across):0,
     step:free*(receiving?.036+.071*hard:.021*hard)*(1-.77*land)+.039*braceStep,
     stagger:(boards?.63:1)*(.175*follow-.107*postFoot)+.068*hold,
     slide:offset*fore*(.118*tip+.052*catchEdge+.097*land+.041*braceStep),
@@ -130,6 +134,35 @@ export function padShift(gap:number,reach:number,checking:boolean,weight:number,
  * on each leads with one shoulder and moves both gloves round the other
  * side. Keeping the shoulder through a small change of bearing prevents a
  * stick moving across the other player's arms when the skates cross. */
+/** Compression is driven by relative approach. Two skaters coasting down
+ * the wall at equal speed have no impact, but their jerseys can still drag
+ * along one another. Keep a short recoil when the contact ends. */
+export class PadFriction {
+  shear=0;
+  crush=0;
+  private speed=0;
+  private recoil=0;
+  reset(){this.shear=this.crush=this.speed=this.recoil=0}
+  step(dt:number,x:number,z:number,vx:number,vz:number,pressure:number){
+    if(!(dt>0))return;
+    if(!pressure && Math.abs(this.speed)+Math.abs(this.recoil)+Math.abs(this.shear)+Math.abs(this.crush)<.0002){
+      this.reset();return;
+    }
+    const distance=Math.hypot(x,z);
+    const load=distance>.08?(1-smooth(distance,.59,1.08))*math.clamp(pressure,0,1):0;
+    const k=load/Math.max(.08,distance);
+    const tangent=math.clamp((x*vz-z*vx)*k/3.2,-1,1);
+    const closing=math.clamp((x*vx+z*vz)*k/3.6,0,1);
+    for(let time=Math.min(dt,.1);time>0;time-=1/120){
+      const h=Math.min(time,1/120);
+      this.speed+=(378*(tangent-this.shear)-24*this.speed)*h;
+      this.shear=math.clamp(this.shear+this.speed*h,-1,1);
+      this.recoil+=(732*(closing-this.crush)-32*this.recoil)*h;
+      this.crush=math.clamp(this.crush+this.recoil*h,-.15,1);
+    }
+  }
+}
+
 export class ContactGuard {
   x=0;
   z=0;
