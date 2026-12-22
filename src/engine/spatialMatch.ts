@@ -2132,6 +2132,15 @@ export class SpatialMatch {
     this.frame.contest=undefined;
     this.frame.cutting=undefined;
     this.cycle=undefined;
+    // A skater can finish a change while a long clearance is travelling.
+    // Keep the original offender in the stoppage, but cue the on-ice
+    // player nearest the puck if he has already left the ice.
+    if (kind !== "goal" && (this.presentation || kind === "icing" || kind === "trapped")) {
+      const bodies=this.frame.bodies, puck=this.frame.puck;
+      const receiver=bodies.find(b=>b.id===actor) ?? bodies.reduce<SkaterBody | undefined>(
+        (near,b)=>!near || Math.hypot(b.x-puck.x,b.z-puck.z)<Math.hypot(near.x-puck.x,near.z-puck.z) ? b : near, undefined);
+      if (receiver) this.cue("whistle",receiver.id);
+    }
     if (!this.presentation) {
       if (finish) return this.finish();
       this.changeAtWhistle(kind, side, dot);
@@ -2164,7 +2173,6 @@ export class SpatialMatch {
       dot: { ...dot },
       variant: hash(`${actor}:${this.result.events.length}`),
     };
-    if (kind !== "goal") this.cue("whistle", actor);
   }
   /** One presentation step of a stoppage; the game clock does not move. */
   private stepStoppage(dt: number) {
@@ -3080,7 +3088,10 @@ export class SpatialMatch {
             1-clamp(1-movement,0,1)*(.46+.21*square);
           // The second cross-ice change is hardest to follow. On the PK
           // the keeper is already set deeper and expects the lateral play.
-          const seam=(movement*(.027+.015*(1-square)) + Math.max(0,movement-.94)*.14)*(powerPlay?.65:1);
+          // A pair of short passes does not leave a full open corner.
+          // Scale the second feed by the actual gap and credit the better
+          // of the pass and the broken angle, not both on the same play.
+          const seam=(movement*(.027+.015*(1-square)) + Math.max(0,movement-.94)*.09*(1-square))*(powerPlay?.65:1);
           const quality = clear ? 0 : open || !goalie ? 1 : Math.max(stretch,clamp(
             pace*((.066 +
               (this.player(f.shooter).attributes.accuracy - 70) * 0.001 +
@@ -3089,7 +3100,7 @@ export class SpatialMatch {
                   square*(f.screened ? .008 : .028)*clamp((read.goaliePosition ?? 75)/75,.6,1.3)
                 : 0.9)) *
               range*readShot +
-              second + cut + offPass + seam*range +
+              second + cut + Math.max(offPass, seam*range) +
               screen + reaching - tracked + tired*(second?.016:.006) + (powerPlay && !f.firstTouch ? .045*clamp(gap/1.1,0,1) : 0)),
             0.02,
             0.99,
@@ -3203,7 +3214,6 @@ export class SpatialMatch {
         if(icing && !touch && f.icingSide!==undefined){
           const offender=f.icingSide;
           this.flight=undefined;
-          this.cue("whistle",f.shooter);
           this.stopPlay("icing",offender,f.shooter,this.zoneDot(offender));
         }else{
           if(touch){
@@ -3326,7 +3336,6 @@ export class SpatialMatch {
           this.takePuck(reaching, undefined, puck);
         else if (reaching && age > 4) {
           const x = Math.abs(puck.x)>RINK.blueLine ? RINK.dotX : RINK.blueLine-1.5;
-          this.cue("whistle", reaching.id);
           this.stopPlay("trapped", reaching.side, reaching.id, {x:Math.sign(puck.x)*x,z:Math.sign(puck.z || 1)*RINK.dotZ});
         }
       }

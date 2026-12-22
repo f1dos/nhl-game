@@ -8,7 +8,6 @@ import {leagues} from "../engine/worldRules";
 import {SpatialMatch} from "../engine/spatialMatch";
 import type {Game} from "../engine/types";
 import KeyMatch from "./KeyMatch";
-import "./europe.css";
 
 const owns=(id:string,f:EuropeanGame)=>f.home===id||f.away===id;
 function Badge({id,size=28}:{id:string;size?:number}){
