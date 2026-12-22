@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { localMarks, clubTexture } from "../engine/worldMarks";
 import clubCrests from '../assets/scoreboard-crests.json';
 import { loadLogo } from './arenaScene';
 
@@ -47,7 +48,7 @@ export function vulcanizedDisc(club:string) {
     ink.needsUpdate=true;
   };
   draw(null);
-  void loadLogo(clubCrests[club as keyof typeof clubCrests]).then(draw);
+  void (localMarks[club]?clubTexture(club):loadLogo(clubCrests[club as keyof typeof clubCrests])).then(draw);
   const object=new THREE.Mesh(new THREE.LatheGeometry([
     new THREE.Vector2(0,-.0127),new THREE.Vector2(.0361,-.0127),new THREE.Vector2(.0375,-.01215),
     new THREE.Vector2(.0381,-.0109),new THREE.Vector2(.0381,.0109),

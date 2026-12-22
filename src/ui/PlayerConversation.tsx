@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
 import { agreementReply } from "../engine/careerDesk";
 import {IceAgreementPanel} from "./CareerDesk";
@@ -182,7 +183,7 @@ export default function PlayerConversation({
                   ? "Свободный агент"
                   : "Free agent"
                 : owner
-                  ? `${owner.city} ${owner.name}`
+                  ? clubTitle(owner)
                   : international
                     ? ru
                       ? "Зарубежный рынок"

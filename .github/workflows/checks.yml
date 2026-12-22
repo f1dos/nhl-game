@@ -26,6 +26,6 @@ jobs:
         with:
           name: hockey-character-review
           path: |
-            dist/downloads/NHL-Manager-27-model-lab.html
-            dist/downloads/NHL-Manager-27-broadcast-demo.html
+            dist/downloads/Hockey-Manager-27-model-lab.html
+            dist/downloads/Hockey-Manager-27-broadcast-demo.html
           if-no-files-found: error

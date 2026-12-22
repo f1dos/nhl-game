@@ -1,7 +1,7 @@
 // Builds single-file previews with the 3D arena inlined (the regular build
 // loads it lazily, which a file:// page cannot do):
-//   dist/downloads/NHL-Manager-27-preview.html          full game
-//   dist/downloads/NHL-Manager-27-broadcast-demo.html   live match broadcast
+//   dist/downloads/Hockey-Manager-27-preview.html          full game
+//   dist/downloads/Hockey-Manager-27-broadcast-demo.html   live match broadcast
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "vite";
@@ -39,11 +39,11 @@ if(icon)html=html.replaceAll(icon,"data:image/jpeg;base64,"+fs.readFileSync(path
 const loose=html.match(/\.\/assets\/[\w-]+\.(?:png|webp|jpg|glb|hdr|wav|bin|woff2?)/i);
 if(loose)throw Error("Offline game still references "+loose[0]);
 fs.mkdirSync(downloads, { recursive: true });
-fs.writeFileSync(path.join(downloads, "NHL-Manager-27-preview.html"), html);
+fs.writeFileSync(path.join(downloads, "Hockey-Manager-27-preview.html"), html);
 fs.writeFileSync(
-  path.join(downloads, "NHL-Manager-27-broadcast-demo.html"),
+  path.join(downloads, "Hockey-Manager-27-broadcast-demo.html"),
   html.replace("<head>", '<head><script>window.__NHL_DEMO__="broadcast"</script>'),
 );
-fs.writeFileSync(path.join(downloads,"NHL-Manager-27-model-lab.html"), html.replace("<head>", '<head><script>window.__NHL_DEMO__="models"</script>'));
+fs.writeFileSync(path.join(downloads,"Hockey-Manager-27-model-lab.html"), html.replace("<head>", '<head><script>window.__NHL_DEMO__="models"</script>'));
 fs.rmSync(out, { recursive: true, force: true });
 console.log("Built single-file previews in dist/downloads.");

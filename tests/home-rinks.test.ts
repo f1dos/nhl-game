@@ -1,6 +1,8 @@
 import test from "node:test";
 import {strict as assert} from "node:assert";
 import {Group,Mesh,MeshBasicMaterial,Vector3} from "three";
+import {leagueIds} from "../src/engine/worldRules";
+import {leagueTeams} from "../src/engine/worldDatabase";
 import {newGame} from "../src/engine/database";
 import {homeRinks,homeRink,housePoint} from "../src/ui/homeRinks";
 import {installHomeInterior} from "../src/ui/homeInterior";
@@ -33,14 +35,19 @@ test("Every arena has valid, disposable geometry and synchronized goal displays"
   const ctx=new Proxy({}, {get:()=>()=>ctx});
   Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>({getContext:()=>ctx})}});
   try{
-    for(const team of clubs){
+    const all=[...clubs,...leagueIds.flatMap(leagueTeams)];
+    assert.equal(all.length,172);
+    assert.deepEqual(homeRink("ILV").screen,homeRink("TAP").screen);
+    assert.equal(homeRink("HCD").trusses,"timber");
+    assert.equal(homeRink("KOS").doubleHalo,true);
+    for(const team of all){
       const hall=new Group(),roof=new Group(),v=homeRink(team.id);
       const materials:{dispose():void}[]=[];
       const own=<T extends {dispose():void}>(x:T)=>{materials.push(x);return x};
       const {paint}=installHomeInterior(v,team,own,hall,roof,own(new MeshBasicMaterial()));
       const screens=roof.getObjectByName("Live screens • "+v.name) as Mesh;
       const monitors=["twins","deck","canopy","gondola","organ"].includes(v.rig);
-      const n=(team.id==="SEA"?2:1)*(monitors?8:4);
+      const n=(v.rig==="twins"?2:1)*(monitors?8:4);
       assert.equal(screens.geometry.attributes.position.count,4*n);
       assert.equal(screens.geometry.attributes.uv.count,4*n);
       const ribbon=hall.getObjectByName("Home ribbon • "+v.name) as Mesh;

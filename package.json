@@ -1,5 +1,5 @@
 {
-  "name": "nhl-manager-27",
+  "name": "hockey-manager-27",
   "version": "0.9.0",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "meshoptimizer": "~1.1.1",
     "three": "^0.187.0",
     "zustand": "^5.0.0"
   },

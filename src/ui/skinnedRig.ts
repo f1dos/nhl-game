@@ -986,6 +986,7 @@ export interface RigLike {
   heldPuckPoint?(target:THREE.Vector3):boolean;
   updateRenderBounds?(): void;
   prepareView?(view:THREE.Frustum):void;
+  projectKit?(density:number):void;
   releaseWrist?(toward?: {x:number; z:number}):void;
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;

@@ -25,6 +25,16 @@ const clearance=(p)=>p.runners.map(({bone,points})=>{
   return Math.min(...points.map(pt=>pt.clone().applyMatrix4(bone.matrixWorld).y));
 });
 const head=(p)=>point(p,"Head");
+// Measure the rendered endpoints after all IK and contact passes. The
+// top glove can slide on the handle, so it is not the end of the shaft.
+let shortest=Infinity,longest=0,poses=0;
+function measureStick(p,heel,toe){
+  assert(p.bladeEnds(heel,toe));
+  const size=point(p,"StickKnob").distanceTo(heel)/Math.abs(p.visual.scale.y);
+  shortest=Math.min(shortest,size);
+  longest=Math.max(longest,size);
+  poses++;
+}
 const pack=[];
 for(const hz of [30,60,120])for(const direction of [1,-1])for(const [boards,z] of [[false,0],[true,0],[true,12]]) {
  // A pin in open ice tests the impact by itself. At the boards, the
@@ -206,7 +216,7 @@ for(const hz of [30,60,120])for(const hand of [1,-1])for(const z of [-12.65,12.4
       stickObstacles:[{x:x+.78,z:z+.25},{x:x+.29,z:z-1.11}]});
     if(t<0)continue;
     const heel=new T.Vector3(),toe=new T.Vector3();
-    assert(b.bladeEnds(heel,toe));
+    measureStick(b,heel,toe);
     wallGap=Math.min(wallGap,RINK.boardsZ-Math.max(Math.abs(heel.z),Math.abs(toe.z)));
     shinGap=Math.min(shinGap,shaftGap(b));
   }
@@ -237,7 +247,7 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
       hasPuck:true,puckX:x,puckZ,bladeAim:{x,z:ahead,lift:0}});
     if(i<0)continue;
     const heel=new T.Vector3(),toe=new T.Vector3();
-    assert(p.bladeEnds(heel,toe));
+    measureStick(p,heel,toe);
     dragGap=Math.min(dragGap,shaftGap(p));
     if(prev)dragSpeed=Math.max(dragSpeed,toe.distanceTo(prev)*hz);
     prev=toe;
@@ -275,7 +285,7 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
       bladeAim:sampled?.blade??(t<0?{...puck,lift:0}:undefined)});
     if(i===-hz/10 || i===0 || i===hz/10){
       const heel=new T.Vector3(),toe=new T.Vector3();
-      assert(p.bladeEnds(heel,toe));
+      measureStick(p,heel,toe);
       const centre=new T.Vector3(puck.x,.018,puck.z);
       const contact=new T.Line3(heel,toe).closestPointToPoint(centre,true,new T.Vector3());
       dist.push(contact.distanceTo(centre));
@@ -300,7 +310,7 @@ for(const hz of [30,60,120])for(const hs of [-1,1])for(const dir of [-1,1]){
       puckX:0,puckZ:0,hasPuck:false,drawIn:i*step});
     if(i>hz*1.35)continue;
     const heel=new T.Vector3(),toe=new T.Vector3();
-    assert(a.bladeEnds(heel,toe));
+    measureStick(a,heel,toe);
     const top=point(a,"Hand.R"),knob=top.clone().addScaledVector(top.clone().sub(heel).normalize(),a.lastSlide+.046);
     const line=new T.Line3(heel,knob);
     const gap=n=>line.closestPointToPoint(point(a,n),true,new T.Vector3()).distanceTo(point(a,n));
@@ -316,5 +326,139 @@ for(const hz of [30,60,120])for(const hs of [-1,1])for(const dir of [-1,1]){
 console.log("Loaded draw poses",drawFrames,"minimum clearance (m): dot",lineClear.toFixed(3),"chest",chestGap.toFixed(3));
 assert(lineClear>.005,"shaft crossed the dot before the drop");
 assert(chestGap>.235,"grip came through the chest");
+// Measure both sockets on the final skinned pose. Requested handle span
+// alone cannot catch an IK pass collapsing the grip or twisting a glove.
+for(const [hand,p] of [[1,a],[-1,b]]){
+  p.setIdentity({id:"carry-"+hand,name:"Carrier",number:22,shoots:hand>0?"L":"R"},"C");
+  p.driver.hs=hand;
+  p.place(0,0,0);
+  p.setState("play");
+  const spacing=[],length=[],angles=[];
+  const heel=new T.Vector3(),toe=new T.Vector3();
+  for(let i=-48;i<144;i++){
+    const t=i/60,z=5*t;
+    const x=hand*(.52+.22*Math.sin(6*t)),ahead=z+.68+.13*Math.cos(t*9);
+    p.update(1/60,1/60,{x:0,z,vx:0,vz:5,tracked:true,face:0,
+      hasPuck:true,puckX:x,puckZ:ahead,bladeAim:{x,z:ahead,lift:0}});
+    if(i<0)continue;
+    measureStick(p,heel,toe);
+    const top=point(p,"Hand.R"),low=point(p,"Hand.L");
+    const shaft=p.shaftRest.clone().applyQuaternion(p.palmRest.clone().invert())
+      .transformDirection(p.bones.get("StickSlide").matrixWorld);
+    for(const link of p.wristLinks){
+      const socket=link.handle.clone().transformDirection(link.hand.matrixWorld);
+      angles.push(socket.angleTo(shaft));
+    }
+    assert(top.y>low.y && hand*(low.x-top.x)>0,"mirrored carrying grip");
+    assert(point(p,"StickKnob").distanceTo(top)<.0001,"tape slipped from top hand");
+    spacing.push(top.distanceTo(low));
+    length.push(top.distanceTo(heel));
+  }
+  const percentile=(xs,q)=>xs.sort((a,b)=>a-b)[Math.floor(q*xs.length)];
+  console.log("carry",hand,"span / length median (m)",percentile(spacing,.5),percentile(length,.5));
+  assert(percentile(spacing,.05)>.32 && percentile(spacing,.95)<.49,"hands bunched or overextended");
+  assert(percentile(length,.05)>1.30,"stick collapsed on ordinary forehand carry");
+  assert(percentile(angles,.95)<.07,"glove lost the shaft");
+}
+
+// Under shoulder pressure the high glove should stay by the ribs. Check
+// the solved bones, including the mirrored rig and a change of side.
+for(const [hand,p] of [[1,a],[-1,b]]){
+  p.place(0,0,0);p.driver.hs=hand;p.setState("play");
+  const heights=[];
+  for(let i=0;i<120;i++){
+    const t=i/60,z=t*6,x=hand*(.46+.2*Math.cos(t*6)),ahead=z+.67;
+    p.update(1/60,1/60,{x:0,z,vx:0,vz:6,tracked:true,face:0,
+      pressure:.94,hasPuck:true,puckX:x,puckZ:ahead,bladeAim:{x,z:ahead,lift:0}});
+    if(i>20)heights.push(point(p,"UpperArm.R").y-point(p,"Hand.R").y);
+  }
+  console.log("rib clearance",hand,Math.min(...heights),quantile(heights,.05));
+  assert(quantile(heights,.05)>.1,"upper glove rose to the shoulder under pressure");
+}
+// A secondary clip used to restore its old socket partway through
+// recovery. Check the actual glove after the mixer, IK and wrist fitting.
+let worstFlex=0,offShaft=0,checks=0;
+for(const [hand,p] of [[1,a],[-1,b]])for(const kind of ["drag","snap","slap","fall","deke","tie-up","pickup"]){
+  p.setIdentity({id:kind+hand,name:"Grip",number:13,shoots:hand>0?"L":"R"},"C");
+  p.place(0,0,0);p.driver.hs=hand;p.setState("play");
+  const heel=new T.Vector3(),toe=new T.Vector3();
+  for(let i=-25;i<96;i++){
+    const t=i/60,z=4*t,pickup=kind==="pickup",x=hand*(pickup?-.2:.76*Math.cos(6*t));
+    const aim={x,z:z+(pickup?.19:.68+.13*Math.cos(t*9)),lift:0};
+    const carry=pickup||kind==="drag";
+    if(i===2 && !carry)p.trigger(kind,{x:.18,z:1});
+    p.update(1/60,1/60,{x:0,z,vx:0,vz:4,tracked:true,face:0,
+      hasPuck:carry,puckX:x,puckZ:aim.z,bladeAim:carry?aim:undefined});
+    if(i<0)continue;
+    measureStick(p,heel,toe);
+    const knob=point(p,"StickKnob");
+    const shaft=heel.clone().sub(knob).normalize();
+    for(const link of p.wristLinks){
+      const local=link.hand.quaternion.clone().multiply(link.inverse);
+      const flex=link.axis.angleTo(link.axis.clone().applyQuaternion(local));
+      const gap=link.hand.getWorldPosition(new T.Vector3()).sub(knob).cross(shaft).length();
+      assert(flex<.525,kind+" bent the wrist back through the sleeve");
+      assert(gap<.059,kind+" reverted to the old grip");
+      worstFlex=Math.max(worstFlex,flex);
+      offShaft=Math.max(offShaft,gap);
+      checks++;
+    }
+  }
+}
+console.log("Live grip",checks,"wrists, max flex (deg)",(worstFlex*180/Math.PI).toFixed(2),"max gap (cm)",(offShaft*100).toFixed(1));
+// Pull the puck across the body with a defender in checking range.
+for(const [hand,p] of [[1,a],[-1,b]]){
+  p.setIdentity({id:"check-"+hand,name:"Grip",number:13,shoots:hand>0?"L":"R"},"C");
+  p.place(0,0,0);p.driver.hs=hand;p.setState("play");
+  let previous=0;
+  const rates=[],slips=[],clearance=[],dist=[],high=[];
+  for(let i=-30;i<180;i++){
+    const t=i/60,z=t*4,x=hand*(.17-.58*Math.sin(t*5)),ahead=z+.59+.195*Math.cos(t*7);
+    p.update(1/60,1/60,{x:0,z,vx:0,vz:4,tracked:true,face:0,
+      pressure:.83,hasPuck:true,puckX:x,puckZ:ahead,bladeAim:{x,z:ahead,lift:0}});
+    const top=point(p,"Hand.R"),knob=point(p,"StickKnob");
+    const slip=top.distanceTo(knob);
+    if(i>=0){
+      const heel=new T.Vector3(),toe=new T.Vector3();
+      measureStick(p,heel,toe);
+      high.push(top.y-point(p,"UpperArm.R").y);
+      dist.push(bladeDistance(heel,toe,x,ahead));
+      rates.push(Math.abs(slip-previous)*60);
+      slips.push(slip);clearance.push(shaftGap(p));
+    }
+    previous=slip;
+  }
+  assert(quantile(dist,.90)<.13,"top hand constraint swept the stick past a contested carry");
+  assert(Math.min(...clearance)>.11,"shaft cut across the shin under pressure");
+  assert(Math.max(...high)<-.03,"wrist rose past shoulder under pressure");
+  assert(Math.max(...rates)<4 && Math.max(...slips)<.35,"hands lost the knob crossing the body");
+}
+// A checking defender should still hold across the torso. Test in
+// shoulder space, so turning and mirrored bodies share the same rule.
+for(const [hand,p] of [[1,a],[-1,b]]){
+  p.setIdentity({id:"defend-"+hand,name:"Defender",number:22,shoots:hand>0?"L":"R"},"D");
+  p.place(0,0,0);p.driver.hs=hand;p.setState("play");
+  const width=[],height=[],elbows=[],span=[];
+  for(let i=-45;i<150;i++){
+    const t=i/60,z=t*4;
+    const rival={x:hand*(.68+.24*Math.cos(4*t)),z:z+.28};
+    p.update(1/60,1/60,{x:0,z,vx:0,vz:4,tracked:true,face:.34*Math.sin(3*t),
+      hasPuck:false,puckX:rival.x,puckZ:rival.z+.52,pressure:.77,stickObstacles:[rival]});
+    if(i<0)continue;
+    const top=point(p,"Hand.R"),low=point(p,"Hand.L"),shoulder=point(p,"UpperArm.R");
+    const across=point(p,"UpperArm.L").sub(shoulder);across.y=0;across.normalize();
+    height.push(shoulder.y-top.y);
+    elbows.push(shoulder.y-point(p,"Forearm.R").y);
+    span.push(top.distanceTo(low));
+    width.push(low.sub(top).dot(across));
+  }
+  console.log("checking defender",hand,...[width,height,elbows,span].map(a=>[.05,.5,.95].map(q=>quantile(a,q).toFixed(3)).join('/')));
+  assert(quantile(width,.5)>.12, "defender stacked the hands on the same side of the chest");
+  assert(quantile(height,.05)>.135 && quantile(elbows,.05)>.11, "defender lifted his glove or elbow");
+  assert(quantile(span,.05)>.25, "defender lost the sliding hand in traffic");
+}
+assert(poses>2500 && shortest>1.3 && longest<1.6 && longest-shortest<.00005,
+  "the shaft changed length across carry, drag, pass or draw");
+console.log("Fixed shaft",poses,"poses, maximum spread (mm)",(1000*(longest-shortest)).toFixed(4));
 factory.dispose();
 console.log(pack.length,"GLB shoulder and planted edge checks passed");

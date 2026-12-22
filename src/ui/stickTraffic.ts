@@ -11,10 +11,12 @@ const sq=(x:number)=>x*x;
 class Stick {
   readonly joints=jointNames.map(()=>new Vector3());
   torso=false;
+  readonly pads=[new Vector3(),new Vector3()];
   readonly heel=new Vector3();
   readonly toe=new Vector3();
   readonly knob=this.joints[0];
   readonly shaft=new Vector3();
+  readonly previous=new Vector3();
   readonly along=new Vector3();
   readonly slide=new Vector3();
   yaw=0;
@@ -31,6 +33,7 @@ class Stick {
     if(!rig.bladeEnds?.(this.heel,this.toe) || !rig.contactJoint)return false;
     const id=rig.root.userData.playerId;
     if(this.age!==frame-1 || this.key!==id){
+      this.previous.setScalar(0);
       this.yaw=this.lift=0;this.slide.setScalar(0);
     }
     this.age=frame;
@@ -41,6 +44,7 @@ class Stick {
       if(i<8)return false;
       this.torso=false;break;
     }
+    for(let i=0;i<2;i++)this.pads[i].lerpVectors(this.joints[4+i],this.joints[6+i],.35);
     this.goalie=b.goalie;
     this.owner=!!owner && id===owner;
     this.priority=this.owner || b.goalie || !rig.yieldStick ? 4 : rig.stickPriority?.()??0;
@@ -106,30 +110,43 @@ export class StickTraffic {
       if(n.torso){
         const hip=n.joints[10],chest=n.joints[11];
         score+=3.8*this.contact(a,b,hip,chest,(n.goalie?.253:.219)+margin);
+        // The leg origins are separated at the hip. A centreline
+        // capsule alone leaves a channel across the outside of the pants.
+        if(a.y+.23>hip.y){
+          score+=5.8*this.contact(a,b,n.joints[12],n.joints[13],.187+margin);
+          score+=2.9*this.contact(a,a,n.joints[12],n.joints[13],.244+margin);
+        }
         if(score>=cutoff)return score;
       }
       for(let j=0;j<2;j++){
         const hand=n.joints[j],fore=n.joints[j+2],knee=n.joints[j+4],foot=n.joints[j+6];
         if(n.torso){
-          score+=2.6*this.contact(a,b,knee,n.joints[12+j],.138+margin);
+          score+=4.4*this.contact(a,b,knee,n.joints[12+j],.163+margin);
+          score+=2.3*this.contact(b,c,knee,n.joints[12+j],.164+margin);
+          if(a.y+.22>knee.y)score+=1.85*this.contact(a,a,knee,n.joints[12+j],.206+margin);
           if(fore.y<a.y+.16)score+=2.45*this.contact(a,b,fore,n.joints[8+j],.131+margin);
         }
         // Ignore gloves above the handle and limbs outside the swing.
         if(hand.y<a.y+.16 || fore.y<a.y+.16)
           score+=2.8*this.contact(a,b,hand,fore,.119+margin)+3.6*this.contact(a,b,hand,hand,.14+margin);
-        if(sq(foot.x-b.x)+sq(foot.z-b.z)<2.56){
-          const pad=n.goalie ? .172 : .142;
-          score+=2.1*this.contact(a,b,knee,foot,pad+margin)+1.55*this.contact(b,c,knee,foot,pad+margin);
+        if(sq(foot.x-b.x)+sq(foot.z-b.z)<4){
+          const pad=n.goalie ? .18 : .141;
+          score+=4.3*this.contact(a,b,knee,n.pads[j],pad+.021+margin)
+            +3.5*this.contact(a,b,n.pads[j],foot,pad+margin)+3.4*this.contact(b,c,knee,foot,pad+margin);
         }
       }
       if(score>=cutoff)return score;
     }
-    for(let i=0;i<2;i++)score+=this.contact(a,b,s.joints[i+4],s.joints[i+6],.104);
+    for(let i=0;i<2;i++){
+      score+=this.contact(a,b,s.joints[i+4],s.joints[i+6],.121);
+      if(s.torso)score+=1.9*this.contact(a,b,s.joints[i+4],s.joints[i+12],.134);
+    }
     return score;
   }
 
   resolve(bodies:readonly Body[],owner:string|undefined,dt:number){
     if(!(dt>0))return;
+    for(const s of this.active)s.previous.subVectors(s.heel,s.knob);
     this.frame++;
     const active=this.active;
     active.length=0;
@@ -169,6 +186,16 @@ export class StickTraffic {
           if(gap<.157)forearm=true;
           if(gap<.15 && gap>.0001)this.handlePush.addScaledVector(this.gap,-(.15-gap)/gap);
         }
+        for(const n of near)if(n.torso){
+          for(let j=0;j<2;j++){
+            const start=n.joints[12+j],end=n.joints[4+j];
+            const gap=Math.sqrt(segmentGap(s.knob,s.heel,start,end,this.gap));
+            if(gap<.174){
+              forearm=true;
+              if(gap>.0001)this.handlePush.addScaledVector(this.gap,-(.174-gap)/gap);
+            }
+          }
+        }
         if(this.handlePush.lengthSq()>.00001)s.bodyRig.protectGrip(this.handlePush.clampLength(0,.098));
       }
       let yaw=0,angle=0;
@@ -190,6 +217,16 @@ export class StickTraffic {
           const cost=effort+this.loss(s,.006,best-effort);
           if(cost<best){best=cost;yaw=turn;angle=rise}
         };
+        // A rotating chest can move the neutral stick through a thigh
+        // in one frame even at 60 Hz. Keep the last clear world direction
+        // in the search as the player's wrists absorb that rotation.
+        if(s.previous.lengthSq()>.36){
+          const u=s.shaft,v=s.previous;
+          const before=Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z);
+          const tilt=Math.atan2(v.y,Math.hypot(v.x,v.z))-Math.atan2(u.y,Math.hypot(u.x,u.z));
+          tryPose(before,tilt);
+          tryPose(before-.062,tilt);tryPose(before+.062,tilt);
+        }
         tryPose(s.yaw,s.lift);
         for(const sign of [-1,1]){
           tryPose(.063*sign,0);
@@ -266,15 +303,32 @@ export class StickTraffic {
       if(near.length && s.bodyRig.protectGrip){
         let cost=this.loss(s,-.006,100);
         if(cost>.024){
-          for(let i=0;i<8;i++){
+          const buried=cost>.14;
+          for(let i=0;i<(buried?16:8);i++){
             const angle=i*Math.PI/4;
-            const size=cost>.16?.062:.043;
+            const size=i>=8?.099:buried?.063:.043;
             const off=this.handlePush.set(Math.sin(angle)*size,0,Math.cos(angle)*size);
             this.pivot.copy(s.knob).add(off);
             this.heel.add(off);this.toe.add(off);
             const next=this.loss(s,-.006,cost,this.pivot)+.009+6*off.distanceToSquared(s.slide);
             this.heel.sub(off);this.toe.sub(off);
             if(next<cost){cost=next;this.ideal.copy(off)}
+          }
+          // When the lower shaft is trapped between the two inside legs,
+          // solve handle translation and wrist turn jointly. A translation
+          // alone would move the toe back through the skate just cleared.
+          if(cost>.035){
+            const y=s.yaw,r=s.lift;
+            for(const sign of [-1,1])for(const amount of [-.092,.092])for(const rise of [0,.088]){
+              const yy=limit(y+sign*.118,-.47,.47),rr=limit(r+rise,0,.33);
+              this.swing(s,yy,rr);
+              const off=this.handlePush.copy(s.along).multiplyScalar(amount);
+              this.pivot.copy(s.knob).add(off);
+              this.heel.add(off);this.toe.add(off);
+              const next=this.loss(s,-.003,cost,this.pivot)+.023+3*off.distanceToSquared(s.slide);
+              if(next<cost){cost=next;s.yaw=yy;s.lift=rr;this.ideal.copy(off)}
+            }
+            this.swing(s,s.yaw,s.lift);
           }
         }
       }
@@ -287,6 +341,41 @@ export class StickTraffic {
       s.bodyRig.contactJoint!("Forearm.R",s.joints[2]);
       s.bodyRig.contactJoint!("Hand.L",s.joints[1]);
       s.bodyRig.contactJoint!("Forearm.L",s.joints[3]);
+      // The wrist stop and elbow reach sphere can shorten the requested
+      // adjustment. Measure the actual IK result, not just the candidate.
+      if(near.length){
+        this.heel.copy(s.heel);this.toe.copy(s.toe);
+        let best=this.loss(s,-.014,100);
+        if(best<.045 || best>=999)continue;
+        s.shaft.subVectors(s.heel,s.knob);
+        s.along.crossVectors(s.shaft,up).normalize();
+        let correct=0,rise=0;
+        const arc=Math.min(.112,6.6*t);
+        if(best>.17 && s.previous.lengthSq()>.36){
+          const u=s.shaft,v=s.previous;
+          const before=limit(Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z),-.26,.26);
+          this.swing(s,before,0);
+          const candidate=this.loss(s,-.01,best)+.026;
+          if(candidate<best){best=candidate;correct=before}
+        }
+        for(const dy of [-arc,arc,0,-arc*.52,arc*.52]){
+          for(const pitch of [0,.064]){
+            if(!dy&&!pitch)continue;
+            this.swing(s,dy,pitch);
+            const effort=.014*(sq(dy/.08)+sq(pitch/.07));
+            const candidate=this.loss(s,-.01,best)+effort;
+            if(candidate<best){best=candidate;correct=dy;rise=pitch}
+          }
+        }
+        if(correct||rise){
+          this.swing(s,correct,rise);
+          s.yaw=limit(s.yaw+correct,-.47,.47);
+          s.lift=Math.min(.34,s.lift+rise);
+          s.bodyRig.yieldStick!(s.knob,s.heel,this.heel,rise);
+          s.bodyRig.bladeEnds!(s.heel,s.toe);
+          for(let j=0;j<4;j++)s.bodyRig.contactJoint!(jointNames[j],s.joints[j]);
+        }
+      }
     }
   }
 }

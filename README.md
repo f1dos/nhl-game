@@ -1,6 +1,6 @@
-# NHL Manager 27 — Matchday Control v0.9.0
+# Hockey Manager 27 — Matchday Control v0.9.0
 
-Хоккейный менеджер с карьерой за один из 32 клубов и матчами в 3D. [Играть в браузере](https://nhl-manager-26-career-7d29.finalladle32.chatgpt.site/) · [Посмотреть трансляцию без создания карьеры](https://nhl-manager-26-career-7d29.finalladle32.chatgpt.site/?demo=broadcast)
+Хоккейный менеджер с карьерой за один из 172 клубов одиннадцати лиг и матчами в 3D. [Составы и регламенты](docs/world-leagues.md). [Играть в браузере](https://nhl-manager-26-career-7d29.finalladle32.chatgpt.site/) · [Посмотреть трансляцию без создания карьеры](https://nhl-manager-26-career-7d29.finalladle32.chatgpt.site/?demo=broadcast)
 
 ## Карьера в сборке 42 для браузера
 
@@ -177,8 +177,8 @@ date сохраняются вместе с датой обновления. С�
 
 Быстрый просмотр без карьеры: `?demo=broadcast` (клубы можно выбрать через
 `&home=TOR&away=MTL`). `npm run build:preview` собирает однофайловые
-`dist/downloads/NHL-Manager-27-preview.html` (вся игра) и
-`NHL-Manager-27-broadcast-demo.html` (сразу трансляция), которые открываются
+`dist/downloads/Hockey-Manager-27-preview.html` (вся игра) и
+`Hockey-Manager-27-broadcast-demo.html` (сразу трансляция), которые открываются
 двойным щелчком. Workflow `Deploy browser preview` публикует игру на GitHub
 Pages после включения Settings → Pages → Source: GitHub Actions.
 
@@ -211,7 +211,7 @@ npm run sync:nhl
 
 Перед объединением ветки должны проходить `npm test` и `npm run build`.
 
-Готовая сборка находится в `dist/`. Автономный `NHL-Manager-27.html` можно открыть непосредственно в современном браузере. Для надёжного постоянного origin сохранений рекомендуется Vite/HTTP. При ограничениях IndexedDB приложение покажет ошибку; используйте JSON-экспорт перед закрытием.
+Готовая сборка находится в `dist/`. Автономный `Hockey-Manager-27.html` можно открыть непосредственно в современном браузере. Для надёжного постоянного origin сохранений рекомендуется Vite/HTTP. При ограничениях IndexedDB приложение покажет ошибку; используйте JSON-экспорт перед закрытием.
 
 ## Игровой цикл
 
@@ -345,4 +345,4 @@ main suite. For the extended match regression suite run
 or run individual checks, e.g. `node --import tsx tests/contactRig.mjs`
 and `node --import tsx tests/slotGames.ts 36`.
 
-Run node scripts/build-key-plays.mjs to produce the offline match in dist/downloads/NHL-Manager-27-Key-Plays.html.
+Run node scripts/build-key-plays.mjs to produce the offline match in dist/downloads/Hockey-Manager-27-Key-Plays.html.

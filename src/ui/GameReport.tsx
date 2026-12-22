@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useState,type CSSProperties} from "react";
 import type {Game,Result,Event} from "../engine/types";
 import {badgeFor} from "./ClubBriefing";
 import {scoringTime} from "./ScoringSummary";
@@ -18,19 +18,32 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
   const club=(id:string)=>game.teams.find(t=>t.id===id)!;
   const teams=[r.away,r.home].map(club);
   const describe=(e:Event)=>[stamp(e),e.player,e.type==="goal"?(ru?"Гол":"Goal"):"",e.xg==null?"":e.xg.toFixed(2)+" xG"].filter(Boolean).join(" · ");
-  return <section className="game-report">
+  const periods=[1,2,3,...(r.ot||r.so?[4]:[])];
+  const values=(i:number)=>[
+    r.shots[i],r.xg[i].toFixed(2),r.pp[i]+"/"+r.ppo[i],
+    r.shots[1-i]>0?(100*Math.max(0,r.shots[1-i]-goals.filter(e=>e.type==="goal"&&e.team===teams[i].id).length)/r.shots[1-i]).toFixed(1)+"%":"—"
+  ];
+  const stats=[values(1),values(0)];
+  const labels=ru?["Броски в створ","Ожидаемые голы","Большинство","Отражено бросков"]:["Shots on goal","Expected goals","Power play","Save percentage"];
+  const colors={"--visitor":teams[0].color,"--host":teams[1].color} as CSSProperties;
+  return <section className="game-report" style={colors}>
     <div className="report-strip">
-      {teams.map((team,i)=><div key={team.id}>
-        <img src={badgeFor(team.id)} alt=""/>
+      {teams.map((team,i)=><div key={team.id} className={r.goals[1-i]>r.goals[i]?"report-winner":undefined}>
+        <img src={badgeFor(team.id)} alt={team.id}/>
         <div><small>{team.city}</small><strong>{team.name}</strong></div>
         <b>{r.goals[1-i]}</b>
       </div>)}
       <small>{r.so?"SO":r.ot?"OT":ru?"Итог":"Final"}</small>
     </div>
+    <div className="report-periods">
+      {periods.map(n=><div key={n}><small>{n===4?"OT":ru?n+"-й период":"Period "+n}</small>
+        <strong>{teams.map(t=>goals.filter(e=>e.type==="goal" && period(e)===n && e.team===t.id).length).join(" – ")}</strong></div>)}
+      {r.so&&<div><small>{ru?"Буллиты":"Shootout"}</small><strong>{r.goals[1]>r.goals[0]?r.away:r.home}</strong></div>}
+    </div>
     <div className="report-shots">
       <div className="report-filters">
         <h3>{ru?"Карта бросков":"Shot map"}</h3>
-        {[0,1,2,3,...(r.ot?[4]:[])].map(n=><button key={n} aria-pressed={filter===n} onClick={()=>{show(n);select(undefined)}}>{!n?(ru?"Все":"All"):n===4?"OT":n}</button>)}
+        {[0,...periods].map(n=><button key={n} aria-pressed={filter===n} onClick={()=>{show(n);select(undefined)}}>{!n?(ru?"Все":"All"):n===4?"OT":n}</button>)}
       </div>
       <svg viewBox="-2 -2 604 264" role="group" aria-label={ru?"Броски в створ":"Shots on goal"}>
         <rect width="600" height="260" rx="79" fill="#e6edf5" stroke="#adbfcd" strokeWidth="2"/>
@@ -43,7 +56,7 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
           {[61,199].map(z=><circle key={z} cx="95" cy={z} r="43" stroke="#d38c98" fill="none"/>)}
         </g>)}
         {shots.slice().sort((a,b)=>Number(a.type==="goal")-Number(b.type==="goal")).map((e,i)=>
-          <circle key={i} cx={6*e.x} cy={2.6*e.y} r={e===selected?10:e.type==="goal"?8:5} fill={e.team===r.away?"#7551ac":"#126981"} stroke={e===selected?"#14111e":e.type==="goal"?"#ffc554":"#fff"} strokeWidth={e.type==="goal"?3:1.4} role="button" aria-label={describe(e)} tabIndex={0} onFocus={()=>select(e)} onClick={()=>select(e)} onMouseEnter={()=>select(e)} onKeyDown={k=>{if(k.key==="Enter"||k.key===" ")select(e)}}>
+          <circle key={i} cx={6*e.x} cy={2.6*e.y} r={e===selected?10:e.type==="goal"?8:5} fill={e.team===r.away?"#7551ac":"#126981"} stroke={e===selected?"#14111e":e.type==="goal"?"#ffc554":"#fff"} strokeWidth={e.type==="goal"?3:1.4} role="button" aria-label={describe(e)} tabIndex={0} onFocus={()=>select(e)} onClick={()=>select(e)} onMouseEnter={()=>select(e)} onKeyDown={k=>{if(k.key==="Enter"||k.key===" "){k.preventDefault();select(e)}}}>
             <title>{describe(e)}</title>
           </circle>)}
       </svg>
@@ -51,14 +64,19 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
       <p aria-live="polite">{selected?describe(selected):ru?"Выберите бросок на схеме":"Select a shot to see the player and chance quality"}</p>
     </div>
     <div className="report-scoring">
+      <div className="report-summary"><b>{r.away}</b><h3>{ru?"Весь матч":"Team stats"}</h3><b>{r.home}</b></div>
       <div className="report-totals">
-        {[[ru?"Броски":"Shots",r.shots],[ru?"Ожидаемые голы":"Expected goals",r.xg.map(n=>n.toFixed(2))],[ru?"Большинство":"Power play",r.pp.map((n,i)=>n+"/"+r.ppo[i])]].map(([label,values])=>
-          <div key={String(label)}><b>{values[1]}</b><span>{label}</span><b>{values[0]}</b></div>)}
+        {labels.map((label,j)=>{
+          const a=j===2?r.pp[1]/(r.ppo[1]||1):parseFloat(String(stats[0][j]))||0;
+          const b=j===2?r.pp[0]/(r.ppo[0]||1):parseFloat(String(stats[1][j]))||0;
+          return <div key={label}><b>{stats[0][j]}</b><span>{label}</span><b>{stats[1][j]}</b>
+            <i style={{visibility:a+b?"visible":"hidden",background:"linear-gradient(90deg, #c9acf5 "+100*a/(a+b||1)+"%, #75dad9 0)"}}/></div>;
+        })}
       </div>
       <h3>{ru?"Ход матча":"Scoring plays"}</h3>
       <div className="scoring-list">
-        {goals.map((e,i)=><button key={i} onClick={()=>{show(0); select(e)}} disabled={e.type==="shootout"} aria-pressed={selected===e}>
-          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player}</strong><small>{stamp(e)}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
+        {goals.map((e,i)=><button key={i} data-side={e.team===r.away?"away":"home"} onClick={()=>{show(0); select(e)}} disabled={e.type==="shootout"} aria-pressed={selected===e}>
+          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player || e.team}</strong><small>{stamp(e)}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
         </button>)}
       </div>
     </div>

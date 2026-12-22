@@ -65,10 +65,12 @@ export function tipPosition(a:BladeAction,progress:number,puck:Dot&{y:number}){
 // sweep, pull the butt back, then relax the grip after the puck leaves.
 export function shotGrip(kind:ShootingEdge["kind"]|"tip",age:number,load:number){
   const slap=kind==="slap",tip=kind==="tip",back=kind==="backhand";
-  const set=e(age,-Math.min(.4,load+.052),-.028);
+  // Start the guide hand a little ahead of a short windup so the
+  // glove can reach the power grip without a last-frame jump.
+  const set=e(age,-Math.min(.4,Math.max(.198,load+.052)),-.028);
   const release=1-e(age,tip?.025:.051,tip?.193:slap?.38:.29);
   const weight=set*release;
   const pull=e(age,back?-.061:-.09,.046)*release*(tip?.28:back?.6:1);
-  const span=slap?.487:kind==="wrist"?.444:tip?.338:back?.38:.404;
+  const span=slap?.489:kind==="wrist"?.471:tip?.374:back?.429:.456;
   return {weight,span,pull,flare:weight*(slap?1.12:tip?.38:back?.65:.86)};
 }

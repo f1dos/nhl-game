@@ -56,6 +56,7 @@ export function makeCuff(team:string,trim:string,keeper=false){
   g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
   g.setIndex(indices);g.computeVertexNormals();
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:0});
+  g.userData.cuffKey=[team,trim,keeper].join("/");
   return new THREE.Mesh(g,material);
 }
 
@@ -70,7 +71,21 @@ export class WristFit {
   private previous=new THREE.Quaternion();
   private forward=new THREE.Vector3();
   private swing=new THREE.Quaternion();
-  apply(hand:THREE.Object3D,axis:THREE.Vector3,inverse:THREE.Quaternion,slider:THREE.Object3D|undefined,free:number){
+  private at=new THREE.Vector3();
+  private want=new THREE.Vector3();
+  private swivel=new THREE.Quaternion();
+  // Measure the required pronation in forearm space, independent of
+  // any roll authored into the glove or added by a redirected shot.
+  gripRoll(hand:THREE.Object3D,axis:THREE.Vector3,inverse:THREE.Quaternion,handle:THREE.Vector3,slider?:THREE.Object3D){
+    const want=this.want.copy(handle);
+    if(slider)want.applyQuaternion(slider.quaternion);
+    want.applyQuaternion(hand.quaternion);
+    const rest=this.at.copy(handle).applyQuaternion(this.restore.copy(inverse).invert());
+    const lateral=this.forward.copy(rest).addScaledVector(axis,-rest.dot(axis));
+    const x=lateral.dot(want),y=lateral.cross(want).dot(axis);
+    return Math.atan2(y,x)*THREE.MathUtils.smoothstep(x*x+y*y,.0025,.045);
+  }
+  apply(hand:THREE.Object3D,axis:THREE.Vector3,inverse:THREE.Quaternion,slider:THREE.Object3D|undefined,free:number,handle?:THREE.Vector3){
     const q=this.delta.copy(hand.quaternion).multiply(inverse);
     const f=this.forward.copy(axis).applyQuaternion(q);
     const swing=this.swing.setFromUnitVectors(axis,f);
@@ -86,6 +101,31 @@ export class WristFit {
     this.twist.setFromAxisAngle(axis,roll);
     this.previous.copy(hand.quaternion);
     hand.quaternion.copy(swing).multiply(this.twist).multiply(this.restore.copy(inverse).invert());
+    // Find the least-bent grasp. Pronation lines up the two meridians,
+    // leaving only the difference in inclination for the wrist. Re-aligning
+    // the whole glove AFTER limiting its bend used to undo the limit entirely.
+    if(handle && free<1){
+      const want=this.want.copy(handle);
+      if(slider)want.applyQuaternion(slider.quaternion);
+      want.applyQuaternion(this.previous);
+      const rest=this.restore.copy(inverse).invert();
+      const at=this.at.copy(handle).applyQuaternion(rest);
+      const lateral=this.forward.copy(at).addScaledVector(axis,-at.dot(axis));
+      const x=lateral.dot(want),y=lateral.cross(want).dot(axis);
+      const weight=(1-free)*THREE.MathUtils.smoothstep(x*x+y*y,.0025,.045);
+      if(weight>0){
+        // Do not use the glove as a second forearm at the reach limit.
+        const swivel=THREE.MathUtils.clamp(Math.atan2(y,x),-.85,.85);
+        this.twist.setFromAxisAngle(axis,swivel);
+        at.applyQuaternion(this.twist);
+        const arc=this.swivel.setFromUnitVectors(at,want);
+        const radians=2*Math.acos(Math.min(1,arc.w));
+        if(radians>maxBend)arc.slerp(this.neutral,1-maxBend/radians);
+        arc.multiply(this.twist).multiply(rest);
+        if(weight===1)hand.quaternion.copy(arc);
+        else hand.quaternion.slerp(arc,weight);
+      }
+    }
     if(slider && slider.parent===hand){
       const fix=this.restore.copy(hand.quaternion).invert().multiply(this.previous);
       slider.position.applyQuaternion(fix);

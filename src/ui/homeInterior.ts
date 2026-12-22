@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clubTitle } from "../engine/worldRules";
 import {housePoint,type HomeRink} from "./homeRinks";
 import type {Team} from "../engine/types";
 
@@ -86,7 +87,7 @@ function gallery(v:HomeRink,home:Team,own:Own,group:THREE.Group){
     }
     c.textAlign="center";c.textBaseline="middle";
     c.fillStyle="#ffffff";c.font="900 italic 69px Arial, sans-serif";
-    c.fillText(goal?"GOAL!":home.city.toUpperCase()+"  "+home.name.toUpperCase(),523,51,735);
+    c.fillText(goal?"GOAL!":clubTitle(home).toUpperCase(),523,51,735);
     c.font="700 60px Arial, sans-serif";
     c.fillText(goal?home.name.toUpperCase():v.name.toUpperCase(),1480,51,765);
     c.fillStyle="rgba(0,0,0,.16)";
@@ -148,7 +149,35 @@ function rafters(v:HomeRink,steel:Structure){
     const x=Math.cos(t)*s*53,z=Math.sin(t)*s*37;
     return point(x,height(x,z),z);
   };
-  if(ring || saddle){
+  if(v.trusses==="timber"){
+    // Four intersecting timber roof slopes. The diagonal trusses are built
+    // into the same opaque batch as the rafters, with no additional draw call.
+    const rib=(x:number,z:number)=>point(x,29.3-7.9*Math.min(Math.abs(x)/43,Math.abs(z)/32),z);
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      const corner=rib(43*sx,32*sz);
+      steel.bar(corner,rib(0,0),1.22,1.14,"#d69d63",.92);
+      for(let j=0;j<20;j++){
+        const a=j/20,b=(j+1)/20;
+        for(const cross of [false,true]){
+          const line=(u:number)=>cross?rib(43*sx,32*sz*u):rib(43*sx*u,32*sz);
+          const joint=(u:number)=>rib(43*sx*u,32*sz*u);
+          steel.face(line(a),line(b),joint(b),joint(a),j%2?"#67432f":"#744c35");
+          steel.bar(line(a),joint(a),.28,.6,"#d8a76a",.8);
+        }
+      }
+      steel.bar(corner,point(corner.x,13.4,corner.z),1.25,1.1,"#8c6140");
+    }
+  }else if(v.trusses==="steel-arch"){
+    for(const s of [-1,1]){
+      const arch=(u:number,offset:number)=>point(49*u,28.6-6.2*u*u+offset,s*4.8);
+      for(let j=-16;j<16;j++){
+        const a=j/16,b=(j+1)/16;
+        for(const h of [0,-1.55])steel.bar(arch(a,h),arch(b,h),.46,.34,"#8999a7");
+        steel.bar(arch(a,j%2?0:-1.55),arch(b,j%2?-1.55:0),.14,.18,"#c1d6e0");
+        if(j%2===0)steel.bar(arch(a,0),point(a*49,21.7,33*s),.16,.22,"#556778");
+      }
+    }
+  }else if(ring || saddle){
     // A ribbed circular suspension roof in NY and opposing curvatures
     // of the saddle over the ice in Calgary.
     for(let n=0;n<v.bays;n++){
@@ -351,7 +380,18 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
   };
   for(const cx of v.rig==="twins"?[-11.6,11.6]:[0]){
     const bottom=y-h/2,top=y+h/2;
-    const bevel=v.rig==="ring"?.94:v.rig==="canopy"?.71:v.rig==="twins"?.53:.23;
+    if(v.doubleHalo){
+      for(const [level,r] of [[bottom-.77,3.21],[top+.78,4.74]]){
+        const edge=(angle:number,dy:number)=>point(cx+r*Math.cos(angle),level+dy,r*Math.sin(angle));
+        for(let i=0;i<48;i++){
+          const a=i*TAU/48,b=(i+1)*TAU/48;
+          steel.face(edge(a,-.32),edge(b,-.32),edge(b,.32),edge(a,.32),i%8<2?home.color:v.trim,1.18);
+          steel.bar(edge(a,.33),edge(b,.33),.14,.09,"#1b2431");
+          if(i%6===0)steel.bar(edge(a,0),point(r*.58*Math.cos(a),level+(level>y?-1:1),r*.58*Math.sin(a)),.12,.12,"#4b5459");
+        }
+      }
+    }
+    const bevel=v.doubleHalo?.72:v.rig==="ring"?.94:v.rig==="canopy"?.71:v.rig==="twins"?.53:.23;
     const inset=bevel*2-.08;
     steel.bar(point(cx,bottom-.35,0),point(cx,top+.35,0),w-inset,d,"#121c27");
     steel.bar(point(cx,bottom-.35,0),point(cx,top+.35,0),w,d-inset,"#101724");
@@ -388,6 +428,7 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
     // Underbelly monitors face low seats that can't see the big screens.
     // Other housings have a stepped skirt or a circular double halo.
     const insetScreens=v.rig==="twins"||v.rig==="deck"||v.rig==="canopy"||v.rig==="gondola"||v.rig==="organ";
+    if(v.doubleHalo)continue;
     if(insetScreens){
       const pan=(a:number,s:number,t:number)=>point(cx+a*s,bottom-1.42+.98*t,s*(d*.19+.88*t));
       for(const s of [-1,1]){
@@ -433,7 +474,7 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
     c.fillStyle=v.trim;c.fillRect(0,4,1536,7);c.fillRect(0,149,1536,7);
     c.fillStyle="#fafafa";c.textAlign="center";c.textBaseline="middle";
     c.font="900 96px Arial,sans-serif";
-    c.fillText((v.rig==="wall"?home.city+" "+home.name:v.name).toUpperCase(),768,84,1430);
+    c.fillText((v.rig==="wall"?clubTitle(home):v.name).toUpperCase(),768,84,1430);
   }
   const pos:number[]=[],texCoords:number[]=[],facesIdx:number[]=[];
   function label(lb:Point,rb:Point,rt:Point,lt:Point,x:number,y:number,w:number,h:number){

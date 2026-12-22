@@ -1,3 +1,4 @@
+import { WorldRace } from "./WorldLeague";
 import { seedConference, standings } from "../engine/season";
 import type { Game, Team } from "../engine/types";
 import { badgeFor } from "./ClubBriefing";
@@ -17,6 +18,7 @@ export function raceFor(team:Team,league:Team[]){
 }
 
 export default function PlayoffRace({game:g,team}:{game:Game;team:Team}){
+  if(g.competition)return <WorldRace game={g} team={team}/>;
   const t=(ru:string,en:string)=>g.language==="ru"?ru:en;
   const club=(id:string)=><ClubLink id={id} crest={0}>
     <img alt="" src={badgeFor(id)}/>{id}

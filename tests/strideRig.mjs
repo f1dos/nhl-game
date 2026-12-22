@@ -253,6 +253,7 @@ for(const hz of [30,60,120])for(const grip of [-1,1])for(const direction of [-1,
     }
     const heel=new T.Vector3(),toe=new T.Vector3();
     a.bladeEnds(heel,toe);
+    assert(Math.min(heel.y,toe.y)>-.005,"blade swept through the ice during a change");
     const hand=point(a,'Hand.R');
     for(let j=0;j<=32;j++){
       const p=hand.clone().lerp(heel,j/32);

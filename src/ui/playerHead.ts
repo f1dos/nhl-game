@@ -82,7 +82,8 @@ export class PlayerHead {
   private lastBrace=0;
   private winceAge=1;
   private lids:{vertex:number;open:THREE.Vector3;travel:THREE.Vector3}[]=[];
-  private expression:{vertex:number;x:number;y:number;z:number;dy:number;dz:number;cheer:number;open:number;flare:number;arch:number;cheek:number;corner:number;bridge:number}[]=[];
+  private expression=new Float64Array(0);
+  private expressionSize=0;
   private readonly reaction=new RinkExpression();
   private readonly faceLoad=new THREE.Vector4();
   private breath=0;
@@ -133,7 +134,8 @@ export class PlayerHead {
     this.feature=new THREE.BufferAttribute(new Float32Array(size),1);
     geometry.setAttribute('restSkin',this.rest);
     geometry.setAttribute('openingId',this.feature);
-    geometry.setIndex(new THREE.BufferAttribute(this.jawLayout.faces,1));
+    geometry.setIndex(new THREE.BufferAttribute(this.drawIndices(),1));
+    geometry.setDrawRange(0,this.jawLayout.faces.length);
     const material=new THREE.MeshStandardMaterial({map:atlas,roughness:.63});
     material.onBeforeCompile=shader=>{
       shader.vertexShader="varying vec3 faceBind;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nfaceBind=position;");
@@ -201,8 +203,14 @@ export class PlayerHead {
     this.effort=this.breath=this.squint=0;
     this.gazeX=this.gazeY=0;this.glance.set(0,0);
     const tint=(tile*.754877666)%1;
-    const cool=THREE.MathUtils.smoothstep(tint,.42,.87);
-    this.traits.set(.090-.047*cool,.047+.071*cool,.023+.125*cool,.048+.69*((tile*.618034)%1));
+    // These channels are sampled from both eyes and the chin on import.
+    // The slot number controls blink timing only, never the iris or beard.
+    const [beard,cast,value,smile]=faceData.features[tile];
+    const warm=cast/255,light=.36+value/145;
+    this.traits.set((.049+.081*warm)*light,(.14-.067*warm)*light,(.187-.15*warm)*light,beard/255);
+    const grin=smile/255;
+    const hair=beard/255;
+    const mandibularSpan=Math.abs(vertices[tile*count*5+397*5]-vertices[tile*count*5+172*5])*.216/255;
     this.lastTime=undefined;
     this.blinkPeriod=3.45+(tile%17)*.09;
     this.blinkPhase=(tile*.61803398875%1)*this.blinkPeriod;
@@ -228,16 +236,23 @@ export class PlayerHead {
       const hollow=Math.exp(-(((y-1.641)/.019)**2))*temple;
       // Keep width at the mandibular angles. The chin travels on an
       // arc under the lower lip instead of stretching the tip downwards.
-      const bone=chin*(-.067+.034*tint)-.066*chinTip;
+      const bone=chin*(-.049+THREE.MathUtils.clamp((.119-mandibularSpan)*.65,-.018,.018))-.046*chinTip;
+      // Preserve the photographed cheekbone width but release the masseter
+      // and the raised cheek pad of a broad media-day smile.
+      const relaxed=grin*THREE.MathUtils.smoothstep(Math.abs(x+.037),.018,.067)
+        *Math.exp(-(((y-1.651)/.041)**2));
+      const whiskers=hair*(1-THREE.MathUtils.smoothstep(y,1.598,1.636));
       const socket=Math.exp(-(((Math.abs(x+.037)-.033)/.021)**2+((y-1.703)/.011)**2));
-      this.positions.setXYZ(i,x+(x+.037)*(breadth+jaw*chin+.014*cheek-bone-.039*hollow-.012*temple),
-        y+(y-1.705)*length+.0049*chinTip+.0025*chin,
-        z+nose*bridge-.036*underHelmet+.0032*cheek+.0046*brow+.0012*chinTip-.0011*socket-.0022*hollow);
+      this.positions.setXYZ(i,x+(x+.037)*(breadth+jaw*chin+.014*cheek-bone-.026*hollow-.012*temple-.077*relaxed-.009*whiskers),
+        y+(y-1.705)*length+.0049*chinTip+.0025*chin-.0026*relaxed-.0005*whiskers,
+        z+nose*bridge-.036*underHelmet+.0026*cheek+.0029*brow+.0012*chinTip-.0004*socket-.0022*hollow-.003*relaxed+.0014*whiskers);
       // Half-texel inset keeps the outermost points inside their own tile.
       this.uv.setXY(i,(col+(.5+127*vertices[j+3]/255)/128)/faceData.columns,
         (row+(.5+127*vertices[j+4]/255)/128)/faceData.rows);
     }
     const mesh = this.mesh;
+    this.denseVersion=this.edgeVersion=-1;
+    this.positions.clearUpdateRanges();
     fairSkin(this.positions,this.data.triangles,count);
     sculpt(this.positions,count);
     this.relaxPortrait();
@@ -283,7 +298,8 @@ export class PlayerHead {
     this.eyeUV.set(this.uv.getX(468),this.uv.getY(468),this.uv.getX(469),this.uv.getY(469));
     const [lb,rb]=[point(105),point(334)].sort((u,v)=>u.x-v.x);
     this.browLine.set(lb.x,lb.y,rb.x,rb.y);
-    const moving=new Set([...this.lids,...this.expression].map(q=>q.vertex));
+    const moving=new Set(this.lids.map(q=>q.vertex));
+    for(let i=0;i<this.expressionSize;i+=16)moving.add(this.expression[i]);
     const coarse=refineHead(mesh.geometry,this.data.triangles,count,moving);
     for(let i=2;i<coarse.length;i+=6)moving.add(coarse[i]/3);
     const detail=contours(this.data.triangles,count);
@@ -302,7 +318,11 @@ export class PlayerHead {
     for(let i=0;i<detail.pairs.length;i+=2)
       this.feature.setX(start+i/2,(this.feature.getX(detail.pairs[i])+this.feature.getX(detail.pairs[i+1]))*.5);
     this.feature.needsUpdate=true;
+    // Normal accumulation must see each surface only once.
+    const allIndices=mesh.geometry.index;
+    mesh.geometry.setIndex(new THREE.BufferAttribute(this.jawLayout.faces,1));
     formJaw(mesh.geometry,this.jawLayout,this.staff);
+    mesh.geometry.setIndex(allIndices);
     this.rest.copyArray(this.positions.array);this.rest.needsUpdate=true;
     this.finish.needsUpdate=true;
     mesh.geometry.computeBoundingSphere();
@@ -316,7 +336,7 @@ export class PlayerHead {
     for(const [j,[top,base]] of eyelids.entries()){
       const a=point(top),b=point(base),d=a.y-b.y;
       const target=[.003,.0056,.0077,.0086,.0081,.0062,.0033][j%7];
-      const adjust=THREE.MathUtils.clamp((target-d)*.75,-.00165,.0025);
+      const adjust=THREE.MathUtils.clamp((target-d)*.51,-.0015,.0021);
       this.positions.setY(top,a.y+.71*adjust);
       this.positions.setY(base,b.y-.29*adjust);
     }
@@ -346,10 +366,10 @@ export class PlayerHead {
       const cheek=Math.exp(-Math.pow((height-rise)/.021,2));
       const lowerFace=Math.exp(-Math.pow(height/.021,2));
       const widthExcess=Math.max(0,halfWidth-eyeSpan*.39);
-      const tuck=Math.sign(lateral)*Math.min(.004,widthExcess)*horizontal*lowerFace;
+      const tuck=Math.sign(lateral)*Math.min(.0065,widthExcess)*horizontal*lowerFace;
       const closure=Math.max(-.5,Math.min(.5,height/Math.max(.0001,gap)))*gap*
         Math.exp(-Math.pow(lateral/.75,4)-Math.pow(height/.012,2));
-      this.positions.setXY(i,x-tuck,y-Math.min(.018,rise+.0005)*horizontal*cheek-closure);
+      this.positions.setXY(i,x-tuck,y-Math.min(.018,rise+.0014)*horizontal*cheek-closure);
     }
     // No exposed strip of teeth between the two inner lip edges at rest.
     const upperLip=[191,80,81,82,13,312,311,310,415];
@@ -386,7 +406,7 @@ export class PlayerHead {
       this.positions.setXYZ(b,seam.x,seam.y-.00008,seam.z);
     }
     const center=point(13).lerp(point(14),.5);
-    this.lipLine.set(center.x,center.y,halfWidth);
+    this.lipLine.set(center.x,center.y,Math.max(.018,Math.abs(point(61).x-point(291).x)*.5));
     this.positions.setXYZ(470,center.x,center.y,center.z);
     // A separate fan of triangles closes the mouth. Its negative gloss
     // marks the interior, avoiding stretched portrait pixels on inhalation.
@@ -403,7 +423,9 @@ export class PlayerHead {
         this.positions.setXY(i,x+Math.sign(lip.x-inner.x)*.0004*influence,y+.0010*influence);
       }
     }
-    this.expression=[];this.cheer=0;
+    this.expressionSize=0;
+    this.cheer=0;
+    if(this.expression.length<this.data.count*16)this.expression=new Float64Array(this.data.count*16);
     const brows=[point(107),point(336)].sort((a,b)=>a.x-b.x);
     const eyelidHeight=Math.max(point(468).y,point(469).y)+.009;
     for(let i=0;i<this.data.count;i++){
@@ -431,8 +453,15 @@ export class PlayerHead {
         -Math.pow((y-center.y-.029)/.007,2));
       const bridge=Math.exp(-((x-lip.x)**2/.00029+(y-eyelidHeight)**2/.00027));
       if(bridge>.045 || (browPress>.04 && y>eyelidHeight) || jaw>.04 || cheer>.0001 || Math.abs(open)>.001 || Math.abs(flare)>.04)
-        this.expression.push({vertex:i,x,y,z,dy:(y>eyelidHeight?-.0035*browPress:0)+.0015*jaw+.0028*cheek-.0014*corner,
-          dz:.0025*jaw+.0015*cheek,cheer,open,flare,cheek,corner,bridge,arch:y>eyelidHeight?browPress:0});
+      {
+        // Store the few hundred active channels in a contiguous buffer.
+        // Float64 keeps the original solver's precision until the GPU upload.
+        this.expression.set([i,x,y,z,(y>eyelidHeight?-.0035*browPress:0)+.0015*jaw+.0028*cheek-.0014*corner,
+          .0025*jaw+.0015*cheek,cheer,open,flare,cheek,corner,bridge,y>eyelidHeight?browPress:0,
+          THREE.MathUtils.clamp((x-this.lipLine.x)/.034,-1,1),
+          Math.min(1,Math.max(0,(this.lipLine.y-y+.003)*64)),Math.min(1,Math.abs(open)*1.6)],this.expressionSize);
+        this.expressionSize+=16;
+      }
     }
   }
 
@@ -477,36 +506,39 @@ export class PlayerHead {
       const scan=THREE.MathUtils.clamp(lookSide,-1,1);
       const lead=.24*Math.sin(this.blinkPhase*13.9)+.12*Math.sin(phase*2.7);
       const tension=Math.min(1.12,effort*(.84-.38*smile)+.73*jaw);
-      for(const {vertex,x,y,z,dy,dz,cheer,open,flare,arch,corner,cheek,bridge} of this.expression){
-        const side=THREE.MathUtils.clamp((x-this.lipLine.x)/.034,-1,1);
-        const lateral=side*(.0014*jaw+.0008*effort);
-        // Masseter bulge precedes recovery. At rest the two sides of the
-        // lower jaw do not move in perfectly mirrored lockstep.
-        const sideLead=side*lead;
-        const masseter=(1.+sideLead)*jaw*dz;
-        const underLip=Math.min(1,Math.max(0,(this.lipLine.y-y+.003)*64));
-        // Keep the philtrum attached while the jaw rolls down and back.
-        // Pull the mouth corners out for the first shout and in for a breath.
-        const asymmetric=side*r.asymmetry;
-        const lipLift=corner*(.0028*r.shout+.0023*asymmetric-.0017*r.round);
-        const lidLift=cheek*r.cheek*(.0027+.0014*asymmetric);
-        const browArch=arch*(.0077*r.surprise-.0037*r.focus+.0041*asymmetric-.0026*r.shout);
-        const round=corner*r.round;
-        const lipSeal=(1-underLip)*corner*r.seal;
-        const pull=side*corner*(.0028*r.shout-.0072*r.round-.0016*r.seal);
-        const cheekLift=cheek*(.0039*r.shout+.0024*r.seal+.0018*r.exhale*inhale);
-        const flaring=flare*(.0023*r.flare+.0011*(r.flare-flareLag));
-        const pucker=(.0028*r.round-.0014*r.shout)*Math.min(1,Math.abs(open)*1.6);
-        this.positions.setXYZ(vertex,x-.0016*side*arch*tension+flare*(.0016*effort+.16*breath)+lateral*Math.abs(dz)*432+masseter*side*.53
-            +pull+flaring-.0023*side*arch*r.focus+.0018*side*cheek*r.shout
-            -.0039*drag*cheek-.0024*shift*underLip,
-          y+dy*tension+cheer*smile*(1+.14*side)-open*breath*(1.+sideLead*.18)
-            +arch*(.00175*side*scan+.10*call-.0012*tension)+lipLift+lidLift+browArch
-            +.0019*Math.abs(flare)*r.flare-.001*bridge*r.focus+cheekLift
-            -.0019*lipSeal-.002*round+.0018*asymmetric*arch,
-          z+dz*tension-open*breath*(.18+.31*underLip)+.47*masseter+.0016*arch*tension
-            +.0037*cheek*r.cheek+.0014*bridge*r.focus+pucker+.0022*round
-            +.0017*side*drag*cheek+.0013*arch*r.focus-.0014*corner*r.seal);
+      const jawWidth=.0014*jaw+.0008*effort;
+      const purse=.0028*r.round-.0014*r.shout;
+      const lift=.0039*r.shout+.0024*r.seal+.0018*r.exhale*inhale;
+      // Compute muscle displacements once per pose. Each landmark just
+      // blends those terms with its own influence and left/right phase.
+      const archX=-.0016*tension-.0023*r.focus;
+      const nostrilX=.0016*effort+.16*breath+.0023*r.flare+.0011*(r.flare-flareLag);
+      const jawX=432*jawWidth+.53*jaw, leadX=.53*lead*jaw;
+      const lipX=.0028*r.shout-.0072*r.round-.0016*r.seal;
+      const cheekX=.0018*r.shout, dragX=-.0039*drag, shiftX=-.0024*shift;
+      const archY=.10*call-.0012*tension+.0077*r.surprise-.0037*r.focus-.0026*r.shout;
+      const archScan=.00175*scan+.0059*r.asymmetry;
+      const sealY=.0019*r.seal,lipY=.0028*r.shout-.0037*r.round-sealY;
+      const lipTilt=.0023*r.asymmetry, cheekY=.0027*r.cheek+lift, lidTilt=.0014*r.cheek*r.asymmetry;
+      const flareY=.0019*r.flare, bridgeY=-.001*r.focus;
+      const jawZ=tension+.47*jaw, leadZ=.47*lead*jaw;
+      const archZ=.0016*tension+.0013*r.focus, cheekZ=.0037*r.cheek, dragZ=.0017*drag;
+      const bridgeZ=.0014*r.focus, lipZ=.0022*r.round-.0014*r.seal;
+      const dst=this.positions.array;
+      const e=this.expression;
+      for(let j=0;j<this.expressionSize;j+=16){
+        const i=e[j]*3,x=e[j+1],y=e[j+2],z=e[j+3],dy=e[j+4],dz=e[j+5];
+        const cheer=e[j+6],open=e[j+7],flare=e[j+8],cheek=e[j+9],corner=e[j+10],bridge=e[j+11];
+        const arch=e[j+12],side=e[j+13],underLip=e[j+14],lipTravel=e[j+15];
+        // dz is a positive sum of cheek and jaw weights. Keep the
+        // masseter lead asymmetrical even in a mirrored skating pose.
+        dst[i]=x+side*(arch*archX+dz*(jawX+side*leadX)+corner*lipX+cheek*cheekX)
+          +flare*nostrilX+cheek*dragX+underLip*shiftX;
+        dst[i+1]=y+dy*tension+cheer*smile*(1+.14*side)-open*breath*(1+side*lead*.18)
+          +arch*(archY+side*archScan)+corner*(lipY+side*lipTilt+underLip*sealY)
+          +cheek*(cheekY+side*lidTilt)+Math.abs(flare)*flareY+bridge*bridgeY;
+        dst[i+2]=z+dz*(jawZ+side*leadZ)-open*breath*(.18+.31*underLip)+arch*archZ
+          +cheek*(cheekZ+side*dragZ)+bridge*bridgeZ+purse*lipTravel+corner*lipZ;
       }
       // Constrain the inner aperture last. The original scan has a
       // single centre vertex. Pull it inside and follow the moving
@@ -594,6 +626,36 @@ export class PlayerHead {
   }
 
   private edgeVersion=-1;
+  // The directly animated landmarks already describe the eyes, mouth
+  // and cheek. Under twelve projected pixels across the entire face,
+  // draw that control surface and the matching rings of the same jaw.
+  private projectedSmall=false;
+  private wideCount=0;
+  private denseVersion=-1;
+  project(density:number){
+    const small=density<(this.projectedSmall?69:58);
+    if(!this.wideCount || small===this.projectedSmall)return;
+    const g=this.mesh.geometry,full=this.jawLayout.faces.length;
+    this.projectedSmall=small;
+    if(!small && !this.deferSurface)this.updateEdges();
+    g.setDrawRange(small?full:0,small?this.wideCount:full);
+  }
+  private drawIndices(){
+    const simple=jawLayout(this.data.triangles,this.data.count),full=this.jawLayout;
+    if(!simple.rim.length || !full.rim.length)return full.faces;
+    const anchors=simple.rim.map(i=>full.rim.indexOf(i));
+    if(anchors.some(i=>i<0))return full.faces;
+    const packed=new Uint16Array(full.faces.length+simple.faces.length);
+    packed.set(full.faces);
+    this.wideCount=simple.faces.length;
+    packed.set(simple.faces.map(i=>{
+      if(i<simple.start)return i;
+      if(i===simple.size-1)return full.size-1;
+      const j=i-simple.start;
+      return full.start+Math.floor(j/anchors.length)*full.rim.length+anchors[j%anchors.length];
+    }),full.faces.length);
+    return packed;
+  }
   private deferSurface=false;
   // Animation, gaze and all control points always advance. Only densify the
   // surface on demand when the arena manages visibility for every pass.
@@ -603,10 +665,27 @@ export class PlayerHead {
     if(mesh.visible && (mesh.castShadow || !mesh.frustumCulled || view.intersectsObject(mesh)))this.updateEdges();
   }
   private updateEdges(){
-    if(this.edgeVersion===this.positions.version)return;
-    animateEdges(this.positions.array as Float32Array,this.edges);
-    moveJaw(this.positions.array as Float32Array,this.rest.array as Float32Array,this.jawLayout);
-    this.edgeVersion=this.positions.version;
+    // Wide draws read only the original landmarks and their jaw columns.
+    // Upload these two non-contiguous regions once per pose, even with a mirror.
+    const attr=this.positions;
+    if(this.projectedSmall){
+      if(this.edgeVersion===attr.version)return;
+      moveJaw(attr.array as Float32Array,this.rest.array as Float32Array,this.jawLayout,this.data.count);
+      if(this.edgeVersion>=0){
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0,this.data.count*3);
+        attr.addUpdateRange(this.jawLayout.start*3,(this.jawLayout.size-this.jawLayout.start)*3);
+      }
+    }else{
+      if(this.denseVersion===attr.version)return;
+      // Switching back to a close lens can happen while paused.
+      if(this.edgeVersion===attr.version)attr.needsUpdate=true;
+      attr.clearUpdateRanges();
+      animateEdges(attr.array as Float32Array,this.edges);
+      moveJaw(attr.array as Float32Array,this.rest.array as Float32Array,this.jawLayout);
+      this.denseVersion=attr.version;
+    }
+    this.edgeVersion=attr.version;
   }
 
   dispose() {

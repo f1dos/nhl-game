@@ -1,6 +1,6 @@
 param(
   [string]$OutputDirectory,
-  [string]$BuildCache=(Join-Path $env:LOCALAPPDATA 'NHL Manager 27\Build'),
+  [string]$BuildCache=(Join-Path $env:LOCALAPPDATA 'Hockey Manager 27\Build'),
   [switch]$UseExistingBuild
 )
 $ErrorActionPreference='Stop'
@@ -47,7 +47,7 @@ try {
     } finally { $writer.Dispose();$data.Dispose();$im.Dispose() }
   } finally { $source.Dispose() }
 
-  $game=Join-Path $dest 'NHL-Manager-27.exe'
+  $game=Join-Path $dest 'Hockey-Manager-27.exe'
   $dist=Join-Path $root 'dist'
   $options=@('/nologo','/target:winexe','/platform:x64','/optimize+',"/win32icon:$iconPath","/out:$game",
     '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.Core.dll',

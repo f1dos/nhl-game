@@ -1,9 +1,11 @@
+import { clubTitle, trophy } from "../engine/worldRules";
+import { stageLabel, seriesScore } from "./WorldLeague";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Trophy } from "lucide-react";
-import { AWARDS } from "../engine/awards";
+import { honours } from "../engine/awards";
 import { standings } from "../engine/season";
 import { likelyStrategy } from "../engine/franchiseWorld";
-import { STRATEGY_LABELS } from "../engine/strategy";
+import { strategyLabels } from "../engine/strategy";
 import type { Game, FranchiseStrategy } from "../engine/types";
 import { Crest } from "./components";
 import { SeasonCupTree } from "./LeagueStandings";
@@ -15,13 +17,15 @@ const stages = ["league","awards","club","board"] as const;
 export default function SeasonSummit({game, edit, finish}: {
   game: Game; edit: (fn: (g: Game) => void) => void; finish: () => void;
 }) {
+  const STRATEGY_LABELS=strategyLabels(game);
+  const AWARDS=honours(game);
   const lang = game.language === "ru" ? "ru" : "en";
   const tr = (ru:string,en:string) => lang === "ru" ? ru : en;
   const club = game.teams.find(t => t.id === game.user)!;
   const entry = game.seasonSummit?.year === game.year ? game.seasonSummit : undefined;
   const stage = entry?.stage ?? "league";
   const index = stages.findIndex(s => s === stage);
-  const final = game.bracket[3]?.[0];
+  const final = game.bracket.at(-1)?.[0];
   const champion = game.teams.find(t => t.id === (final?.winner ?? game.history.find(h=>h.year === game.year)?.champion));
   const awards = (game.awards ?? []).filter(a=>a.year === game.year);
   const clubAwards = awards.filter(a=>a.team===club.id);
@@ -32,9 +36,9 @@ export default function SeasonSummit({game, edit, finish}: {
   const [proposal,setProposal] = useState<FranchiseStrategy>(entry?.plan ?? recommended);
   const status = game.managerEmployment?.status;
   const fired = status === "fired";
-  const tabs = [tr("Кубок Стэнли","Stanley Cup"),tr("Награды","Awards"),tr("Мой клуб","My club"),tr("Руководство","Board")];
+  const tabs = [trophy(game.competition,lang==="ru"),tr("Награды","Awards"),tr("Мой клуб","My club"),tr("Руководство","Board")];
   const titles = [tr("Итоги сезона","Season in review"),tr("Индивидуальные награды","Individual awards"),tr("Сезон клуба","Club review"),tr("Совещание с руководством","Board meeting")];
-  const rounds = [tr("Первый раунд","First round"),tr("Второй раунд","Second round"),tr("Финал конференции","Conference final"),tr("Финал Кубка","Cup final")];
+  const rounds = game.competition ? series.map(s=>stageLabel(game.competition!,game.bracket.findIndex(r=>r.includes(s)),lang==="ru")) : [tr("Первый раунд","First round"),tr("Второй раунд","Second round"),tr("Финал конференции","Conference final"),tr("Финал Кубка","Cup final")];
   const go = (i:number) => edit(g=>{g.seasonSummit={year:g.year,stage:stages[i]};});
   const next = () => {
     if (index < 3) return go(index+1);
@@ -45,11 +49,11 @@ export default function SeasonSummit({game, edit, finish}: {
   const rank = (teams:typeof ranked) => teams.findIndex(t=>t.id === club.id)+1;
   const metrics = [[tr("Очки","Points"),club.record.pts],[tr("Победы · поражения · ОТ","Wins · losses · OT"),[club.record.w,club.record.l,club.record.otl].join("–")],[tr("Место в конференции","Conference rank"),"#"+rank(ranked.filter(t=>t.conference===club.conference))],[tr("Шайбы за / против","Goals for / against"),club.record.gf+" / "+club.record.ga]];
   return <main className="summit-shell"><section className="summit-card" aria-labelledby="summit-title">
-    <header><strong>NHL Manager 27</strong><span>{game.year}/{String(game.year+1).slice(-2)}</span></header>
+    <header><strong>Hockey Manager 27</strong><span>{game.year}/{String(game.year+1).slice(-2)}</span></header>
     <ol className="summit-steps">{tabs.map((tab,i)=><li key={tab} aria-current={i===index?"step":undefined}>{tab}</li>)}</ol>
     <h1 id="summit-title">{titles[index]}</h1>
     {stage==="league" && <>
-      {champion && <div className="summit-feature summit-champion"><Crest team={champion} size={90}/><div><small><Trophy size={18}/> {tr("Обладатель Кубка Стэнли","Stanley Cup champion")}</small><h2>{champion.city} {champion.name}</h2>{final && <span>{tr("Финальная серия","Final series")} · {final.a} {final.wins.join(" – ")} {final.b}</span>}</div></div>}
+      {champion && <div className="summit-feature summit-champion"><Crest team={champion} size={90}/><div><small><Trophy size={18}/> {game.competition?tr("Чемпион","Champion")+" · "+trophy(game.competition,lang==="ru"):tr("Обладатель Кубка Стэнли","Stanley Cup champion")}</small><h2>{clubTitle(champion)}</h2>{final && <span>{game.competition==="EIHL"?tr("Финал","Final"):tr("Финальная серия","Final series")} · {final.a} {seriesScore(game,final).join(" – ")} {final.b}</span>}</div></div>}
       <SeasonCupTree game={game}/>
     </>}
     {stage==="awards" && <div className="summit-gallery">{[...awards].sort((a,b)=>Number(["hart","conn-smythe"].includes(b.key))-Number(["hart","conn-smythe"].includes(a.key))).map(a=>{
@@ -64,7 +68,7 @@ export default function SeasonSummit({game, edit, finish}: {
       </article>;
     })}{!awards.length && <p>{tr("Награды за этот сезон отсутствуют в архиве.","No awards are recorded for this season.")}</p>}</div>}
     {stage==="club" && <>
-      <div className="summit-feature"><Crest team={club} size={80}/><div><small>{tr("Место в лиге","League rank")} · {rank(ranked)} / {ranked.length}</small><h2>{club.city} {club.name}</h2><span>{champion?.id===club.id ? tr("Обладатель Кубка Стэнли","Stanley Cup champion") : series.length ? rounds[series.length-1] : tr("Вне плей-офф","Missed the playoffs")}</span></div></div>
+      <div className="summit-feature"><Crest team={club} size={80}/><div><small>{tr("Место в лиге","League rank")} · {rank(ranked)} / {ranked.length}</small><h2>{clubTitle(club)}</h2><span>{champion?.id===club.id ? game.competition?tr("Чемпион","Champion")+" · "+trophy(game.competition,lang==="ru"):tr("Обладатель Кубка Стэнли","Stanley Cup champion") : series.length ? rounds[series.length-1] : tr("Вне плей-офф","Missed the playoffs")}</span></div></div>
       {clubAwards.length>0 && <section className="club-honours" aria-labelledby="club-honours-title">
         <h3 id="club-honours-title">{tr("Награды игроков клуба","Club award winners")}</h3>
         <div>{clubAwards.map(a=>{
@@ -78,7 +82,7 @@ export default function SeasonSummit({game, edit, finish}: {
       {series.length>0 && <><h3>{tr("Путь в плей-офф","Playoff run")}</h3><div className="summit-run">{series.map((s,i)=>{
         const own=s.a===club.id?0:1;
         const other=game.teams.find(t=>t.id===(own===0?s.b:s.a))!;
-        return <article key={i}><small>{rounds[i]}</small><Crest team={other} size={32}/><strong>{other.city} {other.name}</strong><b>{s.wins[own]} – {s.wins[1-own]}</b><span>{s.winner===club.id?tr("Победа","Won"):tr("Поражение","Lost")}</span></article>;
+        return <article key={i}><small>{rounds[i]}</small><Crest team={other} size={32}/><strong>{clubTitle(other)}</strong><b>{seriesScore(game,s)[own]} – {seriesScore(game,s)[1-own]}</b><span>{s.winner===club.id?tr("Победа","Won"):tr("Поражение","Lost")}</span></article>;
       })}</div></>}
       <CoachRecord game={game}/>
     </>}

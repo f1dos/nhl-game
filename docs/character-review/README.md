@@ -1,4 +1,4 @@
-# Модели хоккеистов в NHL Manager 27
+# Модели хоккеистов в Hockey Manager 27
 
 | Модель | Версия из main (9546918) | Версия из PR |
 |---|---|---|
@@ -18,7 +18,7 @@
 
 Запустите `npm run dev` и откройте `/?demo=models`. Мышью или касанием можно вращать модель и менять масштаб. Селекторы управляют формой, телосложением, движением и детализацией. `/?demo=broadcast` открывает матч с обеими командами.
 
-Для автономного просмотра выполните `npm run build:preview` или скачайте артефакт `hockey-character-review` из проверки PR. Откройте `NHL-Manager-27-model-lab.html` для студии или `NHL-Manager-27-broadcast-demo.html` для трансляции.
+Для автономного просмотра выполните `npm run build:preview` или скачайте артефакт `hockey-character-review` из проверки PR. Откройте `Hockey-Manager-27-model-lab.html` для студии или `Hockey-Manager-27-broadcast-demo.html` для трансляции.
 
 ## Исходники и экспорт
 

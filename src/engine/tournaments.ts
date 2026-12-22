@@ -787,13 +787,13 @@ function goLive(g: Game, t: InternationalTournament, date: string) {
     priority: "normal",
     title:
       t.kind === "best-on-best"
-        ? tt(`NHL уходит на паузу: ${name.ru}`, `NHL break: the ${name.en} begins`)
+        ? tt(`${g.competition??"NHL"} · ${name.ru}`, `${g.competition??"NHL"} break · ${name.en}`)
         : tt(`${name.ru} стартует`, `The ${name.en} begins`),
     body:
       t.kind === "best-on-best"
         ? tt(
-            `Игры NHL возобновятся через ${g.internationalSeason?.breakDays ?? BREAK_DAYS} дней. Клубы без игроков в сборных тренируются по своему плану.`,
-            `NHL games resume in ${g.internationalSeason?.breakDays ?? BREAK_DAYS} days. Clubs train on their own plan in the meantime.`,
+            `Игры ${g.competition??"NHL"} возобновятся через ${g.internationalSeason?.breakDays ?? BREAK_DAYS} дней. Клубы без игроков в сборных тренируются по своему плану.`,
+            `${g.competition??"NHL"} games resume in ${g.internationalSeason?.breakDays ?? BREAK_DAYS} days. Clubs train on their own plan in the meantime.`,
           )
         : tt(
             `${t.teams.length} сборных в городе ${t.host.ru}. Игроки клубов, выбывших из плей-офф, получили шанс на медаль.`,

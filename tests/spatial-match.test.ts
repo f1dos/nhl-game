@@ -407,6 +407,25 @@ test("icing keeps the clearing team's tired skaters while its opponent can chang
   assert.equal(m.frame.dot.x, -20.5);
 });
 
+test("a clearance after a line change cues one on-ice whistle and keeps the original offender", () => {
+  const g = newGame();
+  for (const presentation of [false, true]) {
+    const m = new SpatialMatch(g.teams[0], g.teams[1], 18, false, {presentation});
+    const before = new Set(m.frame.bodies.map(b => b.id));
+    const shooter = g.teams[0].players.find(p => !before.has(p.id))!.id;
+    Object.assign(m.frame.puck, {x:25.5, z:6});
+    Object.assign(m, {owner:"", flight:{side:0, shooter, kind:"clear", vx:18, vz:0, remaining:2, shot:false, icingSide:0}});
+    m.step();
+    const whistles=m.frame.cues.filter(c=>c.kind==="whistle");
+    assert.equal(whistles.length,1);
+    assert.ok(before.has(whistles[0].id));
+    if(presentation) {
+      assert.equal(m.frame.stoppage?.kind,"icing");
+      assert.equal(m.frame.stoppage?.actor,shooter);
+    }
+  }
+});
+
 test("broadcast clock advances two seconds per second of normal-speed skating", () => {
   const g = newGame();
   const create = (clockRate: 1 | 2) => new SpatialMatch(g.teams[0], g.teams[1], 42, false, {clockRate});

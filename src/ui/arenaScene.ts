@@ -1,5 +1,6 @@
 import {installHomeInterior} from "./homeInterior";
 import {homeRink} from "./homeRinks";
+import { localMarks, clubTexture } from "../engine/worldMarks";
 import clubCrests from "../assets/scoreboard-crests.json";
 import { dressBenchBoards, installClubBoards } from "./clubBoards";
 import { installGoals } from "./goalCage";
@@ -311,7 +312,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
   scene.background = new THREE.Color("#0a1019");
   scene.fog = new THREE.Fog("#0a1019", 75, 150);
   // Lighting: cool fill plus the bright overhead rig of an NHL arena.
-  group.add(new THREE.HemisphereLight(0xdee6ef,0x8394ae,.69));
+  group.add(new THREE.HemisphereLight(0xe3ecfd,0xadc2db,.76));
   const key=new THREE.DirectionalLight(0xf6f7ff,.85);
   key.position.set(2,32,1);
   group.add(key,key.target);
@@ -335,7 +336,8 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
   let icePaint = iceTexture(home,textureScale);
   const iceTex = icePaint.tex;
   let disposed = false;
-  const logo = loadLogo(clubCrests[home.id as keyof typeof clubCrests] ?? home.logoUrl);
+  const markOf=(t:Team)=>localMarks[t.id]?clubTexture(t.id):loadLogo(clubCrests[t.id as keyof typeof clubCrests] ?? t.logoUrl);
+  const logo = markOf(home);
   const ice = new THREE.Mesh(iceGeo, own(new THREE.MeshStandardMaterial({ map: iceTex, color: "#dce3e8", roughness: .84, metalness: 0 })));
   ice.rotation.x = -Math.PI / 2;
   group.add(ice);
@@ -378,7 +380,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       c.font = "900 92px system-ui, Arial, sans-serif";
       c.fillText(home.id, 128, 210);
       c.font = "800 26px system-ui, Arial, sans-serif";
-      c.fillText(home.city.toUpperCase(), 128, 280);
+      c.fillText(home.city.toUpperCase(), 128, 280, 196);
     });
     own(banner.tex);
     void logo.then((img) => {
@@ -395,9 +397,20 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     group.add(b);ceiling.push(b);
   }
 
-  // Pleated national banners hang clear of the four scoreboard faces.
+  // League fixtures use the two clubs' pennants in place of NHL flags.
   for (const [i,flagX] of [-5.7,5.7].entries()) {
+    const side=i?away:home;
     const flag = canvasTexture(256,384,c=>{
+      if(home.competition){
+        c.fillStyle=side.color;c.fillRect(0,0,256,384);
+        c.fillStyle=side.accent??"#f5f2ee";
+        for(const y of [10,23,348,361])c.fillRect(0,y,256,7);
+        c.fillStyle="#101620";c.fillRect(0,252,256,79);
+        c.fillStyle="#f5f4ed";c.textAlign="center";c.textBaseline="middle";
+        c.font="900 48px Arial";c.fillText(side.id,128,292);
+        c.beginPath();c.arc(128,140,96,0,Math.PI*2);c.fill();
+        return;
+      }
       c.fillStyle="#f6f4ed"; c.fillRect(0,0,256,384);
       if (i) {
         c.fillStyle="#ab2636";
@@ -415,6 +428,12 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       }
     });
     own(flag.tex);
+    if(home.competition)void markOf(side).then(img=>{
+      if(img&&!disposed&&flag.ctx){
+        drawContained(flag.ctx,img,128,140,171,171);
+        flag.tex.needsUpdate=true;
+      }
+    });
     const cloth=own(new THREE.PlaneGeometry(2.2,3.5,16,4));
     const pos=cloth.attributes.position;
     for(let j=0;j<pos.count;j++)pos.setZ(j,.09*Math.sin(pos.getX(j)*12)*(1.2-pos.getY(j)*.18));
@@ -486,7 +505,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
   };
   drawScore({ home: 0, away: 0, clock: "20:00", period: "1ST" }, false, 0);
   for (const t of [home, away])
-    void loadLogo(clubCrests[t.id as keyof typeof clubCrests] ?? t.logoUrl).then((img) => {
+    void markOf(t).then((img) => {
       if (img && !disposed) {
         logos.set(t.id, img);
         venue.setFanCrest(t.id===away.id,img);
@@ -524,6 +543,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     },
     preset,
     doors: venue.doors,
+    prepareSeats: venue.prepareSeats,
     panelsInPlay: venue.panelsInPlay,
     goals,
     update(dt: number, r: ArenaReactions) {

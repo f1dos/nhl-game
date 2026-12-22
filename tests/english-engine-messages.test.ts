@@ -89,7 +89,7 @@ test("the same career in Russian keeps its Russian messages", () => {
   );
   assert(
     g.news.some((item) =>
-      item.startsWith("Стратегия клуба утверждена: draft-lottery"),
+      item.startsWith("Стратегия клуба утверждена: Перестройка через драфт"),
     ),
   );
   assert(generatedTexts(g).filter((text) => cyrillic.test(text)).length > 20);

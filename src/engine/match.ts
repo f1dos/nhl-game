@@ -1,4 +1,6 @@
-import { syncGoalieRoles } from "./ratings";
+import { syncGoalieRoles, teamOverall } from "./ratings";
+import { finishGoalieShift, gameGoalieLoad, logGoalieUse } from "./creaseRotation";
+import { creationSkill } from "./playmaking";
 import { resolveShootout } from "./shootout";
 import { transitionMatchup } from "./transition";
 import { RULES } from "./rules";
@@ -35,9 +37,12 @@ export function simulateMatch(
   away: Team,
   r: RNG,
   playoffs = false,
+  date?: string,
 ): Result {
   const teams = [home, away];
   teams.forEach(syncGoalieRoles);
+  // Roster changes between rounds can leave the preseason snapshot stale.
+  for(const team of teams)if(team.competition)team.strengthRating=teamOverall(team);
   const statsBefore = snapshotStats(teams);
   const transition=teams.map((team,i)=>transitionMatchup(team,teams[1-i]));
   for (const t of teams) {
@@ -82,8 +87,14 @@ export function simulateMatch(
       * clamp(1 + (player.attributes[skill] - 78) * 0.014, 0.68, 1.32)
       * (1 + Math.min(1.1, elite * 0.11));
   };
-  const weights = new Map(teams.flatMap(t => t.players.map(p =>
-    [p, {shot:involvement(p,"accuracy"), pass:involvement(p,"passing")}] as const)));
+  const weights = new Map(teams.flatMap(t => t.players.map(p => {
+    const play=creationSkill(p);
+    return [p, {
+      play,
+      shot:involvement(p,"accuracy")*(1-.50*play),
+      pass:involvement(p,"passing")*(1+1.55*play),
+    }] as const;
+  })));
   function pickContributor(unit: Player[], action: "shot" | "pass") {
     let draw = r.next() * unit.reduce((sum,p)=>sum + weights.get(p)![action],0);
     for (const player of unit) {
@@ -165,26 +176,7 @@ export function simulateMatch(
     opponentCount: number,
   ) {
     const t = teams[i];
-    const situation =
-      count === 6 && opponentCount === 5
-        ? "6v5"
-        : count === 5 && opponentCount === 6
-          ? "5v6"
-          : count === 5 && opponentCount === 4
-            ? "5v4"
-            : count === 5 && opponentCount === 3
-              ? "5v3"
-              : count === 4 && opponentCount === 3
-                ? "4v3"
-                : count === 4 && opponentCount === 5
-                  ? "4v5"
-                  : count === 3 && opponentCount === 5
-                    ? "3v5"
-                    : count === 3 && opponentCount === 4
-                      ? "3v4"
-                      : count === 3 && opponentCount === 3
-                        ? "3v3"
-                        : undefined;
+    const situation = situationFor(count, opponentCount);
     const special = situation ? ensureSpecialTeams(t)[situation] : undefined;
     const rot = rotate(i, time, !special);
     const plannedIds = special?.players ?? [
@@ -226,7 +218,7 @@ export function simulateMatch(
         : inGameWear(minutes.get(p.id) || 0, p.pos, shiftOf.get(p.id));
     return (
       p.attributes[a] *
-      (1 - p.fatigue * 0.002 - Math.min(40, wear) * 0.004) *
+      (1 - (p.pos==="G"?0:p.fatigue * 0.002) - Math.min(40, wear) * 0.004) *
       (p.injury ? 0.8 : 1) *
       (0.92 + p.morale * 0.001) *
       (0.97 + (p.motivation ?? 50) * 0.0006)
@@ -238,7 +230,7 @@ export function simulateMatch(
     count: number,
     opponentCount: number,
   ): SpecialTeamsSituation | undefined =>
-    count === 6 && opponentCount === 5
+    count === 6
       ? "6v5"
       : count === 5 && opponentCount === 6
         ? "5v6"
@@ -248,9 +240,9 @@ export function simulateMatch(
             ? "5v3"
             : count === 4 && opponentCount === 3
               ? "4v3"
-              : count === 4 && opponentCount === 5
+              : count === 4 && opponentCount >= 5
                 ? "4v5"
-                : count === 3 && opponentCount === 5
+                : count === 3 && opponentCount >= 5
                   ? "3v5"
                   : count === 3 && opponentCount === 4
                     ? "3v4"
@@ -309,7 +301,8 @@ export function simulateMatch(
     });
     currentIce = ice;
     for (let i = 0; i < 2; i++) {
-      const next = counts[i] > counts[1 - i];
+      // A sixth skater is an attacker, not a penalty against the opponent.
+      const next = penalty[i].length < penalty[1-i].length;
       if (next && !advantage[i]) res.ppo[i]++;
       advantage[i] = next;
     }
@@ -388,17 +381,20 @@ export function simulateMatch(
         (t.tactics.pace - 50) * 0.0005
     )
       return;
-    const pp = counts[side] > counts[other];
+    const pp = advantage[side];
     p = pickContributor(ice[side], "shot");
     const goalie = goalies[other];
     const defense = avg(ice[other], "defensivePosition");
     const chemistry = lineChemistry(ice[side]);
+    // The setup only helps a teammate. No playmaker can set up his own shot.
+    const options = ice[side].filter(a=>a.id!==p.id);
+    const setup=options.reduce((best,a)=>Math.max(best,weights.get(a)!.play),0);
     const xg = clamp(
       RULES.baseExpectedGoal + (five?transition[side].danger:0) +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
-        (chemistry - 75) * 0.0004 +
-        (pp ? RULES.powerPlayExpectedGoalBonus : 0) +
+        (chemistry - 75) * 0.0004 + setup*.008 +
+        (pp ? RULES.powerPlayExpectedGoalBonus : emptyNet[side] ? .04 : 0) +
         specialStyles[side].attack -
         specialStyles[other].defense +
         (teams[other].tactics.forecheck === "2-1-2" ? 0.009 : 0) -
@@ -406,27 +402,36 @@ export function simulateMatch(
       0.025,
       0.24,
     );
-    const chance = clamp(
+    const strain=gameGoalieLoad(teams[other].creaseLoad?.[goalie.id]??goalie.fatigue/100,
+      minutes.get(goalie.id)??0,goalie.stats.sa-statsBefore[goalie.id].sa);
+    const chance = emptyNet[other] ? .28 : clamp(
       xg +
-        (75 - effective(goalie, "reflexes")) * 0.0015 +
-        (emptyNet[other] ? 0.72 : 0),
+        (75 - effective(goalie, "reflexes")) * 0.0015 + strain*.016,
       0.018,
       0.28,
     );
     res.shots[side]++;
     res.xg[side] += xg;
     p.stats.sog++;
-    goalie.stats.sa++;
+    if(!emptyNet[other])goalie.stats.sa++;
     if (r.next() < chance) {
       res.goals[side]++;
       p.stats.g++;
-      goalie.stats.ga++;
+      if(!emptyNet[other])goalie.stats.ga++;
       const helpers:string[]=[];
-      const assist = ice[side].filter((a) => a.id !== p.id);
-      if (r.next() < 0.87) {
-        const a = pickContributor(assist, "pass");
+      // A broken play and a shorthanded rush have fewer touches than
+      // an organised unit. Scale the extra pass with the available support.
+      const linked=clamp((avg(ice[side],"passing")-75)/25,-.4,.8);
+      const support=pp?.055:advantage[other]?-.12:0;
+      if (r.next() < .79+setup*.066+support+linked*.05 && options.length) {
+        const a = pickContributor(options, "pass");
         a.stats.a++;helpers.push(a.name);
-        if (r.next() < 0.69){const b=pickContributor(assist.filter((b) => b.id !== a.id), "pass");b.stats.a++;helpers.push(b.name);}
+        const remaining = options.filter(b => b.id !== a.id);
+        if (r.next() < .45+setup*.078+support+linked*.08 && remaining.length) {
+          const b = pickContributor(remaining, "pass");
+          b.stats.a++;
+          helpers.push(b.name);
+        }
       }
       if (pp) {
         res.pp[side]++;
@@ -480,14 +485,14 @@ export function simulateMatch(
     t.players
       .filter((p) => appeared.has(p.id))
       .forEach((p) => {
-        p.fatigue = clamp(
-          p.fatigue +
-            7 +
-            (minutes.get(p.id) || 0) * 0.1 +
-            (p.pos === "G" ? 0 : overloadFatigue(minutes.get(p.id) || 0, p.pos)),
-          0,
-          100,
-        );
+        const played=minutes.get(p.id)??0;
+        if(p.pos==="G"){
+          const shots=p.stats.sa-statsBefore[p.id].sa;
+          finishGoalieShift(p,played,shots);
+          if(date)logGoalieUse(p,{date,minutes:played,shots,start:true});
+        } else {
+          p.fatigue=clamp(p.fatigue+7+played*.1+overloadFatigue(played,p.pos),0,100);
+        }
         p.morale = clamp(
           p.morale + (teams[winner].players.includes(p) ? 2 : -1),
           20,

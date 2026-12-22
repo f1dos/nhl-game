@@ -48,7 +48,7 @@ export function ArenaLoading({home,away,ru,percent}:Props){
       <div className="al-brand"><span>{home.id}</span> {homeRink(home.id).name}</div>
       <div className="al-pair">
         {[away,home].map(team=>{
-          const crest=logos[team.id as keyof typeof logos];
+          const crest=logos[team.id as keyof typeof logos]??team.logoUrl;
           return <div key={team.id} className="al-side">
             {crest?<img src={crest} alt="" draggable={false}/>:<span>{team.id}</span>}
             <div>

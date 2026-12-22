@@ -7,6 +7,17 @@ const smooth=(t:number)=>{
   return u*u*(3-2*u);
 };
 
+// Keep a long incoming pass independent. Once it crosses the last
+// forearm's length, cushion it on the rim instead of jumping to the
+// end-of-tick carry pocket. Only the blade target is adjusted.
+export function receivePocket(x:number,z:number,disc:Point){
+  const dx=disc.x-x,dz=disc.z-z;
+  const distance=Math.hypot(dx,dz);
+  const close=1-smooth((distance-.24)/.16);
+  const yieldToPuck=close*Math.max(0,1-.048/Math.max(.001,distance));
+  return {x:x+dx*yieldToPuck,z:z+dz*yieldToPuck,lift:0,ready:distance<.315};
+}
+
 // A push pass sweeps from the heel through the puck. After separation
 // only the hands follow the outgoing lane, with a much shorter reach.
 // Sample at display time, independently of wall FPS, pause and slow motion.
@@ -34,6 +45,31 @@ export function samplePass(pass:NonNullable<SpatialFrame["passPlay"]>,progress:n
     x:skater.x+pass.dx+x*push-skater.vx*reach*.52,
     z:skater.z+pass.dz+z*push-skater.vz*reach*.52,
     lift:.074*smooth(age/.135)}};
+}
+
+// Shortest distance to the finite edge, not its midpoint. The hand can
+// close an excessive miss, while the independent inertia of the disc
+// determines the daylight during recovery. Never correct a loose puck.
+export function bladeReach(heel:Point,toe:Point,disc:Point & {impact:number},target:Point & {lift:number}){
+  const x=toe.x-heel.x,z=toe.z-heel.z;
+  const u=Math.max(0,Math.min(1,((disc.x-heel.x)*x+(disc.z-heel.z)*z)/Math.max(1e-8,x*x+z*z)));
+  const dx=disc.x-heel.x-u*x,dz=disc.z-heel.z-u*z;
+  const gap=Math.hypot(dx,dz);
+  if(gap>.41)return;
+  const stroke=Math.hypot(target.x-disc.x,target.z-disc.z);
+  // Leave room for a high crossover, less for a short flat dribble.
+  const coast=Math.min(.040,.012+.56*Math.max(0,stroke-.043)+.31*target.lift);
+  const reach=.046+(1-disc.impact)*coast;
+  // A low blade should also meet the outside of the disc rather than run
+  // through its centre. Ease the normal through zero on a side change.
+  const inside=.043*disc.impact-gap;
+  if(inside>.001 && target.lift<.015 && gap>.001){
+    const k=-inside/Math.max(.011,gap);
+    return {x:dx*k,z:dz*k};
+  }
+  if(gap<=reach+.002)return;
+  const k=Math.min(.205,gap-reach)/gap;
+  return {x:dx*k,z:dz*k};
 }
 
 // Playback reads the same world-space substeps that decided possession.

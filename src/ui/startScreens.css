@@ -104,10 +104,10 @@
 }
 .title-lockup .game-mark {
   position:absolute;
-  width:117%;
+  width:111%;
   height:auto;
   max-width:none;
-  left:-8.5%;
+  left:-5.5%;
   top:50%;
   transform:translateY(-51%);
   filter:grayscale(1) contrast(4) invert(1);

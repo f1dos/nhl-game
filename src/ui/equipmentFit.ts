@@ -44,6 +44,28 @@ function alignHandleTape(mesh:THREE.SkinnedMesh, keeper:boolean){
   g.computeBoundingBox();
 }
 
+// The carbon and its tape are modelled about 4 cm ahead of the top
+// hand. Rotate their shared bind about the heel. This keeps the shaft
+// rigid, the blade contacts fixed and the tape centred on both grips.
+const centredKnobs=new WeakSet<THREE.Matrix4>();
+function centreGrip(mesh:THREE.SkinnedMesh){
+  const knob=mesh.skeleton.bones.findIndex(b=>b.name==="StickKnob");
+  if(knob<0)return;
+  const inverse=mesh.skeleton.boneInverses[knob];
+  if(centredKnobs.has(inverse))return;
+  const stick=new THREE.Vector3(.635,-.771,.053).normalize();
+  const across=new THREE.Vector3(-stick.y,stick.x,0).normalize();
+  const normal=stick.clone().cross(across);
+  const correction=across.multiplyScalar(.011).addScaledVector(normal,-.040);
+  const length=1.467;
+  const heel=new THREE.Vector3().setFromMatrixPosition(inverse.clone().invert()).addScaledVector(stick,length);
+  const turn=new THREE.Quaternion().setFromUnitVectors(stick,stick.clone().addScaledVector(correction,-1/length).normalize());
+  const transform=new THREE.Matrix4().makeRotationFromQuaternion(turn);
+  transform.setPosition(heel.clone().sub(heel.clone().applyQuaternion(turn)));
+  inverse.multiply(transform);
+  centredKnobs.add(inverse);
+}
+
 // The imported rig assigns weights in narrow rings. A 4 mm edge could
 // move 2 cm at the elbow on a reach. Work once per shared cut. Diffuse
 // across the sewn mesh, never across the air gap under the arm.
@@ -395,6 +417,7 @@ function seatHipPanels(g:THREE.BufferGeometry,thighs:Set<number>){
 export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=false){
   if(Array.isArray(mesh.material))return;
   if(mesh.material.name.endsWith(keeper?' Equipment':' Blade tape'))alignHandleTape(mesh,keeper);
+  if(!keeper && (mesh.material.name==="skater Composite shaft" || mesh.material.name==="skater Blade tape"))centreGrip(mesh);
   if(keeper && mesh.material.name.endsWith(' Jersey'))return stripGloveCards(mesh);
   if(mesh.material.name.endsWith('Knit collar'))return neckBinding(mesh,keeper);
   const cloth=mesh.material.name.includes('Cloth ');
@@ -599,13 +622,10 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
         offset.y-=w*lower*(.076+.037*ease(-point.z,.02,.15));
         if(cut && w>.5)cut.setXYZ(i,0,-.045,.64);
       }else if(keeper && gear && joint.name.startsWith("Pad")){
-        // Keep the five-hole edge, knee pivot and boot fixed. Add foam
-        // only on the outward roll and forward face of the leg pad.
-        const side=Math.sign(joint.at.x);
-        const outer=ease(point.x*side,.252,.428);
+        // The pad width and outside roll are in the Blender mesh. The
+        // strike face can build depth without widening the leg guard.
         const face=ease(point.z-joint.at.z,-.025,.11);
         const boot=ease(point.y,.106,.205);
-        offset.x+=w*side*.021*outer*boot;
         offset.z+=w*.026*face*boot;
       }else if(link && !link.shin && link.arm===cloth){
         radial.subVectors(point,joint.at);
@@ -637,12 +657,12 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
           const pleat=t*20+angle;
           const crease=(.005*Math.sin(pleat)+.0023*Math.sin(1.81*pleat+.74))*elbow;
           const cap=keeper?.033:.014;
-          const easeOut=link.top?.037:.022+.007*(1-ease(t,.22,.52));
+          const easeOut=link.top?(keeper?.037:.03):(keeper?.022:.023)+.007*(1-ease(t,.22,.52));
           const allowance=THREE.MathUtils.lerp(easeOut,cap,shoulder)+(keeper?.017:0);
           // The cloth hangs below a bent elbow rather than outlining the pad.
           const foldZone=ease(t,-.12,.16)*(1-ease(t,.71,.99));
           const slack=link.top?1:1-ease(t,.22,.52);
-          const edge=allowance+.007*elbow+.005*under+crease
+          const edge=allowance+.007*elbow+.005*under+crease+(!keeper?.004*under*foldZone:0)
             +slack*(.001*elbow+.004*under)+foldZone*slack*(.0045*Math.sin(pleat*1.35)+.005*under);
           const fullness=edge*(1-ease(radius,.093,.149))*(.52+.48*sleeve);
           offset.addScaledVector(radial,w*fullness/Math.max(.058,radius));
@@ -668,13 +688,20 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
         const flap=1-ease(level,1.095,1.287);
         const side=1-ease(level,1.19,1.43);
         const fold=Math.sin(23*x+11*z+4*level)+.47*Math.sin(41*x-9*z-7*level);
-        const room=keeper?.113:0;
+        const room=keeper?.113:.017;
         // Grade from the chest guard to a hanging, box-cut waist. The
         // narrowest horizontal ring used to pinch above the waistband.
         const panel=ease(level,.86,1.035)*(1-ease(level,1.18,1.39));
         const girth=.049+.109*belt+.042*side+room-.051*skirt+.061*panel;
         const depth=.053+.112*belt+.059*flap+room-.068*skirt+.021*panel;
-        const roll=fold*.009*flap;
+        // Slack pools on the hip, with long diagonal folds from the
+        // armhole. Keep the centre of the crest legible as the chest turns.
+        const bias=keeper?0:side*(.4+.6*ribs)*(1-neck);
+        const pleat=Math.sin(38*level+14*x+9*z+1.3*Math.sin(16*x));
+        const roll=fold*.009*flap+.007*bias*pleat;
+        offset.x+=w*bias*(.013+.011*panel)*Math.sign(x);
+        offset.z+=w*bias*(.012*panel+.005*pleat)*(bib-rear);
+        offset.y+=w*bias*(.011*pleat-.015*skirt);
         const seam=ease(Math.abs(x),.09,.205);
         const gather=panel*seam*Math.sin(41*level+8*z+2*Math.sin(x*12));
         offset.z+=w*.009*gather*(bib-rear);
@@ -716,10 +743,10 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
       // The shoulder cap rests on the acromion mount below the neckline.
       // Keep a shallow, broad saddle until the sleeve turns downwards.
       const saddle=ease(width,.083,.194)*(1-ease(width,.242,.337))*ease(level,1.314,1.473);
-      offset.y+=saddle*(keeper?.021:.017);
+      offset.y+=saddle*(keeper?.021:.012);
       offset.x+=side*saddle*(keeper?.004:.010);
       offset.z-=.007*shoulder*rear;
-      offset.x+=side*(keeper?.018:.013)*crown;
+      offset.x+=side*(keeper?.018:.009)*crown;
       const armpit=ease(width,.086,.164)*(1-ease(width,.205,.283))
         *ease(level,1.106,1.266)*(1-ease(level,1.346,1.46));
       const plate=ease(point.z-.63*(level-1.22),.053,.14);

@@ -1,3 +1,4 @@
+import { leagues } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
 import {isStrategyEvent} from "./agenda";
 
@@ -13,6 +14,7 @@ import { ensurePotentialModel } from "./potential";
 import { autoLines } from "./database";
 import { advance, dateForRound } from "./season";
 import { scoutBrief } from "./coaching";
+import {pendingCupMatch,restoreEurope} from "./europe";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { RNG } from "./random";
 import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
@@ -23,9 +25,10 @@ import { ensureUserIceTime } from "./iceTime";
 import {
   chooseSeasonStrategy,
   defaultEmployment,
-  STRATEGY_LABELS,
+  strategyLabels,
 } from "./strategy";
 import {
+  likelyStrategy,
   addRivalryObjective,
   applyWeeklyMood,
   ensureFranchiseWorld,
@@ -71,6 +74,7 @@ function trait(team: string, name: string) {
 }
 
 export function initialStrategy(team: Team): FranchiseStrategy {
+  if(team.competition)return likelyStrategy(team);
   const core = [...team.players].sort((a, b) => b.ovr - a.ovr).slice(0, 18);
   const rating =
     core.reduce((sum, player) => sum + player.ovr, 0) / core.length;
@@ -96,6 +100,7 @@ function createProfile(team: Team): AiGeneralManagerProfile {
 }
 
 export function initialDraftAssets(g: Game): DraftAsset[] {
+  if(g.competition)return [];
   return g.teams.flatMap((team) =>
     [g.year + 1, g.year + 2, g.year + 3].flatMap((year) =>
       Array.from({ length: 7 }, (_, index) => {
@@ -175,8 +180,8 @@ function seedOpeningEvents(g: Game) {
         .slice(0, 3)
         .map((player) => player.name)
         .join(", ")}. ${t(
-        "Проверьте состав и варианты замены из AHL.",
-        "Review the lineup and AHL replacement options.",
+        g.competition?"Проверьте состав и варианты замены из резерва.":"Проверьте состав и варианты замены из AHL.",
+        g.competition?"Review the lineup and reserve options.":"Review the lineup and AHL replacement options.",
       )}`,
       action: "injuries",
       requiresResponse: true,
@@ -224,6 +229,7 @@ function ensureStrategyEvent(g: Game) {
 }
 
 export function ensureManagementState(g: Game) {
+  restoreEurope(g);
   ensureStaff(g);
   const start = `${g.year}-10-07`;
   g.calendar ??= {
@@ -339,7 +345,7 @@ function adaptAiStrategies(g: Game) {
     if (team.id === g.user) continue;
     const profile = team.aiProfile!;
     const pointPct = team.record.gp
-      ? team.record.pts / (team.record.gp * 2)
+      ? team.record.pts / (team.record.gp * (g.competition?leagues[g.competition].points:2))
       : (team.strengthRating ?? 78) / 100;
     const previous = profile.strategy;
     const ratingStrategy = initialStrategy(team);
@@ -354,8 +360,8 @@ function adaptAiStrategies(g: Game) {
         category: "league",
         priority: "normal",
         title: textFor(g)(
-          `${team.id} меняет курс: ${profile.strategy}`,
-          `${team.id} changes direction: ${STRATEGY_LABELS[profile.strategy].en}`,
+          `${team.id} меняет курс: ${strategyLabels(g)[profile.strategy].ru}`,
+          `${team.id} changes direction: ${strategyLabels(g)[profile.strategy].en}`,
         ),
         body: textFor(g)(
           "Руководство скорректировало конкурентное окно после анализа результатов, возраста и активов.",
@@ -424,12 +430,23 @@ const tierFor = (rating:number):TradeTier =>
 // Reconstruct the same calendar after reload. Completed trades, including user
 // deals, count toward demand. Unfilled slots carry forward until closing time.
 function marketSchedule(g:Game) {
-  const rng = new RNG((g.openingRatingsSeed ?? 17) ^ Math.imul(g.year,7919));
+  const rng = new RNG((g.marketSeed ?? g.openingRatingsSeed ?? 17) ^ Math.imul(g.year,7919));
   const deadline = tradeDeadlineDate(g.year);
   const slots: {tier:TradeTier; date:string; hour:number}[] = [];
   const add = (tier:TradeTier,days:number) => slots.push({
     tier,date:addDays(deadline,-days),hour:days ? 0 : rng.int(10,15)
   });
+  if(g.competition){
+    // Smaller leagues have shallower rosters. Don't try to clear an NHL
+    // backlog in the last hour, or look for 86+ skaters on every team.
+    const level=leagues[g.competition].level;
+    const pool=g.teams.length;
+    for(let i=0;i<pool;i++){
+      const target=level+(i===0?10:i%4===0?5:i%2===0?0:-4);
+      add(tierFor(target),i%4===3?0:rng.int(2,144));
+    }
+    return slots;
+  }
   add("star",rng.int(65,125));
   add("star",rng.int(15,55));
   add("star",rng.int(3,13));
@@ -527,6 +544,20 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
       for (const pb of returns) {
         if (pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
+        if(g.competition){
+          // No draft pick currency in these leagues. Both rosters must benefit
+          // from a positional swap or be receiving a suitable reserve.
+          const diff=baseRating(pa)-baseRating(pb);
+          const fit=rosterFit(a,pb)+rosterFit(b,pa)-rosterFit(a,pa)-rosterFit(b,pb);
+          if(Math.abs(diff)<=2 && Math.abs(marketValue(pa)-marketValue(pb))<=8 &&
+             (fit>0 || pa.tradeRequest || pb.tradeRequest || pa.years===1 && pb.years>1))
+            return completeSwap(g,date,a,b,pa,pb,[]);
+          if(diff>2&&diff<=6&&baseRating(pa)<premiumTradeRating){
+            const depth=buyer.farm.find(p=>p.age<=25&&Math.abs(marketValue(pa)-marketValue(pb)-marketValue(p))<=6);
+            if(depth)return completeSwap(g,date,a,b,pa,pb,[],depth);
+          }
+          continue;
+        }
         if (star || baseRating(pa) >= premiumTradeRating) {
           const rating = baseRating(pa);
           if (baseRating(pb) < starReturnRating(rating)) continue;
@@ -834,7 +865,7 @@ export function continueGame(g: Game, mode: ContinueMode) {
     days++;
     if (g.calendar!.date === tradeDeadlineDate(g.year)) break;
     if (newImportantEvents(g, existing).length) break;
-    if (isUserMatchday(g)) break;
+    if (isUserMatchday(g)||pendingCupMatch(g)) break;
     if (
       mode === "next-game" &&
       (isUserMatchday(g) || g.round > startingRound || g.last !== startingLast)
@@ -880,8 +911,8 @@ export function selectFranchiseStrategy(g: Game, strategy: FranchiseStrategy) {
     category: "organization",
     priority: "normal",
     title: textFor(g)(
-      `Стратегия клуба утверждена: ${strategy}`,
-      `Club strategy approved: ${STRATEGY_LABELS[strategy].en}`,
+      `Стратегия клуба утверждена: ${strategyLabels(g)[strategy].ru}`,
+      `Club strategy approved: ${strategyLabels(g)[strategy].en}`,
     ),
     body: textFor(g)(
       "Рекомендации, оценка активов и приоритеты развития теперь учитывают выбранный курс.",
@@ -904,7 +935,7 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
   const salary = (payroll(team.players) + (team.retainedSalary ?? 0));
   const t = textFor(g);
   const recommendations: AdvisorRecommendation[] = [];
-  if (g.franchiseStrategy === "draft-lottery")
+  if (!g.competition && g.franchiseStrategy === "draft-lottery")
     recommendations.push({
       id: "rebuild-assets",
       priority: "normal",
@@ -977,13 +1008,13 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
       action: "finances",
     });
   const ready = (team.farm ?? []).filter(
-    (player) => player.ovr >= 73 && player.age <= 24,
+    (player) => player.ovr >= (g.competition?leagues[g.competition].level:73) && player.age <= 24,
   );
   if (ready.length)
     recommendations.push({
       id: "ahl-ready",
       priority: "normal",
-      title: t(
+      title: g.competition?t(`Готовы к вызову в основу · ${ready.length}`,`Ready for the first team · ${ready.length}`):t(
         `${ready.length} игроков AHL близки к NHL`,
         ready.length === 1
           ? "1 AHL player is close to the NHL"

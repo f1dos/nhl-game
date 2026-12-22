@@ -4,11 +4,13 @@ import {belongsTo,clubForm,opponentOf,seasonOf} from "../engine/clubForm";
 import {nextClubFixture} from "../engine/careerMatch";
 import type {Game,Team} from "../engine/types";
 import {teamOverall} from "../engine/database";
-import {STRATEGY_LABELS} from "../engine/strategy";
+import {trophy} from "../engine/worldRules";
+import {strategyLabels} from "../engine/strategy";
+import { worldMarks } from "../engine/worldMarks";
 import logos from "../assets/scoreboard-crests.json";
 import {ClubLink} from "./links";
 
-export const badgeFor=(id:string)=>logos[id as keyof typeof logos];
+export const badgeFor=(id:string)=>logos[id as keyof typeof logos]??worldMarks[id];
 function Club({team,ru}:{team:Team;ru:boolean}){
   const r=team.record;
   return <ClubLink team={team} crest={0} className="fixture-club">
@@ -32,7 +34,7 @@ export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team
   const year=g.year+" / "+String(g.year+1).slice(-2);
   const series=g.bracket[g.playoffRound]?.find(s=>!s.winner&&(s.a===g.user||s.b===g.user));
   const fired=g.managerEmployment?.status==="fired";
-  const strategy=g.strategySeason===g.year && g.franchiseStrategy && STRATEGY_LABELS[g.franchiseStrategy][ru?"ru":"en"];
+  const strategy=g.strategySeason===g.year && g.franchiseStrategy && strategyLabels(g)[g.franchiseStrategy][ru?"ru":"en"];
   const phase=f?.kind==="preseason"?(ru?"Предсезонка":"Preseason"):g.phase==="regular"?(ru?"Регулярный сезон":"Regular season"):g.phase==="playoffs"?(ru?"Плей-офф":"Playoffs"):(ru?"Межсезонье":"Offseason");
   return <section className="club-briefing" style={{"--ours":team.color,"--theirs":opponent?.color??team.color} as CSSProperties}>
     <div className="brief-strip">
@@ -52,7 +54,7 @@ export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team
       <Club team={opponent} ru={ru}/>
     </div>:<div className="fixture-stage season-closed">
       <Club team={team} ru={ru}/>
-      <div><Trophy size={22}/><strong>{fired?(ru?"Контракт завершён":"Contract ended"):g.phase==="playoffs"?(ru?"Кубок Стэнли":"Stanley Cup playoffs"):(ru?"Итоги сезона":"Season review")}</strong></div>
+      <div><Trophy size={22}/><strong>{fired?(ru?"Контракт завершён":"Contract ended"):g.phase==="playoffs"?trophy(g.competition,ru):(ru?"Итоги сезона":"Season review")}</strong></div>
     </div>}
     <div className="brief-recent">
       <span>{ru?"Последние игры":"Recent games"}</span>

@@ -28,6 +28,7 @@ export type SlotRead={
   manual?:ReadonlyMap<string,{x:number;y:number}>;
   rushWing?:number;
   runner?:string;
+  returnRunner?:string;
   markPlayer?:string;
   powerPlay?:{net?:string;seam?:string;style?:string};
   retrievers?:(string|undefined)[];
@@ -193,12 +194,23 @@ export class SlotCoverage {
         // The middle drive is already aimed at the open shoulder.
         // Do not call him back into a stationary screen at the blue line.
         if(driving!==screen)spots.set(screen.id,target);
+        // Follow a pass to the wing with an inside cut. If the screen
+        // is already at the far post, trail it at the hash marks. Respect
+        // hand-placed stations, the PP unit, and dedicated rush routes.
+        const giveGo=c.returnRunner && !power && Math.abs(puck.z)>3.6 &&
+          forwards.find(b=>b.id===c.returnRunner && b!==screen && eligible(b) &&
+            b.x*d>11 && b.x*d<22.8 && Math.abs(b.z)<7.5);
+        if(giveGo){
+          const cross={x:d*22.05,z:-side*2.35};
+          const occupied=distance(cross,target)<3 || defence.some(b=>distance(lead(b,.35),cross)<1.9);
+          spots.set(giveGo.id,occupied?{x:d*19.25,z:-side*1.65}:cross);
+        }
         // Keep the weak winger outside the box-out. Delay above the dots
         // if already covered; cut to the back post only when there is room.
         const seam=power ? available.find(b=>b.id===power.seam) :
           best(forwards.filter(b=>b!==screen && side*b.z<-.6),b=>distance(lead(b,.25),{x:d*21.2,z:-side*4}));
         for(const other of power ? available : forwards){
-          if(other===screen || !eligible(other) || driving===screen)continue;
+          if(other===screen || other===giveGo || !eligible(other) || driving===screen)continue;
           const lane=spots.get(other.id);
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;

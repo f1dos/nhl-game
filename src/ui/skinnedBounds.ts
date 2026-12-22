@@ -15,6 +15,7 @@ function stretch(m: THREE.Matrix4) {
 
 type Reach = { joint:number; radius:number };
 type Envelope = { bind:THREE.Matrix4; inverses:THREE.Matrix4[]; reach:Reach[] };
+const partReach=new WeakMap<THREE.SkinnedMesh,Reach[]>();
 const envelopes = new WeakMap<THREE.BufferGeometry, Envelope>();
 
 // With normalized skin weights the final point is inside the convex hull
@@ -65,7 +66,9 @@ export class SkinnedBounds {
       group={parts:[],transforms:skeleton.bones.map(()=>new THREE.Matrix4()),scales:[]};
       this.groups.set(skeleton,group);
     }
-    group.parts.push({mesh,reach:envelope(mesh)});
+    const reach=envelope(mesh);
+    partReach.set(mesh,reach);
+    group.parts.push({mesh,reach});
   }
   update(){
     for(const [skeleton,{parts,transforms,scales}] of this.groups){
@@ -88,6 +91,65 @@ export class SkinnedBounds {
         // Padding for vertex shader displacement (sweater, chin strap, etc).
         sphere.radius=size+(mesh.morphTargetInfluences?.length ? .11 : .01);
       }
+    }
+  }
+}
+
+// The horizontal mirror sees seated players from below. The solid portion
+// of the dasher, unlike the glass, is a guaranteed occluder. Test the live
+// pose rather than a fixed seat height so a raised glove is still reflected.
+// Only used on closed gates and seats inside the straight stretch of board.
+export class BenchRail {
+  private parts=new WeakMap<THREE.Object3D,THREE.Mesh[]>();
+  private sphere=new THREE.Sphere();
+  private slope=0;
+  private length=0;
+  private enabled=false;
+
+  begin(camera:THREE.Camera,doors:readonly THREE.Object3D[]){
+    const {x,y,z}=camera.position;
+    this.enabled=z>-12 && y>.1 && Math.abs(x)<22 &&
+      !doors.some(d=>Math.abs(d.rotation.y)>.0001);
+    // 1.08 m opaque rail, leaving 8 cm of margin for the edge and filtering.
+    this.slope=(y+.024+1)/(z+13.27);
+    this.length=Math.hypot(1,this.slope);
+  }
+  private hidden(x:number,y:number,z:number,r:number){
+    return Math.abs(x)+r<22 && z+r<-13.27 &&
+      y+this.slope*(z+13.27)+r*this.length<1;
+  }
+  private blocked(mesh:THREE.Mesh){
+    if(mesh instanceof THREE.SkinnedMesh){
+      const reach=partReach.get(mesh);
+      if(!reach || !reach.length || mesh.bindMode!==THREE.AttachedBindMode ||
+        mesh.morphTargetInfluences?.some(outsideEnvelope))return false;
+      const margin=mesh.morphTargetInfluences?.length?.13:.04;
+      for(const {joint,radius} of reach){
+        const world=mesh.skeleton.bones[joint].matrixWorld, e=world.elements;
+        if(!this.hidden(e[12],e[13],e[14],radius*stretch(world)+margin))return false;
+      }
+      return true;
+    }
+    const g=mesh.geometry;
+    if(!g.boundingSphere)g.computeBoundingSphere();
+    const ball=this.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+    const c=ball.center;
+    return this.hidden(c.x,c.y,c.z,ball.radius+.12);
+  }
+  mask(root:THREE.Object3D,masked:THREE.Object3D[]){
+    if(!this.enabled || !root.visible)return;
+    let list=this.parts.get(root);
+    if(!list){
+      list=[];
+      root.traverse(obj=>{
+        if(obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh) && !obj.children.length)list!.push(obj);
+      });
+      this.parts.set(root,list);
+    }
+    for(const obj of list){
+      if(!obj.visible || !obj.parent || obj.castShadow || !obj.frustumCulled || !this.blocked(obj))continue;
+      obj.visible=false;
+      masked.push(obj);
     }
   }
 }

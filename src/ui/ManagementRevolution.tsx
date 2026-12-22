@@ -40,6 +40,7 @@ import { ensureTrainingSchedule, readiness } from "../engine/training";
 import { autoLines } from "../engine/database";
 import { Panel } from "./components";
 import {
+  strategyLabels,
   localizeObjective,
   refreshObjectives,
   strategyPolicy,
@@ -52,7 +53,7 @@ import { answerEvent } from "../engine/leadership";
 
 type Edit = (fn: (game: Game) => void) => void;
 
-const strategyCopy: Record<
+const initialCopy: Record<
   FranchiseStrategy,
   { ru: string; en: string; ruText: string; enText: string }
 > = {
@@ -364,6 +365,13 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
   );
   const team = game.teams.find((club) => club.id === game.user)!;
   const recommended = likelyStrategy(team);
+  const labels=strategyLabels(game);
+  const strategyCopy=game.competition?{
+    "draft-lottery":{...labels["draft-lottery"],ruText:"Развивайте молодых игроков основы и сохраняйте запас бюджета.",enText:"Build around young players and keep room in the budget."},
+    "playoff-breakthrough":initialCopy["playoff-breakthrough"],
+    "wild-card-hunt":{...labels["wild-card-hunt"],ruText:"Закрепитесь в зоне плей-офф и сохраните молодых игроков.",enText:"Secure a playoff spot while keeping the young core."},
+    "stanley-cup":{...labels["stanley-cup"],ruText:"Выиграйте плей-офф в этом сезоне.",enText:"Win the playoff final this season."},
+  }:initialCopy;
   const fans = game.fans?.[game.user];
   const rivalries = (game.rivalries ?? []).filter((rivalry) =>
     [rivalry.teamA, rivalry.teamB].includes(game.user),
@@ -463,8 +471,8 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
                 {strategyPolicy(pendingStrategy, game.language).finance}
               </p>
               <p>
-                <b>{ru ? "Пики:" : "Picks:"}</b>{" "}
-                {strategyPolicy(pendingStrategy, game.language).picks}
+                <b>{game.competition?(ru?"Резерв":"Reserves"):ru ? "Пики:" : "Picks:"}</b>{" "}
+                {game.competition?strategyPolicy(pendingStrategy, game.language).youth:strategyPolicy(pendingStrategy, game.language).picks}
               </p>
             </div>
             <strong>
@@ -491,12 +499,12 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
       )}
       <div className="strategy-metrics">
         <div>
-          <small>{ru ? "ДРАФТ-АКТИВЫ" : "DRAFT ASSETS"}</small>
+          {game.competition?<><small>{ru?"РЕЗЕРВ":"RESERVE"}</small><strong>{team.farm?.length??0}</strong><span>{team.ahlAffiliate}</span></>:<><small>{ru ? "ДРАФТ-АКТИВЫ" : "DRAFT ASSETS"}</small>
           <strong>{assets.length}</strong>
           <span>
             {assets.filter((asset) => asset.round === 1).length}{" "}
             {ru ? "пика 1-го раунда" : "first-round picks"}
-          </span>
+          </span></>}
         </div>
         <div>
           <small>{ru ? "МОЛОДЁЖНЫЙ ПАЙПЛАЙН" : "YOUTH PIPELINE"}</small>
@@ -535,8 +543,8 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
                   strategyPolicy(game.franchiseStrategy, game.language).finance,
                 ],
                 [
-                  ru ? "ДРАФТ-ПИКИ" : "DRAFT PICKS",
-                  strategyPolicy(game.franchiseStrategy, game.language).picks,
+                  game.competition?(ru?"СТРАТЕГИЯ":"STRATEGY"):ru ? "ДРАФТ-ПИКИ" : "DRAFT PICKS",
+                  game.competition?strategyCopy[game.franchiseStrategy][ru?"ru":"en"]:strategyPolicy(game.franchiseStrategy, game.language).picks,
                 ],
               ] as const
             ).map(([label, text]) => (
@@ -667,7 +675,7 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
           )}
         </div>
       </Panel>
-      <Panel title={ru ? "БУДУЩИЕ ДРАФТ-ПИКИ" : "FUTURE DRAFT PICKS"}>
+      {!game.competition&&<Panel title={ru ? "БУДУЩИЕ ДРАФТ-ПИКИ" : "FUTURE DRAFT PICKS"}>
         <div className="draft-assets">
           {assets.slice(0, 21).map((asset) => (
             <div key={asset.id}>
@@ -686,7 +694,7 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
             </div>
           ))}
         </div>
-      </Panel>
+      </Panel>}
     </>
   );
 }
@@ -759,7 +767,7 @@ export function DailyCalendar({ game }: { game: Game }) {
           const trainingIndex =
             ((((team.trainingTicks ?? 0) + dayOffset) % 7) + 7) % 7;
           const trainingDay = training.days[trainingIndex];
-          const round = Array.from({ length: game.schedule.length/16 }, (_, index) => index).find(
+          const round = Array.from({ length: (game.schedule.at(-1)?.round ?? 0)+1 }, (_, index) => index).find(
             (index) => fixtureDate(game, index) === date,
           );
           const fixture =
@@ -806,7 +814,7 @@ export function DailyCalendar({ game }: { game: Game }) {
               })()}
               {isBreakDay(game, date) && (
                 <p className="calendar-break">
-                  {ru ? "ПАУЗА NHL" : "NHL BREAK"}
+                  {game.competition?(ru?"ПАУЗА НА СБОРНЫЕ":"INTERNATIONAL BREAK"):ru ? "ПАУЗА NHL" : "NHL BREAK"}
                 </p>
               )}
               {preseason && (

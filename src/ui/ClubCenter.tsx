@@ -1,3 +1,6 @@
+import { worldClub } from "../engine/worldDatabase";
+import { clubTitle, leagues } from "../engine/worldRules";
+import { strategyLabels } from "../engine/strategy";
 import { rosterCharge } from "../engine/cap";
 import { useState } from "react";
 import {
@@ -60,6 +63,7 @@ export default function ClubCenter({
     onSelectClub ? onSelectClub(id) : setLocalSelected(id);
   const [tab, setTab] = useState<"nhl" | "ahl">("nhl");
   const team = game.teams.find((club) => club.id === selected) ?? game.teams[0];
+  const stadium=worldClub(team.id);
   const players = tab === "nhl" ? team.players : (team.farm ?? []);
   const needs = game.teamNeeds?.[team.id] ?? [];
   const league = standings(game.teams);
@@ -129,7 +133,7 @@ export default function ClubCenter({
     <div className="club-center" style={{ "--club": team.color } as React.CSSProperties}>
       <div className="page-intro cc-intro">
         <div>
-          <span className="eyebrow">NHL CLUB DIRECTORY</span>
+          <span className="eyebrow">{game.competition??"NHL"} · {tr("КЛУБЫ","CLUB DIRECTORY")}</span>
           <h1>{tr("Профили клубов", "Club profiles")}</h1>
           <p>
             {tr(
@@ -156,9 +160,9 @@ export default function ClubCenter({
             <button
               key={club.id}
               className={club.id === team.id ? "active" : ""}
-              aria-label={`${club.city} ${club.name}`}
+              aria-label={clubTitle(club)}
               aria-pressed={club.id === team.id}
-              title={`${club.city} ${club.name}`}
+              title={clubTitle(club)}
               onClick={() => select(club.id)}
             >
               <Crest team={club} size={30} />
@@ -174,13 +178,13 @@ export default function ClubCenter({
         <Crest team={team} size={118} />
         <div className="cc-hero-name">
           <small>
-            {team.conference === "East"
+            {stadium?stadium.arena:team.conference === "East"
               ? tr("ВОСТОЧНАЯ КОНФЕРЕНЦИЯ", "EASTERN CONFERENCE")
               : tr("ЗАПАДНАЯ КОНФЕРЕНЦИЯ", "WESTERN CONFERENCE")}{" "}
             · {team.division.toUpperCase()}
           </small>
           <h2>
-            {team.city} <b>{team.name}</b>
+            {game.competition?<b>{clubTitle(team)}</b>:<>{team.city} <b>{team.name}</b></>}
           </h2>
           <div className="cc-hero-tags">
             <span className="cc-colour" aria-hidden="true">
@@ -188,7 +192,7 @@ export default function ClubCenter({
               <i />
             </span>
             <span>
-              <Shield size={13} /> {STRATEGY[strategy][ru ? 0 : 1]}
+              <Shield size={13} /> {game.competition?strategyLabels(game)[strategy][ru?"ru":"en"]:STRATEGY[strategy][ru ? 0 : 1]}
             </span>
             {captain && (
               <span>
@@ -230,12 +234,12 @@ export default function ClubCenter({
       {/* ---------------- Key numbers ---------------- */}
       <div className="cc-facts">
         <span>
-          <small>{tr("ДИВИЗИОН", "DIVISION")}</small>
+          {stadium?<><small>{tr("ЗРИТЕЛЕЙ","CAPACITY")}</small><b>{stadium.capacity.toLocaleString(ru?"ru":"en")}</b><em>{stadium.city}</em></>:<><small>{tr("ДИВИЗИОН", "DIVISION")}</small>
           <b>#{rank(division)}</b>
-          <em>{team.division}</em>
+          <em>{team.division}</em></>}
         </span>
         <span>
-          <small>{tr("КОНФЕРЕНЦИЯ", "CONFERENCE")}</small>
+          <small>{game.competition&&game.competition!=="KHL"?leagues[game.competition].en:tr("КОНФЕРЕНЦИЯ", "CONFERENCE")}</small>
           <b>#{rank(conference)}</b>
           <em>/ {conference.length}</em>
         </span>
@@ -272,7 +276,7 @@ export default function ClubCenter({
           <small>{tr("СРЕДНИЙ ВОЗРАСТ", "AVERAGE AGE")}</small>
           <b>{avgAge.toFixed(1)}</b>
           <em>
-            {team.players.length} NHL · {team.farm?.length ?? 0} AHL
+            {team.players.length} {game.competition??"NHL"} · {team.farm?.length ?? 0} {game.competition?tr("резерв","reserves"):"AHL"}
           </em>
         </span>
       </div>
@@ -351,13 +355,13 @@ export default function ClubCenter({
                 className={tab === "nhl" ? "active" : ""}
                 onClick={() => setTab("nhl")}
               >
-                {tr("Основной состав NHL", "NHL roster")}
+                {game.competition?tr("Основной состав","First team"):tr("Основной состав NHL", "NHL roster")}
               </button>
               <button
                 className={tab === "ahl" ? "active" : ""}
                 onClick={() => setTab("ahl")}
               >
-                {tr("Фарм / AHL", "Farm / AHL")}
+                {game.competition?tr("Резерв","Reserves"):tr("Фарм / AHL", "Farm / AHL")}
               </button>
             </div>
             <div className="table-scroll">
@@ -491,7 +495,7 @@ export default function ClubCenter({
               <Shield size={14} /> {tr("ПРОФИЛЬ УПРАВЛЕНИЯ", "FRONT OFFICE")}
             </h3>
             <p className="cc-strategy">
-              <b>{STRATEGY[strategy][ru ? 0 : 1]}</b>
+              <b>{game.competition?strategyLabels(game)[strategy][ru?"ru":"en"]:STRATEGY[strategy][ru ? 0 : 1]}</b>
               <small>
                 {team.id === game.user
                   ? tr("Ваша стратегия на сезон", "Your season strategy")
@@ -604,7 +608,7 @@ export default function ClubCenter({
               <span>
                 <b>{team.ahlAffiliate ?? tr("Фарм-клуб AHL", "AHL affiliate")}</b>
                 <small>
-                  AHL · {team.farm?.length ?? 0} {tr("игроков", "players")}
+                  {game.competition?tr("Резерв","Reserves"):"AHL"} · {team.farm?.length ?? 0} {tr("игроков", "players")}
                 </small>
               </span>
             </p>

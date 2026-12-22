@@ -1,3 +1,4 @@
+import {jointOrigin} from "./poseMath";
 import {JerseyInertia} from "./jerseyInertia";
 import * as THREE from 'three';
 import {JerseyPanels} from './jerseyPanels';
@@ -90,18 +91,34 @@ export class SweaterDynamics {
     }
   }
   private inverse=new THREE.Matrix4();
-  fitHem(mesh:THREE.SkinnedMesh,bones:Map<string,THREE.Object3D>){
+  armRise(mesh:THREE.SkinnedMesh,side:0|1){
+    const upper=this.arms.value[2*side],elbow=this.arms.value[2*side+1];
+    const e=mesh.matrixWorld.elements;
+    return (elbow.x-upper.x)*e[1]+(elbow.y-upper.y)*e[5]+(elbow.z-upper.z)*e[9];
+  }
+  fitHem(mesh:THREE.SkinnedMesh,bones:Map<string,THREE.Object3D>,model?:THREE.Object3D){
+    // All ten samples belong to the same rig. Bring them directly into
+    // jersey space, keeping the mirrored parent and any mesh transforms.
     mesh.updateWorldMatrix(true,false);
     this.inverse.copy(mesh.matrixWorld).invert();
+    if(model)this.inverse.multiply(model.matrixWorld);
+    const sample=(joint:THREE.Object3D,out:THREE.Vector3)=>{
+      if(model)jointOrigin(model,joint,out);
+      else joint.getWorldPosition(out);
+      out.applyMatrix4(this.inverse);
+    };
     const names=["Thigh.L","Shin.L","Thigh.R","Shin.R"];
     const sleeves=["UpperArm.L","Forearm.L","UpperArm.R","Forearm.R"];
     for(let i=0;i<4;i++){
       const joint=bones.get(names[i]);
       if(!joint)return;
-      joint.getWorldPosition(this.legs.value[i]).applyMatrix4(this.inverse);
+      sample(joint,this.legs.value[i]);
       const arm=bones.get(sleeves[i]);
-      if(arm)arm.getWorldPosition(this.arms.value[i]).applyMatrix4(this.inverse);
-      if(i<2)bones.get(i===0?"Hand.L":"Hand.R")?.getWorldPosition(this.wrists.value[i]).applyMatrix4(this.inverse);
+      if(arm)sample(arm,this.arms.value[i]);
+      if(i<2){
+        const hand=bones.get(i===0?"Hand.L":"Hand.R");
+        if(hand)sample(hand,this.wrists.value[i]);
+      }
     }
     const [left,,right]=this.arms.value;
     const [hipL,,hipR]=this.legs.value;

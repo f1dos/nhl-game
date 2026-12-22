@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import {
   createContext,
   useContext,
@@ -164,7 +165,7 @@ export function ClubLink({
         ? club.city
         : label === "name"
           ? club.name
-          : `${club.city} ${club.name}`
+          : clubTitle(club)
     : (id ?? "");
   const content = (
     <>
@@ -184,7 +185,7 @@ export function ClubLink({
       className={`entity-link club-link ${crest ? "with-crest" : ""} ${className}`}
       style={{ "--club": club.color } as React.CSSProperties}
       {...linkProps(
-        `${ru ? "Страница клуба" : "Club page"}: ${club.city} ${club.name}`,
+        `${ru ? "Страница клуба" : "Club page"}: ${clubTitle(club)}`,
         () => links.openClub(club.id),
       )}
     >

@@ -6,6 +6,9 @@ import {RINK,type Dot} from "./rink";
 export const transitionOptions={
   breakout:["read","close","stretch"],
   entry:["read","carry","chip","soft"],
+  regroup:["read","quickUp","hinge"],
+  rush:["read","middle","delay"],
+  finish:["read","pull","early"],
   gap:["read","step","retreat"]
 } as const;
 export type TransitionPlan={
@@ -46,6 +49,48 @@ export function breakoutSupport(
     spots.set(wide.id,{x:d*Math.min(RINK.blueLine-1.6,advance+19),z:-side*7.9});
     if(center)spots.set(center.id,{x:d*Math.min(3,advance+8),z:puck.z*.43});
   }
+}
+
+// Neutral-zone regroup: one low switch, then look up ice. On the
+// attacking side F2 drives the middle and F3 arrives above the puck.
+// Routes are in attack coordinates so the same read works after the swap.
+export function transitionRoutes(plan:TransitionPlan, spots:Map<string,Dot>, owner:Runner,
+    forwards:Runner[], defence:Runner[], d:number, center:Runner|undefined, fast:boolean){
+  const x=owner.x*d, side=owner.z>=0?1:-1;
+  if(x>=-6 && x<4 && plan.regroup && plan.regroup!=="read"){
+    const hinge=plan.regroup==="hinge";
+    const low=defence.reduce<Runner|undefined>((best,b)=>!best || b.z*side<best.z*side?b:best,undefined);
+    if(hinge && low)spots.set(low.id,{x:d*(x-3.1),z:-5.5*side});
+    const wings=forwards.filter(b=>b!==center);
+    if(wings.length){
+      const high=wings.reduce((a,b)=>a.z*side>b.z*side?a:b);
+      spots.set(high.id,{x:d*Math.min(6.6,x+(hinge?4:9)),z:side*9.65});
+      for(const wing of wings)if(wing!==high)spots.set(wing.id,{x:d*6.7,z:-side*7.7});
+    }
+    if(center)spots.set(center.id,{x:d*Math.min(6.45,x+(hinge?2.4:7)),z:-side*1.25});
+  }
+  if(!fast || !plan.rush || plan.rush==="read" || x<8 || x>18.6 || forwards.length!==2)return;
+  const second=center??forwards[0], third=forwards.find(b=>b!==second)!;
+  const delay=plan.rush==="delay" && Math.abs(owner.z)>4;
+  if(delay)spots.set(owner.id,{x:d*16.8,z:side*8.15});
+  spots.set(second.id,{x:d*Math.min(23.6,x+8.8),z:-side*1.42});
+  spots.set(third.id,{x:d*Math.max(9.4,x-(delay?1.1:3.3)),z:-side*(delay?2.75:5.3)});
+  return second.id;
+}
+
+export function patternPass(plan:TransitionPlan,x:number,wing:number,z:number,defender:boolean,progress:number,returnPass:boolean){
+  if(x>=-6 && x<4){
+    if(plan.regroup==="quickUp" && !defender && progress>4)return 4.7;
+    if(plan.regroup==="hinge"){
+      if(returnPass)return -4;
+      if(defender && wing*z<=0 && progress>=-5 && progress<1)return 6.8;
+    }
+  }
+  if(x>9 && x<19 && !defender && Math.abs(wing)>4 && Math.abs(z)<3.5){
+    if(plan.rush==="middle" && progress>1)return 4.25;
+    if(plan.rush==="delay" && progress<=1 && progress>-5)return 5.2;
+  }
+  return 0;
 }
 
 export function outletValue(plan:TransitionPlan, advance:number,length:number,progress:number,gap:number,space:number){
@@ -105,6 +150,12 @@ export function transitionMatchup(team:Team, opponent:Team){
     volume+=trap?.044:.029;
     danger-=.006;
   }
+  if(plan?.regroup==="quickUp"){volume+=.014;control+=trap?-2.4:.6}
+  if(plan?.regroup==="hinge"){control+=trap?2.7:pressed?-1.35:1;volume-=.009}
+  if(plan?.rush==="middle"){danger+=against?.gap==="retreat"?.001:.005;control-=1.4}
+  if(plan?.rush==="delay"){control+=against?.gap==="step"?-1:1.55;volume-=.011}
+  if(plan?.finish==="pull"){danger+=pressed?.001:.004;volume-=.015}
+  if(plan?.finish==="early"){volume+=.016;danger-=.003}
   if(against?.gap==="step"){
     control-=(plan?.entry==="chip" || plan?.entry==="soft") ? .25 : 3.2;
     danger+=plan?.entry==="chip"?.006:.003;

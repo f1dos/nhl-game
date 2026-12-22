@@ -17,7 +17,7 @@ import type {TransitionPlan} from "../engine/transition";
 import {ArenaLoading,useArenaLoading} from "./ArenaLoading";
 import {RINK} from "../engine/rink";
 
-const mark=(team:Team)=>logos[team.id as keyof typeof logos];
+const mark=(team:Team)=>logos[team.id as keyof typeof logos]??team.logoUrl;
 
 // Keep the game and its result if the optional WebGL chunk cannot load.
 class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{
@@ -134,7 +134,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const nextIceTick=useRef(0);
   // Keep the 100 ms physics step intact. Match the camera feed, animation
   // clocks and shot interpolation when presenting live play at normal speed.
-  const iceStepMs=replay||s.frame.stoppage?100:92;
+  const iceStepMs=100;
   const [running,play]=useState(false);
   const [seek,skip]=useState(false);
   const [bench,openBench]=useState(false);

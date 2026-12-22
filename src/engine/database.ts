@@ -1,3 +1,5 @@
+import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
+import { europeanPlayerMean } from "./worldRules";
 import { initialDraftAssets } from "./management";
 import { retainedByClub } from "../data/annual-contracts";
 import { applyAnnualContract } from "./annualContract";
@@ -266,7 +268,7 @@ for (const [, from, sent, to, received] of seasonTrades) {
 function tradeName(name: string) {
   return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
 }
-function openingRoster(team: string) {
+export function openingRoster(team: string) {
   const roster = Object.entries(NHL_ROSTERS).flatMap(([original, players]) =>
     players.filter(p => (tradedTo.get(tradeName(p.firstName + " " + p.lastName)) ?? original) === team));
   for (const entry of addedTradePlayers)
@@ -279,6 +281,8 @@ export function newGame(
   seed = 260027,
   language: Locale = "ru",
 ): Game {
+  const overseas=worldClub(user);
+  if(overseas)return startWorldCareer(overseas.league,user,seed,language);
   const r = new RNG(seed);
   const teams: Team[] = clubs.map(([id, city, name, division, color], i) => {
     const level = r.int(69, 79);
@@ -509,6 +513,7 @@ export function restoreOpeningPotentials(g: Game) {
 }
 
 export function migrateOpeningRatings(g: Game) {
+  if(g.competition)return;
   if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 14) return;
   if (g.openingRatingsSeed !== undefined) {
     const revision = g.openingRatingsRevision ?? 0;
@@ -661,6 +666,12 @@ function createInternationalMarket(
     player.name = nationalName(player.nation, `${player.id}:${r.seed}`, usedSurnames);
     player.age = 18 + (stableHash(player.id) % 10);
     player.league = template[1];
+    // Balance each two-club pair without consuming a draw from the career RNG.
+    const pair = Math.floor(i / 2);
+    const spread = 1 + stableHash(`foreign:${year}:${pair}`) % 9;
+    const high = (i + Math.floor(pair / 3) + year) % 2;
+    setPlayerOverall(player, europeanPlayerMean(template[1])! + (high ? spread : -spread));
+    player.trainingStartOverall = player.seasonOpeningOverall = player.ovr;
     assignPotential(player);
     player.currentClub = template[2];
     player.leagueSource = "generated";
@@ -693,8 +704,17 @@ function createInternationalMarket(
 }
 
 export function refreshInternationalMarket(g: Game, r: RNG) {
-  g.internationalMarket = createInternationalMarket(r, g.year);
-  g.internationalOffers = [];
+  const open=(g.internationalOffers??[]).filter(o=>o.status==="pending");
+  const pending=(g.internationalMarket??[]).filter(c=>open.some(o=>o.playerId===c.player.id));
+  for(const entry of pending){
+    entry.player.age++;
+    entry.contractUntil=Math.max(g.year,entry.contractUntil);
+  }
+  const pool = g.competition && g.year<2038?foreignWindow(g):createInternationalMarket(r,g.year).filter(c=>!g.competition||c.league!==g.teams[0].players[0]?.league);
+  g.internationalMarket = [...pending,...pool.filter(x=>!pending.some(p=>x.player.id===p.player.id||x.player.name===p.player.name))];
+  g.internationalOffers = open.filter(o=>pending.some(p=>p.player.id===o.playerId)).map(o=>({
+    ...o,submittedRound:0,decisionRound:2,message:g.language==="ru"?"Ответ после второго тура нового сезона.":"Decision after round two of the new season."
+  }));
 }
 
 const contractName = (name: string) =>
@@ -755,7 +775,7 @@ function applyPlayerRating(player: Player) {
 export const teamsByStrength = (teams: Team[]) =>
   [...teams].sort((a, b) => rosterAverage(b) - rosterAverage(a) || a.id.localeCompare(b.id));
 
-export function rankTeams(game: Game) {
+export function rankTeams(game: Pick<Game,"teams">) {
   teamsByStrength(game.teams).forEach((team, index) => {
     team.strengthRating = teamOverall(team);
     team.strengthRank = index + 1;

@@ -87,6 +87,7 @@ import DraftCenter from "./DraftCenter";
 import FarmCenter from "./FarmCenter";
 import { sendToFarm } from "../engine/roster";
 import LeagueCenter from "./LeagueCenter";
+import InternationalMarket from "./InternationalMarket";
 import SoundControls from "./SoundControls";
 import StaffCenter from "./StaffCenter";
 import { gameAudio } from "./audio";
@@ -122,7 +123,11 @@ import {
   type ContinueMode,
 } from "../engine/management";
 import Select from "./Select";
-const nav = [
+import {pendingCupMatch} from "../engine/europe";
+import Europe, {EuroNext} from "./Europe";
+import { WorldAcademy } from "./WorldLeague";
+import { clubTitle, leagues, trophy } from "../engine/worldRules";
+const baseNav = [
   {
     key: "overview",
     ru: "Обзор клуба",
@@ -454,6 +459,10 @@ export default function App() {
       );
       return;
     }
+    if(g && page!=="europe" && pendingCupMatch(g)){
+      go("europe");
+      return;
+    }
     if (g && isUserMatchday(g)) {
       setPage("match");
       return;
@@ -615,7 +624,7 @@ export default function App() {
         const careerSeed = seed.trim() ? Number(seed) : crypto.getRandomValues(new Uint32Array(1))[0];
         const career = newGame(selected, careerSeed, language);
         career.language = language;
-        ensureDraft(career);
+        if(!career.competition)ensureDraft(career);
         ensureManagementState(career);
         setGame(career);
         setCreating(false);
@@ -624,7 +633,7 @@ export default function App() {
     />;
   }
   if (g.phase === "offseason" && (g.seasonSummit?.year !== g.year || g.seasonSummit.stage !== "done"))
-    return <SeasonSummit game={g} edit={edit} finish={() => go(g.managerEmployment?.status === "fired" ? "strategy" : "draft")}/>;
+    return <SeasonSummit game={g} edit={edit} finish={() => go(g.managerEmployment?.status === "fired" ? "strategy" : g.competition ? "contracts" : "draft")}/>;
   ensureManagementState(g);
   ensureFranchiseWorld(g);
   const team = g.teams.find((t) => t.id === g.user)!;
@@ -633,6 +642,15 @@ export default function App() {
   const conference = standings(
     g.teams.filter((t) => t.conference === team.conference),
   );
+  const leagueName = g.competition ? (ru?leagues[g.competition].name:leagues[g.competition].en) : "NHL";
+  const singleTable=g.competition && g.competition!=="KHL";
+  const nav = g.competition ? baseNav.flatMap<{key:string;ru:string;en:string;Icon:typeof Trophy;groupRu:string;groupEn:string}>(n=>{
+    if(n.key==="league")return [n,{...n,key:"europe",ru:"Еврокубки",en:"European cups"}];
+    if(n.key==="clubs")return [{...n,ru:"Клубы · "+leagueName,en:leagueName+" clubs"}];
+    if(n.key==="leagues")return [{...n,ru:"Международный рынок",en:"International market"}];
+    if(n.key==="draft")return [{...n,ru:"Молодёжь и резерв",en:"Youth & reserves"}];
+    return [n];
+  }) : baseNav;
   const title = nav.find((n) => n.key === page)!;
   const salary = rosterCharge(team.players)+(team.retainedSalary??0);
   const roster = team.players.filter(
@@ -672,7 +690,7 @@ export default function App() {
               <td>
                 <div className="team-cell">
                   <ClubLink team={t} crest={27} className="team-link office-mark">
-                    <strong>{compact ? t.id : `${t.city} ${t.name}`}</strong>
+                    <strong>{compact ? t.id : clubTitle(t)}</strong>
                   </ClubLink>
                   {t.id === g.user && <span className="you">{tr("ВЫ","YOU")}</span>}
                 </div>
@@ -724,7 +742,7 @@ export default function App() {
             <span className="venue">{f.home === g.user ? tr("Д","H") : tr("Г","A")}</span>
             <ClubLink team={opp} crest={28} className="office-mark">
               <strong>
-                {opp.city} {opp.name}
+                {clubTitle(opp)}
               </strong>
             </ClubLink>
             <span className="muted">{i===0?(f.date===g.calendar?.date?tr("Сегодня","Today"):tr("Далее","Up next")):
@@ -736,7 +754,7 @@ export default function App() {
   let content: ReactNode;
   if (page === "development") content = <><TrainingCenter game={g} edit={edit} /><DevelopmentDesk game={g} edit={edit}/></>;
   else if (page === "leagues")
-    content = <LeagueCenter game={g} onPlayer={setProfile} />;
+    content = g.competition ? <InternationalMarket game={g} edit={edit}/> : <LeagueCenter game={g} onPlayer={setProfile} />;
   else if (page === "injuries")
     content = <InjuryCenter game={g} onPlayer={setProfile} />;
   else if (page === "player-search") content = <PlayerDirectory game={g}/>;
@@ -757,7 +775,7 @@ export default function App() {
   else if (page === "news") content = <LeagueNews game={g}/>;
   else if (page === "press") content = <PressCenter game={g} edit={edit} />;
   else if (page === "draft")
-    content = (
+    content = g.competition ? <WorldAcademy game={g} edit={edit} onPlayer={setProfile}/> : (
       <DraftCenter game={g} edit={edit} tr={tr} onStaff={() => go("staff")} />
     );
   else if (page === "overview")
@@ -766,11 +784,11 @@ export default function App() {
         <ClubBriefing game={g} team={team} go={go} openResult={(date,opponent)=>{go("history");setResultDate(date);setResultOpponent(opponent)}}/>
         <div className="metrics">
           <Metric
-            label={tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
+            label={singleTable?tr("МЕСТО В ЛИГЕ","LEAGUE POSITION"):tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
             value={`${conference.findIndex((t) => t.id === g.user) + 1}`}
-            suffix="/ 16"
+            suffix={"/ "+conference.length}
             detail={
-              team.conference === "East"
+              singleTable ? leagueName : team.conference === "East"
                 ? tr("Восточная конференция", "Eastern conference")
                 : tr("Западная конференция", "Western conference")
             }
@@ -793,6 +811,7 @@ export default function App() {
             detail={`${tr("Потолок", "Cap")} $${g.rules.cap.toFixed(1)}M · ${tr("демо-правила", "demo rules")}`}
           />
         </div>
+        {g.competition && <EuroNext game={g} open={()=>go("europe")}/>}
         <DailyHeadquarters game={g} edit={edit} go={go} onPlayer={setProfile} onTalk={talkAbout} />
         <div className="overview-grid">
           <div className="main-column">
@@ -808,7 +827,7 @@ export default function App() {
             >
               {scheduleRows(5)}
             </Panel>
-            <Panel title={g.phase==="regular"?tr("Гонка за плей-офф","Playoff race"):tr("Кубок Стэнли","Stanley Cup")}
+            <Panel title={g.phase==="regular"?tr("Гонка за плей-офф","Playoff race"):trophy(g.competition,ru)}
               extra={<button className="text-button" onClick={()=>go("league")}>{tr("Таблица и сетка","Standings & bracket")}<ArrowUpRight size={14}/></button>}>
               <PlayoffRace game={g} team={team}/>
             </Panel>
@@ -867,7 +886,7 @@ export default function App() {
       <>
         <PageTitle
           title={tr("Состав команды", "Team roster")}
-          sub={`${team.city} ${team.name} · NHL ${team.players.length} + AHL ${(team.farm ?? []).length}`}
+          sub={`${clubTitle(team)} · ${leagueName} ${team.players.length} + ${g.competition?tr("резерв","reserves"):"AHL"} ${(team.farm ?? []).length}`}
         />
         <div className="toolbar">
           <div className="tabs">
@@ -888,8 +907,8 @@ export default function App() {
           />
         </div>
         <Panel
-          title={tr("ОСНОВНОЙ СОСТАВ NHL", "NHL FIRST TEAM")}
-          extra={<span className="tag">NHL · {team.players.length}</span>}
+          title={g.competition?tr("ОСНОВНОЙ СОСТАВ","FIRST TEAM"):tr("ОСНОВНОЙ СОСТАВ NHL", "NHL FIRST TEAM")}
+          extra={<span className="tag">{leagueName} · {team.players.length}</span>}
         >
           <PlayerTable
             players={roster}
@@ -898,7 +917,7 @@ export default function App() {
             onAssign={(id) => edit((world) => sendToFarm(world, id))}
           />
         </Panel>
-        <FarmCenter game={g} edit={edit} onPlayer={setProfile} />
+        {!g.competition&&<FarmCenter game={g} edit={edit} onPlayer={setProfile} />}
       </>
     );
   else if (page === "tactics") {
@@ -943,7 +962,8 @@ export default function App() {
         onPlayer={setProfile}
       />
     );
-  else if (page === "schedule") content = <DailyCalendar game={g} />;
+  else if (page === "schedule") content = <>{g.competition && <EuroNext game={g} open={()=>go("europe")}/>}<DailyCalendar game={g} /></>;
+  else if (page==="europe" && g.competition) content=<Europe key={g.id+g.year} game={g} edit={edit} go={go}/>;
   else if (page === "preseason")
     content = <PreseasonCenter game={g} edit={edit} />;
   else if (page === "international")
@@ -958,10 +978,10 @@ export default function App() {
           <Panel
             title={tr(
               g.year === 2026
-                ? "РЕЙТИНГ СИЛЫ · NHL 2026/27"
+                ? `РЕЙТИНГ СИЛЫ · ${leagueName} 2026/27`
                 : `РЕЙТИНГ СИЛЫ · ${g.year}/${String(g.year + 1).slice(2)}`,
               g.year === 2026
-                ? "POWER RANKING · NHL 2026/27"
+                ? `POWER RANKING · ${leagueName} 2026/27`
                 : `POWER RANKING · ${g.year}/${String(g.year + 1).slice(2)}`,
             )}
           >
@@ -991,7 +1011,7 @@ export default function App() {
                           <div className="team-cell">
                             <ClubLink team={club} crest={28}>
                               <strong>
-                                {club.city} {club.name}
+                                {clubTitle(club)}
                               </strong>
                             </ClubLink>
                           </div>
@@ -1100,7 +1120,7 @@ export default function App() {
                         <strong>{player.name}</strong>
                       </PlayerLink>
                       <small>
-                        {player.ratingSource === "nhl-stats-model"
+                        {player.identitySource==="league-roster"?leagueName+" · OVR":player.ratingSource === "nhl-stats-model"
                           ? "NHL STATS MODEL"
                           : "GAME GENERATED"}
                       </small>
@@ -1296,7 +1316,7 @@ export default function App() {
       <>
         <PageTitle
           title={tr("Ваша история", "Your legacy")}
-          sub={`${team.city} ${team.name}`}
+          sub={`${clubTitle(team)}`}
         />
         {!!g.clubMatchHistory?.length && (
           <Panel title={tr("Матчи клуба", "Club results")}>
@@ -1407,7 +1427,7 @@ export default function App() {
                   )}
                 </button>
               )}
-            {!g.dataSource?.contractSource && g.year === 2026 && (
+            {!g.competition && !g.dataSource?.contractSource && g.year === 2026 && (
               <button
                 onClick={() => {
                   edit(applyOfficialContractSnapshot);
@@ -1425,7 +1445,7 @@ export default function App() {
                 )}
               </button>
             )}
-            {!g.dataSource?.injurySource && g.year === 2026 && (
+            {!g.competition && !g.dataSource?.injurySource && g.year === 2026 && (
               <button
                 onClick={() => {
                   edit(applyOfficialInjurySnapshot);
@@ -1435,7 +1455,7 @@ export default function App() {
                 {tr("Обновить реальный лазарет", "Apply real injury list")}
               </button>
             )}
-            {!g.dataSource?.minorsSource && g.year === 2026 && (
+            {!g.competition && !g.dataSource?.minorsSource && g.year === 2026 && (
               <button
                 onClick={() => {
                   edit(applyMinorLeagueSnapshot);
@@ -1457,8 +1477,8 @@ export default function App() {
           <div className="about-text">
             <p>
               {tr(
-                "NHL Manager 27 — хоккейный менеджер с карьерой за один из 32 клубов, матчами в 3D, драфтом и рынком обменов.",
-                "NHL Manager 27 is a hockey management game with 32 clubs, 3D matches, the draft and a trade market.",
+                "Hockey Manager 27 — хоккейный менеджер с карьерой за один из 172 клубов одиннадцати лиг, матчами в 3D, драфтом и рынком обменов.",
+                "Hockey Manager 27 is a hockey management game with 172 clubs across eleven leagues, 3D matches, the draft and a trade market.",
               )}
             </p>
             <p>
@@ -1514,6 +1534,7 @@ export default function App() {
                 >
                   <Icon size={17} />
                   <span>{ru ? labelRu : labelEn}</span>
+                  {key==="europe" && pendingCupMatch(g) && <em>1</em>}
                   {key === "inbox" && (
                     <em>
                       {g.events?.filter(
@@ -1660,7 +1681,7 @@ export default function App() {
                     ),
                   );
                 } else if (g.phase === "offseason") {
-                  if (g.draft?.status !== "complete") {
+                  if (!g.competition && g.draft?.status !== "complete") {
                     if (g.draft?.status !== "draft") edit(world => prepareLottery(world));
                     go("draft");
                     return;
@@ -1685,8 +1706,8 @@ export default function App() {
               }}
             >
               {g.phase === "offseason"
-                ? (g.draft?.status === "complete" ? tr("Новый сезон", "New season") : g.draft?.status === "draft" ? tr("Перейти к драфту", "Go to draft") : tr("Драфт-лотерея","Draft lottery"))
-                : tr("Продолжить", "Continue")}
+                ? (g.competition || g.draft?.status === "complete" ? tr("Новый сезон", "New season") : g.draft?.status === "draft" ? tr("Перейти к драфту", "Go to draft") : tr("Драфт-лотерея","Draft lottery"))
+                : pendingCupMatch(g)&&page!=="europe"?tr("Еврокубки","European cups"):tr("Продолжить", "Continue")}
               <ChevronRight size={18} />
             </button>
           </div>
@@ -1697,7 +1718,7 @@ export default function App() {
           <footer>
             <span>
               <i className="status-dot" />{" "}
-              {g.dataSource?.kind === "official-identities-modeled-ratings"
+              {g.competition ? leagueName+" · "+tr("Рейтинги и контракты рассчитаны для игры","Modeled ratings and contracts") : g.dataSource?.kind === "official-identities-modeled-ratings"
                 ? tr(
                     "NHL API · статистическая модель OVR",
                     "NHL API · statistics-based OVR",
@@ -1756,7 +1777,7 @@ export default function App() {
           >
             <header>
               <div>
-                <span className="eyebrow">NHL REGULAR SEASON</span>
+                <span className="eyebrow">{leagueName} · {tr("Регулярный сезон","Regular season")}</span>
                 <h2>{tr("Турнирная таблица", "League standings")}</h2>
               </div>
               <button
@@ -1870,7 +1891,7 @@ export default function App() {
   );
 }
 function GameMark({size}: {size:number}) {
-  return <img className="game-mark" width={size} height={size} src={new URL("../assets/manager-icon.jpg",import.meta.url).href} alt="NHL Manager 27"/>;
+  return <img className="game-mark" width={size} height={size} src={new URL("../assets/manager-icon.jpg",import.meta.url).href} alt="Hockey Manager 27"/>;
 }
 function AudioLevel({ru}: {ru:boolean}) {
   const [volume,setVolume] = useState(gameAudio.prefs.volume);
@@ -1885,7 +1906,7 @@ function Brand() {
       <GameMark size={44}/>
       <div className="brand-copy">
         <span>
-          NHL MANAGER <b>27</b>
+          HOCKEY MANAGER <b>27</b>
         </span>
         <small>GENERAL MANAGER</small>
       </div>

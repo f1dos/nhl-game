@@ -1,3 +1,4 @@
+import { honours } from "../engine/awards";
 import {portraitUrl} from "./portrait";
 import { Star } from "lucide-react";
 import type { Game, Player, Result, Team } from "../engine/types";
@@ -100,8 +101,8 @@ export function AwardRace({ game, onPlayer }: { game: Game; onPlayer: (p: Player
         return (
           <article key={key}>
             <header>
-              <b>{AWARDS[key][ru ? "ru" : "en"]}</b>
-              <small>{ru ? AWARDS[key].aboutRu : AWARDS[key].aboutEn}</small>
+              <b>{honours(game)[key][ru ? "ru" : "en"]}</b>
+              <small>{ru ? honours(game)[key].aboutRu : honours(game)[key].aboutEn}</small>
             </header>
             {leaders.length ? (
               <ol>
@@ -148,8 +149,8 @@ export function AwardHistory({ game, awards }: { game: Game; awards: SeasonAward
                 return (
                   <li key={a.key} className={a.team === game.user ? "own" : ""}>
                     <span className="award-name">
-                      <b>{AWARDS[a.key][ru ? "ru" : "en"]}</b>
-                      <small>{ru ? AWARDS[a.key].aboutRu : AWARDS[a.key].aboutEn}</small>
+                      <b>{honours(game)[a.key][ru ? "ru" : "en"]}</b>
+                      <small>{ru ? honours(game)[a.key].aboutRu : honours(game)[a.key].aboutEn}</small>
                     </span>
                     <span className="award-winner">
                       {team && (

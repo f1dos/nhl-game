@@ -4,7 +4,7 @@ import { indexedDB } from "fake-indexeddb";
 import { newGame } from "../src/engine/database";
 import { listGames, saveGame } from "../src/engine/saves";
 
-test("NHL Manager 27 imports 26 careers without losing or overwriting newer saves", async () => {
+test("Hockey Manager 27 imports 26 careers without losing or overwriting newer saves", async () => {
   Object.defineProperty(globalThis, "indexedDB", {
     configurable: true,
     value: indexedDB,
@@ -39,11 +39,11 @@ test("NHL Manager 27 imports 26 careers without losing or overwriting newer save
   assert.equal(imported[0].id, old.id);
 
   const newer = structuredClone(imported[0]);
-  newer.news.unshift("Career progressed in NHL Manager 27");
+  newer.news.unshift("Career progressed in Hockey Manager 27");
   await saveGame(newer);
   assert.equal(values.get("nhlm27-last"), newer.id);
 
   const twice = await listGames();
   assert.equal(twice.length, 1);
-  assert.equal(twice[0].news[0], "Career progressed in NHL Manager 27");
+  assert.equal(twice[0].news[0], "Career progressed in Hockey Manager 27");
 });

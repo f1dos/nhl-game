@@ -1,7 +1,7 @@
 import {useState} from "react";
 import type {Game} from "../engine/types";
 import {upcomingClubFixtures} from "../engine/careerMatch";
-import {goalieWork,projectedWork,scheduledStarter,scheduleStarter,suggestRotation} from "../engine/creaseRotation";
+import {goalieReadinessLoad,goalieWork,projectedWork,rotationPlan,scheduledStarter,scheduleStarter,suggestRotation} from "../engine/creaseRotation";
 import {badgeFor} from "./ClubBriefing";
 
 export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=>void)=>void}){
@@ -11,11 +11,11 @@ export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=
   const team=game.teams.find(t=>t.id===game.user)!;
   const goalies=team.players.filter(p=>p.pos==="G" && !p.injury);
   if(!fixtures.length || !goalies.length)return null;
-  const primary=goalies.find(p=>p.id===team.goalie)??goalies[0];
+  const automatic=rotationPlan(game,team,fixtures);
   const bookings=fixtures.map(f=>scheduledStarter(game,team,f));
   const free=bookings.some(b=>!b);
   const advice=preview && free?suggestRotation(game,fixtures):undefined;
-  const assignments=advice?.plan??bookings.map(s=>s??primary);
+  const assignments=advice?.plan??automatic;
   function confirm(){
     if(!advice)return;
     edit(g=>fixtures.forEach((f,i)=>{
@@ -35,7 +35,8 @@ export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=
       </div>}
     </div>
     <div className="rot-players">{recent.map(({p,work})=>
-      <div key={p.id}><b>{p.name}</b> <span>{p.ovr} OVR</span>
+      <div key={p.id}><b>{p.name}</b> <span>{p.ovr} OVR · {p.stats.gp} {ru?"матч.":"GP"}</span>
+      <p>{ru?"Готовность к ближайшей игре":"Next game readiness"} · <strong>{Math.round(100*(1-goalieReadinessLoad(p,work)))}%</strong></p>
       <p>{ru?"Последние 6 дней":"Last 6 days"} · {work.starts} {ru?"ст.":"GS"} · {work.minutes} {ru?"мин":"MIN"} · {work.shots} {ru?"бр.":"SA"}</p>
       </div>)}</div>
     {advice && <p className="rot-preview">{advice.missing?
@@ -47,6 +48,7 @@ export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=
       const player=assignments[i];
       const prior=fixtures.slice(0,i).filter((_,j)=>assignments[j]===player).map(h=>h.date);
       const work=projectedWork(player,f.date,prior);
+      const load=goalieReadinessLoad(player,work);
       const stale=!bookings[i]&&game.netBookings?.some(b=>b.club===team.id && b.date===f.date && b.opponent===opponent);
       const date=new Date(f.date+"T12:00Z").toLocaleDateString(ru?"ru":"en-GB",{month:"short",day:"numeric",timeZone:"UTC"});
       return <div key={f.date} className={advice && !bookings[i]?"rot-suggested":""}>
@@ -55,14 +57,14 @@ export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=
           const id=e.currentTarget.value;
           edit(g=>scheduleStarter(g,f,id));
         }}>
-          <option value="">{ru?"Основа":"Lineup"} · {primary.name.split(" ").slice(1).join(" ")||primary.name}</option>
+          <option value="">{ru?"Авто":"Auto"} · {automatic[i].name.split(" ").slice(1).join(" ")||automatic[i].name}</option>
           {goalies.map(g=><option key={g.id} value={g.id}>{g.name} · {g.ovr}</option>)}
         </select>
-        <small className={work.strain>0||(stale&&!advice)?"alert":""}>{stale&&!advice?(ru?"Назначенный вратарь недоступен":"Starter unavailable"):
-          work.strain>.58?(ru?"Высокая нагрузка":"Heavy workload"):work.strain>0?(ru?"Мало отдыха":"Short rest"):(ru?"Готов":"Rested")}</small>
+        <small className={load>=.18||(stale&&!advice)?"alert":""}>{stale&&!advice?(ru?"Назначенный вратарь недоступен":"Starter unavailable"):
+          load>.58?(ru?"Высокая нагрузка":"Heavy workload"):load>=.18?(ru?"Мало отдыха":"Short rest"):(ru?"Готов":"Rested")}</small>
       </div>
     })}</div>
     {trial&&<b>{trial.name} · {ru?"Обещано два старта":"Two starts promised"} · {trial.used}/2</b>}
-    <p>{ru?"Назначение действует один матч. Короткий отдых замедляет перемещения и осложняет игру на добивании. Для прогноза берём 60 минут и 32 броска за каждый будущий старт.":"Each assignment lasts one game. Short rest slows lateral pushes and makes rebounds tougher. The forecast assumes 60 minutes and 32 shots per future start."}</p>
+    <p>{ru?"В режиме «Авто» тренер даёт отдых уставшему вратарю. Выбор вручную действует один матч. При усталости вратарь медленнее смещается и чаще оставляет отскоки. Прогноз на каждый старт — 60 минут и 32 броска.":"Auto rests tired goalies. Your picks override the rotation for one game. Tired goalies move slower across the crease and give up more rebounds. Projections assume 60 minutes and 32 shots per start."}</p>
   </section>;
 }

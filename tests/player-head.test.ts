@@ -4,6 +4,9 @@ import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
 import {PlayerHead} from "../src/ui/playerHead";
+import {openingRoster} from "../src/engine/database";
+import {addedTradePlayers} from "../src/data/season-trades";
+import pages from "../src/assets/match-night/face-pages.json";
 import {NHL_ROSTERS} from "../src/data/nhl-2026-27";
 import {PORTRAIT_COUNT} from "../src/engine/regenPortraitIndex";
 import atlas from "../src/assets/match-night/player-faces.json";
@@ -15,6 +18,15 @@ test("each NHL identity and regen portrait has a distinct, complete facial surfa
   assert.ok(count>0 && indices>0 && indices%3===0);
   for(let i=0;i<indices;i++) assert.ok(mesh.readUInt16LE(4+i*2)<count);
   for(const player of Object.values(NHL_ROSTERS).flat()) assert.ok(profiles[player.id],String(player.id));
+  // Include opening-day acquisitions missing from the original roster export.
+  for(const club of Object.keys(NHL_ROSTERS))
+    for(const p of openingRoster(club))assert.ok(profiles[p.id],p.lastName);
+  for(const {unit,identity} of addedTradePlayers)
+    if(unit!=="prospects")assert.ok(profiles[identity.id],identity.lastName);
+  assert.ok(openingRoster("MTL").some(p=>p.id===8477946));
+  assert.equal(atlas.features.length,Object.keys(profiles).length);
+  assert.equal(pages.length,Math.ceil(atlas.features.length/4));
+  for(const fields of atlas.features)assert.ok(fields.length===4 && fields.every(v=>Number.isInteger(v)&&v>=0&&v<=255));
   for(let i=0;i<PORTRAIT_COUNT;i++) assert.ok(profiles["r"+i]);
   const start=4+indices*2, stride=count*5, total=Object.keys(profiles).length;
   assert.equal(mesh.length,start+total*stride);
@@ -46,14 +58,26 @@ test("eyelids meet, reopen and reset when the rig receives another player", asyn
   // No open outline behind the cheeks, duplicated edges or reversed
   // triangles at the old face-to-jaw boundary, including the midpoints.
   const closed=head.mesh.geometry.index!;
-  const edges=new Set<number>();
-  for(let i=0;i<closed.count;i++){
-    const a=closed.getX(i),b=closed.getX(i%3===2?i-2:i+1);
-    const key=a*pos.count+b;
-    assert.ok(a!==b && a<pos.count && !edges.has(key));
-    edges.add(key);
+  // Both topologies share one index buffer and many landmarks. Validate
+  // each independently, including the complete low-density jaw.
+  let checked=0;
+  for(const density of [150,30]){
+    head.project(density);
+    const {start,count}=head.mesh.geometry.drawRange;
+    assert.equal(start,checked);
+    assert.ok(count>0 && count%3===0);
+    const edges=new Set<number>();
+    for(let i=start;i<start+count;i++){
+      const a=closed.getX(i),b=closed.getX(i%3===2?i-2:i+1);
+      const key=a*pos.count+b;
+      assert.ok(a!==b && a<pos.count && !edges.has(key));
+      edges.add(key);
+    }
+    for(const key of edges)assert.ok(edges.has(key%pos.count*pos.count+Math.floor(key/pos.count)));
+    checked+=count;
   }
-  for(const key of edges)assert.ok(edges.has(key%pos.count*pos.count+Math.floor(key/pos.count)));
+  assert.equal(checked,closed.count);
+  head.project(150);
   const point=(i:number)=>new THREE.Vector3().fromBufferAttribute(pos,i);
   const open=point(159),nose=point(1);
   assert.ok(point(13).distanceTo(point(14))<.0002);

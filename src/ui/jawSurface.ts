@@ -57,10 +57,11 @@ export function formJaw(g:THREE.BufferGeometry,layout:Layout,staff=false){
     for(let k=0;k<rings.length;k++){
       const t=rings[k],i=start+k*rim.length+j;
       const round=Math.sin(t*Math.PI);
-      const width=1-.49*t*t+.013*round-(staff?.015:.42)*temple*t;
+      const width=1-.49*t*t+.013*round-(staff?.015:.42)*temple*t
+        +(staff?0:.052*jaw*round);
       const height=staff?1-.56*t*t+.32*temple*round:1-.56*t*t-.39*temple*t;
       p.setXYZ(i,-.037+(x+.037)*width,
-        1.666+(y-1.666)*height-.002*jaw*round,
+        1.666+(y-1.666)*height+(staff?-.002:.0065)*jaw*round,
         z+((staff?.251:.211)-z)*t);
       uv.setXY(i,uv.getX(a),uv.getY(a));
       faceGloss.setX(i,-t);
@@ -81,11 +82,12 @@ export function formJaw(g:THREE.BufferGeometry,layout:Layout,staff=false){
   normal.array.set(scan);
 }
 
-export function moveJaw(p:Float32Array,rest:Float32Array,layout:Layout){
+export function moveJaw(p:Float32Array,rest:Float32Array,layout:Layout,landmarkCount=Infinity){
   const {start,rim}=layout;
   // A breath moves the mental protuberance and the underside together.
   // The rear anchor stays inside the head, underneath the neck shell.
   for(let j=0;j<rim.length;j++){
+    if(rim[j]>=landmarkCount)continue;
     const a=3*rim[j];
     const x=p[a]-rest[a],y=p[a+1]-rest[a+1],z=p[a+2]-rest[a+2];
     for(let k=0;k<rings.length-1;k++){

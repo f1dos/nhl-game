@@ -73,6 +73,9 @@ export function annualGrowth(
   const expected = gap * rate * (iceTime + training + morale) + modifier;
   return clamp(Math.round(expected + (r.next() - 0.5) * 1.5), -3, gap);
 }
+import { leagues } from "./worldRules";
+import { nationalName } from "./names";
+import { playingLeague } from "./worldDatabase";
 export function ageWorld(g: Game, r: RNG) {
   g.freeAgents ??= [];
   g.retired ??= [];
@@ -205,17 +208,34 @@ export function ageWorld(g: Game, r: RNG) {
   // now develop separately inside each club's prospect pipeline.
   const positions: Position[] = ["LW", "C", "RW", "D", "D", "G"];
   const entrantSurnames = new Set<string>();
-  for (let i = 0; i < 240; i++) {
+  const source=g.competition?leagues[g.competition]:null;
+  const incoming=source?g.teams.length*3:240;
+  for (let i = 0; i < incoming; i++) {
     const p = createPlayer(
       r,
       `entrant-${g.year}-${i}`,
       positions[i % positions.length],
       // Undrafted depth shares the junior talent scale. The top draft picks
       // should not be outnumbered by NHL-ready unsigned teenagers each year.
-      53, entrantSurnames,
+      source ? source.level-7 : 53, source?undefined:entrantSurnames,
     );
     // The unsigned pool includes older junior and college graduates.
-    p.age = r.int(20, 25);
+    if(source&&g.competition){
+      const team=g.teams[Math.floor(i/3)];
+      const local=team.id==="BAR"?"KAZ":team.id==="DMN"?"BLR":g.competition==="ICE"?
+        (["HCB","HCP","MHC"].includes(team.id)?"ITA":["FTC","AVS"].includes(team.id)?"HUN":team.id==="OLL"?"SLO":"AUT"):source.nation;
+      p.nation=i%3===2?p.nation:local;
+      p.name=nationalName(p.nation,p.id+team.id,entrantSurnames);
+      p.league=playingLeague(g.competition);
+      p.age=r.int(17,21);
+      p.identitySource="generated";
+      assignPotential(p);
+      if(i%3!==2){
+        p.contractType="international";p.years=3;p.salary=.8;p.contractRemainingValue=2.4;p.contractExpiryYear=g.year+2;
+        team.farm!.push(p);
+        continue;
+      }
+    }else p.age = r.int(20, 25);
     assignPotential(p);
     p.years = 0;
     p.salary = 0;
@@ -225,8 +245,8 @@ export function ageWorld(g: Game, r: RNG) {
   g.news.unshift(
     tx(
       g,
-      `${g.year}: 240 новых игроков; ${g.retired.filter((x) => x.year === g.year).length} завершили карьеру.`,
-      `${g.year}: 240 new players; ${g.retired.filter((x) => x.year === g.year).length} retired.`,
+      `${g.year}: ${incoming} новых игроков; ${g.retired.filter((x) => x.year === g.year).length} завершили карьеру.`,
+      `${g.year}: ${incoming} new players; ${g.retired.filter((x) => x.year === g.year).length} retired.`,
     ),
   );
 }

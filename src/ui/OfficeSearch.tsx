@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, X, type LucideIcon } from "lucide-react";
 import type { Game, Player } from "../engine/types";
@@ -58,7 +59,7 @@ export default function OfficeSearch({game,nav,go,viewPlayer,viewClub}:{
       for(const team of game.teams){
         const icon=<img width="28" height="28" src={badgeFor(team.id)} alt=""/>;
         if(matches([team.id,team.city,team.name].join(" "))){
-          rows.push({id:team.id,name:team.city+" "+team.name,detail:team.id,icon,select:()=>viewClub(team.id)});
+          rows.push({id:team.id,name:clubTitle(team),detail:team.id,icon,select:()=>viewClub(team.id)});
         }
         for(const player of [...team.players,...team.farm??[]]){
           if(!matches(player.name))continue;

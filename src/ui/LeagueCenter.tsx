@@ -12,6 +12,7 @@ import {
   type ScoutEntry,
 } from "../data/scouting-leagues-2026-27";
 import Select from "./Select";
+import { leagueTeams, worldClubs } from "../engine/worldDatabase";
 
 const leagues: ScoutLeague[] = ["OHL", "WHL", "USHL", "SHL", "Liiga"];
 const leagueCountry: Record<ScoutLeague, string> = {
@@ -62,8 +63,28 @@ export default function LeagueCenter({
   );
   // Feeds without citizenship ("INT", "—") stay unknown instead of guessed.
   const nationOf = (p: ViewPlayer) => normalizeNation(p.nation, "—");
+  // Match European scouting entries to the same roster used to start a career.
+  // Keep the historical box scores when the feed has an unambiguous name.
+  const european = useMemo<ViewPlayer[] | null>(() => {
+    if (league !== "SHL" && league !== "Liiga") return null;
+    const stats = new Map<string, ScoutEntry | null>();
+    for (const entry of SCOUT_LEAGUE_PLAYERS[league]) {
+      const key = normalize(entry.name);
+      stats.set(key, stats.has(key) ? null : entry);
+    }
+    const clubs = leagueTeams(league === "SHL" ? "SHL" : "LIIGA");
+    return clubs.flatMap(t => [...t.players, ...(t.farm ?? [])].map(p => {
+      const line = stats.get(normalize(p.name));
+      return {
+        id:p.id, name:p.name, club:t.name, pos:p.pos, nation:p.estimatedNation ? "—" : p.nation,
+        age:p.age, number:p.number, ovr:p.ovr, potential:p.potential,
+        model:"game" as const, gamePlayer:p,
+        games:line?.games, goals:line?.goals, assists:line?.assists,
+      };
+    }));
+  }, [league]);
   const entries: ViewPlayer[] = useMemo(
-    () =>
+    () => european ??
       (league === "OHL"
         ? (game.juniorPlayers ?? [])
             .filter((p) => p.league === "OHL")
@@ -95,7 +116,7 @@ export default function LeagueCenter({
               ),
             },
       ),
-    [game.juniorPlayers, league],
+    [game.juniorPlayers, league, european],
   );
   const clubs = [...new Set(entries.map((p) => p.club))].sort();
   const filtered = entries
@@ -143,7 +164,9 @@ export default function LeagueCenter({
             key === "OHL"
               ? (game.juniorPlayers ?? []).filter((p) => p.league === "OHL")
                   .length
-              : SCOUT_LEAGUE_PLAYERS[key].length;
+              : key === "SHL" || key === "Liiga"
+                ? worldClubs.reduce((s,t) => s + (t.league === key.toUpperCase() ? t.players.length : 0), 0)
+                : SCOUT_LEAGUE_PLAYERS[key].length;
           return (
             <button
               key={key}

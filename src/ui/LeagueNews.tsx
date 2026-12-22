@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import {translateEnglish as englishText} from "../i18n/englishMatch";
 import MediaDesk from "./MediaDesk";
 import { useMemo, useState } from "react";
@@ -107,7 +108,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
       <header className="wire-head">
         <div>
           <small>
-            <Radio size={15} /> NHL · {g.year}/{String(g.year + 1).slice(-2)}
+            <Radio size={15} /> {g.competition??"NHL"} · {g.year}/{String(g.year + 1).slice(-2)}
           </small>
           <h1>{tr("Новости лиги", "League news")}</h1>
         </div>
@@ -183,7 +184,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
                       t && (
                         <div className="wire-line" key={id}>
                           <b>{id}</b>
-                          {t.city} {t.name}
+                          {clubTitle(t)}
                           <span>
                             {t.record.pts} {tr("очк.", "PTS")} / {t.record.gp}{" "}
                             GP

@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import type { Team } from "../engine/types";
@@ -33,6 +34,9 @@ export default function TeamPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const box = useRef<HTMLDivElement>(null);
+  const groups = teams[0]?.competition
+    ? [...new Set(teams.map(t=>t.division))].map(d=>[teams.find(t=>t.division===d)!.conference,d])
+    : DIVISIONS;
   const selected = teams.find((t) => t.id === value);
   useEffect(() => {
     if (!open) return;
@@ -65,7 +69,7 @@ export default function TeamPicker({
         {selected && <Crest team={selected} size={30} />}
         <span>
           <small>{label ?? (ru ? "ПАРТНЁР ПО СДЕЛКЕ" : "TRADE PARTNER")}</small>
-          <b>{selected ? `${selected.city} ${selected.name}` : "—"}</b>
+          <b>{selected ? clubTitle(selected) : "—"}</b>
         </span>
         <ChevronDown size={16} />
       </button>
@@ -81,14 +85,14 @@ export default function TeamPicker({
             />
           </label>
           <div className="team-picker-groups">
-            {DIVISIONS.map(([conference, division]) => {
+            {groups.map(([conference, division]) => {
               const list = filtered.filter((t) => t.division === division);
               if (!list.length) return null;
               return (
                 <section key={division}>
                   <h4>
                     {division}
-                    <small>{conference === "East" ? (ru ? "Восток" : "East") : ru ? "Запад" : "West"}</small>
+                    <small>{conference===division?list.length:conference === "East" ? (ru ? "Восток" : "East") : ru ? "Запад" : "West"}</small>
                   </h4>
                   <div>
                     {list.map((t) => (
