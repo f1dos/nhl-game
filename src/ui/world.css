@@ -1,0 +1,36 @@
+.picker-nav .league-choice{width:clamp(210px,26vw,370px);min-width:0;margin-right:auto}
+.picker-nav .league-choice>*{width:100%}
+.picker-nav .league-choice button{font-weight:650;font-size:13px;border-radius:8px;letter-spacing:0;text-transform:none}
+.crest img[src*="photobooth.cdn.sports.ru/preset/tc_team/"],img[src*="photobooth.cdn.sports.ru/preset/tc_team/"]{border-radius:50%;background:white;object-fit:contain;box-sizing:border-box;padding:.13em}
+.world-count{color:#d8cee9;font-size:13px;margin-left:auto}
+.franchise-groups.world-pick .franchise-division{grid-template-rows:auto;grid-auto-rows:minmax(58px,1fr);align-content:start}
+.franchise-groups.world-pick.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.franchise-groups.world-pick.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.world-pick .club-card strong{white-space:normal;overflow-wrap:anywhere;line-height:1.13}
+@media(max-width:980px){.franchise-groups.world-pick.cols-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){.franchise-picker .picker-nav{flex-wrap:wrap;height:auto;gap:8px;padding-block:10px}.picker-nav .league-choice{order:10;width:100%}.world-pick .club-card strong{font-size:12px}.world-count{margin-left:0}}
+.world-race,.world-cup,.world-academy{color:#f3eef8;background:linear-gradient(125deg,#302c39,#1f1f27);padding:20px;border:1px solid #ffffff20;border-radius:14px;min-width:0}
+.world-race>div,.world-cup article>div{display:flex;align-items:center;gap:10px;padding:7px 10px}
+.world-race>div>b,.world-cup article>div>b{margin-left:auto;font-variant-numeric:tabular-nums}
+.world-race h3,.world-cup h3,.world-cup h4{margin:0 0 6px}
+.world-race p,.world-race small,.world-cup small,.world-academy p{color:#cbc2dc;font-size:12px}
+.world-race>small{display:block;margin-top:12px}
+.world-race .mine,.world-cup article.mine{box-shadow:inset 3px 0 #c1b4d8;background:#c1b4d81a}
+.world-cup>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:16px;margin-top:18px}
+.world-cup>div>section{display:flex;flex-direction:column}
+.world-cup>div>section>div{flex:1;display:grid;gap:8px;align-items:center;grid-auto-rows:minmax(min-content,1fr);padding-top:12px}
+.world-cup article .series-toggle{position:absolute;inset:0;width:100%;height:100%;padding:0;background:transparent;border:0;cursor:pointer;z-index:1}
+.world-cup article:hover,.world-cup article:focus-within{outline:1px solid #c1b4d8}
+.world-cup article aside{padding:10px;font-size:12px;border-top:1px solid #ffffff20;background:#111119}
+.world-cup article aside p{margin:8px 0 0;padding-top:5px;border-top:1px solid #ffffff12}
+.world-cup article aside span{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.world-cup article aside small{display:block;color:#b8aec8;font-size:10px;margin-bottom:4px}
+.world-cup article aside b{color:#fff}
+.world-cup article{position:relative;background:#19191fa6;overflow:hidden;border:1px solid #fff2;border-radius:8px;color:#c3becd}
+.world-cup article>div{padding:4px 10px}
+.world-cup article>div+div{border-top:1px solid #fff1}
+.world-cup .won{color:#ffe09f;background:#d7ad5712;font-weight:700}
+.world-academy article{display:grid;grid-template-columns:52px 1fr 112px 86px 90px 130px;align-items:center;padding:8px;gap:10px;border-top:1px solid #ffffff16}
+.world-academy article img{width:48px;height:48px;object-fit:contain}
+.world-academy button:first-of-type{text-align:left;font-weight:bold;background:none;border:0}
+@media(max-width:780px){.world-academy article{grid-template-columns:50px 1fr auto}}

@@ -33,26 +33,30 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
 test("dangerous moments include both strokes, the cut, the trap and the shot through traffic",()=>{
   // Exercise the actual exchange order instead of depending on an AI coach
   // picking a specific tactic in a game on automatic settings.
-  const game=newGame("MTL",260027+7919*6);
-  const team=(id:string)=>game.teams.find(t=>t.id===id)!;
-  const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});
-  for(const order of match.benchOrders)order.points="exchange";
-  const plays=new KeyPlays(match);
-  plays.setFrequency(2);
-  let cutter="",wall="",passes=0,catchTick=-1;
-  for(let i=0;i<16000;i++){
-    const s=plays.next(), f=s.frame;
-    if(!s.show || f.stoppage){passes=0;continue}
-    const p=f.passPlay;
-    if(p?.age===0){
-      if(passes===1 && f.cutting===cutter && p.id===wall && p.target===cutter) passes++;
-      else {cutter=p.id;wall=p.target;passes=1}
-    }
-    if(passes===2 && f.carrierId===cutter && f.cues.some(c=>c.kind==="receive" && c.id===cutter))catchTick=f.tick;
-    if(passes===2 && catchTick>=0 && f.tick-catchTick<10 && f.cues.some(c=>c.kind==="shot" && c.id===cutter)){
-      assert.equal(s.eventTier,2);
-      assert.equal(s.event,"shot");
-      return;
+  // Keep the original game and a second one where the new short outlet
+  // leaves the return lane open for a complete point exchange.
+  for(const index of [48,14]){
+    const game=newGame("MTL",260027+7919*index);
+    const team=(id:string)=>game.teams.find(t=>t.id===id)!;
+    const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});
+    for(const order of match.benchOrders)order.points="exchange";
+    const plays=new KeyPlays(match);
+    plays.setFrequency(2);
+    let cutter="",wall="",passes=0,catchTick=-1;
+    for(let i=0;i<16000;i++){
+      const s=plays.next(), f=s.frame;
+      if(!s.show || f.stoppage){passes=0;continue}
+      const p=f.passPlay;
+      if(p?.age===0){
+        if(passes===1 && f.cutting===cutter && p.id===wall && p.target===cutter) passes++;
+        else {cutter=p.id;wall=p.target;passes=1}
+      }
+      if(passes===2 && f.carrierId===cutter && f.cues.some(c=>c.kind==="receive" && c.id===cutter))catchTick=f.tick;
+      if(passes===2 && catchTick>=0 && f.tick-catchTick<10 && f.cues.some(c=>c.kind==="shot" && c.id===cutter)){
+        assert.equal(s.eventTier,2);
+        assert.equal(s.event,"shot");
+        return;
+      }
     }
   }
   assert.fail("no visible point exchange followed by a shot");

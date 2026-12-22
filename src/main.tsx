@@ -60,3 +60,5 @@ import "./ui/keyBench.css";
 import "./ui/frequency.css";
 import "./ui/highlightReview.css";
 import "./ui/report.css";
+import "./ui/world.css";
+import "./ui/market.css";

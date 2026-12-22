@@ -1,5 +1,6 @@
 import { Color } from "three";
 import {REAL_WORLD_CAPTAINS} from "../engine/leadership";
+import { localMarks } from "../engine/worldMarks";
 import type { Player, Team } from "../engine/types";
 import type { TeamKit } from "./hockeyRig";
 
@@ -24,11 +25,11 @@ const uniforms:Record<string,Livery>={
   VAN:["#114184","#078554","#123c71"], VGK:["#b2965f","#323c40","#31393e"],
   WSH:["#bb2038","#16334e","#162f46"], WPG:["#153655","#3476a5","#192f48"]
 };
-type KitClub=Pick<Team,"id"|"color"|"logoUrl"|"captainId"|"alternateCaptainIds"> & {
+type KitClub=Pick<Team,"id"|"color"|"accent"|"logoUrl"|"captainId"|"alternateCaptainIds"> & {
   players?:readonly Pick<Player,"id"|"name">[];
 };
 export function kitFor(team:KitClub,away:boolean):TeamKit{
-  const [body,accent,pants]=uniforms[team.id]??[team.color,"#edf0ef",shade(team.color,.5)];
+  const [body,accent,pants]=uniforms[team.id]??[team.color,team.accent??"#edf0ef",shade(team.color,.5)];
   const white="#e8ecee";
   const shell=team.id==="MTL" || team.id==="FLA" ? pants : team.id==="PHI" ? accent : body;
   // Exhibition and starting rosters may not have a leadership selection.
@@ -37,6 +38,6 @@ export function kitFor(team:KitClub,away:boolean):TeamKit{
     team.players?.find(player=>player.name===REAL_WORLD_CAPTAINS[team.id])?.id:undefined);
   return {away,captainId,alternateCaptainIds:team.alternateCaptainIds,
     jersey:away?white:body,trim:away?body:accent,accent:away?accent:white,
-    pants,helmet:away?white:shade(shell,.82),socks:away?white:body,logo:team.logoUrl,abbr:team.id};
+    pants,helmet:away?white:shade(shell,.82),socks:away?white:body,logo:localMarks[team.id]??team.logoUrl,abbr:team.id};
 }
 

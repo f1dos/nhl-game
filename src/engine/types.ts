@@ -26,10 +26,14 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  heightCm?: number;
+  weightKg?: number;
+  estimatedAge?: boolean;
+  estimatedNation?: boolean;
   goalieUse?: import("./creaseRotation").GoalieUse[];
   shoots?: "L" | "R";
   league?:
-    "NHL" | "AHL" | "OHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech";
+    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen";
   currentClub?: string;
   leagueSource?: "hockeytech" | "generated";
   contractType?: "NHL" | "AHL" | "ELC" | "international";
@@ -47,7 +51,7 @@ export interface Player {
   headshot?: string;
   portraitIndex?: number;
   birthDate?: string;
-  identitySource?: "nhl-api" | "hockeytech" | "generated";
+  identitySource?: "nhl-api" | "hockeytech" | "generated" | "league-roster";
   ratingRank?: number;
   /** Applied editorial starting rating, retained when a career is saved. */
   startingRatingOverride?: number;
@@ -201,6 +205,8 @@ export interface RecordStats {
   form: string[];
 }
 export interface Team {
+  competition?: import("./worldRules").LeagueId;
+  accent?: string;
   /** Match-only workload, keyed by goalkeeper for mid-game changes. */
   creaseLoad?: Record<string,number>;
   scoutGames?: import("./coaching").ScoutGame[];
@@ -214,6 +220,8 @@ export interface Team {
   farm?: Player[];
   logoUrl?: string;
   retainedSalary?: number;
+  /** Shared European season baseline, fixed until the next roster rollover. */
+  leagueRatingOffset?: number;
   strengthRating?: number;
   strengthRank?: number;
   realWorldForm?: {
@@ -244,7 +252,7 @@ export interface Team {
 export type InternationalRole = "depth" | "rotation" | "top-six";
 export interface InternationalCandidate {
   player: Player;
-  league: "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech";
+  league: NonNullable<Player["league"]>;
   club: string;
   contractUntil: number;
   transferStatus: "free" | "release-required" | "rights-restricted";
@@ -596,6 +604,7 @@ export interface Result {
   stars?: string[];
 }
 export interface Series {
+  tiebreak?: string;
   a: string;
   b: string;
   wins: number[];
@@ -661,6 +670,8 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  europe?: import("./europe").EuropeanSeason;
+  competition?: import("./worldRules").LeagueId;
   seasonSummit?: {year: number; stage: "league" | "awards" | "club" | "board" | "done"; plan?: FranchiseStrategy};
   deadlineMarket?: { year: number; hour: number; offers: DeadlineOffer[] };
   mediaArchive?: import("./media").MediaStory[];
@@ -702,6 +713,7 @@ export interface Game {
   teamNeeds?: Record<string, TeamNeed[]>;
   draftAssets?: DraftAsset[];
   juniorPlayers?: Player[];
+  internationalScouting?: number;
   internationalMarket?: InternationalCandidate[];
   internationalOffers?: InternationalOffer[];
   retired?: { year: number; player: Player }[];
@@ -742,6 +754,7 @@ export interface Game {
   version: 1;
   /** Potential model the player ceilings were computed with. */
   potentialModel?: number;
+  marketSeed?: number;
   openingRatingsSeed?: number;
   openingRatingsRevision?: number;
   id: string;

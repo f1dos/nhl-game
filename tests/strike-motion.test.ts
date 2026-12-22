@@ -62,9 +62,9 @@ test("full TOR–MTL game prepares live strokes and records the actual tip insta
   // A clean shot need not get redirected. Exercise both an unobstructed
   // shooting game and net-front traffic, keeping the release checks in both.
   let tips=0;
-  // Keep the original games. Glass contact changes later shot lanes, so
-  // also cover a third game with a deflection in the current simulation.
-  for(const seed of [6,1,2]){
+  // A changed outlet can eliminate a tip opportunity in an earlier game.
+  // Keep checking those releases too, and cover a real deflection in seed 0.
+  for(const seed of [6,1,2,0]){
     const match=new SpatialMatch(team("TOR"),team("MTL"),seed,false,{presentation:true,clockRate:2,recordReplay:true});
     let previous:BladeAction|undefined,shots=0;
     while(!match.done && match.frame.tick<50000){

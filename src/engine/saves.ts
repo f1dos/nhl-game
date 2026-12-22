@@ -1,8 +1,9 @@
 import { validTransition } from "./transition";
-import { syncGoalieRoles, syncGoalieRole } from "./ratings";
+import { calibrateLeague, syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
-import {autoLines, setPlayerOverall, migrateOpeningRatings, migrateAnnualContracts, restoreOpeningPotentials} from "./database";
+import {validateEurope} from "./europe";
+import {autoLines, rankTeams, setPlayerOverall, migrateOpeningRatings, migrateAnnualContracts, restoreOpeningPotentials} from "./database";
 import { isIceTimePlan } from "./iceTime";
 import type { Game } from "./types";
 import { isLocale } from "../i18n/locales";
@@ -81,6 +82,7 @@ const isInt = (n: unknown) => Number.isInteger(n);
 
 /** Optional preseason camp / international tournament state (newer saves). */
 function validatePreseasonAndInternational(g: Game, ids: Set<string>) {
+  validateEurope(g);
   for (const f of g.preseasonFixtures ?? []) {
     if (f.kind !== undefined && !["exhibition", "cup"].includes(f.kind))
       throw Error("Invalid preseason fixture");
@@ -270,13 +272,26 @@ function validateCoaching(g:Game,ids:Set<string>){
   }
 }
 
+import {leagueIds, leagueCalendar, leagues} from "./worldRules";
+import {worldClub} from "./worldDatabase";
+function validLeagueCalendar(g:Game){
+  if(!g.competition)return [1312,1344].includes(g.schedule.length)&&g.round<=g.schedule.length/16;
+  if(g.teams.some(t=>t.competition!==g.competition||worldClub(t.id)?.league!==g.competition))return false;
+  const expected=leagueCalendar(g.competition,g.teams,g.year);
+  return g.schedule.length===expected.length && g.round<=expected.at(-1)!.round+1 &&
+    expected.every(({home,away,round},i)=>{
+      const f=g.schedule[i];
+      return f?.home===home&&f.away===away&&f.round===round;
+    });
+}
 export function validateSave(value: unknown): Game {
   const g = value as Game;
   if (
     !g ||
     g.version !== 1 ||
     !Array.isArray(g.teams) ||
-    g.teams.length !== 32 ||
+    (g.competition!==undefined&&!leagueIds.includes(g.competition)) ||
+    g.teams.length !== (g.competition?leagues[g.competition].clubs:32) ||
     !Number.isInteger(g.seed) ||
     !Number.isInteger(g.year) ||
     !Number.isInteger(g.round) ||
@@ -289,10 +304,10 @@ export function validateSave(value: unknown): Game {
   const ids = new Set(g.teams.map((t) => t.id));
   validateCoaching(g,ids);
   if (
-    ids.size !== 32 ||
+    ids.size !== g.teams.length ||
     !ids.has(g.user) ||
     !Array.isArray(g.schedule) ||
-    (![1312,1344].includes(g.schedule.length)||g.round>g.schedule.length/16) ||
+    !validLeagueCalendar(g) ||
     !Array.isArray(g.history) ||
     !Array.isArray(g.news)
   )
@@ -832,8 +847,10 @@ export function validateSave(value: unknown): Game {
     // Potential migration must not overwrite an authored ceiling.
     restoreOpeningPotentials(g);
   }
-  migrateOpeningRatings(g);
-  migrateAnnualContracts(g);
+  if(!g.competition){
+    migrateOpeningRatings(g);
+    migrateAnnualContracts(g);
+  }
   g.teams.forEach(syncGoalieRoles);
   for (const p of allPlayers(g)) syncGoalieRole(p);
   reconcileFinishedSeason(g);
@@ -842,9 +859,16 @@ export function validateSave(value: unknown): Game {
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));
   }
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
+  if(g.competition){
+    // Migrate old equal-strength careers once, preserving individual development.
+    const offset=g.teams[0].leagueRatingOffset;
+    if(offset===undefined||!Number.isInteger(offset)||Math.abs(offset)>50||
+        g.teams.some(t=>t.leagueRatingOffset!==offset))calibrateLeague(g.teams);
+    rankTeams(g);
+  }
   return g;
 }
-// NHL Manager 27 uses a new database name, but legacy 26 careers are
+// Hockey Manager 27 uses a new database name, but legacy 26 careers are
 // migrated non-destructively on first load. Never overwrite a newer save
 // with an older copy if the previous database still exists.
 const open = (name = "nhlm27") =>

@@ -79,6 +79,13 @@ export const AWARDS: Record<
   },
 };
 
+const localHonours={...AWARDS};
+for(const key of Object.keys(AWARDS) as AwardKey[]){
+  const a=AWARDS[key];
+  localHonours[key]={...a,ru:a.aboutRu,en:a.aboutEn,aboutRu:key==="conn-smythe"?"Плей-офф":"Регулярный сезон",
+    aboutEn:key==="conn-smythe"?"Playoffs":"Regular season"};
+}
+export const honours=(g:Pick<Game,"competition">)=>g.competition?localHonours:AWARDS;
 export const REGULAR_AWARDS: AwardKey[] = [
   "hart",
   "art-ross",
@@ -156,7 +163,7 @@ function eligible(key: AwardKey, e: Entry, minGames: number, year: number) {
   if (key === "norris") return e.player.pos === "D" && e.stats.gp >= minGames;
   if (key === "art-ross" || key === "rocket-richard") return !goalie && e.stats.gp > 0;
   if (key === "calder")
-    return isRookie(e.player, year) && e.stats.gp >= (goalie ? Math.ceil(minGames * 0.6) : minGames);
+    return (e.player.identitySource!=="league-roster" || e.player.age<=21) && isRookie(e.player, year) && e.stats.gp >= (goalie ? Math.ceil(minGames * 0.6) : minGames);
   if (key === "conn-smythe") return e.stats.gp >= minGames;
   return e.stats.gp >= (goalie ? Math.ceil(minGames * 0.6) : minGames);
 }
@@ -193,7 +200,7 @@ function announce(g: Game, awards: SeasonAward[]) {
   g.awards = [...(g.awards ?? []).filter((a) => !awards.some((n) => n.year === a.year && n.key === a.key)), ...awards];
   const ru = isRussian(g);
   for (const award of awards) {
-    const name = AWARDS[award.key];
+    const name = honours(g)[award.key];
     const season = `${award.year}/${String(award.year + 1).slice(2)}`;
     g.news.unshift(
       ru

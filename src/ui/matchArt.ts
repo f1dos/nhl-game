@@ -1,3 +1,4 @@
+import {IceCone} from "./iceAperture";
 import { strFromU8, unzlibSync } from "fflate";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -331,10 +332,14 @@ export function buildMatchNight(
   decks.forEach((m,i)=>risers.setMatrixAt(i,m));
   risers.layers.set(1);
   bowl.add(risers);
-  // Every section switches as a group. Both levels share the same pose,
-  // identity and instance transforms. Only one mesh per section is submitted.
-  const detailGroups:{mesh:THREE.InstancedMesh;simple:THREE.BufferGeometry;detail:THREE.BufferGeometry}[]=[];
+  // Cull at the original 12-sector granularity, then draw matching
+  // sections together. Repack only when a sector enters/leaves a view
+  // or crosses the original 21 m LOD threshold (14% hysteresis).
+  const views:((eye:THREE.Camera,clip:THREE.Frustum,mirror:boolean)=>void)[]=[];
+  const cone=new IceCone();
+  let detailed=high;
   function seatSections(geometry:THREE.BufferGeometry,material:THREE.Material,matrices:THREE.Matrix4[],name:string,detail?:THREE.BufferGeometry){
+    if(!matrices.length)return;
     const sections=new Map<number,THREE.Matrix4[]>();
     for(const matrix of matrices){
       const e=matrix.elements;
@@ -343,29 +348,100 @@ export function buildMatchNight(
       if(section)section.push(matrix);
       else sections.set(sector,[matrix]);
     }
-    for(const section of sections.values()){
-      const mesh=own(new THREE.InstancedMesh(detail&&high?detail:geometry,material,section.length));
-      section.forEach((m,i)=>mesh.setMatrixAt(i,m));
+    // Keep the original sector radii for LOD/hysteresis. Within a sector
+    // use smaller spatial cells only to reject fully invisible seats.
+    const cells:{sphere:THREE.Sphere;data:Float32Array}[]=[];
+    const chunks=Array.from(sections.values(),section=>{
+      const mesh=new THREE.InstancedMesh(geometry,material,section.length);
+      const groups=new Map<number,THREE.Matrix4[]>();
+      section.forEach((m,i)=>{
+        mesh.setMatrixAt(i,m);
+        const e=m.elements,id=128*Math.floor(e[12]/4)+Math.floor(e[14]/4);
+        const items=groups.get(id);
+        if(items)items.push(m);else groups.set(id,[m]);
+      });
       mesh.computeBoundingSphere();
-      mesh.name=name;mesh.layers.set(1);
-      if(!detail){bowl.add(mesh);continue}
-      mesh.boundingSphere!.center.y+=.17;
-      mesh.boundingSphere!.radius+=.47;
-      detailGroups.push({mesh,simple:geometry,detail});
-      const compact=own(new THREE.InstancedMesh(geometry,material,section.length));
-      compact.instanceMatrix=mesh.instanceMatrix;
-      compact.boundingSphere=mesh.boundingSphere!.clone();
-      compact.layers.set(1);
-      compact.name=name+" | compact";
-      const lod=new THREE.LOD();
-      lod.layers.set(1);
-      lod.position.copy(mesh.boundingSphere!.center);
-      mesh.position.copy(lod.position).negate();
-      compact.position.copy(mesh.position);
-      lod.addLevel(mesh,0);
-      lod.addLevel(compact,21,.14);
-      bowl.add(lod);
-    }
+      const bounds=mesh.boundingSphere!;
+      if(detail){bounds.center.y+=.17;bounds.radius+=.47}
+      const start=cells.length;
+      const base=new THREE.Sphere();
+      if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+      base.copy(geometry.boundingSphere!);
+      if(detail){
+        if(!detail.boundingSphere)detail.computeBoundingSphere();
+        base.union(detail.boundingSphere!);
+        base.radius+=.68; // head turn, both sleeves and raised hands
+      }
+      const scratch=new THREE.Sphere();
+      for(const group of groups.values()){
+        const sphere=new THREE.Sphere(),data=new Float32Array(group.length*16);
+        group.forEach((m,i)=>{
+          m.toArray(data,i*16);
+          sphere.union(scratch.copy(base).applyMatrix4(m));
+        });
+        cells.push({sphere,data});
+      }
+      return {bounds,start,end:cells.length};
+    });
+    const pass=(geo:THREE.BufferGeometry,suffix:string)=>{
+      const mesh=own(new THREE.InstancedMesh(geo,material,matrices.length));
+      mesh.layers.set(1);
+      mesh.name=name+suffix;
+      mesh.frustumCulled=false;
+      mesh.visible=false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      bowl.add(mesh);
+      const list=new Uint16Array(cells.length);
+      let count=0,lastCount=0,dirty=false;
+      return {
+        add(index:number){
+          if(list[count]!==index)dirty=true;
+          list[count++]=index;
+        },
+        flush(){
+          mesh.visible=count!==0;
+          if(count && (dirty || lastCount!==count)){
+            let offset=0;
+            for(let i=0;i<count;i++){
+              const data=cells[list[i]].data;
+              mesh.instanceMatrix.array.set(data,offset);
+              offset+=data.length;
+            }
+            mesh.count=offset/16;
+            mesh.instanceMatrix.clearUpdateRanges();
+            mesh.instanceMatrix.addUpdateRange(0,offset);
+            mesh.instanceMatrix.needsUpdate=true;
+          }
+          lastCount=count;
+          count=0;dirty=false;
+        }
+      };
+    };
+    const near=detail?pass(detail,""):undefined,far=pass(geometry,detail?" | compact":"");
+    const sphere=new THREE.Sphere(), eyePosition=new THREE.Vector3();
+    const previous=[0,0];
+    views.push((eye,clip,mirror)=>{
+      eyePosition.setFromMatrixPosition(eye.matrixWorld);
+      const zoom=(eye as THREE.PerspectiveCamera).zoom||1;
+      const pass=mirror?1:0;
+      let close=0;
+      for(let i=0;i<chunks.length;i++){
+        const bit=1<<i,chunk=chunks[i];
+        sphere.copy(chunk.bounds).applyMatrix4(bowl.matrixWorld);
+        const limit=zoom*21*(previous[pass]&bit?1:.86);
+        if(!clip.intersectsSphere(sphere))continue;
+        const full=near && detailed && sphere.center.distanceToSquared(eyePosition)<limit*limit;
+        if(full)close|=bit;
+        const draw=full?near:far;
+        for(let j=chunk.start;j<chunk.end;j++){
+          sphere.copy(cells[j].sphere).applyMatrix4(bowl.matrixWorld);
+          if(clip.intersectsSphere(sphere) && (!mirror || cone.intersects(sphere)))draw.add(j);
+        }
+      }
+      previous[pass]=close;
+      near?.flush();
+      far.flush();
+    });
   }
   const nearMat = own(
     new THREE.MeshStandardMaterial({vertexColors:true,color:0x838388,roughness:.92}),
@@ -586,12 +662,11 @@ export function buildMatchNight(
   }
   return {
     doors, overhead, gallery, landings, panelsInPlay, setFanCrest,
-    setCrowdDetail(high:boolean){
-      for(const {mesh,simple,detail} of detailGroups){
-        // Bounds include the raised arms and the difference between levels.
-        mesh.geometry=high?detail:simple;
-      }
+    prepareSeats(eye:THREE.Camera,clip:THREE.Frustum,mirror:boolean){
+      if(mirror)cone.set(eye);
+      for(const draw of views)draw(eye,clip,mirror);
     },
+    setCrowdDetail(high:boolean){detailed=high},
     bowl,
     ceiling,
     rink,

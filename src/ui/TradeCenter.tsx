@@ -104,13 +104,13 @@ export default function TradeCenter({
           </div>
         </header>
         <nav>
-          {(["nhl", "ahl", "picks"] as RosterTab[]).map((value) => (
+          {((game.competition?["nhl","ahl"]:["nhl", "ahl", "picks"]) as RosterTab[]).map((value) => (
             <button
               key={value}
               className={tab === value ? "active" : ""}
               onClick={() => setTab(value)}
             >
-              {value === "picks" ? tr("ДРАФТ", "PICKS") : value.toUpperCase()}{" "}
+              {game.competition?value==="nhl"?tr("ОСНОВА","ACTIVE"):tr("РЕЗЕРВ","RESERVE"):value === "picks" ? tr("ДРАФТ", "PICKS") : value.toUpperCase()}{" "}
               <span>
                 {value === "nhl"
                   ? team.players.length
@@ -202,7 +202,7 @@ export default function TradeCenter({
           <span className="eyebrow">TRADE DESK · GM-TO-GM</span>
           <h1>{tr("Переговорная по обменам", "Trade negotiation room")}</h1>
           <p>
-            {tr(
+            {game.competition?tr("Обсудите обмен игроками основы и резерва.", "Negotiate a swap involving first-team players and reserves."):tr(
               "Игроки NHL, активы фарма и драфт-пики в одном предложении.",
               "NHL players, farm assets and draft picks in a single offer.",
             )}
@@ -386,7 +386,7 @@ export default function TradeCenter({
       </div>
 
       <p className="note">
-        {tr(
+        {game.competition?tr("При обмене проверяются бюджет и составы обеих команд.","Both clubs must stay within their budget and roster limits."):tr(
           "Прямые денежные выплаты не используются как обычный актив NHL. Сделка проверяется на потолок зарплат, структуру составов и права на пики.",
           "Cash payments are not used as a regular NHL asset. The deal is checked against the salary cap, roster structure and pick ownership.",
         )}

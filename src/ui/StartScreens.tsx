@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { clubTitle, leagues, leagueIds, matchNounRu, type LeagueId } from "../engine/worldRules";
+import { leagueTeams, worldClub } from "../engine/worldDatabase";
+import { useMemo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Dices, FolderOpen,
   Play, Plus, Settings, Star, Target, Upload, Maximize, Power,
@@ -89,7 +91,7 @@ export function LaunchMenu({
             <span aria-hidden><Crest team={club} size={56}/></span>
             <span>
               <small>{tr("Текущая карьера","Current career")}</small>
-              <strong>{club.city} {club.name}</strong>
+              <strong>{clubTitle(club)}</strong>
               <span>{resume.calendar?.date ?? resume.year} · {club.record.gp} {tr("матч.", "GP")} · {club.record.pts} {tr("очк.", "PTS")}</span>
             </span>
           </span>}
@@ -124,7 +126,7 @@ export function LaunchMenu({
               const team = userTeam(save);
               return <button key={save.id} onClick={() => onLoad(save)}>
                 {team && <span aria-hidden><Crest team={team} size={40}/></span>}
-                <span><b>{team ? team.city + " " + team.name : save.user}</b>
+                <span><b>{team?.competition && team.competition+" · "}{team ? clubTitle(team) : save.user}</b>
                   <small>{save.calendar?.date ?? save.year} · {tr("Тур", "Round")} {save.round}</small>
                 </span>
                 <ChevronRight size={17} aria-hidden/>
@@ -177,7 +179,11 @@ function Leader({ player, ru }: { player: Player; ru: boolean }) {
   </div>;
 }
 
-export function ClubChooser({teams, year, language, changeLanguage, onBack, onReturn, onStart}: ClubProps) {
+export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, onReturn, onStart}: ClubProps) {
+  const [competition,setCompetition]=useState<"NHL"|LeagueId>("NHL");
+  const teams=useMemo(()=>competition==="NHL"?nhl:leagueTeams(competition),[competition,nhl]);
+  const league=competition==="NHL"?null:leagues[competition];
+  const simple=!!league && competition!=="KHL";
   const [selected, setSelected] = useState("TOR");
   const [filter, setFilter] = useState<Conference>("all");
   const [seed, setSeed] = useState("");
@@ -186,14 +192,17 @@ export function ClubChooser({teams, year, language, changeLanguage, onBack, onRe
   const tr = (a: string, b: string) => ru ? a : b;
   const visible = teams.filter(t => filter === "all" || t.conference === filter);
   const team = visible.find(t => t.id === selected) ?? visible[0];
-  const groups = divisions.map(division => visible.filter(t => t.division === division)).filter(group => group.length);
+  const venue = worldClub(team.id);
+  const columns = teams.length>14?3:2;
+  const groups = simple ? Array.from({length:columns},(_,i)=>visible.slice(Math.round(i*teams.length/columns),Math.round((i+1)*teams.length/columns))) :
+    (competition==="KHL"?["Bobrov","Tarasov","Kharlamov","Chernyshev"]:divisions).map(division => visible.filter(t => t.division === division)).filter(group => group.length);
   const rank = team.strengthRank ?? 16;
-  const difficulty = Math.min(5, Math.max(1, Math.ceil(rank / 6.4)));
+  const difficulty = Math.min(5, Math.max(1, Math.ceil(rank * 5 / teams.length)));
   const target = {
-    "stanley-cup": tr("Борьба за Кубок Стэнли", "Stanley Cup contender"),
+    "stanley-cup": league ? tr("Борьба за чемпионство","Title contender") : tr("Борьба за Кубок Стэнли", "Stanley Cup contender"),
     "playoff-breakthrough": tr("Выход во второй раунд", "Win a playoff round"),
-    "wild-card-hunt": tr("Борьба за уайлд-кард", "Wild-card race"),
-    "draft-lottery": tr("Перестройка через драфт", "Rebuild through the draft"),
+    "wild-card-hunt": league ? tr("Выход в плей-офф","Make the playoffs") : tr("Борьба за уайлд-кард", "Wild-card race"),
+    "draft-lottery": league ? tr("Развитие молодёжи","Develop prospects") : tr("Перестройка через драфт", "Rebuild through the draft"),
   }[likelyStrategy(team)];
   const divisionLabel = (division: string) => ru ? divisionNames[division] ?? division : division;
   const filters = { all: tr("Все команды","All teams"), East: tr("Восток","Eastern"), West: tr("Запад","Western") };
@@ -228,6 +237,13 @@ export function ClubChooser({teams, year, language, changeLanguage, onBack, onRe
         <button className="picker-back" onClick={onBack} aria-label={tr("Главное меню","Main menu")}>
           <ArrowLeft size={18}/><span>{tr("Главное меню","Main menu")}</span>
         </button>
+        <div className="league-choice">
+          <Select aria-label={tr("Лига","League")} value={competition}
+            onChange={e=>{setCompetition(e.target.value as LeagueId|"NHL");setFilter("all");setSelected(e.target.value==="NHL"?"TOR":"");}}>
+            <option value="NHL">NHL · Canada & USA</option>
+            {leagueIds.map(id=><option key={id} value={id}>{ru?leagues[id].name:leagues[id].en} · {leagues[id].region}</option>)}
+          </Select>
+        </div>
         <Season year={year} ru={ru}/>
         <div className="picker-tools">
           {onReturn && <button className="picker-return" onClick={onReturn}>{tr("К карьере","Return to career")}</button>}
@@ -241,16 +257,16 @@ export function ClubChooser({teams, year, language, changeLanguage, onBack, onRe
         <section className="franchise-list" aria-labelledby="franchise-heading">
           <div className="picker-heading">
             <h1 id="franchise-heading">{tr("Выберите клуб", "Choose your club")}</h1>
-            <div className="picker-filter">
+            {simple&&league?<span className="world-count">{teams.length} {tr("клубов","clubs")} · {league.games} {tr(matchNounRu(league.games),"games")}</span>:<div className="picker-filter">
               {(Object.keys(filters) as Conference[]).map(f => <button key={f} aria-pressed={filter === f}
                 onClick={() => showConference(f)}>{filters[f]}</button>)}
-            </div>
+            </div>}
             <button className="picker-shuffle" onClick={shuffle} title={tr("Случайный клуб", "Random club")}
               aria-label={tr("Случайный клуб", "Random club")}><Dices size={19}/></button>
           </div>
-          <div className={`franchise-groups${filter === "all" ? "" : " filtered"}`}>
-            {groups.map((group, col) => <section key={group[0].division} className="franchise-division">
-              <h2>{divisionLabel(group[0].division)}<span>OVR</span></h2>
+          <div className={`franchise-groups${league?` world-pick cols-${groups.length}`:""}${filter === "all" ? "" : " filtered"}`}>
+            {groups.map((group, col) => <section key={group[0].id} className="franchise-division">
+              <h2>{simple?group[0].city.slice(0,2)+" — "+group.at(-1)!.city.slice(0,2):divisionLabel(group[0].division)}<span>OVR</span></h2>
               {group.map((t, row) => <button
                 key={t.id} id={"pick-" + t.id} aria-pressed={team.id === t.id}
                 onClick={() => setSelected(t.id)} onKeyDown={e => browse(e, col, row)}
@@ -270,7 +286,7 @@ export function ClubChooser({teams, year, language, changeLanguage, onBack, onRe
             <div>
               <small>{team.city}</small>
               <h2>{team.name}</h2>
-              <p>{team.conference === "East" ? tr("Восток","Eastern") : tr("Запад","Western")} · {divisionLabel(team.division)}</p>
+              {venue?<p>{venue.arena} · {venue.capacity.toLocaleString(ru?"ru":"en")}</p>:<p>{team.conference === "East" ? tr("Восток","Eastern") : tr("Запад","Western")} · {divisionLabel(team.division)}</p>}
             </div>
             <button className="picker-expand" aria-expanded={details} aria-controls="club-details"
               onClick={() => setDetails(!details)} aria-label={tr("О клубе и код карьеры","Club details and career seed")}>
@@ -305,7 +321,7 @@ export function ClubChooser({teams, year, language, changeLanguage, onBack, onRe
           </button>
         </aside>
       </div>
-      <small className="picker-source">{tr(
+      <small className="picker-source">{league?tr("Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны для игры. Фото из открытых составов при подключении к сети.","2026/27 roster snapshot. Ratings, budgets and contracts are modeled. Roster photos load online when available."):tr(
         "Составы и статистика из NHL API. Контракты из базы CapWages за 2026/27. Несовпавшие записи отмечены в игре.",
         "Rosters and stats from NHL API. Contracts from CapWages 2026/27. Unmatched records are marked in game.",
       )}</small>

@@ -1,9 +1,12 @@
+import catalog from "../data/world-2026-27.json";
 // Home rinks for the 2026/27 starting season. Dimensions are art direction
 // in the game's coordinate space, not architectural survey measurements.
 // See docs/home-rinks.md for venue maps and architectural references.
 export type Feature="bridge"|"gondola"|"castle"|"twins"|"tower"|"organ"|"ring"|"gallery"|"saddle"|"canopy"|"wall"|"deck";
 export interface HomeRink {
   name:string; seats:string; trim:string;
+  trusses?:"timber"|"steel-arch";
+  doubleHalo?:boolean;
   upperRise:number; upperRun:number; corner:number;
   screen:[number,number,number]; rig:Feature;
   grid:"arch"|"banks"|"rails"|"ribs"|"dome"|"length";
@@ -49,8 +52,39 @@ export const homeRinks:Record<string,HomeRink>={
   WSH:venue("Capital One Arena","2b303c","ef3352",1.035,.98,.15,[15.2,8.4,6.1],"gallery",36,3,28.7,"rails"),
 };
 
+// Individual seating, score cube, banners and roof profiles share the NHL
+// footprint so the cameras and bench transitions stay clear of structures.
+export const worldRinks:Record<string,HomeRink>={};
+for(const c of catalog){
+  const u=Math.min(1,Math.max(0,(c.capacity-2000)/17500));
+  const variant=c.id.charCodeAt(2)+c.id.charCodeAt(1)*7;
+  const roof:HomeRink["grid"][]=["arch","rails","banks","length","ribs","dome"];
+  const design:Feature[]=u<.33?["wall","deck","gallery","twins"]:u>.7?["ring","bridge","canopy","tower"]:["deck","ring","gondola","gallery"];
+  const seats=c.color.slice(1).replace(/../g,x=>Math.round(parseInt(x,16)*.47+12).toString(16).padStart(2,"0"));
+  worldRinks[c.id]=venue(c.arena,seats,c.accent.slice(1),
+    .84+u*.21,.82+u*.21,.06+(variant%7)*.021,[7.8+5.9*u,4.7+2.6*u,3.8+2.3*u],
+    design[variant%design.length],22+2*Math.round(6*u),u<.31?1:u>.74?3:2,25+u*3.6,roof[variant%roof.length]);
+}
+// Venue-specific structures and media boards use the same local coordinates
+// as the camera rails. Ilves and Tappara change the branding, not the building.
+const venues:Record<string,Omit<HomeRink,"name"|"trim">> = {
+  SPM:{seats:"#672333",upperRise:1.04,upperRun:1.02,corner:.26,screen:[10.4,8.2,5.2],rig:"ring",grid:"dome",bays:36,fascia:2,roof:28},
+  DRG:{seats:"#283852",upperRise:1.13,upperRun:1.08,corner:.20,screen:[18,10,8.8],rig:"canopy",grid:"arch",bays:42,fascia:3,roof:29.3},
+  FHC:{seats:"#71332b",upperRise:.94,upperRun:1.06,corner:.34,screen:[8.3,7.8,4.7],rig:"saddle",grid:"ribs",bays:34,fascia:2,roof:26.3},
+  ILV:{seats:"#2c333b",upperRise:1.06,upperRun:.94,corner:.16,screen:[12.8,9.3,6.1],rig:"ring",grid:"rails",bays:38,fascia:3,roof:28.2},
+  SPA:{seats:"#253652",upperRise:1.11,upperRun:1.02,corner:.28,screen:[12.2,8.1,6],rig:"deck",grid:"dome",bays:36,fascia:3,roof:28.7},
+  ZSC:{seats:"#213656",upperRise:1.09,upperRun:.9,corner:.11,screen:[13.6,10.7,7.1],rig:"ring",grid:"length",bays:34,fascia:3,roof:28.4},
+  HCD:{seats:"#284467",upperRise:.88,upperRun:.89,corner:.07,screen:[6.5,6.5,3.8],rig:"gallery",grid:"ribs",bays:24,fascia:1,roof:28.7,trusses:"timber"},
+  MUN:{seats:"#253347",upperRise:1.04,upperRun:.91,corner:.21,screen:[9.5,9.5,5.5],rig:"deck",grid:"banks",bays:34,fascia:3,roof:27.6},
+  KAC:{seats:"#782431",upperRise:.87,upperRun:.84,corner:.11,screen:[6.1,5.7,3.35],rig:"wall",grid:"rails",bays:22,fascia:1,roof:25.4},
+  KOS:{seats:"#293c52",upperRise:1.05,upperRun:.87,corner:.09,screen:[6.56,6.56,3.072],rig:"gallery",grid:"arch",bays:30,fascia:2,roof:28.8,trusses:"steel-arch",doubleHalo:true},
+  SHE:{seats:"#353447",upperRise:.97,upperRun:1.03,corner:.10,screen:[8.7,8.7,4.9],rig:"gallery",grid:"length",bays:32,fascia:2,roof:25.1},
+};
+venues.TAP=venues.ILV;
+for(const [id,custom] of Object.entries(venues))Object.assign(worldRinks[id],custom);
+
 export function homeRink(id:string){
-  return homeRinks[id]??venue("Ice Arena","192b43","b7d6ef",1,1,0,[10,6,5],"deck",30,2,28);
+  return homeRinks[id]??worldRinks[id]??venue("Ice Arena","192b43","b7d6ef",1,1,0,[10,6,5],"deck",30,2,28);
 }
 
 // Preserve the first rows beside the boards and the bench clearances.

@@ -1,4 +1,5 @@
 import type {Game,Player,Team} from "./types";
+import {clamp} from "./random";
 
 export type NetBooking={date:string;club:string;opponent:string;starter:string};
 export type GoalieUse={date:string;minutes:number;shots:number;start:boolean};
@@ -29,9 +30,10 @@ const days=(when:string,then:string)=>(Date.parse(when)-Date.parse(then))/864000
 /** Minutes, relief duty and high shot counts matter more than appearances.
  * The rolling window expires without changing ratings or career growth. */
 export function goalieWork(p:Player,when:string){
-  let load=0,starts=0,minutes=0,shots=0;
+  let load=0,starts=0,minutes=0,shots=0,fortnight=0;
   for(const sample of p.goalieUse??[]){
     const age=days(when,sample.date);
+    if(age>=1 && age<=14)fortnight+=Math.min(1.5,sample.minutes/60);
     if(!(age>=1&&age<=6))continue;
     const weight=[0,1,.46,.24,.14,.08,.04][age];
     minutes+=sample.minutes;shots+=sample.shots;
@@ -42,24 +44,83 @@ export function goalieWork(p:Player,when:string){
   // between each. Relief stints and early pulls cost much less.
   const sustained=.26*Math.min(1,Math.max(0,(minutes-139)/43))+
     .12*Math.min(1,Math.max(0,(shots-90)/25));
-  return {starts,minutes:Math.round(minutes),shots,load,
+  return {starts,minutes:Math.round(minutes),shots,load,fortnight,
     strain:Math.max(0,Math.min(1,Math.max(0,(load-.63)/.94)+sustained))};
+}
+
+// The goalie on the depth chart retains priority. A booking takes precedence
+// over automatic rest and is valid for this fixture alone.
+type Work=ReturnType<typeof goalieWork>;
+export function goalieReadinessLoad(p:Player,work:Work){
+  return clamp(work.strain+(1-work.strain)*p.fatigue/100,0,1);
+}
+
+// Match fatigue is measured against the actual minutes and shots of each
+// keeper. A replacement doesn't inherit the previous goalie's workload.
+export function gameGoalieLoad(prior:number,minutes:number,shots:number){
+  const effort=Math.max(0,minutes-45)*.006+Math.max(0,shots-24)*.014;
+  return clamp(prior+(1-prior)*effort,0,1);
+}
+
+export function finishGoalieShift(p:Player,minutes:number,shots:number){
+  if(minutes<=0)return;
+  p.fatigue=clamp(p.fatigue+minutes*.10+shots*.13,0,100);
+}
+
+function startValue(p:Player,primary:Player,best:number,work:Work,playoffs:boolean,restedBackup:boolean){
+  const quality=12*Math.tanh((p.ovr-best)/12);
+  const recent=work.load*3.1+goalieReadinessLoad(p,work)*11;
+  const repeated=Math.max(0,work.fortnight-2.8)*1.45;
+  // In leagues with a game every three to four days, the short window
+  // alone would never rest a starter. Use the longer sample on those slates.
+  const busy=work.minutes>=153 || work.load>=.9 || (work.fortnight>=3.7 && restedBackup);
+  return quality+(p===primary?(playoffs?4:1.55):0)-recent-
+    (playoffs?.24:1)*(repeated+(busy?9:0));
+}
+
+function projectedLoads(healthy:Player[],fixtures:Fixture[],plan:Player[]){
+  const date=fixtures[plan.length].date;
+  const loads=new Map(healthy.map(p=>{
+    const prior=plan.flatMap((id,n)=>id===p?[fixtures[n].date]:[]);
+    return [p,projectedWork(p,date,prior)] as const;
+  }));
+  const idle=healthy.slice(0,2).some(p=>loads.get(p)!.fortnight<.25);
+  return {loads,idle};
+}
+
+export function rotationPlan(g:Game,team:Team,fixtures:Fixture[]){
+  const healthy=team.players.filter(p=>p.pos==="G" && !p.injury).sort((a,b)=>b.ovr-a.ovr);
+  if(!healthy.length)return [];
+  const primary=healthy.find(p=>p.id===team.goalie)??healthy[0];
+  const plan:Player[]=[];
+  for(const f of fixtures){
+    const fixed=scheduledStarter(g,team,f);
+    if(fixed){plan.push(fixed);continue}
+    const {loads,idle}=projectedLoads(healthy,fixtures,plan);
+    let pick=primary, best=-Infinity;
+    for(const p of healthy){
+      const value=startValue(p,primary,healthy[0].ovr,loads.get(p)!,f.kind==="playoffs",idle);
+      if(value>best){pick=p;best=value}
+    }
+    plan.push(pick);
+  }
+  return plan;
 }
 
 export function withRotation(g:Game,t:Team,f:Fixture){
   if(f.kind==="preseason")return t;
-  const starter=scheduledStarter(g,t,f);
+  const [starter]=rotationPlan(g,t,[f]);
   const load:Record<string,number>={};
   for(const p of t.players)if(p.pos==="G"){
-    const {strain}=goalieWork(p,f.date);
+    const strain=goalieReadinessLoad(p,goalieWork(p,f.date));
     if(strain>0)load[p.id]=strain;
   }
-  if(!starter && !Object.keys(load).length)return t;
+  if(starter?.id===t.goalie && !Object.keys(load).length)return t;
   return {...t,goalie:starter?.id??t.goalie,creaseLoad:load};
 }
 
 export function logGoalieUse(p:Player,sample:GoalieUse){
-  p.goalieUse=[sample,...(p.goalieUse??[]).filter(s=>s.date!==sample.date && days(sample.date,s.date)<=6)].slice(0,7);
+  p.goalieUse=[sample,...(p.goalieUse??[]).filter(s=>s.date!==sample.date && days(sample.date,s.date)<=14)].slice(0,15);
 }
 
 export function projectedWork(p:Player,when:string,earlierStarts:string[]){
@@ -98,17 +159,9 @@ export function suggestRotation(g:Game,fixtures:Fixture[]){
       return;
     }
     const {choices,f,weight}=slots[i];
+    const {loads,idle}=projectedLoads(healthy,fixtures,path);
     for(const p of choices){
-      const earlier=path.flatMap((id,n)=>id===p?[slots[n].f.date]:[]);
-      const work=projectedWork(p,f.date,earlier);
-      const recovery=work.load*2.9+work.strain*8+Math.max(0,work.starts-1)*1.15;
-      // The drop-off to the backup shouldn't license an 84-start
-      // season. Spend a rested starter on the strongest opponent.
-      const quality=14*Math.tanh((p.ovr-healthy[0].ovr)/14);
-      const fullWeek=work.starts>=3 && work.minutes>=150;
-      const backToBack=work.load>=.9;
-      const pause=fullWeek?8:backToBack?7:0;
-      const value=(quality-recovery+(p===primary?.45:0))*weight-pause;
+      const value=startValue(p,primary,healthy[0].ovr,loads.get(p)!,f.kind==="playoffs",idle)*weight;
       path.push(p);
       search(cost+value,starts+Number(i<window && p.id===trial?.playerId));
       path.pop();

@@ -9,7 +9,7 @@ import { MatchupReport, OpponentBrief } from "./CoachBench";
 import TacticalCenter from "./TacticalCenter";
 import RoleTrials from "./RoleTrials";
 import GoalieRotation from "./GoalieRotation";
-import {scheduledStarter,scheduleStarter} from "../engine/creaseRotation";
+import {rotationPlan,scheduleStarter} from "../engine/creaseRotation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -66,7 +66,7 @@ export default function MatchdayHub({
   ensureSpecialTeams(team);
   const fixture = nextClubFixture(game);
   const preseason = fixture?.kind === "preseason";
-  const booked=fixture && scheduledStarter(game,team,fixture);
+  const tonight=fixture && !preseason ? rotationPlan(game,team,[fixture])[0] : undefined;
   const opponentId = fixture?.home === game.user ? fixture.away : fixture?.home;
   const opponent = game.teams.find((club) => club.id === opponentId);
   const preDone = pressConferenceComplete(
@@ -388,13 +388,13 @@ export default function MatchdayHub({
                   </section>
                 ))}
                 <section>
-                  <b>{booked?(ru?"Вратарь на этот матч":"Tonight’s starter"):(ru?"Стартовый вратарь":"Starting goalie")}</b>
+                  <b>{ru?"Вратарь на этот матч":"Tonight’s starter"}</b>
                   {playerSelect(
-                    booked?.id??team.goalie,
+                    tonight?.id??team.goalie,
                     team.players.filter((player) => player.pos === "G"),
                     (next) =>
                       edit((current) => {
-                        if(booked && fixture)scheduleStarter(current,fixture,next);
+                        if(fixture && !preseason)scheduleStarter(current,fixture,next);
                         else current.teams.find((club)=>club.id===current.user)!.goalie=next;
                       }),
                   )}

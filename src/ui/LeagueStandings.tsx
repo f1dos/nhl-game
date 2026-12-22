@@ -1,15 +1,19 @@
 import { useState, type ReactNode, type CSSProperties } from "react";
 import { GitBranch, ListOrdered, Trophy } from "lucide-react";
+import { Crest } from "./components";
+import { WorldBracket } from "./WorldLeague";
+import { clubTitle, leagues, qualification } from "../engine/worldRules";
 import { seedConference, standings } from "../engine/season";
 import type { Game, Series, Team } from "../engine/types";
 import { ClubLink } from "./links";
 import marks from "../assets/scoreboard-crests.json";
 const clubMarks: Record<string,string> = marks;
-function LeagueCrest({team,size}:{team:Team;size:number}) { return <img className="league-crest" width={size} height={size} alt="" src={clubMarks[team.id] ?? team.logoUrl}/>; }
+function LeagueCrest({team,size}:{team:Team;size:number}) { if(team.competition)return <Crest team={team} size={size}/>;return <img className="league-crest" width={size} height={size} alt="" src={clubMarks[team.id] ?? team.logoUrl}/>; }
 
 
 type Translate = (ru: string, en: string) => string;
 export const divisionNames: Record<string, string> = {
+  Bobrov:"Боброва", Tarasov:"Тарасова", Kharlamov:"Харламова", Chernyshev:"Чернышёва",
   Atlantic: "Атлантический",
   Metropolitan: "Столичный",
   Central: "Центральный",
@@ -22,10 +26,18 @@ const divisionCode: Record<string, string> = {
   Pacific: "P",
 };
 const confName = (conf: string, t: Translate) =>
-  conf === "East" ? t("Восток", "East") : t("Запад", "West");
+  conf === "East" ? t("Восток", "East") : conf==="West"? t("Запад", "West"):conf;
 
 function playoffSeeds(g: Game) {
   const labels = new Map<string, string>();
+  if(g.competition){
+    for(const conf of new Set(g.teams.map(t=>t.conference)))
+      standings(g.teams.filter(t=>t.conference===conf)).forEach((t,i)=>{
+        const q=qualification(t,i+1);
+        if(q!=="out")labels.set(t.id,(q==="in"?"":"WC")+(i+1));
+      });
+    return labels;
+  }
   for (const [side, conf] of ["East", "West"].entries()) {
     const clubs = g.teams.filter((t) => t.conference === conf);
     const pairs =
@@ -64,6 +76,7 @@ export default function LeagueStandings({
       return complete
         ? t("Вне плей-офф", "Missed playoffs")
         : t("Вне зоны", "Outside field");
+    if(g.competition)return code.startsWith("WC")?t("Квалификация","Play-in"):t("Плей-офф","Playoffs")+" · "+code;
     if (code.startsWith("WC"))
       return t("Уайлд-кард", "Wild card") + " " + code.slice(-1);
     return (complete ? t("Вышел", "Qualified") : t("Топ-3", "Top three")) + " · " + code;
@@ -96,9 +109,9 @@ export default function LeagueStandings({
           className="league-mast"
           style={{ "--club": own.color } as CSSProperties}
         >
-          <img className="league-watermark" src={clubMarks[own.id]} alt="" />
+          <img className="league-watermark" src={clubMarks[own.id]??own.logoUrl} alt="" />
           <div>
-            <small>NHL · {year}</small>
+            <small>{g.competition?leagues[g.competition].en:"NHL"} · {year}</small>
             <h1>{t("Лига и плей-офф", "League & playoffs")}</h1>
           </div>
           <div className="league-own">
@@ -106,7 +119,7 @@ export default function LeagueStandings({
             <div>
               <small>{t("Ваш клуб", "Your club")}</small>
               <strong>
-                {own.city} {own.name}
+                {clubTitle(own)}
               </strong>
               <span>
                 {started
@@ -144,7 +157,7 @@ export default function LeagueStandings({
       </div>
       {view === "standings" ? (
         <>
-          <div className="league-tools">
+          {g.competition&&g.competition!=="KHL"? <div className="league-tools"><span>{leagues[g.competition].games} {t("игр на клуб","games per club")} · {leagues[g.competition].points} {t("очка за победу","points per win")} · {leagues[g.competition].seeds} {t("мест в плей-офф","postseason spots")}</span></div> : <div className="league-tools">
             <div className="league-switch">
               {[
                 ["conference", t("Конференции", "Conferences")],
@@ -173,7 +186,7 @@ export default function LeagueStandings({
                 ))}
               </div>
             )}
-          </div>
+          </div>}
           {groups.map(({ title, clubs }) => (
             <section className="league-section" key={title}>
               <header>
@@ -219,7 +232,7 @@ export default function LeagueStandings({
                         >
                           <td>{i + 1}</td>
                           <td>
-                            <ClubLink team={club} className="league-club-link"><LeagueCrest team={club} size={27}/>{club.city} {club.name}</ClubLink>
+                            <ClubLink team={club} className="league-club-link"><LeagueCrest team={club} size={27}/>{clubTitle(club)}</ClubLink>
                           </td>
                           <td>{r.gp}</td>
                           <td>{r.w}</td>
@@ -277,7 +290,7 @@ export default function LeagueStandings({
           )}
         </>
       ) : (
-        <CupTree game={g} seeds={seeds} conf={conf} setConf={setConf} t={t} />
+        g.competition ? <WorldBracket game={g}/> : <CupTree game={g} seeds={seeds} conf={conf} setConf={setConf} t={t} />
       )}
     </section>
   );
@@ -285,6 +298,7 @@ export default function LeagueStandings({
 
 export function SeasonCupTree({game}:{game:Game}) {
   const [conf,setConf] = useState<string>(game.teams.find(t => t.id === game.user)?.conference ?? "East");
+  if(game.competition)return <WorldBracket game={game}/>;
   return <CupTree game={game} conf={conf} setConf={setConf} seeds={playoffSeeds(game)} t={(ru,en)=>game.language === "ru" ? ru : en}/>;
 }
 

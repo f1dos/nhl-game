@@ -384,3 +384,30 @@ test("skater handle tape surrounds the shaft and cannot move blade contacts", as
   assert(!shaft.isEmpty() && tape.containsBox(shaft));
   assert(tape.getCenter(new THREE.Vector2()).distanceTo(shaft.getCenter(new THREE.Vector2())) < .001);
 });
+
+test("seating the skater shaft rotates both wraps just once about the stationary heel", async () => {
+  const {scene} = await loadRig("skater");
+  const parts: THREE.SkinnedMesh[] = [];
+  scene.traverse(obj => {
+    if (obj instanceof THREE.SkinnedMesh && /Blade tape|Composite shaft/.test(obj.material.name)) parts.push(obj);
+  });
+  assert.equal(parts.length, 2);
+  const bind = (mesh: THREE.SkinnedMesh, name: string) =>
+    mesh.skeleton.boneInverses[mesh.skeleton.bones.findIndex(b => b.name === name)];
+  const raw = bind(parts[0], "StickKnob").clone();
+  const blade = bind(parts[0], "StickSlide").clone();
+  const palm = new THREE.Vector3().setFromMatrixPosition(raw.clone().invert());
+  const heel = palm.clone().addScaledVector(new THREE.Vector3(.635,-.771,.053).normalize(), 1.467);
+  fitEquipment(parts[0], false, true);
+  const once = bind(parts[0], "StickKnob").clone();
+  for (const part of parts) {
+    fitEquipment(part, false, true);
+    assert.deepEqual(bind(part, "StickSlide").elements, blade.elements);
+    assert.deepEqual(bind(part, "StickKnob").elements, once.elements);
+  }
+  const motion = raw.invert().multiply(once);
+  const shift = palm.clone().applyMatrix4(motion).distanceTo(palm);
+  assert(shift > .038 && shift < .044);
+  assert(heel.clone().applyMatrix4(motion).distanceTo(heel) < .00001);
+  assert(Math.abs(palm.clone().applyMatrix4(motion).distanceTo(heel) - 1.467) < .00001);
+});

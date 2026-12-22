@@ -1,3 +1,5 @@
+import { clubTitle } from "../engine/worldRules";
+import { honours } from "../engine/awards";
 import {shootingSide} from "../engine/handedness";
 import PreCareerStats from "./PreCareerStats";
 import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
@@ -431,12 +433,13 @@ export default function PlayerCard({
                 {p.pos} · {posName[p.pos][ru ? 0 : 1]}
               </span>
               <span className="pc-chip">
-                {p.age} {tr("лет", "yrs")}
+                {p.estimatedAge?"≈":""}{p.age} {tr("лет", "yrs")}
                 {p.birthDate ? ` · ${p.birthDate}` : ""}
               </span>
               <span className="pc-chip nation">
-                <i>{p.nation.trim()}</i> {nationName(p.nation, ru)}
+                {p.estimatedNation?tr("Страна не указана","Nation unlisted"):<><i>{p.nation.trim()}</i> {nationName(p.nation, ru)}</>}
               </span>
+              {p.heightCm&&p.weightKg?<span className="pc-chip">{p.heightCm} {tr("см","cm")} · {p.weightKg} {tr("кг","kg")}</span>:null}
               {p.archetype && <span className="pc-chip">{p.archetype}</span>}
               {!goalie && <span className="pc-chip">{shootingSide(p)==="R" ? tr("Правый хват","Shoots right") : tr("Левый хват","Shoots left")}</span>}
             </div>
@@ -446,9 +449,10 @@ export default function PlayerCard({
               ) : (
                 <span>{retirement ? tr("Завершил карьеру", "Retired") + " · " + retirement.year : tr("Свободный агент", "Free agent")}</span>
               )}
+              {game.competition&&p.identitySource==="generated"&&<span className="pc-league">{tr("Сгенерированный игрок","Generated player")}</span>}
               {club && (
                 <span className="pc-league">
-                  {onFarm ? `AHL · ${club.ahlAffiliate ?? "AHL"}` : "NHL"}
+                  {game.competition?(onFarm?club.ahlAffiliate:game.competition):onFarm ? `AHL · ${club.ahlAffiliate ?? "AHL"}` : "NHL"}
                 </span>
               )}
               <span className={`pc-status ${p.injury > 0 ? "out" : "ok"}`}>
@@ -603,7 +607,7 @@ export default function PlayerCard({
                 ].reverse().sort((a,b)=>b.date.localeCompare(a.date));
                 const badge = (id:string) => {
                   const team = game.teams.find(t => t.id === id);
-                  return <b title={team && team.city+" "+team.name}>{team && <Crest team={team} size={38}/>}{id}</b>;
+                  return <b title={team && clubTitle(team)}>{team && <Crest team={team} size={38}/>}{id}</b>;
                 };
                 return rows.length ? <div className="deal-timeline">{rows.map(({date,title,detail,route,club},i)=>{
                   const star = (route?.ovr ?? 0) >= 86;
@@ -694,7 +698,7 @@ export default function PlayerCard({
                               <span
                                 key={award.key}
                                 className="pc-award-mini"
-                                title={AWARDS[award.key][ru ? "ru" : "en"]}
+                                title={honours(game)[award.key][ru ? "ru" : "en"]}
                               >
                                 <Trophy size={13} />
                               </span>
@@ -993,7 +997,7 @@ export default function PlayerCard({
                   {awards.map((award) => (
                     <span key={`${award.year}-${award.key}`}>
                       <Trophy size={18} />
-                      <b>{AWARDS[award.key][ru ? "ru" : "en"]}</b>
+                      <b>{honours(game)[award.key][ru ? "ru" : "en"]}</b>
                       <small>
                         {award.year}/{String(award.year + 1).slice(2)} ·{" "}
                         {award.line}

@@ -1,0 +1,121 @@
+import type { Game, Player, InternationalCandidate as Candidate } from "./types";
+import { createPlayer, newGame, setPlayerOverall } from "./database";
+import { foreignClubList, approachForeignClub, knownPlayers, worldClubs } from "./worldDatabase";
+import { leagueIds, type LeagueId } from "./worldRules";
+import { normalizeExternalRating } from "./franchiseWorld";
+import { SCOUT_LEAGUE_PLAYERS } from "../data/scouting-leagues-2026-27";
+import { askingSalary } from "./contracts";
+import { stableHash } from "./potential";
+import { RNG } from "./random";
+import { tx } from "./text";
+
+export const northLeagues=["NHL","AHL","OHL","WHL","USHL"] as const;
+type North=typeof northLeagues[number];
+export type MarketLeague=North|LeagueId;
+export const isNorth=(league:MarketLeague):league is North=>!leagueIds.includes(league as LeagueId);
+export type Destination={id:string;name:string;logo?:string;color?:string};
+type Club=Destination & {players:Player[]};
+
+// The NHL save owns the actual rosters. Abroad, read the same opening data
+// lazily and never expose a mutable reference to that snapshot in a save.
+let proSnapshot:Pick<Game,"teams"|"juniorPlayers"> | undefined;
+const youth=new Map<"WHL"|"USHL",Player[]>();
+function juniorRoster(league:"WHL"|"USHL"){
+  if(!youth.has(league)){
+    const players=SCOUT_LEAGUE_PLAYERS[league].map(line=>{
+      const {ovr,potential}=normalizeExternalRating(league,line.age,line.ovr,line.potential,line);
+      const p=createPlayer(new RNG(stableHash(line.id)),line.id,line.pos,ovr);
+      p.number=line.number;p.age=line.age;p.name=line.name;p.league=league;
+      p.nation=line.nation;p.estimatedNation=!line.nation||line.nation==="—";
+      p.currentClub=line.club;p.leagueSource="hockeytech";p.identitySource="hockeytech";
+      p.salary=p.years=p.contractRemainingValue=0;
+      setPlayerOverall(p,ovr);
+      p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
+      p.potential=potential;
+      return p;
+    });
+    youth.set(league,players);
+  }
+  return youth.get(league)!;
+}
+
+function northClubs(g:Game,league:North):Club[]{
+  if(league==="USHL"||league==="WHL"||league==="OHL"){
+    const junior=league==="OHL" ? (g.competition ? (proSnapshot??=newGame("TOR")).juniorPlayers:g.juniorPlayers)??[] : juniorRoster(league);
+    const clubs=new Map<string,Club>();
+    for(const player of junior){
+      const name=player.currentClub||league;
+      if(!clubs.has(name))clubs.set(name,{id:league+"-"+name,name,players:[]});
+      clubs.get(name)!.players.push(player);
+    }
+    return [...clubs.values()];
+  }
+  const teams=g.competition?(proSnapshot??=newGame("TOR")).teams:g.teams;
+  return teams.map(t=>league==="NHL"?
+    {id:"NHL-"+t.id,name:t.city+" "+t.name,logo:t.logoUrl,color:t.color,players:t.players}:
+    {id:"AHL-"+t.id,name:t.ahlAffiliate||t.city+" II",logo:t.ahlLogoUrl,color:t.color,players:t.farm??[]});
+}
+
+export function marketClubs(g:Game,league:MarketLeague):Destination[]{
+  if(g.competition===league)return [];
+  const clubs=isNorth(league)?northClubs(g,league):worldClubs.filter(c=>c.league===league);
+  return clubs.map(({id,name,logo,color})=>({id,name,logo,color})).sort((a,b)=>a.name.localeCompare(b.name,"en"));
+}
+
+function fromNorth(g:Game,league:North,club:Club,p:Player):Candidate{
+  const junior=league!=="NHL"&&league!=="AHL";
+  const local=!g.competition && (league==="NHL"||league==="AHL"||league==="OHL");
+  const age=p.age+(local?0:g.year-2026);
+  const player={...p,age,currentClub:club.name,league};
+  const source=/^(ahl|ohl|whl|ushl)-(\d+)$/.exec(p.id);
+  if(!player.headshot&&source)player.headshot=`https://assets.leaguestat.com/${source[1]}/120x160/${source[2]}.jpg`;
+  const contractUntil=junior?g.year:p.contractExpiryYear??2026+p.years;
+  // Never clone a current NHL organization into its own transfer market.
+  // Active pro rights and draft-eligible juniors cannot be bought out.
+  const protectedDeal=contractUntil>g.year && (league==="NHL" || p.contractType==="NHL" || p.contractType==="ELC");
+  const locked=local||protectedDeal||age<18||(!g.competition && junior && age<20);
+  const transferStatus=locked?"rights-restricted":contractUntil>g.year?"release-required":"free";
+  const seed=stableHash(p.id);
+  const salary=Math.max(.8,askingSalary(player,g),league==="NHL"?p.salary*.83:0);
+  return {player,club:club.name,league,contractUntil,transferStatus,
+    desiredSalary:Math.round(salary*100)/100,desiredYears:1+seed%3,
+    desiredRole:p.ovr>=(g.competition?69:80)?"top-six":p.ovr>=(g.competition?62:72)?"rotation":"depth",
+    adaptationRisk:20+seed%55,agentLeverage:30+stableHash(p.name)%60,
+    competingOffers:seed%5,scouted:local?100:15};
+}
+
+export function marketRoster(g:Game,league:MarketLeague,clubId=""):Candidate[]{
+  const local=!g.competition && ["NHL","AHL","OHL"].includes(league);
+  const taken=knownPlayers(g);
+  if(!isNorth(league)){
+    const clubs=worldClubs.filter(c=>c.league===league&&(!clubId||c.id===clubId));
+    const pool=clubs.flatMap(c=>foreignClubList(g,c.id,taken));
+    return [...new Map(pool.map(c=>[c.player.id,c])).values()];
+  }
+  const clubs=northClubs(g,league).filter(c=>!clubId||c.id===clubId);
+  const listed=g.internationalMarket??[];
+  const seen=new Set<string>();
+  const entries:Candidate[]=[];
+  for(const club of clubs)for(const p of club.players){
+    if(seen.has(p.id)||(!local && taken(p)))continue;
+    seen.add(p.id);
+    const same=listed.find(x=>x.player.id===p.id);
+    if(!same&&listed.some(x=>x.player.name===p.name))continue;
+    const c=same??fromNorth(g,league,club,p);
+    if(!local && c.player.age>40)continue;
+    entries.push(c);
+  }
+  return entries.sort((a,b)=>b.player.ovr-a.player.ovr||a.player.name.localeCompare(b.player.name));
+}
+
+export function addMarketTarget(g:Game,league:MarketLeague,clubId:string,id:string){
+  if(!isNorth(league))return approachForeignClub(g,clubId,id);
+  const entry=marketRoster(g,league,clubId).find(c=>c.player.id===id);
+  if(!entry||entry.transferStatus==="rights-restricted")throw Error(tx(g,"Прямые переговоры недоступны","Direct negotiations unavailable"));
+  if(!g.internationalMarket?.some(c=>c.player.id===id)){
+    const candidate=structuredClone(entry);
+    candidate.player.years=Math.max(0,candidate.contractUntil-g.year);
+    candidate.player.contractRemainingValue=+(candidate.player.salary*candidate.player.years).toFixed(2);
+    (g.internationalMarket??=[]).unshift(candidate);
+  }
+}

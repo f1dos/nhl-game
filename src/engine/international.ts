@@ -1,5 +1,6 @@
 import {recordContract} from "./contractLedger";
 import { autoLines } from "./database";
+import { playingLeague } from "./worldDatabase";
 import { askingSalary, salaryTotal } from "./contracts";
 import { clamp } from "./random";
 import type { Game, InternationalOffer, InternationalRole } from "./types";
@@ -15,20 +16,29 @@ export interface InternationalTerms {
   transferFee: number;
 }
 
+export const internationalFee = (candidate: import("./types").InternationalCandidate) =>
+  candidate.transferStatus === "release-required" ? Math.round(50 + Math.max(0,candidate.player.ovr-70)*12)/100 : 0;
+
 const roleValue: Record<InternationalRole, number> = {
   depth: 0,
   rotation: 1,
   "top-six": 2,
 };
 
+export function internationalPoints(g: Game) {
+  return g.competition ? (g.internationalScouting ?? 12) : (g.draft?.scoutingPoints ?? 0);
+}
+
 export function scoutInternationalPlayer(g: Game, playerId: string) {
   const candidate = g.internationalMarket?.find(
     (x) => x.player.id === playerId,
   );
   if (!candidate) throw Error("International player unavailable");
-  const points = g.draft?.scoutingPoints ?? 0;
+  if(candidate.scouted>=100)return;
+  const points = internationalPoints(g);
   if (points < 4) throw Error(tx(g, "Нужно 4 очка международного скаутинга", "You need 4 international scouting points"));
-  g.draft!.scoutingPoints -= 4;
+  if(g.competition)g.internationalScouting=points-4;
+  else g.draft!.scoutingPoints -= 4;
   candidate.scouted = clamp(candidate.scouted + 25, 0, 100);
   g.news.unshift(
     tx(
@@ -80,6 +90,8 @@ export function evaluateInternationalOffer(
   );
   const team = g.teams.find((x) => x.id === g.user)!;
   if (!candidate) throw Error("International player unavailable");
+  if(candidate.transferStatus==="rights-restricted")
+    throw Error(tx(g,"Права на игрока закреплены за другим клубом","Another club holds this player’s rights"));
   if (candidate.contactedBy !== g.user)
     throw Error(
       tx(g, "Сначала установите контакт с агентом", "Contact the agent first"),
@@ -98,7 +110,9 @@ export function evaluateInternationalOffer(
         "A foreign rookie's first contract is limited to 1–3 years",
       ),
     );
-  if (terms.signingBonus < 0 || terms.signingBonus > terms.salary)
+  if (!Number.isFinite(terms.transferFee) || terms.transferFee < 0)
+    throw Error(tx(g, "Проверьте сумму компенсации", "Check the transfer fee"));
+  if (!Number.isFinite(terms.signingBonus) || terms.signingBonus < 0 || terms.signingBonus > terms.salary)
     throw Error(
       tx(
         g,
@@ -110,12 +124,7 @@ export function evaluateInternationalOffer(
     throw Error(
       tx(g, "Предложение превышает потолок зарплат", "The offer exceeds the salary cap"),
     );
-  const requiredFee =
-    candidate.transferStatus === "release-required"
-      ? Math.round(
-          (0.5 + Math.max(0, candidate.player.ovr - 70) * 0.12) * 100,
-        ) / 100
-      : 0;
+  const requiredFee = internationalFee(candidate);
   const salaryFit = clamp(terms.salary / candidate.desiredSalary, 0, 1.35);
   const termFit =
     terms.years === candidate.desiredYears
@@ -148,7 +157,7 @@ export function evaluateInternationalOffer(
       // A well-connected head scout sells the club to the player's camp.
       scoutPersuasion(team),
   );
-  return { score, requiredFee, salaryFit, roleFit, opportunity, contender };
+  return { score:clamp(score,0,100), requiredFee, salaryFit, roleFit, opportunity, contender };
 }
 
 export function submitInternationalOffer(
@@ -157,6 +166,8 @@ export function submitInternationalOffer(
   terms: InternationalTerms,
 ) {
   const evaluation = evaluateInternationalOffer(g, playerId, terms);
+  if(evaluation.requiredFee > terms.transferFee)
+    throw Error(tx(g, "Клуб требует компенсацию от ", "The club requires a transfer fee of at least ")+"$"+evaluation.requiredFee.toFixed(2)+"M");
   const candidate = g.internationalMarket!.find(
     (x) => x.player.id === playerId,
   )!;
@@ -165,6 +176,7 @@ export function submitInternationalOffer(
     (x) =>
       x.playerId === playerId && x.team === g.user && x.status !== "accepted",
   );
+  if(existing?.status==="pending")throw Error(tx(g,"Агент уже рассматривает предложение","The agent is already reviewing this offer"));
   const offer: InternationalOffer = {
     id: existing?.id ?? `intl-offer-${g.year}-${g.round}-${playerId}`,
     playerId,
@@ -200,6 +212,12 @@ export function resolveInternationalOffers(g: Game) {
     );
     const team = g.teams.find((x) => x.id === offer.team);
     if (!candidate || !team) continue;
+    if (salaryTotal(team) + offer.salary > g.rules.cap + 1e-8) {
+      offer.status="rejected";
+      offer.message=tx(g,"Бюджет клуба изменился, контракт не зарегистрирован.","No room left in the club budget to register this deal.");
+      g.news.unshift(candidate.player.name+" · "+offer.message);
+      continue;
+    }
     if (offer.score >= 65 && (candidate.player.ovr < 80 || offer.salary >= askingSalary(candidate.player,g,team.id))) {
       offer.status = "accepted";
       offer.message = tx(
@@ -215,10 +233,10 @@ export function resolveInternationalOffers(g: Game) {
       player.contractExpiryYear = g.year + offer.years;
       player.contractStatus = player.age < 27 ? "RFA" : "UFA";
       player.contractSource = "generated";
-      player.contractType = "ELC";
-      player.league = "NHL";
+      player.contractType = g.competition?"international":player.age<=24?"ELC":"NHL";
+      player.league = g.competition?playingLeague(g.competition):"NHL";
       player.currentClub = team.id;
-        recordContract(g,team.id,player,"sign");
+      recordContract(g,team.id,player,"sign");
       if (
         team.players.length < 30 &&
         salaryTotal(team) + player.salary <= g.rules.cap

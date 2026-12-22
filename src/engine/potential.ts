@@ -1,6 +1,7 @@
 import { revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
 import type { Game, Player, Position } from "./types";
 import { clamp } from "./random";
+import { europeanPlayerMean } from "./worldRules";
 
 /**
  * Potential model. `player.potential` is the hidden true ceiling the engine
@@ -71,15 +72,8 @@ function tierMean(league?: string) {
     case "QMJHL":
     case "draft":
       return 56;
-    case "SHL":
-    case "Liiga":
-    case "KHL":
-    case "NL":
-    case "DEL":
-    case "Czech":
-      return 67;
     default:
-      return 64;
+      return europeanPlayerMean(league) ?? 64;
   }
 }
 
@@ -208,7 +202,7 @@ export function ensurePotentialModel(g: Game) {
     }
   if (g.potentialModel === POTENTIAL_MODEL) return changed;
   for (const team of g.teams) {
-    for (const p of team.players) assignPotential(p, { league: "NHL" });
+    for (const p of team.players) assignPotential(p, g.competition ? undefined : { league: "NHL" });
     for (const p of team.farm ?? []) assignPotential(p, { league: p.league ?? "AHL" });
     for (const p of team.prospects ?? []) assignPotential(p);
   }

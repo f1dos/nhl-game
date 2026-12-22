@@ -59,7 +59,7 @@ export default function PreseasonCenter({
         <span className="eyebrow">{tr("ТРЕНИРОВОЧНЫЙ ЛАГЕРЬ", "TRAINING CAMP")}</span>
         <h1>{tr("Предсезонье", "Preseason")}</h1>
         <p>
-          {tr(
+          {game.competition?tr("Тренировки, конкуренция за места в основе и товарищеский турнир. Результаты не влияют на таблицу чемпионата.","A training camp and exhibition tournament to earn a roster spot. Results do not count in the league standings."):tr(
             "Три недели до открытия сезона: тесты, борьба за последние места, товарищеские матчи и турнир на нейтральной арене. Результаты не идут в таблицу и статистику NHL.",
             "Three weeks before opening night: testing, battles for the last spots, exhibition games and a neutral-site cup. Nothing here counts in the NHL standings or stats.",
           )}
@@ -103,12 +103,12 @@ export default function PreseasonCenter({
   const change = (playerId: string, value: "keep" | "cut" | undefined) =>
     edit((g) => setCampOverride(g, playerId, value));
   const sourceLabel = (c: CampCandidate) =>
-    c.source === "nhl" ? "NHL" : c.source === "farm" ? "AHL" : tr("ЮН", "JR");
+    c.source === "nhl" ? game.competition??"NHL" : c.source === "farm" ? game.competition?tr("Резерв","Reserves"):"AHL" : tr("ЮН", "JR");
   const statusLabel = (c: CampCandidate) =>
     c.status === "made"
       ? tr("В составе", "Made team")
       : c.status === "farm"
-        ? tr("В AHL", "To AHL")
+        ? game.competition?tr("В резерв","To reserves"):tr("В AHL", "To AHL")
         : c.status === "junior"
           ? tr("В юниоры", "To junior")
           : tr("Борется", "Competing");
@@ -306,7 +306,7 @@ export default function PreseasonCenter({
         {battle("D")}
       </div>
       <p className="note">
-        {tr(
+        {game.competition?tr("Штаб оценивает форму, игровую практику, потенциал и опыт. Решения по резерву вступят в силу в конце лагеря.","Staff evaluate form, ice time, potential and experience. Reserve assignments take effect at the final cuts."):tr(
           "Оценка лагеря = OVR + потенциал молодых + опыт NHL + тренировки + игра в матчах. Штаб не отправляет в AHL игроков с крупными контрактами и ветеранов 32+, а за один лагерь меняет не больше двух мест в каждой линии. «Оставить» и «Отчислить» действуют на финальных сокращениях.",
           "Camp score = OVR + upside for young players + NHL experience + practice + game performance. The staff will not send big contracts or 32+ veterans to the AHL, and changes at most two jobs per position group. Keep / Cut apply at the final cuts.",
         )}
@@ -398,7 +398,7 @@ export default function PreseasonCenter({
                       <strong>{d.name}</strong>
                     </PlayerLink>
                     <em>
-                      {d.to === "nhl" ? "NHL" : d.to === "farm" ? "AHL" : tr("Юниоры", "Junior")}
+                      {d.to === "nhl" ? game.competition??"NHL" : d.to === "farm" ? game.competition?tr("Резерв","Reserves"):"AHL" : tr("Юниоры", "Junior")}
                     </em>
                     <p>{ru ? d.reason.ru : d.reason.en}</p>
                   </li>

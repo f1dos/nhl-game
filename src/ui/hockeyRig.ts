@@ -94,6 +94,7 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  coverMotion?:ReturnType<typeof import("../engine/coverRush").coverMotion>;
   scrap?:{t:number;index:number;style:number;otherX:number;otherZ:number;dropX:number;dropZ:number;angle:number};
   railTap?:{x:number;y:number;z:number;weight:number};
   /** Rink-side action in the bench player's own local frame. */
@@ -106,6 +107,7 @@ export interface RigInput {
   stroke?:number;
   stickImpulse?:{vx:number;vz:number;age:number};
   bladeAim?:{x:number;z:number;lift:number;weight?:number};
+  liveDisc?:{x:number;z:number;impact:number};
   windupAge?:number;
   strike?:import("./strikeMotion").StrikePose;
   passDelivery?:{age:number;x:number;z:number;wind:number;drive:number};
@@ -167,6 +169,8 @@ export interface RigInput {
   lookZ?: number;
 }
 export interface RigIdentity {
+  heightCm?: number;
+  weightKg?: number;
   shoots?: "L" | "R";
   externalId?: number;
   portraitIndex?: number;
@@ -1086,7 +1090,7 @@ export class HockeyRig {
     this.clock = hash01(id.id, 31) * 10;
     this.hs = this.hasStick ? (this.role==="goalie" ? (hash01(id.id,3)<.62 ? 1 : -1) : stickSide(id)) : 1;
     const nhlId=id.externalId ?? id.id.match(/^nhl-.*-(\d+)$/)?.[1];
-    const bio=(playerMeasurements as Record<string,number[]>)[String(nhlId)];
+    const bio=id.heightCm&&id.weightKg?[id.heightCm/2.54,id.weightKg/.45359237]:(playerMeasurements as Record<string,number[]>)[String(nhlId)];
     const tall=pos==="D" || pos==="G" ? 1.015 : 1;
     const h=bio ? bio[0]/73 : tall*(.965+hash01(id.id,5)*.07);
     // At a given height, body cross-section follows mass, not playing position.
@@ -1381,7 +1385,7 @@ export class HockeyRig {
       const blade=inp.receiving || inp.passDelivery;
       const x=(blade?inp.bladeAim.x:inp.puckX)-this.px;
       const z=(blade?inp.bladeAim.z:inp.puckZ)-this.pz;
-      const facing=Math.atan2(x,z)-this.hs*.54;
+      const facing=Math.atan2(x,z)-this.hs*(inp.hasPuck && !inp.strike ? .78 : .54);
       const course=sp>1?heading:this.yaw;
       const offset=wrap(facing-course);
       want=Math.hypot(x,z)<.28 ? course :

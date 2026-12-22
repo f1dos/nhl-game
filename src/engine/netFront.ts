@@ -96,8 +96,8 @@ export function weakSideCut(
   force: boolean,
   possession: boolean,
 ): Dot {
-  const lateral = clamp((Math.abs(puck.z) - 3.35) / 2.85, 0, 1);
-  const low = clamp((d * puck.x - (possession ? 18 : 15.5)) / 5.2, 0, 1);
+  const lateral = clamp((Math.abs(puck.z) - 2.65) / 2.65, 0, 1);
+  const low = clamp((d * puck.x - (possession ? 17 : 13.25)) / 4.7, 0, 1);
   const entry = low * lateral;
   if (!entry && !force) return lane;
   const closed = defenders.some((b) => {
@@ -107,9 +107,11 @@ export function weakSideCut(
   });
   const below = d * puck.x > net - 4.3;
   const wide = screen.z * flank < -1.05;
-  const aimX = closed ? 19.65 : wide ? 21.3 : 23.45;
+  // Arrive behind the marker as the pass arrives. If the defender
+  // holds that post, stop above the hash marks for a cutback instead.
+  const aimX = closed ? 19.35 : wide ? 20.25 : 23.65;
   const aimZ =
-    below && !lateral ? flank * 4.4 : -flank * (closed || wide ? 4.55 : 2.87);
+    below && !lateral ? flank * 4.4 : -flank * (closed || wide ? 4.05 : 2.12);
   const t = force ? 1 : entry * entry * (3 - 2 * entry);
   return {
     x: lane.x + (d * aimX - lane.x) * t,

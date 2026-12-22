@@ -338,7 +338,7 @@ function boardWarning(
   const date = g.calendar!.date;
   const severe =
     position >= expected + 6 || g.managerEmployment?.status === "final-warning";
-  const pace = Math.round((team.record.pts / team.record.gp) * (g.schedule.length/16));
+  const pace = Math.round((team.record.pts / team.record.gp) * (g.schedule.length*2/g.teams.length));
   out.push({
     cooldowns: [["type:board", 28]],
     event: {

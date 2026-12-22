@@ -128,7 +128,11 @@ export class KeyPlays {
           (b.x-shooter.x)*sign>.4 && Math.abs(b.z-shooter.z)<3.3);
         const cut=this.returnCatch?.id===c.id && s.seq-this.returnCatch.seq<=10;
         this.returnCatch=undefined;
-        if(cut && Math.abs(shooter.z)<4.5 && (goalie.x-shooter.x)*sign<9) {
+        // A fast catch on a new angle can beat the box even with a
+        // defender between the circles. Include the build-up on a save too.
+        const exposed=c.firstTouch && c.height!==undefined && c.z!==undefined &&
+          Math.abs(c.z-goalie.z)>.54 && s.seq-this.lastAction>370;
+        if((cut || exposed) && Math.abs(shooter.z)<4.5 && (goalie.x-shooter.x)*sign<9) {
           // A quick return through traffic deserves its full lead-in,
           // including the first pass, even with a defender in the lane.
           this.mark(s,"shot",c.id,2);
@@ -179,7 +183,8 @@ export class KeyPlays {
     s.event=kind;
     s.actor=actor;
     this.until[tier]=Math.max(this.until[tier],s.seq+hold[kind]);
-    let count=kind==="goal" || kind==="review" ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
+    const combination=kind==="shot" && s.frame.cues.some(c=>c.kind==="shot" && c.firstTouch);
+    let count=kind==="goal" || kind==="review" || combination ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
     // Do not open a new segment in the middle of the preceding shot.
     // Include the release even when that preceding save would be filtered out.
     if(this.ring.length>count){

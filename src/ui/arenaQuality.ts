@@ -41,6 +41,10 @@ export function initialArenaQuality():ArenaQuality {
  * a short diffuse bounce on the ice using torso proxies in the live frame. */
 export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQuality, colors:string[]){
   const bodies=Array.from({length:12},()=>new THREE.Vector3(1e4,0,1e4));
+  const banks=Array.from({length:12},()=>new THREE.Vector4());
+  // One 12-bit occupancy mask per four-metre square, packed to stay well
+  // under the WebGL2 fragment uniform budget on integrated GPUs.
+  const cells=new Int32Array(16*8);
   const mat=ice.material as THREE.MeshStandardMaterial;
   const originalShader=mat.onBeforeCompile,originalRoughness=mat.roughness,opacity=mat.opacity;
   const key=scene.getObjectByProperty("type","DirectionalLight") as THREE.DirectionalLight|undefined;
@@ -68,9 +72,9 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     mat.bumpMap=detail;mat.bumpScale=.011;mat.roughness=quality==="high"?.38:.52;
     const high=quality==="high";
     mat.opacity=high?.824:.925;
-    if(key){key.position.set(high?-12:-7,31,high?10:6);key.color.set(0xfff5e9);key.intensity=high?2.47:1.06;}
-    rim=new THREE.DirectionalLight(high?0xb7d8ff:0xd2e3ff,high?2.04:.45);
-    rim.position.set(10,high?7:4,-18);scene.add(rim);
+    if(key){key.position.set(high?-14:-9,31,high?11:7);key.color.set(0xfff8ef);key.intensity=high?2.59:1.12;}
+    rim=new THREE.DirectionalLight(high?0xc7dfff:0xd2e3ff,high?1.86:.48);
+    rim.position.set(11,high?8:5,-18);scene.add(rim);
     probe=new HDRLoader().load(probeUrl,tex=>{
       finishProbe();
       if(disposed){tex.dispose();return;}
@@ -84,10 +88,12 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
       shader.uniforms.bladeWear={value:ice.userData.bladeWear};
       shader.uniforms.cutSheet={value:cuts};
       shader.uniforms.onIce={value:bodies};
+      shader.uniforms.nearbySkates={value:cells};
+      shader.uniforms.bankShade={value:banks};
       shader.uniforms.sweaters={value:colors.map(c=>new THREE.Color(c))};
       shader.vertexShader="varying vec3 sheetWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nsheetWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
-      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear; uniform vec3 onIce[12]; uniform vec3 sweaters[2];
+      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear; uniform vec3 onIce[12]; uniform vec3 sweaters[2]; uniform ivec4 nearbySkates[32]; uniform vec4 bankShade[12];
  
       `+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
         vec2 iceUV=sheetWorld.xz/8.7;
@@ -158,15 +164,22 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         // The planar mirror already contains the full animated silhouettes.
         // Approximate only local occlusion and light returned from the jersey.
         float contact=0.;
-        for(int k=0;k<12;k++){
+        ivec2 tile=clamp(ivec2(floor(sheetWorld.xz*.25))+ivec2(8,4),ivec2(0),ivec2(15,7));
+        int mask=nearbySkates[tile.y*4+tile.x/4][tile.x%4];
+        if(mask!=0)for(int k=0;k<12;k++){
+          if((mask&(1<<k))==0)continue;
           vec2 offset=sheetWorld.xz-onIce[k].xz;
           float d2=dot(offset,offset);
           float falloff=max(0.,1.-d2*.37);
           float occ=falloff*falloff/(1.+d2*4.8);
           bounce+=sweaters[int(onIce[k].y)]*.125*occ;
-          vec2 under=offset-vec2(.17,-.13);
-          float pool=max(0.,1.-dot(under,under)*.69);
-          contact+=occ+.32*pool*pool;
+          // Two broad penumbrae, one from each row of roof lights. The
+          // goalie fills more of each bank than an upright skater.
+          vec4 shade=bankShade[k];
+          vec2 left=offset-shade.xy;
+          vec2 right=offset-vec2(shade.x,shade.z);
+          vec2 pool=max(vec2(0.),1.-vec2(dot(left,left),dot(right,right))*shade.w);
+          contact+=.92*occ+dot(pool*pool,vec2(.24,.21));
         }
         reflectedLight.indirectDiffuse+=bounce*diffuseColor.rgb;
         // A curved bank of packed snow and soft occlusion inside
@@ -189,13 +202,24 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
   }
   return {
     ready,
-    update(players:{side:number;x:number;z:number;id:string}[],posed:ReadonlyMap<string,{root:THREE.Object3D}>){
+    update(players:{side:number;x:number;z:number;id:string;goalie?:boolean}[],posed:ReadonlyMap<string,{root:THREE.Object3D}>){
       if(quality!=="high")return;
+      cells.fill(0);
       for(let i=0;i<bodies.length;i++){
         const p=players[i],rig=p&&posed.get(p.id);
         if(rig?.root.visible){
           const pos=rig.root.position;
           bodies[i].set(pos.x,p.side,pos.z);
+          const x=pos.x,z=pos.z;
+          // Centroid of the banks that illuminate this end of the rink.
+          // A smooth crossfade across the neutral zone prevents a shadow pop.
+          const bank=19*THREE.MathUtils.clamp(x/13,-1,1);
+          banks[i].set((x-bank)*.048,(z-8)*.047,(z+8)*.047,p.goalie?.69:.96);
+          // Maximum centre shift < 1.2 m, support radius < 1.21 m.
+          const left=Math.max(0,8+Math.floor((x-2.6)/4)),right=Math.min(15,8+Math.floor((x+2.6)/4));
+          const bottom=Math.max(0,4+Math.floor((z-2.6)/4)),top=Math.min(7,4+Math.floor((z+2.6)/4));
+          for(let row=bottom;row<=top;row++)for(let col=left;col<=right;col++)
+            cells[row*16+col]|=1<<i;
         }else bodies[i].set(1e4,0,1e4);
       }
     },

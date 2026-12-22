@@ -21,6 +21,14 @@ export const STRATEGY_LABELS: Record<
   "stanley-cup": { ru: "Борьба за Кубок Стэнли", en: "Stanley Cup Contender" },
 };
 
+export function strategyLabels(g:Pick<Game,"competition">){
+  return !g.competition ? STRATEGY_LABELS : {
+    "draft-lottery":{ru:"Ставка на молодёжь",en:"Develop young talent"},
+    "wild-card-hunt":{ru:"Выход в плей-офф",en:"Make the playoffs"},
+    "playoff-breakthrough": STRATEGY_LABELS["playoff-breakthrough"],
+    "stanley-cup":{ru:"Борьба за чемпионство",en:"Challenge for the title"},
+  };
+}
 export const STRATEGY_POLICIES: Record<
   FranchiseStrategy,
   {
@@ -111,6 +119,18 @@ export function strategyPolicy(
 
 /** English versions of the objective titles and details (keyed by Russian). */
 const OBJECTIVE_EN: Record<string, string> = {
+  "Молодая основа":"Young core",
+  "Оставить в основе минимум шесть игроков до 24 лет включительно.":"Keep six players aged 24 or younger on the first team.",
+  "Сохранить в основе четверых игроков до 24 лет включительно.":"Keep four players aged 24 or younger on the first team.",
+  "Выиграть чемпионат":"Win the championship",
+  "Закончить плей-офф победой в финале.":"Win the playoff final.",
+  "Две победы в сериях":"Two series wins",
+  "Топ-4":"Top four",
+  "Финишировать в первой четвёрке своей таблицы.":"Finish in the top four of your standings.",
+  "Стабильный результат":"Consistent results",
+  "Занять место в первой шестёрке своей таблицы.":"Finish in the top six of your standings.",
+  "Финансовый запас":"Budget reserve",
+  "Оставить не менее $4M в бюджете.":"Keep at least $4M available.",
   "Не жертвовать перестройкой": "Don't sacrifice the rebuild",
   "Завершить сезон не выше 12-го места конференции и сохранить шанс на высокий пик.":
     "Finish no higher than 12th in the conference and keep the chance of a high pick.",
@@ -326,12 +346,27 @@ export function defaultEmployment(): ManagerEmployment {
   };
 }
 
+function leagueObjectives(strategy:FranchiseStrategy){
+  const youth=objective("supporting","young-nhl-players","Не остановить развитие","Сохранить в основе четверых игроков до 24 лет включительно.",4);
+  const morale=objective("major","team-morale","Сохранить раздевалку","Средняя мораль основного состава должна быть не ниже 70.",70);
+  const space=objective("supporting","cap-space","Финансовый запас","Оставить не менее $4M в бюджете.",4);
+  if(strategy==="draft-lottery")return [
+    objective("critical","young-nhl-players","Молодая основа","Оставить в основе минимум шесть игроков до 24 лет включительно.",6),morale,space];
+  if(strategy==="wild-card-hunt")return [
+    templates(strategy)[0],objective("major","conference-finish","Стабильный результат","Занять место в первой шестёрке своей таблицы.",6),youth,space];
+  if(strategy==="stanley-cup")return [
+    objective("critical","stanley-cup","Выиграть чемпионат","Закончить плей-офф победой в финале.",1),
+    objective("major","playoff-round-wins","Две победы в сериях","Победить минимум в двух сериях плей-офф.",2),
+    objective("supporting","conference-finish","Топ-4","Финишировать в первой четвёрке своей таблицы.",4),morale];
+  return templates(strategy);
+}
 export function createSeasonObjectives(
   strategy: FranchiseStrategy,
   season: number,
   language?: string,
+  competition?: Game["competition"],
 ): FranchiseObjective[] {
-  return templates(strategy).map((item, index) => ({
+  return (competition?leagueObjectives(strategy):templates(strategy)).map((item, index) => ({
     ...item,
     ...localizeObjective(item, language ?? "ru"),
     id: `${season}-${strategy}-${index}`,
@@ -359,7 +394,7 @@ export function objectiveProgress(g: Game, metric: ObjectiveMetric) {
   const team = g.teams.find((club) => club.id === g.user)!;
   if (metric === "conference-finish") return conferencePosition(g);
   if (metric === "playoff-qualification")
-    return g.bracket[0]?.some((series) => [series.a, series.b].includes(g.user))
+    return g.bracket.some(round=>round.some((series) => [series.a, series.b].includes(g.user)))
       ? 1
       : 0;
   if (metric === "playoff-round-wins")
@@ -426,7 +461,7 @@ export function chooseSeasonStrategy(g: Game, strategy: FranchiseStrategy) {
     );
   g.franchiseStrategy = strategy;
   g.strategySeason = g.year;
-  g.franchiseObjectives = createSeasonObjectives(strategy, g.year, g.language);
+  g.franchiseObjectives = createSeasonObjectives(strategy, g.year, g.language,g.competition);
   g.managerEmployment ??= defaultEmployment();
   const team = g.teams.find((club) => club.id === g.user)!;
   team.aiProfile && (team.aiProfile.strategy = strategy);

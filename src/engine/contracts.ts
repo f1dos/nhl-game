@@ -1,3 +1,4 @@
+import { leagues } from "./worldRules";
 import { retainedByClub } from "../data/annual-contracts";
 import { applyAnnualContract } from "./annualContract";
 import {recordContract} from "./contractLedger";
@@ -11,12 +12,14 @@ export const CONTRACT_RULES = {
   maxRoster: 30,
 };
 export const salaryTotal = (t: Team) => rosterCharge(t.players) + (t.retainedSalary ?? 0);
-export function askingSalary(p: Player, g?: Game, teamId?: string) {
+export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rules.cap ?? 104, competition = g?.competition) {
   const rating = p.ovr - (p.formAdjustment ?? 0);
-  const cap = g?.rules.cap ?? 104;
-  if (rating <= 62) return CONTRACT_RULES.minimumSalary;
+  // Anchor the minimum to the destination league. A player moving abroad
+  // keeps his skills, but competes for pay against a different local roster.
+  const floor = competition ? leagues[competition].level - 2 - (g?.teams[0]?.leagueRatingOffset ?? 0) : 62;
+  if (rating <= floor) return CONTRACT_RULES.minimumSalary;
   // An elite player's market share rises faster than a depth player's.
-  const quality = Math.max(0, (rating - 62) / 33);
+  const quality = (rating - floor) / 33;
   const skills = p.attributes;
   const specialist = p.pos === "G" ? skills.reflexes : p.pos === "D" ? skills.defensivePosition : skills.shooting;
   const skillFactor = 1 + Math.max(-0.04, Math.min(0.04, ((specialist ?? rating) - rating) / 200));
@@ -72,7 +75,8 @@ export function signContract(
   p.contractStatus = p.age < 27 ? "RFA" : "UFA";
   p.contractRemainingValue = Math.round(p.salary * years * 100) / 100;
   if (free) {
-    p.contractType = "NHL";
+    p.contractType = g.competition ? "international" : "NHL";
+    if(g.competition)p.league=t.players[0]?.league??p.league;
     g.freeAgents = g.freeAgents!.filter((x) => x.id !== p.id);
     t.players.push(p);
   }
@@ -117,7 +121,7 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
       for (const p of depth
         .filter((p) => !p.years && p.ovr < 75)
         .sort(rank)
-        .slice(0, Math.max(0, affiliate[unit] - signed))) {
+        .slice(0, Math.max(0, (g.competition ? reserve[unit] : affiliate[unit]) - signed))) {
         affiliateContract(p, g);
         recordContract(g,t.id,p,"extend");
       }
@@ -258,7 +262,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
     for (const u of units) {
       const slots = Math.max(
         0,
-        minimum[u] - t.farm!.filter((p) => group(p) === u).length,
+        (g.competition?reserve[u]:minimum[u]) - t.farm!.filter((p) => group(p) === u).length,
       );
       for (const p of g.freeAgents
         .filter((p) => owners.get(p) !== t && group(p) === u && p.ovr < 75)
@@ -275,6 +279,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
 const units = ["F", "D", "G"] as const;
 const minimum = { F: 12, D: 6, G: 2 },
   rotation = { F: 13, D: 7, G: 3 },
+  reserve = { F: 4, D: 2, G: 1 },
   affiliate = { F: 15, D: 8, G: 3 };
 const group = (p: Player) => (p.pos === "G" ? "G" : p.pos === "D" ? "D" : "F");
 const rank = (a: Player, b: Player) =>
@@ -286,7 +291,7 @@ function affiliateContract(p: Player, g: Game) {
   p.contractExpiryYear = year + 2;
   p.contractSource = "generated";
   p.contractRemainingValue = p.salary * p.years;
-  p.contractType = p.ovr >= 70 ? "NHL" : "AHL";
+  p.contractType = g.competition ? "international" : p.ovr >= 70 ? "NHL" : "AHL";
 }
 // Choose a legal active roster from signed players without rewriting contracts.
 export function registerRoster(t: Team, cap: number) {

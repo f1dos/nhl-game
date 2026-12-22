@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { nextClubFixture } from "../engine/careerMatch";
 import { PledgeCard } from "./PledgeCard";
 import { useState } from "react";
@@ -67,7 +68,7 @@ export default function PressCenter({
           <div>
             <small>
               {date} · {ru ? "МЕДИА-ДОСТУП" : "MEDIA AVAILABILITY"}
-              {opponent ? ` · vs ${opponent.city} ${opponent.name}` : ""}
+              {opponent ? ` · vs ${clubTitle(opponent)}` : ""}
             </small>
             <h2>
               {type === "pre-match"

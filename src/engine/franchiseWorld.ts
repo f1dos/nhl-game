@@ -15,6 +15,19 @@ import type {
 import { textFor, tx, type Tx } from "./text";
 import { computePotential } from "./potential";
 
+import { leagues } from "./worldRules";
+
+const worldRivalries:[string,string,string,number][]=[
+  ["CSK","SKA","Army derby",96],["AKB","SYU","Green derby",98],["SPM","DYN","Moscow derby",95],
+  ["FBK","FHC","SHL rivalry",91],["LHF","SAI","Norrland",95],["MIF","RBK","Skåne",96],
+  ["ILV","TAP","Tampere",99],["IFK","JOK","Helsinki",98],["ASS","LUK","Satakunta",94],
+  ["SPA","KOM","Praha · Brno",96],["VIT","TRI","Slezské derby",94],
+  ["SCB","EHB","Berner Derby",88],["HAP","HCL","Derby del Ticino",99],["ZSC","KLO","Zürich",91],
+  ["KEC","KEV","Rheinland",90],["MAN","FRA","Rhein-Main",95],["AUG","MUN","Bayern",88],
+  ["KAC","VSV","Kärntner Derby",98],["HCB","HCP","Südtirol",96],
+  ["SBA","KOS","Slovenské derby",95],["BBY","ZVO","Pohronské derby",94],
+  ["SHE","NOT","Steelers · Panthers",99],["FIF","DUN","Scottish derby",92],
+];
 const rivalrySeeds: [string, string, string, number][] = [
   ["MTL", "BOS", "Original Six: Montréal — Boston", 96],
   ["TOR", "MTL", "Original Six: Toronto — Montréal", 94],
@@ -49,7 +62,7 @@ const popularity: Record<string, number> = {
 };
 
 export function likelyStrategy(team: Team): FranchiseStrategy {
-  const rank = team.strengthRank ?? 16;
+  const rank = team.competition ? (team.strengthRank??1)*32/leagues[team.competition].clubs : team.strengthRank ?? 16;
   if (rank <= 6) return "stanley-cup";
   if (rank <= 13) return "playoff-breakthrough";
   if (rank <= 23) return "wild-card-hunt";
@@ -70,8 +83,10 @@ function createFans(team: Team, t: Tx): FanState {
   };
 }
 
-function createRivalries(): RivalryState[] {
-  return rivalrySeeds.map(([teamA, teamB, label, heat]) => ({
+function createRivalries(game:Game): RivalryState[] {
+  const ids=new Set(game.teams.map(t=>t.id));
+  const pairs=game.competition ? worldRivalries.filter(([a,b])=>ids.has(a)&&ids.has(b)) : rivalrySeeds;
+  return pairs.map(([teamA, teamB, label, heat]) => ({
     id: `${teamA}-${teamB}`,
     teamA,
     teamB,
@@ -115,7 +130,7 @@ export function ensureFranchiseWorld(game: Game) {
   game.fans ??= Object.fromEntries(
     game.teams.map((team) => [team.id, createFans(team, textFor(game))]),
   );
-  game.rivalries ??= createRivalries();
+  game.rivalries ??= createRivalries(game);
   game.teamNeeds ??= Object.fromEntries(
     game.teams.map((team) => [team.id, calculateTeamNeeds(game, team)]),
   );

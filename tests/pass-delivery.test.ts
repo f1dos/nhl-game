@@ -42,15 +42,22 @@ test("lateral delivery mirrors without moving the puck or waiting for the next r
 
 // The score and tick of an assist can change with defensive routes. Check
 // the whole delivery, arrival and goal tape rather than assuming a tick.
-// Keep run 147 as a release regression. After accounting for the board
-// reaction, game 5 has an uninterrupted three-tick assist and goal replay.
-const powerPlayTape=5;
-for(const index of [11,31,27,212,3,132,425,221,147,powerPlayTape]){
+// Keep the previous special-teams matchup. Both open on the PP, and
+// the second has the full load-through-goal tape with the new outlet AI.
+const powerPlayTape=38;
+for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,powerPlayTape]){
   test(`VAN vs ANA: release, period boundary and power-play replay (run ${index})`,()=>{
-    const game=newGame("VAN",260027+7919*index);
+    const seed=260027+7919*index;
+    const startOnPowerPlay=index===76 || index===powerPlayTape;
+    const game=newGame("VAN",startOnPowerPlay?260027:seed);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
-    const match=new SpatialMatch(team("VAN"),team("ANA"),game.seed,false,
+    const match=new SpatialMatch(team("VAN"),team("ANA"),startOnPowerPlay?seed:game.seed,false,
       {presentation:true,openingDraw:true,clockRate:2,recordReplay:true});
+    if(startOnPowerPlay){
+      const offender=match.frame.bodies.find(b=>b.side===1 && !b.goalie)!;
+      match["penalties"].push({id:offender.id,side:1,until:120});
+      match["stopPlay"]("penalty",1,offender.id,match["zoneDot"](1));
+    }
     const history:SpatialFrame["passPlay"][]=[];
     let feeds=0,breaks=0,verified=false;
     let feed:{release:NonNullable<SpatialFrame["passPlay"]>;tick:number;arrived:boolean;power:boolean}|undefined;

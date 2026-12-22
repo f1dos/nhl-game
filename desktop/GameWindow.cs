@@ -9,14 +9,25 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("NHL Manager 27")]
-[assembly: AssemblyProduct("NHL Manager 27")]
+[assembly: AssemblyTitle("Hockey Manager 27")]
+[assembly: AssemblyProduct("Hockey Manager 27")]
 [assembly: AssemblyVersion("0.9.0.0")]
 
 static class Launcher {
-    internal const string Title = "NHL Manager 27";
+    internal const string Title = "Hockey Manager 27";
     static readonly Assembly Assembly = typeof(Launcher).Assembly;
     internal static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Title);
+    // WebView2 binds IndexedDB to both the profile path and the origin.
+    // Reuse an existing installation without copying databases or holding
+    // two simultaneous writers. Fresh installs use the current product name.
+    internal static string Profile {
+        get {
+            if (Verify) return Path.Combine(Home,"TestProfile");
+            var previous = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NHL Manager 27","Profile");
+            var current = Path.Combine(Home,"Profile");
+            return Directory.Exists(previous) && !Directory.Exists(current) ? previous : current;
+        }
+    }
     internal static bool Verify;
     internal static Stream Resource(string name) { return Assembly.GetManifestResourceStream(name); }
     static byte[] Bytes(string name) {
@@ -55,7 +66,7 @@ static class Launcher {
             bool first;
             using (var mutex = new Mutex(true,Verify ? @"Local\NHLManager27.QA" : @"Local\NHLManager27",out first)) {
                 if (!first) {
-                    if(!Verify)MessageBox.Show("NHL Manager 27 is already running.", Title);
+                    if(!Verify)MessageBox.Show("Hockey Manager 27 is already running.", Title);
                     return 2;
                 }
                 return Run();
@@ -71,7 +82,7 @@ static class Launcher {
     internal static int Fail(Exception e) {
         Directory.CreateDirectory(Home);
         File.WriteAllText(Path.Combine(Home,Verify?"verify.log":"startup.log"), e.ToString());
-        if (!Verify) MessageBox.Show("Could not start NHL Manager 27.\nPlease check Microsoft Edge WebView2 Runtime.\n\n"+e.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
+        if (!Verify) MessageBox.Show("Could not start Hockey Manager 27.\nPlease check Microsoft Edge WebView2 Runtime.\n\n"+e.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
         return 1;
     }
 }
@@ -153,7 +164,7 @@ sealed class GameWindow : Form {
     async void Initialize(object sender,EventArgs args){
         try {
             CoreWebView2Environment.SetLoaderDllFolderPath(Launcher.PrepareLoader());
-            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Launcher.Home,Launcher.Verify?"TestProfile":"Profile"));
+            var env=await CoreWebView2Environment.CreateAsync(null,Launcher.Profile);
             await view.EnsureCoreWebView2Async(env);
             var core=view.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled=false;

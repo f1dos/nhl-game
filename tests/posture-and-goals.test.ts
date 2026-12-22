@@ -52,6 +52,35 @@ test("the crouch leads the roar, the raised glove leads the tuck and the arms cl
   }
 });
 
+test("different riders vary their pace, collect the puck, then load one edge",()=>{
+  for(const hz of [30,60,120]){
+    const a=new SkaterPosture(),b=new SkaterPosture();
+    const update=(p:SkaterPosture,bias:number,side=0,dt=1/hz)=>{
+      p.update({x:0,z:0,puckX:side,puckZ:side?.6:10,vx:0,vz:6,hasPuck:!!side,
+        bladeAim:side?{x:side,z:.6,lift:0}:undefined},6,0,0,0,0,.7,false,bias,dt,side);
+    };
+    let min=2,max=0,variation=0;
+    for(let i=0;i<4*hz;i++){
+      update(a,.1);update(b,.9);
+      min=Math.min(min,a.tempo);max=Math.max(max,a.tempo);
+      variation=Math.max(variation,Math.abs(a.cruise-b.cruise));
+    }
+    assert(max-min>.17 && variation>.4);
+    for(let i=0;i<hz/3;i++){update(a,.1,.76);update(b,.9,-.76)}
+    assert(a.gather>.9 && a.shift>.9 && b.shift<-.9);
+    const frozen=[a.gather,a.shift,a.shoulder,a.tempo,a.rise];
+    update(a,.1,-.8,0);
+    assert.deepEqual([a.gather,a.shift,a.shoulder,a.tempo,a.rise],frozen);
+    for(let i=0;i<hz*.06;i++)update(a,.1,-.76);
+    assert(a.shoulder>a.shift && a.shoulder>0);
+    for(let i=0;i<hz*.4;i++)update(a,.1);
+    assert(a.gather<.01 && Math.abs(a.shift)<.01);
+    a.reset();
+    assert.equal(a.tempo,1);
+    assert.equal(a.shoulder,0);
+  }
+});
+
 test("open glide, stick presentation, acceleration and contact have distinct levels at each frame rate",()=>{
   for(const hz of [30,60,120]){
     const p=new SkaterPosture();

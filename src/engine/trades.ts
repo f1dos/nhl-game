@@ -125,6 +125,9 @@ export function evaluateTrade(
   for (const rating of stars) {
     const centerpiece = centers.shift() ?? 0;
     if (centerpiece >= Math.min(86, rating) && centerpiece >= rating-2) continue;
+    if(g.competition)return reject(tx(g,
+      "Клуб готов обсуждать уход лидера только за сопоставимого игрока основы.",
+      "The club wants a comparable first-team player for its star."));
     const floor = starReturnRating(rating);
     const required = starFirstRounds(rating);
     if (centerpiece < floor || firsts < required) return reject(tx(g,

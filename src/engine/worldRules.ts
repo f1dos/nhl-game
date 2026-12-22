@@ -1,0 +1,147 @@
+import type { Fixture, Game, InternationalCandidate, Series, Team } from "./types";
+
+// level is the opening mean OVR of first-team players. Clubs add eight
+// once, after averaging the roster. See docs/world-leagues.md.
+export const leagues = {
+  KHL:   { name:"КХЛ", en:"KHL", region:"Eurasia", trophy:"Gagarin Cup", ru:"Кубок Гагарина", games:68, points:2, seeds:16, direct:0, clubs:22, nation:"RUS", level:64, cap:81 },
+  SHL:   { name:"SHL", en:"SHL", region:"Sverige", trophy:"Le Mat Trophy", ru:"Кубок Ле Мата", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:63, cap:68 },
+  LIIGA: { name:"Liiga", en:"Liiga", region:"Suomi", trophy:"Kanada-malja", ru:"Канадская чаша", games:64, points:3, seeds:12, direct:4, clubs:17, nation:"FIN", level:61, cap:62 },
+  ELH:   { name:"Экстралига Чехии", en:"Czech Extraliga", region:"Česko", trophy:"Masaryk Cup", ru:"Кубок Масарика", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:60, cap:62 },
+  NL:    { name:"National League", en:"National League", region:"Schweiz", trophy:"National League", ru:"Чемпионат Швейцарии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SUI", level:62, cap:74 },
+  DEL:   { name:"DEL", en:"DEL", region:"Deutschland", trophy:"DEL", ru:"Чемпионат Германии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:59, cap:58 },
+  ICE:   { name:"ICE Hockey League", en:"ICE Hockey League", region:"AT · IT · SI · HU", trophy:"ICE Hockey League", ru:"ICE Hockey League", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"AUT", level:57, cap:52 },
+  SVK:   { name:"Экстралига Словакии", en:"Slovak Extraliga", region:"Slovensko", trophy:"Vladimír Dzurilla Trophy", ru:"Кубок Владимира Дзуриллы", games:54, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:56, cap:51 },
+  EIHL:  { name:"EIHL", en:"EIHL", region:"United Kingdom", trophy:"Playoff Championship", ru:"Плей-офф EIHL", games:54, points:2, seeds:8, direct:8, clubs:10, nation:"GBR", level:55, cap:50 },
+  METAL: { name:"Metal Ligaen", en:"Metal Ligaen", region:"Danmark", trophy:"Danish Championship", ru:"Чемпионат Дании", games:48, points:3, seeds:8, direct:8, clubs:9, nation:"DEN", level:54, cap:50 },
+} as const;
+export type LeagueId = keyof typeof leagues;
+export function clubTitle(t:Pick<Team,"name"|"city"|"competition">) {
+  return t.competition && t.name.toLowerCase().includes(t.city.toLowerCase())?t.name:t.city+" "+t.name;
+}
+export const leagueIds = Object.keys(leagues) as LeagueId[];
+export function playingLeague(id:LeagueId):InternationalCandidate["league"] {
+  return id==="LIIGA"?"Liiga":id==="ELH"?"Czech":id==="METAL"?"Metal Ligaen":id;
+}
+const playerLevels=new Map<string,number>(leagueIds.map(id=>[playingLeague(id),leagues[id].level]));
+export const europeanPlayerMean=(league?:string)=>league ? playerLevels.get(league) : undefined;
+export const trophy = (id: LeagueId | undefined, ru:boolean) => id ? (ru ? leagues[id].ru : leagues[id].trophy) : ru ? "Кубок Стэнли" : "Stanley Cup";
+export function matchNounRu(count:number) {
+  const form=new Intl.PluralRules("ru").select(count);
+  return form==="one"?"матч":form==="few"?"матча":"матчей";
+}
+export function seasonGames(g:Game) {
+  return g.competition ? leagues[g.competition].games : g.schedule.length / 16;
+}
+type Pair = Pick<Fixture,"home"|"away">;
+function cycle(teams:Team[], offset:number) {
+  const ring=teams.map(t=>t.id);
+  ring.push(...ring.splice(0,offset%ring.length));
+  if (ring.length%2) ring.push("");
+  const rounds:Pair[][]=[];
+  for(let n=0;n<ring.length-1;n++){
+    const games:Pair[]=[];
+    for(let i=0;i<ring.length/2;i++){
+      const a=ring[i], b=ring[ring.length-1-i];
+      if(a&&b) games.push((i===0?n:i)%2 ? {home:b,away:a}:{home:a,away:b});
+    }
+    rounds.push(games);
+    ring.splice(1,0,ring.pop()!);
+  }
+  return rounds;
+}
+
+export function leagueCalendar(id:LeagueId, teams:Team[],year:number):Fixture[]{
+  const all=cycle(teams,year-2026);
+  const reverse=(round:Pair[])=>round.map(({home,away})=>({home:away,away:home}));
+  const both=(rounds:Pair[][])=>[...rounds,...rounds.map(reverse)];
+  let rounds:Pair[][];
+  if(id==="KHL"){
+    // Two games against everyone, two more within the conference. Three
+    // extra home opponents and three away in each eleven-team conference.
+    const extra=["West","East"].map(side=>{
+      const clubs=teams.filter(t=>t.conference===side);
+      const local=cycle(clubs,0);
+      const index=new Map(clubs.map((t,i)=>[t.id,i]));
+      const derbies=local.map(r=>r.flatMap(({home,away})=>{
+        const gap=(index.get(away)!-index.get(home)!+clubs.length)%clubs.length;
+        if(Math.min(gap,clubs.length-gap)>3)return [];
+        return (gap<=3)===(year%2===0)?[{home,away}]:[{home:away,away:home}];
+      }));
+      return [...both(local),...derbies];
+    });
+    const regional=extra[0].map((r,i)=>[...r,...extra[1][i]]);
+    rounds=[...all,...regional.slice(0,11),...all.map(reverse),...regional.slice(11)];
+  }else{
+    const repeats=Math.floor(leagues[id].games/((teams.length-1)*2));
+    rounds=Array.from({length:repeats},()=>both(all)).flat();
+    if(id==="SVK")rounds.push(...both(all.slice(0,5)));
+  }
+  return rounds.flatMap((r,round)=>r.map((game,i)=>({...game,round,id:round+"-"+i})));
+}
+
+export const qualification = (t:Team,rank:number) => {
+  const id=t.competition;
+  if(!id)return "";
+  const l=leagues[id];
+  if(rank>(id==="KHL"?8:l.seeds))return "out";
+  return id==="KHL"||rank<=l.direct?"in":"playin";
+};
+const series=(a:Team,b:Team):Series=>({a:a.id,b:b.id,wins:[0,0],games:[]});
+function pairs(teams:Team[]){
+  return teams.slice(0,teams.length/2).map((a,i)=>series(a,teams[teams.length-1-i]));
+}
+// All supplied rankings use the same regulation tiebreakers as the table.
+export function leagueFirstRound(id:LeagueId, ranked:Team[]){
+  if(id==="KHL")return ["West","East"].flatMap(c=>pairs(ranked.filter(t=>t.conference===c).slice(0,8)));
+  if(id==="NL")return [series(ranked[6],ranked[7]),series(ranked[8],ranked[9])];
+  const l=leagues[id];
+  return pairs(ranked.slice(l.direct===l.seeds?0:l.direct,l.seeds));
+}
+export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):Series[]|undefined {
+  const current=bracket.at(-1)!;
+  const winners=ranked.filter(t=>current.some(s=>s.winner===t.id));
+  const l=leagues[id];
+  if(id==="NL"&&bracket.length===1){
+    const loser=ranked.find(t=>[current[0].a,current[0].b].includes(t.id)&&t.id!==current[0].winner)!;
+    return [series(loser,ranked.find(t=>t.id===current[1].winner)!)];
+  }
+  if(id==="NL"&&bracket.length===2)
+    return pairs([...ranked.slice(0,6),ranked.find(t=>t.id===bracket[0][0].winner)!,...winners]);
+  if(current.length===1)return;
+  if(id==="KHL"&&bracket.length===1){
+    const [west,east]=["West","East"].map(c=>winners.filter(t=>t.conference===c));
+    return [series(west[0],east[3]),series(east[1],west[2]),series(east[0],west[3]),series(west[1],east[2])];
+  }
+  if(id==="KHL"&&bracket.length===2)return [0,2].map(n=>pairs(winners.filter(t=>current.slice(n,n+2).some(s=>s.winner===t.id)))[0]);
+  if(bracket.length===1 && l.direct && l.direct<8)return pairs([...ranked.slice(0,l.direct),...winners]);
+  return pairs(winners);
+}
+export function seriesFormat(id:LeagueId|undefined,round:number) {
+  if(id==="EIHL")return round===0 ? "aggregate":1;
+  if(id==="NL"&&round<2)return "points";
+  if(!id||round>0||id==="KHL"||id==="METAL")return 4;
+  return id==="LIIGA"||id==="ELH"||id==="SVK"?3:2;
+}
+export function firstHome(g:Game,s:Series){
+  const n=s.wins[0]+s.wins[1];
+  const fmt=seriesFormat(g.competition,g.playoffRound);
+  if(fmt==="aggregate"||fmt==="points")return n===1;
+  if(fmt===2)return n!==1;
+  if(fmt===3||g.competition==="METAL")return n%2===0;
+  return [0,1,4,6].includes(n);
+}
+export function registerSeriesResult(g:Game,s:Series,winner:string,random:()=>number) {
+  const fmt=seriesFormat(g.competition,g.playoffRound);
+  if(typeof fmt==="number"){if(s.wins.includes(fmt))s.winner=winner;return;}
+  if(s.games.length<2)return;
+  const diff=s.games.reduce((n,r)=>n+(r.home===s.a?1:-1)*(r.goals[0]-r.goals[1]),0);
+  // A split Swiss tie or a level two-leg aggregate is settled by a deciding
+  // overtime. Keep it separate from the stats of the two scheduled legs.
+  const lead=fmt==="points"?s.wins[0]-s.wins[1]:diff;
+  if(lead!==0)s.winner=lead>0?s.a:s.b;
+  else {
+    const power=(id:string)=>g.teams.find(t=>t.id===id)?.strengthRating??70;
+    const chance=1/(1+Math.exp((power(s.b)-power(s.a))*.07-.08));
+    s.winner=s.tiebreak=random()<chance?s.a:s.b;
+  }
+}

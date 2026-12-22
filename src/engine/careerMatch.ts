@@ -1,3 +1,4 @@
+import {firstHome} from "./worldRules";
 import {withRotation,logGoalieUse} from "./creaseRotation";
 import { campLineup } from "./preseason";
 import { dateForRound } from "./season";
@@ -27,7 +28,7 @@ export function upcomingClubFixtures(g: Game, limit=5):ClubFixture[] {
     const series = g.bracket[g.playoffRound]?.find(s =>
       !s.winner && (s.a === g.user || s.b === g.user));
     if (!series) return [];
-    const homeFirst = [0, 1, 4, 6].includes(series.wins[0] + series.wins[1]);
+    const homeFirst = firstHome(g,series);
     const date = new Date(calendar.date + "T00:00:00Z");
     date.setUTCDate(date.getUTCDate() + calendar.day % 2);
     return [{ home: homeFirst ? series.a : series.b, away: homeFirst ? series.b : series.a,
@@ -88,9 +89,8 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
             date,minutes,shots:sheet.shotsFaced?.[p.id]??0,start:sheet.starters.includes(p.id)
           });
         }
-        // A scheduled start only replaces the depth chart for one night.
-        if(g.netBookings?.some(b=>b.club===club.id && b.date===date && sheet.starters.includes(b.starter)) &&
-          club.players.some(p=>p.id===normalStarter && !p.injury && p.pos==="G"))club.goalie=normalStarter;
+        // Neither a night off nor a mid-game change demotes the regular starter.
+        if(club.players.some(p=>p.id===normalStarter && !p.injury && p.pos==="G"))club.goalie=normalStarter;
       }
       delete g.teams[index].tactics.markPlayer;
       delete g.teams[index].tactics.benchOpening;

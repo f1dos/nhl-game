@@ -41,6 +41,14 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
     const pivot=left ? -.015 : -.012;
     const depthAt=left ? .047 : .034;
     const sign=left?-1:1;
+    // Keep the channel between thumb and fingers on the new grip line.
+    // Fade back into the original sleeve at the mouth of the gauntlet.
+    const shift=cross.clone().multiplyScalar(-pivot).addScaledVector(front,-depthAt);
+    if(left){
+      const top=joints.find(j=>j.name==="HandR");
+      if(top)shift.sub(origin.clone().sub(top.at).projectOnPlane(stick));
+    }
+    const initial=new THREE.Vector3();
     for(let i=0;i<position.count;i++){
       if(lining){
         if(skinIndex.getX(i)!==fore || skinIndex.getY(i)!==hand)continue;
@@ -54,6 +62,7 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
         const cap=cut.hand==="HandL"?.017:.023;
         const x=THREE.MathUtils.lerp(cut.centre[0]-.081,cut.centre[0]+cap,(t+.121)/.143);
         p.copy(origin).addScaledVector(axis,x).add(radial).addScaledVector(offAxis,settle);
+        p.addScaledVector(shift,smooth(t,-.122,.017));
         position.setXYZ(i,p.x,p.y,p.z);
         const grip=smooth(t,-.104,-.011);
         skinWeight.setXYZW(i,1-grip,grip,0,0);
@@ -61,6 +70,7 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
       }
       if(skinIndex.getX(i)!==hand || Math.abs(color.getX(i)-.105)>.001)continue;
       p.fromBufferAttribute(position,i).sub(origin);
+      initial.copy(p);
       // Curl the three segmented finger rolls around the rounded edge.
       // Keep seam vertices coincident and the back of the hand attached.
       const offset=sign*(p.dot(cross)-pivot), height=p.dot(front)-depthAt;
@@ -68,11 +78,14 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
         smooth(offset,-.049,-.015)*(1-smooth(offset,.046,.066));
       if(zone>0){
         const q=smooth(offset,-.008,.044);
-        const angle=(.71*q+.095)*zone;
-        const radius=Math.max(0,.019+.003*(1-q)-Math.hypot(offset,height));
-        const padding=(radius+.008*(1-q))*zone;
-        const out=offset*Math.cos(angle)+(height+padding)*Math.sin(angle);
-        const up=(height+padding)*Math.cos(angle)-offset*Math.sin(angle);
+        // Seat the inner lining against the flats of the handle. Bend
+        // the distal blocks past the corner, keeping their thickness.
+        const angle=((left?.92:1.04)*q+.16)*zone;
+        const radius=Math.hypot(offset,height);
+        const fit=1-zone*THREE.MathUtils.clamp((radius-.016)/.02,0,1)*.185;
+        const padding=Math.max(0,.015-radius)*zone;
+        const out=fit*(offset*Math.cos(angle)+(height+padding)*Math.sin(angle));
+        const up=fit*((height+padding)*Math.cos(angle)-offset*Math.sin(angle));
         p.addScaledVector(cross,sign*(out-offset)).addScaledVector(front,up-height);
         position.setXYZ(i,p.x+origin.x,p.y+origin.y,p.z+origin.z);
         oriented.fromBufferAttribute(normal,i).applyAxisAngle(stick,-sign*angle);
@@ -84,8 +97,13 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
       }
       p.sub(centre);
       const depth=-p.dot(forward);
-      // Do not move the grip when fitting the wrist opening.
-      if(depth<-.008)continue;
+      // Keep finger pads within the leather envelope when curling and
+      // seating the hand. The cuff remains free to follow the elbow.
+      if(depth<-.008){
+        p.add(centre).add(shift).sub(initial).clampLength(0,.062).add(initial).add(origin);
+        position.setXYZ(i,p.x,p.y,p.z);
+        continue;
+      }
       const back=smooth(depth,-.008,.06);
       radial.copy(p).addScaledVector(forward,depth);
       oriented.copy(radial).applyQuaternion(align).addScaledVector(axis,-depth);
@@ -107,11 +125,65 @@ export function fitGauntlets(geometry:THREE.BufferGeometry,joints:Joint[],lining
       const support=.85*back;
       skinIndex.setXYZW(i,hand,fore,0,0);
       skinWeight.setXYZW(i,1-support,support,0,0);
-      p.add(origin);
+      p.addScaledVector(shift,1-back).sub(initial).clampLength(0,.062).add(initial).add(origin);
       position.setXYZ(i,p.x,p.y,p.z);
     }
   }
-  if(!lining)cutRolls(geometry);
+  if(!lining){
+    cutRolls(geometry);
+    thumbRoll(geometry,joints);
+  }
+}
+
+// Continue the leather thumb gusset around the underside of the top
+// grip. The four finger rolls alone leave the palm wide open when the
+// skater rolls the forearm. Bind the guard to the hand, never the stick:
+// it stays with the wearer when the handle is released.
+function thumbRoll(g:THREE.BufferGeometry,joints:Joint[]){
+  const id=joints.findIndex(j=>j.name==="HandR");
+  if(id<0 || !g.index || !g.attributes._shell_cut || g.userData.thumbRoll)return;
+  const shaft=new THREE.Vector3(.633,-.772,.043).normalize();
+  const across=new THREE.Vector3(.772,.633,0).normalize();
+  const front=shaft.clone().cross(across);
+  const stations=[
+    [-73,-35,-42],[-57,-39,-44],[-39,-37,-41],[-21,-34,-35],
+    [-1,-33,-26],[16,-26,-18],[25,-7,-13]
+  ].map(([x,y,z])=>joints[id].at.clone().addScaledVector(across,x*.001)
+    .addScaledVector(front,y*.001).addScaledVector(shaft,z*.001));
+  const path=new THREE.CatmullRomCurve3(stations);
+  const cuts=18,edges=10;
+  const roll=new THREE.TubeGeometry(path,cuts,1,edges,false);
+  const start=g.attributes.position.count,count=roll.attributes.position.count;
+  for(const [key,a] of Object.entries(g.attributes)){
+    const packed=new THREE.BufferAttribute(new (a.array.constructor as typeof Float32Array)((start+count)*a.itemSize),
+      a.itemSize,a.normalized);
+    packed.array.set(a.array);
+    g.setAttribute(key,packed);
+  }
+  const {position,normal,color,skinIndex,skinWeight,_shell_cut:chart,_relief:finish}=g.attributes;
+  const n=new THREE.Vector3(),p=new THREE.Vector3();
+  for(let i=0;i<count;i++){
+    const t=Math.floor(i/(edges+1))/cuts,j=start+i;
+    const seam=Math.abs(t-.556);
+    const taper=THREE.MathUtils.smoothstep(t,0,.18)*(1-THREE.MathUtils.smoothstep(t,.80,1));
+    const radius=.023*Math.sqrt(taper)*(1-.14*t)*(seam<.031?.86:1);
+    n.fromBufferAttribute(roll.attributes.normal,i);
+    p.copy(path.getPointAt(t)).addScaledVector(n,radius);
+    position.setXYZ(j,p.x,p.y,p.z);
+    normal.setXYZ(j,n.x,n.y,n.z);
+    skinIndex.setXYZW(j,id,0,0,0);
+    skinWeight.setXYZW(j,1,0,0,0);
+    color.setXYZW(j,.105,seam<.031?.48:.84,seam<.031?.41:.455,1);
+    chart.setXYZ(j,Math.min(t,1-t,seam)*.135,n.dot(shaft)*radius,-3);
+    finish.setXYZW(j,.9,t*.135,n.dot(across)*radius,4);
+  }
+  const ids=g.index.array;
+  const index=new (start+count>65535?Uint32Array:Uint16Array)(ids.length+roll.index!.count);
+  index.set(ids);
+  for(let k=0;k<roll.index!.count;k++)index[ids.length+k]=start+roll.index!.getX(k);
+  g.setIndex(new THREE.BufferAttribute(index,1));
+  g.userData.thumbRoll=true;
+  roll.dispose();
 }
 
 // Each foam block is an indexed island. Find its long axis in the final

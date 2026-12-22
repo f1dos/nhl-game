@@ -4,6 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { IceAperture } from "./iceAperture";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { Team } from "../engine/types";
 
@@ -75,9 +76,9 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     cam.bottom = -spanY;
     cam.near = 5;
     cam.far = 90;
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.02;
-    key.shadow.radius = 3;
+    key.shadow.bias = -0.00026;
+    key.shadow.normalBias = 0.014;
+    key.shadow.radius = resolution>=4096?4.1:2.9;
     key.target.position.set(0, 0, 0);
     cam.updateProjectionMatrix();
   }
@@ -106,11 +107,13 @@ const HALF_X = 30.5, HALF_Z = 13.2;
 export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, reflectionScale:number): IceFx {
   const disposables: { dispose(): void }[] = [];
   let reflector: Reflector | undefined;
+  const aperture=new IceAperture();
   // Reflector consumes only the first three parameters of the object hook.
   type MirrorPass=(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.Camera)=>void;
   let mirror: MirrorPass | undefined;
   let tick=0,lastX=Infinity,lastZ=Infinity,lastPitch=Infinity,lastYaw=Infinity,lastProjection=0;
   let scaleNow=reflectionScale;
+  let lastHeight=Infinity,lastRoll=0,lastAspect=0;
   if (ice && reflectionScale>0) {
     const size = new THREE.Vector2();
     const w = Math.max(256, Math.round(window.innerWidth * reflectionScale));
@@ -172,12 +175,15 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
     reflect(renderer,cam){
       if(!reflector || !mirror || !reflector.visible)return;
       const pos=cam.position;
-      const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)>.32 ||
+      const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)+Math.abs(pos.y-lastHeight)>.32 ||
+        Math.abs(cam.quaternion.z-lastRoll)>.021 || Math.abs(cam.projectionMatrix.elements[0]-lastAspect)>.12 ||
         Math.abs(cam.quaternion.x-lastPitch)+Math.abs(cam.quaternion.y-lastYaw)>.021 ||
         Math.abs(cam.projectionMatrix.elements[5]-lastProjection)>.12;
       if(tick++%2===0 || moved || (scaleNow>.38 && pos.y<2.1)){
         lastX=pos.x;lastZ=pos.z;lastPitch=cam.quaternion.x;lastYaw=cam.quaternion.y;
         lastProjection=cam.projectionMatrix.elements[5];
+        lastHeight=pos.y;lastRoll=cam.quaternion.z;lastAspect=cam.projectionMatrix.elements[0];
+        aperture.set(cam,reflector.getRenderTarget(),reflector.position.y);
         mirror(renderer,scene,cam);
       }
     },
@@ -360,7 +366,10 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       film+=.016*smoothstep(.34,.64,luminance)*(1.-smoothstep(.64,.85,luminance));
       film*=mix(vec3(.944,.964,.983),vec3(1.012,1.005,.993),smoothstep(.11,.68,luminance));
       film=mix(film,film*vec3(.977,1.,1.031),.65*(1.-smoothstep(.035,.23,luminance)));
-      gl_FragColor.rgb=clamp(film+.105*(film-.248),.001,1.);
+      // Roll the toe off before it clips. Preserve the folds of dark
+      // uniforms and seats without washing out neutral blacks.
+      vec3 graded=film+.105*(film-.248);
+      gl_FragColor.rgb=clamp(max(film*vec3(.55,.58,.63),graded),.001,1.);
     `);
   composer.addPass(output);
   let focus = 0, disposed=false;

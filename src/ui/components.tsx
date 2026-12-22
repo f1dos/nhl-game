@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
 import crests from "../assets/scoreboard-crests.json";
 import type { ReactNode } from "react";
@@ -28,7 +29,7 @@ export function Crest({ team, size = 44 }: { team: Team; size?: number }) {
       {official ? (
         <img
           src={logo}
-          alt={`${team.city} ${team.name}`}
+          alt={clubTitle(team)}
           onError={() => setLogoFailed(true)}
         />
       ) : (
@@ -263,7 +264,7 @@ export function PlayerTable({
                       onAssign(p.id);
                     }}
                   >
-                    {ru ? "В AHL" : "To AHL"}
+                    {links?.game.competition?(ru?"В резерв":"To reserves"):ru ? "В AHL" : "To AHL"}
                   </button>
                 </td>
               )}

@@ -29,14 +29,24 @@ export function screenSide(keeper:Dot,puck:Dot,bodies:readonly (Dot&{goalie:bool
 
 /** Read the puck's present velocity across the goal, never the intended receiver.
  * Shorten the path back towards the posts on fast passes through the slot. */
-export function seamRead(depth:number,z:number,velocity:{vx:number;vz:number;remaining:number},direction:number,position:number,screen:number){
+export function seamRead(depth:number,z:number,velocity:{vx:number;vz:number;remaining:number},direction:number,position:number,screen:number,releaseZ?:number){
   const speed=Math.abs(velocity.vz);
   const slot=clamp((14-depth)/6,0,1)*clamp((depth-.3)/1.9,0,1);
   const transfer=slot*clamp((speed-4)/8,0,1)*clamp((10-Math.abs(z))/4,0,1);
   const anticipation=clamp((position-55)/40,0,1);
   const reaction=(.085+anticipation*.055+transfer*.074)*(1-.5*Math.abs(screen));
+  // Until the passer releases the puck the goalie has no knowledge
+  // of the recipient. Read a fast lateral pass from observed travel,
+  // then gradually lead the puck once the new angle becomes clear.
+  const age=releaseZ===undefined ? 1 : Math.abs(z-releaseZ)/Math.max(1,speed);
+  const reactionTime=.155-.042*anticipation+.052*Math.abs(screen);
+  const predict=clamp((age-reactionTime)/.72,0,1);
   const lead=Math.min(Math.max(0,velocity.remaining),reaction,2.38/Math.max(1,speed));
-  return {z:z+velocity.vz*lead, depth:Math.max(.3,depth+clamp(direction*velocity.vx*lead,-.92,.92)),transfer};
+  // Plant the push skate and track through the change of side. A
+  // longer pass gives time to catch up. Never look behind the release.
+  const trail=Math.min(age,reactionTime,2.38/Math.max(1,speed));
+  const read=lead-(lead+trail)*transfer*(1-predict);
+  return {z:z+velocity.vz*read, depth:Math.max(.3,depth+clamp(direction*velocity.vx*read,-.92,.92)),transfer};
 }
 
 /** Smaller keepers need to take more ice away from a shooter. Keep a

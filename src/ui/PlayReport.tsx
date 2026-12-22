@@ -16,7 +16,7 @@ export function MatchSplits({periods,teams,ru}:{periods:Sample[],teams:Team[],ru
       <th>{ru?"Итог":"Total"}</th>
     </tr></thead><tbody>
       {[1,0].map(side=><tr key={side}>
-        <th><img src={logos[teams[side].id as keyof typeof logos]} alt=""/>{teams[side].id}</th>
+        <th><img src={logos[teams[side].id as keyof typeof logos]??teams[side].logoUrl} alt=""/>{teams[side].id}</th>
         {periods.map((s,i)=>{
           const prev=periods[i-1];
           const goals=s.score[side]-(prev?.score[side]??0)-(s===last?bonus(side):0);

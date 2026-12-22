@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { appearanceFor, type RigLike } from "./skinnedRig";
 import { MatchNightFactory } from "./matchNightRig";
 import { kitFor } from "./teamKit";
-import { clubs } from "../engine/database";
+import { clubs, openingRoster } from "../engine/database";
 import { NHL_TEAM_LOGOS, NHL_ROSTERS } from "../data/nhl-2026-27";
 import "./modelLab.css";
 import { RigFactory } from "./hockeyRig";
@@ -20,7 +20,7 @@ import type { RigState, RigActionKind } from "./hockeyRig";
 type StudioPlayer=typeof NHL_ROSTERS[string][number];
 function studioKit(id:string,away:boolean){
   const club=clubs.find(c=>c[0]===id)!;
-  return kitFor({id,color:club[4],logoUrl:NHL_TEAM_LOGOS[id],players:NHL_ROSTERS[id].map(p=>({
+  return kitFor({id,color:club[4],logoUrl:NHL_TEAM_LOGOS[id],players:openingRoster(id).map(p=>({
     id:"nhl-"+id+"-"+p.id,name:p.firstName+" "+p.lastName
   }))},away);
 }
@@ -43,7 +43,7 @@ export default function ModelLab() {
   const meter = useRef<HTMLOutputElement>(null);
   const params = new URLSearchParams(location.search);
   const clubId=clubs.find(c=>c[0]===params.get("club"))?.[0]??"NYR";
-  const roster=NHL_ROSTERS[clubId];
+  const roster=openingRoster(clubId);
   const cameraView=params.get("view")??"front";
   const eligible=roster.filter(p=>cameraView==="portrait"||(p.position==="G")===(cameraView==="goalie"));
   const portraitPlayer=eligible.find(p=>String(p.id)===params.get("player"))??eligible[0];
@@ -134,7 +134,7 @@ export default function ModelLab() {
     const blue=studioKit(clubId,road);
     const white=studioKit(clubId==="MTL"?"TOR":"MTL",!road);
     const skaters=[portraitPlayer,...roster.filter(p=>p.position!=="G" && p.id!==portraitPlayer.id)];
-    const visitors=NHL_ROSTERS[white.abbr!].filter(p=>p.position!=="G");
+    const visitors=openingRoster(white.abbr!).filter(p=>p.position!=="G");
     const actors: Actor[] = [];
     const add = (
       rig: RigLike,

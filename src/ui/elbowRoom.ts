@@ -27,7 +27,7 @@ export class ElbowRoom {
     }
   }
   correct(bend:V,old:V,axis:V,origin:V,d:number,x:number,r:number,
-          chest:THREE.Object3D,hip:THREE.Object3D,inverse:THREE.Matrix4,dt:number){
+          chest:THREE.Object3D,hip:THREE.Object3D,inverse:THREE.Matrix4,dt:number,rod?:V,top=false){
     if(r<.025||bend.lengthSq()<1e-6)return;
     this.chest.setFromMatrixPosition(chest.matrixWorld).applyMatrix4(inverse);
     this.hip.setFromMatrixPosition(hip.matrixWorld).applyMatrix4(inverse);
@@ -44,6 +44,15 @@ export class ElbowRoom {
       // the inside of the elbow and the full length of the forearm.
       const self=Math.sqrt(segmentGap(this.joint,this.palm,this.chest,this.hip,this.delta));
       let cost=angle*angle*.0016+1.25*Math.max(0,.248-self)**2;
+      if(rod){
+        // Keep the bent elbow below the shoulder. Prefer a forearm that
+        // meets the stick at the socket angle before asking the wrist to flex.
+        const alignment=this.delta.subVectors(this.palm,this.joint).normalize().dot(rod);
+        const angleError=Math.max(0,Math.abs(alignment-(top?.45:-.01))-.27);
+        const drop=origin.y-this.joint.y;
+        const cradle=top?.185:.205;
+        cost+=.017*angleError**2+.27*Math.max(0,cradle-drop)**2+.048*(drop-cradle)**2;
+      }
       for(let j=0;j<this.count&&cost<loss;j++){
         const o=this.nearby[j];
         const fore=Math.sqrt(segmentGap(this.joint,this.palm,o.low,o.high,this.delta));

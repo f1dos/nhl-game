@@ -1,3 +1,4 @@
+import { clubTitle } from "../engine/worldRules";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   AlertTriangle,
@@ -10,7 +11,7 @@ import {
 import type { FranchiseStrategy, Game, Player } from "../engine/types";
 import { portraitUrl } from "./portrait";
 import { Crest } from "./components";
-import { reconsiderSeasonStrategy } from "../engine/strategy";
+import { strategyLabels, reconsiderSeasonStrategy } from "../engine/strategy";
 import { likelyStrategy } from "../engine/franchiseWorld";
 import { clamp } from "../engine/random";
 import {
@@ -599,7 +600,7 @@ export default function LeadershipCenter({
           style={{"--captain-club": team.color} as CSSProperties}
           onCancel={() => setCaptainDialogue(false)}>
           <aside className="captain-profile">
-            <div className="captain-club"><Crest team={team} size={44}/><span>{team.city} {team.name}</span></div>
+            <div className="captain-club"><Crest team={team} size={44}/><span>{clubTitle(team)}</span></div>
             <div className="captain-photo"><strong aria-hidden="true">C</strong>
               {portraitUrl(captainPlayer) && <img src={portraitUrl(captainPlayer)} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
             </div>
@@ -627,8 +628,8 @@ export default function LeadershipCenter({
               </p>
             </div>
             <div className="captain-target"><small>{approved ? tr("Цель клуба","Club objective") : tr("Предложение капитана","Captain’s proposal")}</small>
-              <h3>{strategyNames[approved ?? suggestedStrategy][ru ? 0 : 1]}</h3>
-              {strategyMismatch && <p>{tr("Капитан предлагает","Captain recommends")} · {strategyNames[suggestedStrategy][ru ? 0 : 1]}</p>}
+              <h3>{game.competition?strategyLabels(game)[approved??suggestedStrategy][ru?"ru":"en"]:strategyNames[approved ?? suggestedStrategy][ru ? 0 : 1]}</h3>
+              {strategyMismatch && <p>{tr("Капитан предлагает","Captain recommends")} · {game.competition?strategyLabels(game)[suggestedStrategy][ru?"ru":"en"]:strategyNames[suggestedStrategy][ru ? 0 : 1]}</p>}
               {approved && game.franchiseObjectives?.filter(o => o.season === game.year).slice(0, 3).map(o => <div key={o.id}>{o.title}</div>)}
             </div>
             {captainDecision === "pending" ? (

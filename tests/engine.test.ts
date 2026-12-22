@@ -76,10 +76,13 @@ test("event and individual statistics reconcile, shootout goal excluded from pla
         t.players.reduce((n, p) => n + p.stats.g, 0),
         r.goals[i] - (r.so && r.goals[i] > r.goals[1 - i] ? 1 : 0),
       );
-      assert.equal(
-        t.players.find((p) => p.id === t.goalie)!.stats.sa,
-        r.shots[1 - i],
-      );
+      // A shot into the empty net belongs to the team, never the pulled goalie.
+      const empty = r.events.filter(e=>e.team!==t.id && e.skaters?.[i].length===6 &&
+        (e.type==="goal" || e.type==="shot"));
+      const starter=t.players.find(p=>p.id===t.goalie)!;
+      assert.equal(starter.stats.sa, r.shots[1-i]-empty.length);
+      assert.equal(starter.stats.ga, r.goals[1-i]-empty.filter(e=>e.type==="goal").length-
+        Number(r.so && r.goals[1-i]>r.goals[i]));
       assert(r.pp[i] <= r.ppo[i]);
       assert.equal(
         r.events.filter(

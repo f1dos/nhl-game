@@ -278,7 +278,7 @@ function pickOpponents(g: Game) {
   const others = order(g.teams.filter((club) => club.id !== g.user));
   const sameConference = others.filter((club) => club.conference === team.conference);
   const otherConference = others.filter((club) => club.conference !== team.conference);
-  const cup = [sameConference[0], otherConference[0], otherConference[1]].map(
+  const cup = (otherConference.length>=2 ? [sameConference[0], otherConference[0], otherConference[1]] : others.slice(0,3)).map(
     (club) => club.id,
   );
   const exhibition = sameConference

@@ -44,7 +44,7 @@ const html = execFileSync(
     "--silent",
     "--show-error",
     "-A",
-    "Mozilla/5.0 NHL Manager data sync",
+    "Mozilla/5.0 Hockey Manager data sync",
     source,
   ],
   { encoding: "utf8", maxBuffer: 20_000_000 },

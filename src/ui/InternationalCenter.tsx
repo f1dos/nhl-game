@@ -124,7 +124,9 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
           </p>
         </div>
         <p className="tournament-rule">
-          {t.kind === "best-on-best"
+          {game.competition ? (t.kind==="best-on-best"?
+            tr(`Пауза в чемпионате с ${fmtDate(t.start,ru)} на ${game.internationalSeason?.breakDays??12} дней.`,`League play pauses for ${game.internationalSeason?.breakDays??12} days from ${fmtDate(t.start,ru)}.`):
+            tr("Игроки, завершившие клубный сезон, могут сыграть за сборную.","Players whose club season has ended can join their national teams.")) : t.kind === "best-on-best"
             ? tr(
                 `Лучшие игроки мира, включая NHL. Лига прерывается на ${game.internationalSeason?.breakDays ?? 12} дней с ${fmtDate(t.start, ru)}.`,
                 `Best-on-best, NHL players included. The league pauses for ${game.internationalSeason?.breakDays ?? 12} days from ${fmtDate(t.start, ru)}.`,
@@ -481,7 +483,7 @@ export default function InternationalCenter({ game }: { game: Game }) {
           <span className="eyebrow">{tr("МЕЖДУНАРОДНЫЙ ХОККЕЙ", "INTERNATIONAL HOCKEY")}</span>
           <h1>{tr("Турниры сборных", "International tournaments")}</h1>
           <p>
-            {tr(
+            {game.competition?tr("В феврале чемпионат берёт паузу на матчи сборных. В мае проходит чемпионат мира. После турниров у игроков сохраняются усталость, травмы и изменения настроения.","The league pauses for the international tournament in February. The World Championship follows in May. Fatigue, injuries and morale carry over to club play."):tr(
               "Февральский турнир лучших с паузой в NHL и майский чемпионат мира. Матчи сборных не влияют на таблицу и статистику NHL, но травмы, усталость и настроение игроков возвращаются в клубы.",
               "A February best-on-best event with an NHL break and a World Championship in May. National-team games never touch NHL standings or stats, but injuries, fatigue and morale come back to the clubs.",
             )}

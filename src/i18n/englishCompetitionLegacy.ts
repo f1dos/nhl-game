@@ -126,6 +126,10 @@ export const englishCompetitionLegacyPatterns: [RegExp, Replacement][] = [
     /^(.+)\. Сезон для них продолжится в сборной\.$/,
     (_, list) => `${nationList(list)}. Their season continues with the national team.`,
   ],
+  [
+    new RegExp(`^([A-Z]+) · ${EVENT}$`),
+    (_, league, e) => `${league} break · ${event(e)}`,
+  ],
   [/^NHL уходит на паузу: Зимний Кубок наций$/, "NHL break: the Winter Nations Cup begins"],
   [
     /^Игры NHL возобновятся через (\d+) дней\. Клубы без игроков в сборных тренируются по своему плану\.$/,

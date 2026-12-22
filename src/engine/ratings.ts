@@ -1,4 +1,5 @@
 import {clamp} from './random';
+import {leagues} from './worldRules';
 import type {Player, Position, Team} from './types';
 export const archetypes = {
  Sniper:['accuracy','shooting','offensivePosition'],
@@ -76,7 +77,25 @@ export function syncGoalieRoles(team: Team) {
 
 export const rosterAverage = (team: Team) =>
   team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
-export const teamOverall = (team: Team) => Math.round(rosterAverage(team)) + 8;
+export const europeanClubCeiling = 75;
+export function clubOverall(average: number, competition?: Team["competition"]) {
+  const value = Math.round(average) + 8;
+  return competition ? Math.min(europeanClubCeiling, value) : value;
+}
+export const teamOverall = (team: Team) => clubOverall(
+  rosterAverage(team) + (team.competition ? team.leagueRatingOffset ?? 0 : 0), team.competition,
+);
+
+// A career simulates just one domestic league. At rollover, remove common
+// roster inflation against the static foreign clubs. Keep the offset fixed
+// through the season so transactions affect only the teams involved.
+export function calibrateLeague(teams: Team[]) {
+  const league=teams[0]?.competition;
+  if (!league || teams.length!==leagues[league].clubs || !teams.every(t=>t.competition===league)) return;
+  const mean=teams.reduce((sum,t)=>sum+rosterAverage(t),0)/teams.length;
+  const offset=leagues[league].level-Math.round(mean);
+  for(const t of teams)t.leagueRatingOffset=offset;
+}
 
 /** Rating edits and hot streaks in net must not train a goalie's wrist shot. */
 export function shiftAttributes(p: Player, delta: number, floor = 30) {

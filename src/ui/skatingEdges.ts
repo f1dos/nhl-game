@@ -237,6 +237,8 @@ export class SkatingStroke {
   weight=0;
   private cadence=0;
   private launch=0;
+  private gather=0;
+  private shift=0;
   private reach=0;
   private drift=0;
   private bias=0;
@@ -261,12 +263,13 @@ export class SkatingStroke {
     this.skid=this.balance=0;
     this.phase=this.bias=offset;
     this.support=this.drive=this.weight=this.cadence=this.launch=this.reach=this.drift=0;
+    this.gather=this.shift=0;
     this.sweep=this.speed=this.bank=this.reverse=this.load=this.finish=this.follow=this.set=0;
     this.plant=this.rotation=this.pivot=this.opening=this.liftLeft=this.liftRight=0;
   }
   get hipYaw(){return this.weight*this.rotation}
   advance(speed:number,acceleration:number,slip:number,coast:number,edges:SkatingEdges,
-          open:number,set:number,load:number,finish:number,dt:number,follow=0){
+          open:number,set:number,load:number,finish:number,dt:number,follow=0,tempo=1,ride=0,gather=0,shift=0){
     if(dt<=0)return;
     const run=smooth(speed,.5,3.8);
     const sprint=smooth(speed,3.3,9.3);
@@ -297,24 +300,26 @@ export class SkatingStroke {
     // The first short, outward starts give way to a longer extension.
     // Keep an occasional maintenance stroke at cruising speed. A constant
     // input velocity is common in the feed and does not mean static legs.
+    this.gather=gather*open*(1-set)*(1-this.plant);
+    this.shift=shift*open*(1-set)*(1-this.plant);
     const cruising=smooth(coast,.77,.98)*(1-rush);
     const effort=(.54+.32*run+.14*sprint)*(1-.31*coast)*(1-.24*Math.min(1,Math.abs(slip)))*
-      (1-.57*cruising);
+      (1-.57*cruising)*(1-.47*ride)*(1-.64*this.gather);
     const rate=(.67+.47*run+.35*sprint+.66*this.launch)*(1-.23*coast)*
-      (1-.13*back)*(.97+.06*this.bias);
+      (1-.13*back)*(.97+.06*this.bias)*tempo;
     this.cadence=damp(this.cadence,rate,9,dt);
     const moving=smooth(speed,.38,1.76);
     const target=open*Math.max(moving,set,this.plant);
     this.weight=damp(this.weight,target,target>this.weight?17:14,dt);
     this.drive=damp(this.drive,effort*moving*(1-set)*(1-this.plant),this.plant>.1||set>.3?19:9,dt);
-    this.reach=damp(this.reach,.54+.2*run+.285*sprint-.21*this.launch,11,dt);
+    this.reach=damp(this.reach,(.54+.2*run+.285*sprint-.21*this.launch)*(1-.17*ride),11,dt);
     const step=this.cadence*dt*moving*(1-set)*open*(1-this.plant);
     this.phase=(this.phase+step)%1;
     this.support=Math.cos(turn*(this.phase-.159))*(1-this.pivot);
     // The pelvis crosses the planted runner before the other toe leaves
     // the ice. Linger over that edge, then transfer during double support.
     this.support*=1+.34*(1-this.support*this.support);
-    const lateral=(.111+.032*sprint)*this.drive*this.support*(1-.39*this.reverse)+.082*this.bank+
+    const lateral=(.111+.032*sprint)*this.drive*this.support*(1-.39*this.reverse)+.082*this.bank+.083*this.shift+
       .048*this.skid+.052*(this.liftRight-this.liftLeft);
     this.balance=damp(this.balance,lateral,33,dt);
     this.sweep=Math.cos(turn*(this.phase-.116));
@@ -363,14 +368,14 @@ export class SkatingStroke {
     const arc=arcStep(sign,bank,glide,.13*lift);
     const scull=this.drive*this.reverse*(1-hold);
     const sweep=Math.sin(turn*t), across=.5-.5*Math.cos(turn*t);
-    const base=.238+.035*Math.abs(bank)+.061*this.set+.078*this.plant-.015*hold;
+    const base=.238+.057*this.gather+.035*Math.abs(bank)+.061*this.set+.078*this.plant-.015*hold;
     const trail=Math.max(0,-sign*this.finish);
     const stamp=Math.max(0,sign*this.finish);
     const freeLeg=sign<0?this.follow:0;
     const drift=this.drift;
     const outbound=.27+.069*power,extension=.733+.066*power;
     out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.071*tuck-.025*loadEdge+.146*scull*across-arc.inward+.055*trail+.111*freeLeg);
-    out.z=-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather+
+    out.z=sign*.074*this.shift-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather+
       .192*scull*sweep+arc.lead+sign*.146*(this.set-2*Math.min(this.set,Math.max(0,-this.finish,-this.load)))-.338*trail+.061*stamp+.064*freeLeg;
     const liftStep=sign>0?this.liftLeft:this.liftRight;
     const support=sign>0?this.liftRight:this.liftLeft;
