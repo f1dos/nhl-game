@@ -50,6 +50,31 @@ test("a stick check clears the carrier without changing tool length, hand or han
   }
 });
 
+test("a check reversing across the shaft shares a single movement budget at all render rates",()=>{
+  for(const side of [-1,1])for(const hz of [30,60,120]){
+    const guard=stick("defender",side),carrier=stick("carrier",-side),solve=new StickTraffic();
+    const previous=guard.heel.clone();
+    const obstacle=guard.knob.clone().lerp(guard.heel,.62);
+    const centre=obstacle.clone(),far=new Vector3(-1.6*side,.8,-1.2);
+    carrier.knob.copy(far);
+    carrier.base.set(-side*1.72,.03,-.83);
+    carrier.end.set(-side*1.46,.03,-.78);
+    carrier.rig.contactJoint=(name,target)=>{
+      target.copy(name==="Shin.R"||name==="Foot.R"?obstacle:far);return true;
+    };
+    guard.rig.protectGrip=()=>{};
+    for(let i=0;i<hz;i++){
+      obstacle.x=centre.x+.18*Math.sin(i/hz*19);
+      carrier.restore();guard.restore();
+      solve.resolve([guard,carrier],"carrier",1/hz);
+      assert.ok(guard.heel.distanceTo(previous)<15/hz);
+      assert.ok(guard.heel.y>=0 && guard.toe.y>=0);
+      assert.ok(carrier.base.equals(carrier.heel));
+      previous.copy(guard.heel);
+    }
+  }
+});
+
 test("shot, keeper paddle and paused frame are not displaced by a check",()=>{
   const solve=new StickTraffic(),a=stick("keeper",1),b=stick("wrist",-1);
   a.goalie=true;b.rig.stickPriority=()=>3;

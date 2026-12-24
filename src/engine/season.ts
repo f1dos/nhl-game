@@ -95,6 +95,7 @@ export function archiveMatch(res: Result, own: boolean, date?: string): Result {
       player: e.player,
       playerId: e.playerId,
       assists: e.assists,
+      ...(e.emptyNet && {emptyNet:true}),
       text: e.text,
       x: e.x,
       y: e.y,

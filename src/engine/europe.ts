@@ -38,9 +38,9 @@ export const stageName=(s:CupStage,ru:boolean)=>(ru?
   ["Общий этап","1/8 финала","Четвертьфинал","Полуфинал","Финал"]:
   ["League phase","Round of 16","Quarterfinal","Semifinal","Final"])[s];
 
-// The game's ten associations share the 24 places. These slots and the
+// The game's eleven associations share the 24 places. These slots and the
 // second competition are game rules, separate from real CHL invitations.
-export const slots:Record<LeagueId,number>={KHL:3,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:2,SVK:2,EIHL:1,METAL:1};
+export const slots:Record<LeagueId,number>={KHL:3,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:2,SVK:1,EIHL:1,METAL:1,NED:1};
 const league=(id:string)=>worldClub(id)!.league;
 const form=(id:string)=>{
   const [gp,gf,ga]=worldClub(id)!.sample;
@@ -207,11 +207,14 @@ export function validateEurope(g:Game){
   const fail=()=>{throw Error("Invalid European competitions")};
   if(!g.competition||!e||e.year!==g.year||!Number.isInteger(e.seed)||!Array.isArray(e.past)||
     e.past.some(h=>!h||!Number.isInteger(h.year)||!worldClub(h.chl)||!worldClub(h.ihl)))fail();
-  // Careers created before Denmark joined retain their current cup draws
-  // and results. Require the complete old field, then admit the new
-  // association automatically at the next season boundary.
-  const legacy=g.competition!=="METAL" && e.ihl?.field?.length===worldClubs.length-24-leagues.METAL.clubs;
-  const fieldSize=worldClubs.length-(legacy?leagues.METAL.clubs:0);
+  // Preserve the complete field of an existing draw. New associations
+  // enter next season. A missing team in a current draw is still invalid.
+  const fieldSize=(e.ihl?.field?.length??0)+24;
+  const beforeDutch=worldClubs.length-leagues.NED.clubs;
+  const beforeDanish=beforeDutch-leagues.METAL.clubs;
+  if(fieldSize!==worldClubs.length && fieldSize!==beforeDutch && fieldSize!==beforeDanish)fail();
+  const excluded=(l:LeagueId)=>l==="NED" && fieldSize<=beforeDutch || l==="METAL" && fieldSize===beforeDanish;
+  if(g.competition && excluded(g.competition))fail();
   const ids=new Set<string>();
   for(const id of ["chl","ihl"] as const){
     const c=e[id];
@@ -219,7 +222,7 @@ export function validateEurope(g:Game){
       !Array.isArray(c.games)||!c.games.length)fail();
     const clubs=new Set(c.field);
     for(const club of clubs){
-      if(!worldClub(club)||ids.has(club)||legacy&&worldClub(club)?.league==="METAL")fail();
+      if(!worldClub(club)||ids.has(club)||excluded(league(club)))fail();
       ids.add(club);
     }
     const seen=new Set<string>();

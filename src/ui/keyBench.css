@@ -73,6 +73,12 @@
 .bench button:focus-visible,.bench select:focus-visible{outline:2px solid #b9f4e3;outline-offset:2px}
 .bench button:disabled{cursor:default;opacity:.5}
 .bench .bc-body{overscroll-behavior:contain}
+.bc-discipline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#191923;border-left:3px solid #c1b4d8;border-radius:4px 10px 10px 4px;padding:12px 14px;margin:12px 0}
+.bc-discipline strong{font-size:14px}
+.bc-discipline span{display:block;color:#cbc6d9;font-size:12px;line-height:1.55;margin-top:3px}
+.bc-discipline .safer{color:#97ebc8}
+.bc-discipline .riskier{color:#f3be90}
+.bench .bc-discipline button{padding:9px 12px;color:#e3d6fd;background:#343142;font-size:12px}
 .bc-cover,.bd-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:18px 0}
 .bc-cover label{font-size:14px}
 .bc-body .bc-exchange{margin:-6px 0 16px;padding:8px 14px;border-left:2px solid #bcadd7;color:#e3dded;background:#b499d80d;line-height:1.55;font-size:13px}

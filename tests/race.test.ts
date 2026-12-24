@@ -45,7 +45,16 @@ test("the last game keeps the original opponent and result after a trade",()=>{
   const player=home.players.find(p=>result.ratedHomeIds!.includes(p.id))!;
   home.players=home.players.filter(p=>p.id!==player.id);
   away.players.push(player);
+  fixture.result.date="2026-11-07";
+  assert.equal(recentForm(game,player)[0].pim,undefined);
+  game.clubMatchHistory=[{date:fixture.result.date,home:home.id,away:away.id,
+    goals:result.goals,ot:result.ot,so:result.so,penaltyLog:[
+      {team:home.id,time:180,player:player.name,playerId:player.id,infraction:"roughing"},
+      {team:home.id,time:380,player:player.name,playerId:"other",infraction:"holding"},
+      {team:home.id,time:580,player:player.name,playerId:player.id,infraction:"fighting"}
+    ]}];
   const [last]=recentForm(game,player);
+  assert.equal(last.pim,7);
   assert.ok(last.home);
   assert.equal(last.opponent?.id,away.id);
   assert.equal(last.won,result.goals[0]>result.goals[1]);

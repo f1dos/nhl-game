@@ -5,6 +5,18 @@ export const belongsTo = (m: ClubMatch, id: string) =>
   (!m.club || m.club===id) && (m.home===id || m.away===id);
 export const opponentOf = (m: ClubMatch, id: string) => m.home===id ? m.away : m.home;
 
+// The scoreboard includes shootout winners and empty-net goals. Neither
+// belongs in the goalkeeper's denominator or goals against.
+export function teamSaveFraction(r:Pick<Result,"home"|"away"|"events"|"shots">, side:number){
+  const rival=side===0?r.away:r.home;
+  let faced=r.shots[1-side],allowed=0;
+  for(const e of r.events)if(e.team===rival && e.type==="goal"){
+    if(e.emptyNet || /пустые ворота|empty.net goal/i.test(e.text))faced--;
+    else allowed++;
+  }
+  return faced>0?Math.max(0,1-allowed/faced):undefined;
+}
+
 export function matchStats(m: Pick<ClubMatch,"shots"|"xg"|"pp"|"ppo">) {
   const { shots, xg, pp, ppo } = m;
   if (!shots || !xg || !pp || !ppo ||

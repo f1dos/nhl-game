@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import { worldClub } from "../engine/worldDatabase";
 import { clubTitle, leagues } from "../engine/worldRules";
 import { strategyLabels } from "../engine/strategy";
@@ -122,7 +123,7 @@ export default function ClubCenter({
     return p ? (
       <PlayerLink player={p}>
         <span className="cc-line-num">#{p.number}</span>
-        {p.name.split(" ").slice(-1)[0]}
+        {familyName(p.name)}
       </PlayerLink>
     ) : (
       <span className="muted">—</span>

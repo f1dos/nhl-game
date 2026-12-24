@@ -5,6 +5,7 @@ import GameReport from "./GameReport";
 import {HighlightChoice} from "./HighlightChoice";
 import {badgeFor} from "./ClubBriefing";
 import MatchPreparation from "./MatchPreparation";
+import OpeningBoard, {PlanDebrief} from "./OpeningBoard";
 import { MatchupReport, OpponentBrief } from "./CoachBench";
 import TacticalCenter from "./TacticalCenter";
 import RoleTrials from "./RoleTrials";
@@ -170,6 +171,7 @@ export default function MatchdayHub({
         </header>
         {game.last&&<GameReport game={game} result={game.last}/>}
         {game.last?.shootout&&<ShootoutRecap series={game.last.shootout} home={game.last.home} away={game.last.away} ru={ru}/>}
+        {game.last && <PlanDebrief result={game.last} club={game.user} ru={ru}/>}
         {game.last && <EntryReport match={game.last} ru={ru}/>}
         {game.last && <MatchupReport result={game.last} tr={(a,b)=>ru?a:b}/>}
         {game.last && <MatchRatingsPanel game={game} result={game.last} />}
@@ -283,6 +285,11 @@ export default function MatchdayHub({
             <HighlightChoice ru={ru}/>
             {opponent && fixture?.kind==="regular" && <MatchupForm game={game} opponent={opponent.id} ru={ru}
               open={tab=>{setTab(tab);document.querySelector(".matchday-window")?.scrollTo?.(0,0)}}/>}
+            {opponent && fixture && <OpeningBoard
+              club={preseason?clubMatchTeams(game,fixture)[fixture.home===team.id?0:1]:team}
+              history={game.clubMatchHistory} camp={preseason} opponent={opponent} home={fixture.home===team.id} ru={ru}
+              prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
+              save={p=>edit(current=>{current.matchPreparation=p})}/>}
             {opponent && fixture && <OpponentBrief opponent={opponent} tr={(a,b)=>ru?a:b}
               marked={game.matchCoverage?.date===matchDate ? game.matchCoverage.target : undefined}
               change={target=>edit(current=>{current.matchCoverage=target?{target,date:matchDate,opponent:opponent.id}:undefined;})}/>}

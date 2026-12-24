@@ -50,7 +50,7 @@ export default function InternationalMarket({game,edit}:Props){
   const active=filtered.find(c=>c.player.id===selected)??filtered[0];
   const budget=internationalPoints(game);
   const cap=game.rules.cap-salaryTotal(game.teams.find(t=>t.id===game.user)!);
-  const club=active&&(list?marketClubs(game,active.league==="Liiga"?"LIIGA":active.league==="Czech"?"ELH":active.league==="Metal Ligaen"?"METAL":active.league):clubs).find(c=>c.name===active.club);
+  const club=active&&(list?marketClubs(game,active.league==="Liiga"?"LIIGA":active.league==="Czech"?"ELH":active.league==="Metal Ligaen"?"METAL":active.league==="Eredivisie"?"NED":active.league):clubs).find(c=>c.name===active.club);
   const listed=prospects.some(c=>c.player.id===active?.player.id);
   function reset(){
     select("");more(40);

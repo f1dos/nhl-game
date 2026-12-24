@@ -96,6 +96,21 @@ test("one defender plants before contact and the blade faces the shooter",()=>{
   }
 });
 
+test("a trailing blade cannot block a rising or receding shot from a distance",()=>{
+  for(const sign of [-1,1]){
+    const b=skater("D",18,sign*1.1,1);
+    const hits=(start:number,y:number,z:number)=>{
+      const blade={x:18,z:sign*z};
+      return shotContacts({x:start,z:0,y},{x:20,z:0,y},
+        {side:0,shooter:"S"},[b],[b],[blade],()=>blade);
+    };
+    assert.equal(hits(16,.04,.14)[0].kind,"stick");
+    assert.equal(hits(16,.04,.24).length,0);
+    assert.equal(hits(16,.32,0).length,0);
+    assert.equal(hits(18.07,.04,.03).length,0);
+  }
+});
+
 test("a planted shin covers a low shot, not a rising puck or a team mate",()=>{
   const shoot=skater("S",15,0),b=skater("D",18,.30,1);
   const blk=prepareBlock([b],shoot,shoot,1,()=>false,()=>94)!;

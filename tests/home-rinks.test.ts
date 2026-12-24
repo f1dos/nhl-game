@@ -2,7 +2,7 @@ import test from "node:test";
 import {strict as assert} from "node:assert";
 import {Group,Mesh,MeshBasicMaterial,Vector3} from "three";
 import {leagueIds} from "../src/engine/worldRules";
-import {leagueTeams} from "../src/engine/worldDatabase";
+import {leagueTeams,worldClubs} from "../src/engine/worldDatabase";
 import {newGame} from "../src/engine/database";
 import {homeRinks,homeRink,housePoint} from "../src/ui/homeRinks";
 import {installHomeInterior} from "../src/ui/homeInterior";
@@ -36,12 +36,15 @@ test("Every arena has valid, disposable geometry and synchronized goal displays"
   Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>({getContext:()=>ctx})}});
   try{
     const all=[...clubs,...leagueIds.flatMap(leagueTeams)];
-    assert.equal(all.length,172);
+    const expected=[...clubs,...worldClubs].map(t=>t.id).sort();
+    assert.deepEqual(all.map(t=>t.id).sort(),expected);
+    assert.equal(new Set(expected).size,expected.length);
     assert.deepEqual(homeRink("ILV").screen,homeRink("TAP").screen);
     assert.equal(homeRink("HCD").trusses,"timber");
     assert.equal(homeRink("KOS").doubleHalo,true);
     for(const team of all){
       const hall=new Group(),roof=new Group(),v=homeRink(team.id);
+      assert.notEqual(v.name,"Ice Arena",team.id+" has no home rink");
       const materials:{dispose():void}[]=[];
       const own=<T extends {dispose():void}>(x:T)=>{materials.push(x);return x};
       const {paint}=installHomeInterior(v,team,own,hall,roof,own(new MeshBasicMaterial()));

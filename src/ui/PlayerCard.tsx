@@ -1,4 +1,5 @@
 import { clubTitle } from "../engine/worldRules";
+import {penaltyMinutes} from "../engine/discipline";
 import { honours } from "../engine/awards";
 import {shootingSide} from "../engine/handedness";
 import PreCareerStats from "./PreCareerStats";
@@ -61,6 +62,7 @@ const NATIONS: Record<string, [string, string]> = {
   LVA: ["Латвия", "Latvia"],
   LAT: ["Латвия", "Latvia"],
   DNK: ["Дания", "Denmark"],
+  NED: ["Нидерланды", "Netherlands"],
   DEN: ["Дания", "Denmark"],
   NOR: ["Норвегия", "Norway"],
   AUT: ["Австрия", "Austria"],
@@ -222,6 +224,7 @@ const GOALIE_GROUPS: [string, string, string[]][] = [
 ];
 
 interface FormGame {
+  pim?: number;
   result: Result;
   rating: number;
   opponent?: Team;
@@ -258,7 +261,16 @@ export function recentForm(game: Game, player: Player, limit = 6) {
       star: (result.stars ?? []).indexOf(player.id) + 1,
     });
   }
-  return games.slice(-limit).reverse();
+  const recent=games.slice(-limit).reverse();
+  for(const item of recent){
+    const r=item.result;
+    // Compact calendar entries contain goals only. Join by fixture and
+    // player ID, even if a trade has changed the player's current team.
+    const calls=r.date && game.clubMatchHistory?.find(m=>m.date===r.date &&
+      m.home===r.home && m.away===r.away && m.goals[0]===r.goals[0] && m.goals[1]===r.goals[1])?.penaltyLog;
+    if(calls)item.pim=calls.reduce((n,e)=>n+(e.playerId===player.id?penaltyMinutes(e.infraction):0),0);
+  }
+  return recent;
 }
 
 function savePct(stats: Stats) {
@@ -879,6 +891,7 @@ export default function PlayerCard({
                         {item.home ? tr("дома", "home") : tr("в гостях", "away")} ·{" "}
                         {item.result.goals[item.home?0:1]}:{item.result.goals[item.home?1:0]}
                         {item.result.so?tr(" БУЛ"," SO"):item.result.ot?" OT":""}
+                        {!!item.pim && <span className="pc-pim">{item.pim} {tr("мин штрафа","PIM")}</span>}
                       </small>
                       {item.star > 0 && (
                         <span className="pc-star" title={`★${item.star}`}>

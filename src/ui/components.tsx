@@ -18,6 +18,7 @@ export function Crest({ team, size = 44 }: { team: Team; size?: number }) {
   return (
     <span
       className={`crest ${official ? "official" : ""}`}
+      data-club={team.id}
       style={
         {
           "--club": team.color,

@@ -1,3 +1,5 @@
+import ExchangeReadout from "./ExchangeReadout";
+import { familyName } from "../engine/familyName";
 import type {TransitionPlan} from "../engine/transition";
 import {ShootoutOrder} from "./Shootout";
 import TransitionPanel from "./TransitionPanel";
@@ -10,6 +12,7 @@ import {ensureSpecialTeams} from "../engine/tactics";
 import type {Team} from "../engine/types";
 import {resolveIceTime,shiftLength} from "../engine/iceTime";
 import type {AttackPlan,Forecheck} from "../engine/coaching";
+import {minorRisk} from "../engine/discipline";
 import type {KeyPlays,Sample} from "../engine/keyPlays";
 
 const routes:Record<AttackPlan,[string,string]>={
@@ -59,6 +62,8 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
  const [shooters,nominate]=useState(()=>m.shootoutOrders[side]);
  const [swap,pick]=useState("");
  const t=draft.tactics;
+ const line=s.specialTeams;
+ const riskChange=Math.round(100*(minorRisk(t,75,2)/minorRisk(club.tactics,75,2)-1));
  const change=(patch:Partial<typeof t>)=>set({...draft,tactics:{...t,...patch}});
  function move(id:string,lines:string[][]){
    const same=lines.flat().includes(swap);
@@ -136,6 +141,19 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
       manualOverride={pull!==m.pullGoalie[side] || (m.manualOverride(side) && t.emptyNetSeconds===m.teams[side].tactics.emptyNetSeconds)}
       onChange={transition=>change({transition})}/>
     <div className="bc-range">{ranges.map(([k,n])=><label key={k}>{text(n)}<b>{t[k]??(k==="shiftSeconds"?shiftLength(draft):50)}{k==="shiftSeconds"?text(" с"):""}</b><input type="range" min={k==="shiftSeconds"?25:0} max={k==="shiftSeconds"?60:100} step={5} value={t[k]??(k==="shiftSeconds"?shiftLength(draft):50)} onChange={e=>change({[k]:+e.target.value})}/></label>)}</div>
+    {line && (line.ppo[1-side]>=2 || riskChange!==0) &&
+     <div className="bc-discipline">
+      <div>
+        <strong>{ru?"Большинство соперника":"Opponent PP"} · {line.pp[1-side]} / {line.ppo[1-side]}</strong>
+        <span aria-live="polite">{ru?"Риск удаления при силовом приёме":"Penalty risk per body check"} {riskChange===0
+          ?(ru?"без изменений":"unchanged")
+          :<b className={riskChange<0?"safer":"riskier"}>{riskChange>0?"+":""}{riskChange}% {ru?"к текущей тактике":"vs current tactics"}</b>}</span>
+      </div>
+      {line.ppo[1-side]>=2 && t.physical>35 &&
+        <button type="button" onClick={()=>change({physical:35})}>{ru?"Снизить силовую игру до 35":"Ease physicality to 35"}</button>}
+      {t.physical<club.tactics.physical && t.physical<=35 &&
+        <button type="button" onClick={()=>change({physical:club.tactics.physical})}>{ru?"Вернуть силовую игру":"Restore physicality"} · {club.tactics.physical}</button>}
+     </div>}
     <div className="bc-cover">
      <label>{ru?"В своей зоне":"Defensive zone"}
       <select value={board.coverage} onChange={e=>update({...board,coverage:e.target.value as typeof board.coverage})}>
@@ -157,12 +175,13 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
       "В игре 5 на 5 защитник отдаёт пас на фланг и открывается между кругами. Напарник страхует у синей. При потере есть риск контратаки.":
       "At 5-on-5 the point man feeds the wing and cuts between the circles. His partner covers the blue line. A turnover can expose the rush."}
       {" "}{ru?"Ручная расстановка и игра в ширину имеют приоритет.":"Manual positions and wide attacks take priority."}</p>}
+    {s.exchange?.[side]?.cuts ? <ExchangeReadout stats={s.exchange[side]!} ru={ru} live/> : null}
     <label className="bc-select">{text("Персональная опека")}<select value={t.markPlayer??""} onChange={e=>change({markPlayer:e.target.value||undefined})}><option value="">{text("Без опеки")}</option>{rival.players.filter(p=>p.pos!=="G"&&!p.injury&&[...rival.lines,...rival.defense].flat().includes(p.id)).sort((a,b)=>b.ovr-a.ovr).map(p=><option key={p.id} value={p.id}>#{p.number} · {p.name} · {p.ovr}</option>)}</select></label>
    </>}
    {tab===1&&<>
      <p><ArrowRightLeft size={14}/> {text("Выбери двух форвардов или двух защитников, чтобы поменять их местами. Точкой отмечены игроки на льду.")}</p>
      {[draft.lines,draft.defense].map((lines,g)=><div key={g} className="bc-lines"><small>{g?text("Пары защитников"):text("Нападающие · план атаки")}</small>{lines.map((ids,i)=><div key={i}><b>{i+1}</b>
-       {ids.map(id=>{const p=draft.players.find(p=>p.id===id)!;return <button key={id} title={p.name} disabled={!!p.injury||unavailable.has(id)} className={onIce.has(id)?"playing":""} aria-pressed={swap===id} onClick={()=>move(id,lines)}>{p.name.split(" ").at(-1)}</button>})}
+       {ids.map(id=>{const p=draft.players.find(p=>p.id===id)!;return <button key={id} title={p.name} disabled={!!p.injury||unavailable.has(id)} className={onIce.has(id)?"playing":""} aria-pressed={swap===id} onClick={()=>move(id,lines)}>{familyName(p.name)}</button>})}
        {!g&&<select aria-label={text("План звена ")+(i+1)} title={text(routes[plans[i]][1])} value={plans[i]} onChange={e=>plan(plans.map((k,j)=>j===i?e.target.value as AttackPlan:k))}>{Object.entries(routes).map(([v,[n]])=><option value={v} key={v}>{text(n)}</option>)}</select>}</div>)}</div>)}
    </>}
    {tab===2&&<>
@@ -189,7 +208,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
        const quality=shifts.reduce((n,x)=>n+x.xg,0);
        const title=(ru?"Звено ":"Line ")+(i+1);
        return <div key={i} className="bench-row">
-         <div><b>{title}</b><span>{ids.map(id=>draft.players.find(p=>p.id===id)?.name.split(" ").at(-1)).join(" · ")}</span></div>
+         <div><b>{title}</b><span>{ids.map(id=>familyName(draft.players.find(p=>p.id===id)?.name ?? "")).join(" · ")}</span></div>
          <div><b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</b><span>{ru?"Смены":"Shifts"} · {shifts.length}</span></div>
          <div><b className={shots<against?"down":shots>against?"up":""}>{shots} – {against}</b><span>{quality.toFixed(2)} xG</span></div>
          <select aria-label={title+" · "+text("Форчек")} value={orders[i]} onChange={e=>order(orders.map((v,j)=>j===i?e.target.value as Forecheck|"":v))}>

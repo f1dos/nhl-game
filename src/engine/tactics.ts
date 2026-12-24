@@ -1,3 +1,4 @@
+import {minorRisk} from "./discipline";
 import type {
   Player,
   SpecialTeamsSituation,
@@ -150,7 +151,8 @@ export function tacticalAssessment(t: Tactics) {
         0,
         Math.min(
           100,
-          20 + t.physical * 0.55 + (t.forecheck === "2-1-2" ? 6 : 0),
+          // Express risk relative to the neutral setting on this 0–100 gauge.
+          50+4000*(minorRisk(t)-minorRisk({physical:50,forecheck:"1-2-2"})),
         ),
       ),
     ),

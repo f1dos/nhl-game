@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import headMesh from "../assets/hm08-head.json";
 import {stickSide} from "../engine/handedness";
 import * as THREE from "three";
@@ -853,7 +854,7 @@ function jerseyTexture(kit: TeamKit, name: string, number: number, role: RigRole
       ctx.lineWidth = 6;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const last = name.split(" ").slice(-1)[0].toUpperCase().slice(0, 12);
+      const last = familyName(name).toUpperCase().slice(0, 12);
       upright(384, torsoY(0.47), () => {
         ctx.font = NAME_FONT;
         ctx.fillText(last, 0, 0, 200);

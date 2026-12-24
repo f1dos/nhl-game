@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SlotCoverage, type SlotRead } from "../src/engine/slotCoverage";
+import { lateSupport, SlotCoverage, type SlotRead } from "../src/engine/slotCoverage";
 import {
   leaveShootingLane,
   lowShoulder,
@@ -21,6 +21,21 @@ const skater = (
   vx = 0,
   vz = 0,
 ): SkaterBody => ({ id, x, z, vx, vz, side, goalie: false });
+
+test("the late man on a rush fills the slot, delays above coverage or leaves a closed lane",()=>{
+  for(const d of [1,-1])for(const w of [1,-1]){
+    const puck={x:d*21,z:w*4.2}, post={x:d*23,z:-w*2};
+    const closing=skater("D1",d*18.4,-w*3.9,1,0,w*6);
+    const second=skater("D2",d*17,w*2,1);
+    const free=lateSupport(puck,post,d,[]);
+    const delayed=lateSupport(puck,post,d,[closing]);
+    assert.ok(free && free.z*w<0 && free.x*d<21);
+    assert.ok(delayed && delayed.z*w>0 && delayed.x*d<free.x*d);
+    assert.equal(lateSupport(puck,post,d,[closing,second]),undefined);
+    assert.equal(lateSupport({...puck,z:0},post,d,[]),undefined);
+    assert.equal(lateSupport(puck,{...post,x:d*19},d,[]),undefined);
+  }
+});
 
 function unit(d: number, wing: number) {
   const carrier = skater("wall", d * 19, wing * 7.6);

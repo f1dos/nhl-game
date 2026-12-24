@@ -26,7 +26,12 @@ export function makeCuff(team:string,trim:string,keeper=false){
     [-.017,.06,dark,0],[.008,.055,dark,0],[.035,.035,dark,0],
     [.039,.001,dark,0]
   ]:[
-    [-.165,.026,dark,0],[-.153,.063,dark,0],[-.147,.071,nylon,0],
+    // Close the elbow side as well. A bent elbow shortens the visible
+    // sleeve at the inside seam. The stretch liner stays under the jersey.
+    [-.286,.001,dark,0],[-.281,.038,dark,0],[-.265,.051,nylon,0],
+    [-.231,.055,nylon,0],[-.204,.054,nylon,0],[-.197,.052,dark,0],
+    [-.19,.053,dark,0],[-.179,.055,nylon,0],[-.165,.056,nylon,0],
+    [-.153,.063,dark,0],[-.147,.071,nylon,0],
     [-.138,.075,twill,.3],[-.132,.077,cord,.7],[-.129,.077,twill,1],
     [-.119,.077,twill,1],[-.115,.075,nylon,.7],[-.112,.074,dark,.35],
     [-.11,.073,dark,0],[-.107,.075,nylon,.26],[-.103,.076,cord,.6],
@@ -34,8 +39,15 @@ export function makeCuff(team:string,trim:string,keeper=false){
     [-.079,.073,rim,.65],[-.077,.072,nylon,.45],[-.073,.07,dark,.2],
     [-.07,.066,dark,0],[-.065,.064,nylon,0],[-.061,.065,cord,0],
     [-.058,.061,nylon,0],[-.049,.056,nylon,0],[-.044,.051,dark,0],
-    [-.034,.045,nylon,0],[-.026,.041,nylon,0],[-.014,.035,dark,0],
-    [.006,.028,dark,0],[.012,.018,dark,0],[.013,.001,dark,0]
+    // Bridge the wrist roll to the closed palm. The cuff sits about
+    // 11 cm behind the hand pivot. A rotating glove must overlap the
+    // forearm even when the wrist bends across the shaft on a pickup.
+    [-.034,.049,nylon,0],[-.026,.048,nylon,0],[-.014,.046,dark,0],
+    [-.002,.048,nylon,0],[.009,.048,nylon,0],[.013,.049,twill,0],
+    [.021,.049,twill,0],[.025,.046,dark,0],[.032,.046,nylon,0],
+    [.057,.045,nylon,0],[.061,.044,dark,0],[.07,.043,dark,0],
+    [.079,.044,nylon,0],[.112,.043,nylon,0],[.131,.041,dark,0],
+    [.154,.035,dark,0],[.173,.017,dark,0],[.177,.001,dark,0]
   ];
   const pos:number[]=[],colors:number[]=[],indices:number[]=[],n=40;
   profile.forEach(([h,r,c,pad],j)=>{
@@ -58,6 +70,69 @@ export function makeCuff(team:string,trim:string,keeper=false){
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:0});
   g.userData.cuffKey=[team,trim,keeper].join("/");
   return new THREE.Mesh(g,material);
+}
+
+// The same wrist can be solved several times (initial pose, shin clearance,
+// strike contact). Each solve sees the start of this display frame. The final
+// orientation, including late corrections, is the next frame's reference.
+export class WristMotion {
+  private start=new THREE.Quaternion();
+  private end=new THREE.Quaternion();
+  private valid=false;
+  private first=true;
+  private step=0;
+  private armStep=0;
+  private armValid=false;
+  private armStart=new THREE.Quaternion();
+  private armEnd=new THREE.Quaternion();
+  private relative=new THREE.Quaternion();
+  private counter=new THREE.Quaternion();
+  load=0;
+
+  reset(){ this.valid=false; this.armValid=false; this.first=true; this.load=0; }
+
+  begin(dt:number,load:number,quick:boolean){
+    this.first=!this.valid;
+    if(this.valid)this.start.copy(this.end);
+    if(this.armValid)this.armStart.copy(this.armEnd);
+    this.load=THREE.MathUtils.clamp(load,0,1);
+    // Keep snap releases responsive. A braced forearm shares the impact
+    // with the elbow and doesn't have the same excursion as a free hand.
+    const elapsed=Math.min(.066,Math.max(0,dt));
+    this.step=elapsed*(quick ? 13 : 7.8-3.5*this.load);
+    this.armStep=elapsed*(quick ? 17 : 12-4*this.load);
+  }
+
+  // A shortest-arc IK fit can rotate the entire forearm around its own
+  // axis by half a turn without changing the elbow or wrist position.
+  // Limit only that axial component in the player's unmirrored frame.
+  // Counter-rotate the hand so its target and the stick stay invariant.
+  transportArm(model:THREE.Quaternion,axis:THREE.Vector3,fore:THREE.Quaternion,hand:THREE.Quaternion){
+    this.armEnd.copy(model);
+    if(this.armValid && !this.first){
+      const d=this.relative.copy(this.armStart).invert().multiply(model);
+      const axial=d.x*axis.x+d.y*axis.y+d.z*axis.z;
+      if(axial*axial+d.w*d.w>1e-8){
+        const angle=2*Math.atan2(d.w<0 ? -axial : axial,Math.abs(d.w));
+        if(Math.abs(angle)>this.armStep){
+          const q=this.counter.setFromAxisAngle(axis,Math.sign(angle)*this.armStep-angle);
+          this.armEnd.multiply(q);
+          fore.multiply(q);
+          hand.premultiply(q.invert());
+        }
+      }
+    }
+    this.armValid=true;
+  }
+
+  constrain(q:THREE.Quaternion){
+    if(!this.first){
+      const angle=this.start.angleTo(q);
+      if(angle>this.step)q.slerp(this.start,1-this.step/angle);
+    }
+    this.valid=true;
+    this.end.copy(q);
+  }
 }
 
 /** Limit flexion relative to the *current* elbow, not the camera. The stick
@@ -85,18 +160,20 @@ export class WristFit {
     const x=lateral.dot(want),y=lateral.cross(want).dot(axis);
     return Math.atan2(y,x)*THREE.MathUtils.smoothstep(x*x+y*y,.0025,.045);
   }
-  apply(hand:THREE.Object3D,axis:THREE.Vector3,inverse:THREE.Quaternion,slider:THREE.Object3D|undefined,free:number,handle?:THREE.Vector3){
+  apply(hand:THREE.Object3D,axis:THREE.Vector3,inverse:THREE.Quaternion,slider:THREE.Object3D|undefined,free:number,handle?:THREE.Vector3,motion?:WristMotion){
     const q=this.delta.copy(hand.quaternion).multiply(inverse);
     const f=this.forward.copy(axis).applyQuaternion(q);
     const swing=this.swing.setFromUnitVectors(axis,f);
     const arc=2*Math.acos(Math.min(1,swing.w));
-    const maxBend=.51-.31*free;
+    const braced=motion?.load??0;
+    const maxBend=.51-.31*free-.102*braced*(1-free);
+    const maxRoll=.85-.31*braced;
     if(arc>maxBend)swing.slerp(this.neutral,1-maxBend/arc);
     const along=q.x*axis.x+q.y*axis.y+q.z*axis.z;
     const turn=2*Math.atan2(along,q.w);
     const rotation=Math.atan2(Math.sin(turn),Math.cos(turn));
     // Ease to neutral near the 180 degree ambiguity instead of flipping.
-    const roll=THREE.MathUtils.clamp(rotation,-.85,.85)*(1-.8*free)*
+    const roll=THREE.MathUtils.clamp(rotation,-maxRoll,maxRoll)*(1-.8*free)*
       (1-THREE.MathUtils.smoothstep(Math.abs(rotation),2.43,Math.PI));
     this.twist.setFromAxisAngle(axis,roll);
     this.previous.copy(hand.quaternion);
@@ -115,7 +192,7 @@ export class WristFit {
       const weight=(1-free)*THREE.MathUtils.smoothstep(x*x+y*y,.0025,.045);
       if(weight>0){
         // Do not use the glove as a second forearm at the reach limit.
-        const swivel=THREE.MathUtils.clamp(Math.atan2(y,x),-.85,.85);
+        const swivel=THREE.MathUtils.clamp(Math.atan2(y,x),-maxRoll,maxRoll);
         this.twist.setFromAxisAngle(axis,swivel);
         at.applyQuaternion(this.twist);
         const arc=this.swivel.setFromUnitVectors(at,want);
@@ -126,6 +203,7 @@ export class WristFit {
         else hand.quaternion.slerp(arc,weight);
       }
     }
+    motion?.constrain(hand.quaternion);
     if(slider && slider.parent===hand){
       const fix=this.restore.copy(hand.quaternion).invert().multiply(this.previous);
       slider.position.applyQuaternion(fix);

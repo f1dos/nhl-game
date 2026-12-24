@@ -6,6 +6,20 @@ type Obstacle={x:number;z:number;goalie?:boolean};
 const {clamp}=THREE.MathUtils;
 const v=()=>new THREE.Vector3();
 
+// Transport the elbow on the shortest arc between the old and new
+// shoulder-to-hand directions. Merely projecting onto the new plane can
+// flip the elbow through the chest when the glove sweeps across the body.
+export function transportBend(bend:V, from:V, to:V) {
+  const den=1+from.dot(to);
+  if(den>1e-4 && from.lengthSq()>.99){
+    const shift=-bend.dot(to)/den;
+    bend.addScaledVector(from,shift).addScaledVector(to,shift);
+  }
+  bend.addScaledVector(to,-bend.dot(to));
+  if(bend.lengthSq()>.001)bend.normalize();
+  return bend;
+}
+
 // Predict pad lanes before the arms are solved, independent of which
 // skater happens to animate first. Distances are in the player's frame.
 export class ElbowRoom {
@@ -27,7 +41,7 @@ export class ElbowRoom {
     }
   }
   correct(bend:V,old:V,axis:V,origin:V,d:number,x:number,r:number,
-          chest:THREE.Object3D,hip:THREE.Object3D,inverse:THREE.Matrix4,dt:number,rod?:V,top=false){
+          chest:THREE.Object3D,hip:THREE.Object3D,inverse:THREE.Matrix4,dt:number,rod?:V,top=false,outside?:V){
     if(r<.025||bend.lengthSq()<1e-6)return;
     this.chest.setFromMatrixPosition(chest.matrixWorld).applyMatrix4(inverse);
     this.hip.setFromMatrixPosition(hip.matrixWorld).applyMatrix4(inverse);
@@ -44,6 +58,15 @@ export class ElbowRoom {
       // the inside of the elbow and the full length of the forearm.
       const self=Math.sqrt(segmentGap(this.joint,this.palm,this.chest,this.hip,this.delta));
       let cost=angle*angle*.0016+1.25*Math.max(0,.248-self)**2;
+      if(outside){
+        // Keep a folded arm on its own side of the chest protector.
+        // On a cross-body reach the hand may go through the midline,
+        // but the elbow needs to stay under or outside its shoulder.
+        const inward=this.delta.subVectors(origin,this.joint).dot(outside);
+        const across=-axis.dot(outside);
+        const slack=.028+.13*Math.max(0,across)+.15*Math.max(0,origin.y-this.joint.y);
+        cost+=1.25*Math.max(0,inward-slack)**2;
+      }
       if(rod){
         // Keep the bent elbow below the shoulder. Prefer a forearm that
         // meets the stick at the socket angle before asking the wrist to flex.

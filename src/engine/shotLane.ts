@@ -57,15 +57,18 @@ export function shotContacts(
     if (!tip && player.side === flight.side) continue;
     const end = blade(player);
     const begin = elapsed ? along(blades[i], end, elapsed) : blades[i];
+    // A defender trailing a shot has only the taped edge and the toe.
+    // The larger active reach is reserved for an intended, lifted tip.
+    // A stick separating from an existing overlap cannot block it again.
     const stick = sweptTouch(
       from,
       to,
       begin,
       end,
-      tip ? 0.46 : 0.32,
-      tip ? 0.48 : 0.4,
+      tip ? 0.46 : .116 + PUCK_RADIUS + .018,
+      tip ? 0.48 : .14 + .07*seal,
     );
-    if (stick && (!hit || stick.t < hit.t)) {
+    if (stick && !stick.separating && (!hit || stick.t < hit.t)) {
       events.push({
         kind: tip ? "tip" : "stick",
         player,

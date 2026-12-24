@@ -260,7 +260,7 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
     teams,round:0,phase:"regular",schedule:leagueCalendar(id,teams,2026),bracket:[],playoffRound:0,
     draftAssets:[],history:[],rules:{cap:lg.cap},juniorPlayers:[],
     dataSource:{kind:"official-identities-modeled-ratings",season:"2026/27",source:worldClub(user)!.source,
-      fetchedAt:id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:"World 2026/27 v2"},
+      fetchedAt:id==="NED"?"2026-12-23":id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:"World 2026/27 v2"},
     internationalMarket:[],internationalOffers:[],internationalScouting:12,
     news:[language==="ru"?
       `${lg.name} · ${teams.length} клубов, ${lg.games} ${matchNounRu(lg.games)}. Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны игрой.`:

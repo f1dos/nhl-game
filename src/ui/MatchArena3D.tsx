@@ -17,7 +17,7 @@ import { clearSkaterNet, skaterNetRoute, insideNet, PUCK_RADIUS, GOAL_HEIGHT, GO
 import type { RigState } from "./hockeyRig";
 import { type RigLike } from "./skinnedRig";
 import {PassingView,RinkFraming} from "./rinkFraming";
-import {IceTimeline,drawFall,ShotClock,DiscTilt,FlightFinish,landsAtDot} from "./iceTimeline";
+import {quickRelease,followThrough,changeSkaterRigs,IceTimeline,drawFall,ShotClock,DiscTilt,FlightFinish,landsAtDot,poseCues,passPocket,padLoad} from "./iceTimeline";
 import {receivePocket,sampleCarry,samplePass} from "./stickSample";
 import {stickSide} from "../engine/handedness";
 import {readScrum} from "./scrumMotion";
@@ -211,6 +211,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
       return { rig, side, head: k === 0, assistant:k===1 || k===2, trainer:k===3, x };
     }));
     const prevOnIce = new Set<string>();
+    const coasting = new Set<string>();
     let icePrimed = false;
     const lastIce = new Map<string, Spot>();
     const padSeparation=new PadSeparation();
@@ -310,6 +311,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     const byBody = new Map<string, RigLike>();
     let incoming: { keeper:string; shooter:string; vx:number; targetZ:number; height:number; started:boolean } | undefined;
     let replayCue=0,previousAngle=-1;
+    let tickCues:readonly SpatialCue[]=[];
     let filmCue=0, filmTick=0;
     let seenCue = data0?.cues.at(-1)?.seq ?? 0;
     const microphone=new Audio();
@@ -324,6 +326,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     const flightClock=new ShotClock();
     let saveStartTick=0,saveStartMs=0,saveGuardUntil=-1;
     let bladeDelay=0;
+    let fastStroke:{id:string;tick:number}|undefined;
     let contactPoint:THREE.Vector3|undefined;
     const lastShown=new THREE.Vector3();
     const finishFlight=new FlightFinish(),tilt=new DiscTilt();
@@ -526,7 +529,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     const browAt=new THREE.Vector3(),browDir=new THREE.Vector3();
     let scorerAngle=0;
     let resetLens=true,rail=1,axis=1,cutIn=false,lockId="",entryAngle=.91;
-    let collision:{a:string;b:string;tick:number}|undefined;
+    let collision:{a:string;b:string;tick:number;load:number}|undefined;
     // Keep the last check relative to the moving skates through recovery.
     const retractions=new Map<string,{tick:number;dx:number;dz:number;load:number;side:number}>();
     // Simulation publishes end-of-tick positions while the skaters are
@@ -573,9 +576,11 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           if(dot)Object.assign(o,drawStation(o,dot));
           o.vx=o.vz=0;o.rig.place(o.x,o.z,dot?Math.atan2(dot.x-o.x,dot.z-o.z):0);
         });
-        incoming=undefined;seenCue=0;lastTick=-1;hasShown=false;dropReleased=false;
+        fastStroke=undefined;incoming=undefined;seenCue=0;lastTick=-1;hasShown=false;dropReleased=false;
         lastStop="";flightToSave=undefined;
         icePrimed=false;prevOnIce.clear();entering.clear();lastIce.clear();
+        for(const id of coasting)memberOf.get(id)?.rig.setIceShadows?.("low");
+        coasting.clear();
         for(const m of bench){
           m.path=[];m.mode="seat";m.vx=m.vz=0;m.x=m.seatX;m.z=BENCH.seatZ;
           m.rig.place(m.x,m.z,0);
@@ -632,6 +637,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         const newTick=frameData.tick!==lastTick;
         if (newTick) {
           lastTick = frameData.tick;
+          tickCues=poseCues(frameData.cues,lastTick,!!data.reviewMode || director.replaying);
           for(const [id,p] of retractions){
             if(stoppage||lastTick<=p.tick||lastTick>p.tick+2||id===frameData.carrierId)retractions.delete(id);
           }
@@ -640,11 +646,11 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             const b=frameData.bodies.find(b=>b.id===check.id);
             if(b)retractions.set(check.id,{tick:lastTick,dx:check.blade.x-b.x,dz:check.blade.z-b.z,load:check.load,side:check.side});
           }
-          const bump=frameData.cues.find(c=>c.kind==="check" && c.target && c.impact && c.contact!=="stick");
-          if(bump?.target)collision={a:bump.id,b:bump.target,tick:lastTick};
+          const bump=tickCues.find(c=>c.kind==="check" && c.target && c.impact && c.contact!=="stick");
+          if(bump?.target)collision={a:bump.id,b:bump.target,tick:lastTick,load:bump.impact?.load??1};
           if(stoppage||collision&&(lastTick<collision.tick||lastTick-collision.tick>2))collision=undefined;
           saveStartMs=now;
-          const draw=landsAtDot(frameData.cues,!!stoppage);
+          const draw=landsAtDot(tickCues,!!stoppage);
           if(draw)puckTrack=new TrackSmoother();
           const railHit=frameData.railContact;
           if(railHit && frameData.puck.y>1.07)arena.panelsInPlay.hit(railHit.x,railHit.z,1,0,0,true);
@@ -669,7 +675,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         const cleanFlight=frameData.catchPath??(frameData.strike?.age===0?undefined:frameData.redirectPath);
         const wrist=frameData.bodies.find(b=>b.shooting?.kind==="wrist" && b.shooting.age===0);
         const release=!stoppage && !frameData.carrierId && (!cleanFlight || newTick || wrist)
-          ? frameData.cues.find(c=>c.kind==="shot" && c.release==="wrist" &&
+          ? tickCues.find(c=>c.kind==="shot" && c.release==="wrist" &&
               (wrist?c.id===wrist.id:!director.replaying && !frameData.bodies.find(b=>b.id===c.id)?.shooting)) : undefined;
         const releasePuck=cleanFlight && !wrist ? (hasShown?lastShown:puck.position) :
           director.replaying?frameData.puck:puckTrack;
@@ -682,7 +688,16 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         const tip=frameData.tipPlay;
         const turnPoint=tip&&tip.turn!==undefined&&!director.replaying
           ?tipPosition(tip,progress,frameData.puck):undefined;
-        const sweepDisc=turnPoint??carrySample??puckTrack;
+        // A close-range shot can reach the goalie within one simulation
+        // tick. FlightFinish spends the first half on the release. Move
+        // the stick, shooting posture and rolling disc on that same clock.
+        const timed=frameData.strike?.age===0 && frameData.strike.kind!=="tip" ? frameData.strike : undefined;
+        const shortShot=!director.replaying && cleanFlight?.ticks===1 && (timed || wrist)
+          ? quickRelease(actionU,puckTrack,timed?.point??frameData.puck) : undefined;
+        if(shortShot)fastStroke={id:timed?.id??wrist!.id,tick:frameData.tick};
+        else if(stoppage || director.replaying || fastStroke && (frameData.tick-fastStroke.tick>2 ||
+          frameData.tick<fastStroke.tick || timed || wrist))fastStroke=undefined;
+        const sweepDisc=turnPoint??carrySample??shortShot?.disc??puckTrack;
         const displayed=director.replaying?frameData.puck:sweepDisc;
         // A handoff is authoritative at the END of this tick. While the
         // incoming pass is still in flight, show the target but don't let
@@ -708,10 +723,19 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         // approach, before possession flips. At most one stick per side,
         // never override the tracked catch, crease scoop or a shot.
         const pickup = !stoppage && !carrier && !looseAtNet && !frameData.passTarget &&
-          !frameData.receiveLead && !frameData.contest && !frameData.tipPlay &&
+          !frameData.receiveLead && !frameData.tipPlay &&
           !cleanFlight && !flightToSave && frameData.puck.y<.09 ? skaters.map(line=>{
-            let nearest:SkaterBody|undefined, gap=1.68;
+            // Even in a scrum a loose puck can roll right under a third
+            // player's feet. Within stick range let one skater per side
+            // gather it. Helpers already have a timed dig of their own.
+            let nearest:SkaterBody|undefined, gap=frameData.contest?1.12:1.68;
             for(const b of line){
+              // A committed hit locks both arms through impact. A glancing
+              // bump still leaves time to line up the blade for a recovery.
+              if(frameData.contest?.helpers.some(h=>h.id===b.id && h.load>.08))continue;
+              const check=frameData.checkLead;
+              if((collision && collision.load>=.72 && (collision.a===b.id || collision.b===b.id)) ||
+                 (check && check.load>=.72 && (check.hitter===b.id || check.receiver===b.id)))continue;
               const d=Math.hypot(frameData.puck.x-b.x,frameData.puck.z-b.z);
               if(d<gap){nearest=b;gap=d;}
             }
@@ -740,17 +764,32 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             if(score>best){best=score;outlet=mate;}
           }
         }
+        // A draw changes the whole stance. Trigger it before posing either
+        // centre so there is no intervening upright skating frame at release.
+        if(director.replayAngle!==previousAngle){replayCue=0;incoming=undefined;previousAngle=director.replayAngle;}
+        if(data.reviewMode && (frameData.tick>filmTick || frameData.tick===-1 && filmTick!==-1))filmCue=0;
+        filmTick=data.reviewMode?frameData.tick:0;
+        const consumed=data.reviewMode?filmCue:director.replaying?replayCue:seenCue;
+        const drop=frameData.cues.find(c=>c.kind==="faceoff" && c.seq>consumed);
+        if(published && icePrimed && !director.replaying && !data.reviewMode){
+          changeSkaterRigs(actors,skaters,memberOf,(id,spare)=>{
+            coasting.add(id);
+            spare.setIceShadows?.(activeQuality);
+          });
+        }
         actors.forEach(({ rig, side, slot }) => {
           const body = slot === 6 ? goalies[side] : skaters[side][slot];
           rig.setVisible(!!body);
           if (!body) return;
           const player = playerOf(side, body.id);
-          const swapped = rig.root.userData.playerId !== body.id;
+          const swapped = rig.root.userData.playerId !== body.id || !prevOnIce.has(body.id);
           if (swapped && player) {
             rig.setIdentity(player, player.pos);
             rig.root.userData.playerId = body.id;
           }
           byBody.set(body.id, rig);
+          if(drop && (body.id===drop.id || body.id===drop.target))
+            rig.trigger(body.id===drop.id?"draw":"tie-up",frameData.dot);
           const look = skaterState(body, stoppage, frameData);
           const track = director.replaying ? undefined : tracks.get(body.id)?.sample(stamp);
           let x = track?.x ?? body.x, z = track?.z ?? body.z;
@@ -794,16 +833,21 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             ? samplePass(play,director.replaying?1:progress,director.replaying?frameData.puck:carrySample??puckTrack,
               {x:safe.x,z:safe.z,vx:body.vx,vz:body.vz}) : undefined;
           const playAction=tip?.id===body.id?tip:frameData.strike?.id===body.id?frameData.strike:undefined;
+          const edgeU=fastStroke?.id===body.id && !tip
+            ? shortShot?.progress??followThrough(frameData.tick-fastStroke.tick,actionU) : actionU;
           const strike=playAction&&!enter&&!stoppage&&!body.goalie&&!delivery&&
             !(frameData.carrierId===body.id&&playAction.age>0)
-            ? sampleStrike(playAction,actionU,sweepDisc):undefined;
+            ? sampleStrike(playAction,edgeU,sweepDisc):undefined;
           const edge=!enter && !stoppage ? body.shooting : undefined;
-          const stance=edge && {...edge,yaw:edge.from+(edge.yaw-edge.from)*actionU,age:edge.age-.1*(1-actionU)};
+          const stance=edge && {...edge,yaw:edge.from+(edge.yaw-edge.from)*Math.min(1,edgeU),age:edge.age-.1*(1-edgeU)};
           const wristSet=stance?.kind==="wrist" && stance.age>=-stance.load-1e-6?stance:undefined;
           const wristContact=wristSet?wristSweep(wristSet,director.replaying?frameData.puck:sweepDisc):undefined;
           const shooting=release?.id===body.id;
           const carrying=shooting || frameData.carrierId===body.id;
-          const lead=frameData.receiveLead?.id===body.id?frameData.receiveLead:undefined;
+          const lead=frameData.receiveLead?.id===body.id?frameData.receiveLead:
+            !stoppage && !enter && !strike && !delivery && !carrying && !body.goalie &&
+            frameData.passTarget===body.id && frameData.passPlay?.target===body.id
+              ?passPocket(body,frameData.puck,frameData.passPlay):undefined;
           const reaching=pickup?.[body.side]===body && !enter && !strike && !delivery;
           const catchAim=lead?{x:safe.x+lead.dx,z:safe.z+lead.dz,lift:0}:reaching?{
             x:sweepDisc.x,z:sweepDisc.z,lift:0,
@@ -941,16 +985,23 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           const rivalId=linking&&(body.id===linking.a?linking.b:linking.a);
           const rivalTrack=rivalId && !enter && !entering.has(rivalId) && (!stoppage || tie) ? tracks.get(rivalId)?.sample(stamp):undefined;
           const rivalMotion=rivalTrack?frameData.bodies.find(b=>b.id===rivalId):undefined;
+          const approachForce=contact ? padLoad(contact.load,contact.ticks,receiving) : 0;
           const padContact=rivalTrack&&linking?{x:rivalTrack.x,z:rivalTrack.z,
             vx:rivalMotion?.vx,vz:rivalMotion?.vz,checking:body.id===linking.a,
-            load:linking===tie?.46*meet!.contact:linking===hitPair?1:linking===slotPair?slotRead!.contact:insideFight?.lean??pair?.load??0}:undefined;
+            load:linking===tie?.46*meet!.contact:linking===hitPair?(collision?.load??approachForce):linking===slotPair?slotRead!.contact:insideFight?.lean??pair?.load??0}:undefined;
           const loadCheck=contact && (receiving || contact.hitter===body.id) ? {
             bearing:Math.atan2(contact.nx,contact.nz)+(receiving?Math.PI:0),
-            weight:Math.min(1.15,contact.load)*THREE.MathUtils.smoothstep(5-contact.ticks,receiving?1.5:0,4),
+            weight:approachForce,
             receiving
           }:undefined;
-          const dx = opponent ? opponent.x-body.x+.25*(opponent.vx-body.vx) : 0;
-          const dz = opponent ? opponent.z-body.z+.25*(opponent.vz-body.vz) : 0;
+          const relX=opponent ? opponent.vx-body.vx : 0, relZ=opponent ? opponent.vz-body.vz : 0;
+          const dx = opponent ? opponent.x-body.x+.25*relX : 0;
+          const dz = opponent ? opponent.z-body.z+.25*relZ : 0;
+          // The simulation holds a sample over several rendered frames.
+          // Predict the closest pass from relative velocity instead of a
+          // noisy frame difference. Allow time to gather the guide glove.
+          const ahead=THREE.MathUtils.clamp(-(dx*relX+dz*relZ)/Math.max(.001,relX*relX+relZ*relZ),-.25,.17);
+          const challengeClearance=opponent ? Math.hypot(dx+ahead*relX,dz+ahead*relZ) : undefined;
           const opponentId=bout && (bout.a===body.id?bout.b:bout.b===body.id?bout.a:undefined);
           const other=opponentId && tracks.get(opponentId)?.sample(stamp);
           const scrap=bout && other ? {t:showAge,index:Number(body.id===bout.b),style:bout.style,
@@ -967,8 +1018,12 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             const t=((b.x-safe.x)*dx+(b.z-safe.z)*dz)/(dx*dx+dz*dz||1);
             return t>.02 && t<.92 && Math.hypot(b.x-safe.x,b.z-safe.z)<5 &&
               Math.hypot(b.x-safe.x-t*dx,b.z-safe.z-t*dz)<.62;
-          }), expectingPass: !stoppage && frameData.passTarget===body.id, challengeGap: opponent ? Math.hypot(dx,dz) : undefined, challengeBearing: opponent ? Math.atan2(dx,dz) : undefined,
-            tracked:!!meet || !!scrap || !!railTap || vault!==undefined || !stoppage && !enter, receiving:!!catchAim||!!digAim||!!strike||!!wristContact,dig,strike,scrum,
+          }), expectingPass: !stoppage && frameData.passTarget===body.id, challengeClearance, challengeGap: opponent ? Math.hypot(dx,dz) : undefined, challengeBearing: opponent ? Math.atan2(dx,dz) : undefined,
+            // The cover routes arrive one tick after the whistle. Stay on
+            // the interpolated track throughout, otherwise the first player
+            // to join the scrum suddenly catches up by a full skate stride.
+            tracked:!!meet || !!scrap || !!railTap || vault!==undefined ||
+              (!stoppage || stoppage.phase==="whistle" && stoppage.kind==="save") && !enter, receiving:!!catchAim||!!digAim||!!strike||!!wristContact,dig,strike,scrum,
             shooting:stance,shotFacing:stance?.yaw,wristContact,
             brace,
             slotRead:brace || loadCheck || shoulder ? undefined : slotRead,
@@ -981,9 +1036,14 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             showingStick:!stoppage && !enter && !delivery && !strike && !brace && !loadCheck &&
               frameData.cutting===body.id && !carrying && !shoulder && !padContact,
             drawIn,passDelivery:delivery?.phase,
-            liveDisc:!stoppage && frameData.carrierId===body.id && !shooting && !strike && !digAim &&
-              !tip && (!arriving || pocket && 'ready' in pocket && pocket.ready) && displayed.y<.078 && (!delivery || delivery.phase.age<=0) ?
-              {x:displayed.x,z:displayed.z,impact}:undefined,
+            // Finish a crease scoop on the receiving edge. Ease the blade to the
+            // expected trap first, then let the live sample take over on contact.
+            liveDisc:!stoppage && frameData.carrierId===body.id && !shooting && !strike && !tip &&
+              displayed.y<.078 && (!delivery || delivery.phase.age<=0) ?
+              arriving && chase && digAim && pocket ?
+                {x:pocket.x,z:pocket.z,impact,catchPhase:u} :
+              !digAim && (!arriving || pocket && 'ready' in pocket && pocket.ready) ?
+              {x:displayed.x,z:displayed.z,impact}:undefined:undefined,
             bladeAim:cover && brace?{x:safe.x+cover.x,z:safe.z+cover.z,lift:.003,weight:brace.weight}:
               delivery?.blade??strike?.blade??wristContact??digAim??(carrying?(carrySample?.blade??pocket??{x:frameData.puck.x,z:frameData.puck.z,lift:0}):catchAim),
             stroke:carrying?frameData.stickPlay?.stroke:undefined,
@@ -1010,9 +1070,6 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
         };
         if(pendingHit)meetPads();
         // --- one-shot animations raised by the simulation (each cue plays once)
-        if(director.replayAngle!==previousAngle){replayCue=0;incoming=undefined;previousAngle=director.replayAngle;}
-        if(data.reviewMode && (frameData.tick>filmTick || frameData.tick===-1 && filmTick!==-1))filmCue=0;
-        filmTick=data.reviewMode?frameData.tick:0;
         for (const cue of frameData.cues) {
           if(data.reviewMode){if(cue.seq<=filmCue)continue;filmCue=cue.seq;}
           else if(director.replaying){if(cue.seq<=replayCue)continue;replayCue=cue.seq;}
@@ -1139,9 +1196,6 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             if (!frameData.stoppage) actor?.trigger("celebrate");
           } else if (cue.kind === "penalty") actor?.trigger("protest");
           else if (cue.kind === "faceoff") {
-            const dot=frameData.dot;
-            actor?.trigger("draw",dot);
-            other?.trigger("tie-up",dot);
             if(!dropReleased)lineA.rig.trigger("drop");
           } else if (cue.kind === "save") {
             const keeper = at(cue.id);
@@ -1211,7 +1265,10 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
       bench.forEach((m) => {
         const { rig, id, side, seatX } = m;
         let tapX=Infinity;
-        if (onIce.has(id)) { rig.setVisible(false);m.mode="seat";m.path.length=0;return; }
+        if (onIce.has(id)) {
+          if(coasting.delete(id))rig.setIceShadows?.("low");
+          rig.setVisible(false);m.mode="seat";m.path.length=0;return;
+        }
         rig.setVisible(true);
         const inBox = boxed.has(id);
         const boxSeat = { x: PENALTY_BOX.centerX[side] + ((boxed.get(id) ?? 0) % 2 ? 0.7 : -0.7), z: PENALTY_BOX.seatZ };
@@ -1226,7 +1283,9 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           const behind={x:gate.x,z:-RINK.boardsZ-1.27};
           m.path=inBox ? [boxDoor(side),boxSeat] : [gate,behind,{x:seat.x,z:behind.z},seat];
           m.vx=m.vz=0;
-          rig.place(m.x,m.z,Math.atan2(gate.x-m.x,gate.z-m.z));
+          // Keep the previous skate angle and turn towards the door in
+          // update(). place() discards the grip and snaps both arms shut.
+          if(!coasting.has(id))rig.place(m.x,m.z,Math.atan2(gate.x-m.x,gate.z-m.z));
           m.mode = "moving";
           tracks.delete(id);
         } else if (m.mode === "box" && !inBox) {
@@ -1260,6 +1319,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
             if (!m.path.length) { m.mode = inBox ? "box" : "seat"; m.vx = m.vz = 0; }
           }
         }
+        if(m.mode!=="moving" && coasting.delete(id))rig.setIceShadows?.("low");
         let state: RigState = m.mode === "box" ? "box" : "seated";
         if (m.mode === "moving") state = "play";
         else if (m.mode === "seat" && !stoppage && now < benchUp[side]) {
@@ -1581,10 +1641,10 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
       // Keep short flights continuous at the change from an authored
       // trajectory to the contact sample. A drop, replay or bench cut
       // starts a new clock and must never drag the previous puck across.
-      const arriving=published && frameData.cues.some(c=>c.kind==="save" || c.kind==="goal");
+      const arriving=published && tickCues.some(c=>c.kind==="save" || c.kind==="goal");
       if(hasShown && frameData && data.running && !director.replaying &&
         (!stoppage || isNet || stoppage.phase==="whistle" && stoppage.kind==="save") &&
-        !landsAtDot(frameData.cues,!!stoppage)){
+        !landsAtDot(tickCues,!!stoppage)){
         finishFlight.step(lastShown,puck.position,wallDt*data.playback,!!arriving);
       }else finishFlight.reset();
       const collecting=stoppage?.phase==="lineup" && Math.hypot(lineA.x-stoppage.dot.x,lineA.z-stoppage.dot.z) > 1.65;

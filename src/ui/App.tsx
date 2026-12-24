@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import { LaunchMenu, ClubChooser } from "./StartScreens";
 import ClubBriefing,{badgeFor} from "./ClubBriefing";
 import OfficeSearch from "./OfficeSearch";
@@ -44,7 +45,7 @@ import PreseasonCenter from "./PreseasonCenter";
 import InternationalCenter from "./InternationalCenter";
 import { useGame } from "../store";
 import {
-  newGame,
+  newGame, OPENING_YEAR,
   autoLines,
   teamOverall,
   teamsByStrength,
@@ -382,7 +383,7 @@ export default function App() {
     }
     previousStage.current = {id:g.id,year:g.year,phase:g.phase};
   }, [g?.id,g?.year,g?.phase,page]);
-  const [database] = useState(() => newGame());
+  const openingTeams = useRef<Team[] | null>(null);
   const activeLanguage = creating ? language : g?.language ?? language;
   const ru = activeLanguage === "ru";
   function changeLanguage(locale: Locale) {
@@ -603,7 +604,7 @@ export default function App() {
   if (atTitle) {
     const resume = g ?? saved[0];
     return <LaunchMenu
-      ru={ru} year={resume?.year ?? database.year} mark={<GameMark size={512}/>}
+      ru={ru} year={resume?.year ?? OPENING_YEAR} mark={<GameMark size={512}/>}
       resume={resume} saved={saved} preferences={preferences} notice={notice}
       onResume={() => {
         if (!g && resume) setGame(loadCareer(resume));
@@ -616,8 +617,9 @@ export default function App() {
     />;
   }
   if (!g || creating) {
+    if (!openingTeams.current) openingTeams.current = newGame().teams;
     return <ClubChooser
-      teams={database.teams} year={database.year} language={language} changeLanguage={changeLanguage}
+      teams={openingTeams.current} year={OPENING_YEAR} language={language} changeLanguage={changeLanguage}
       onBack={() => {setCreating(false); setAtTitle(true);}}
       onReturn={g ? () => setCreating(false) : undefined}
       onStart={(selected, seed) => {
@@ -1477,8 +1479,8 @@ export default function App() {
           <div className="about-text">
             <p>
               {tr(
-                "Hockey Manager 27 — хоккейный менеджер с карьерой за один из 172 клубов одиннадцати лиг, матчами в 3D, драфтом и рынком обменов.",
-                "Hockey Manager 27 is a hockey management game with 172 clubs across eleven leagues, 3D matches, the draft and a trade market.",
+                "Hockey Manager 27 — хоккейный менеджер с карьерой за один из 185 клубов двенадцати лиг, матчами в 3D, драфтом и рынком обменов.",
+                "Hockey Manager 27 is a hockey management game with 185 clubs across twelve leagues, 3D matches, the draft and a trade market.",
               )}
             </p>
             <p>
@@ -2096,7 +2098,7 @@ function TacticsView({
               <span className="forecheck-caption">{forecheck} · {tr("Атака →","Attack →")}</span>
             </Rink>
             <div className="deployment-legend"><b>{tr("Звено","Line")} {previewLine+1} · {tr("Пара","Pair")} {previewPair+1}</b>
-              {onBoard.map((p,i) => p && <button key={i} onClick={()=>onSelect(p)}><strong>{p.number}</strong> {p.name.split(" ").at(-1)}</button>)}</div>
+              {onBoard.map((p,i) => p && <button key={i} onClick={()=>onSelect(p)}><strong>{p.number}</strong> {familyName(p.name)}</button>)}</div>
             <div className="tactic-controls">
               <label>
                 {tr("Схема форчека","Forecheck")}

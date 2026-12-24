@@ -1,7 +1,12 @@
 import {useState,type CSSProperties} from "react";
 import type {Game,Result,Event} from "../engine/types";
+import {teamSaveFraction} from "../engine/clubForm";
+import {penaltyLog,penaltyTotals} from "../engine/discipline";
+import PenaltyLedger from "./PenaltyLedger";
 import {badgeFor} from "./ClubBriefing";
 import {scoringTime} from "./ScoringSummary";
+import {gameFlow} from "../engine/gameFlow";
+import GameFlow from "./GameFlow";
 
 const period=(e:Event)=>Math.min(4,Math.max(1,Math.ceil(e.time/1200)));
 function stamp(e:Event){
@@ -13,18 +18,28 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
   const ru=game.language==="ru";
   const [filter,show]=useState(0);
   const [selected,select]=useState<Event>();
-  const shots=r.events.filter(e=>(e.type==="shot"||e.type==="goal")&&(!filter||period(e)===filter));
+  const [penalties,setPenalties]=useState(false);
+  const calls=penaltyLog(r.events);
+  const flow=gameFlow(r);
+  const [from,focus]=useState<number>();
+  const stretch=flow?.windows.find(w=>w.from===from);
+  const shots=stretch?.events ?? r.events.filter(e=>(e.type==="shot"||e.type==="goal")&&(!filter||period(e)===filter));
   const goals=r.events.filter(e=>e.type==="goal"||e.type==="shootout");
   const club=(id:string)=>game.teams.find(t=>t.id===id)!;
   const teams=[r.away,r.home].map(club);
   const describe=(e:Event)=>[stamp(e),e.player,e.type==="goal"?(ru?"Гол":"Goal"):"",e.xg==null?"":e.xg.toFixed(2)+" xG"].filter(Boolean).join(" · ");
   const periods=[1,2,3,...(r.ot||r.so?[4]:[])];
+  const saveRate=(i:number)=>{
+    const value=teamSaveFraction(r,i);
+    return value===undefined?"—":(100*value).toFixed(1)+"%";
+  };
   const values=(i:number)=>[
-    r.shots[i],r.xg[i].toFixed(2),r.pp[i]+"/"+r.ppo[i],
-    r.shots[1-i]>0?(100*Math.max(0,r.shots[1-i]-goals.filter(e=>e.type==="goal"&&e.team===teams[i].id).length)/r.shots[1-i]).toFixed(1)+"%":"—"
+    r.shots[i],r.xg[i].toFixed(2),r.ppo[i]?r.pp[i]+"/"+r.ppo[i]:"—",
+    saveRate(i),
+    penaltyTotals(calls,i===0?r.home:r.away).pim
   ];
   const stats=[values(1),values(0)];
-  const labels=ru?["Броски в створ","Ожидаемые голы","Большинство","Отражено бросков"]:["Shots on goal","Expected goals","Power play","Save percentage"];
+  const labels=ru?["Броски в створ","Ожидаемые голы","Большинство","Отражено бросков","Штраф, мин"]:["Shots on goal","Expected goals","Power play","Save percentage","Penalty minutes"];
   const colors={"--visitor":teams[0].color,"--host":teams[1].color} as CSSProperties;
   return <section className="game-report" style={colors}>
     <div className="report-strip">
@@ -40,10 +55,12 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
         <strong>{teams.map(t=>goals.filter(e=>e.type==="goal" && period(e)===n && e.team===t.id).length).join(" – ")}</strong></div>)}
       {r.so&&<div><small>{ru?"Буллиты":"Shootout"}</small><strong>{r.goals[1]>r.goals[0]?r.away:r.home}</strong></div>}
     </div>
+    {flow && <GameFlow result={r} series={flow} active={stretch} ru={ru}
+      pick={v=>{focus(v?.from);show(0);select(v?.events.find(e=>e.type==="goal"));setPenalties(false)}}/>}
     <div className="report-shots">
       <div className="report-filters">
         <h3>{ru?"Карта бросков":"Shot map"}</h3>
-        {[0,...periods].map(n=><button key={n} aria-pressed={filter===n} onClick={()=>{show(n);select(undefined)}}>{!n?(ru?"Все":"All"):n===4?"OT":n}</button>)}
+        {[0,...periods].map(n=><button key={n} aria-pressed={!stretch && filter===n} onClick={()=>{focus(undefined);show(n);select(undefined)}}>{!n?(ru?"Все":"All"):n===4?"OT":n}</button>)}
       </div>
       <svg viewBox="-2 -2 604 264" role="group" aria-label={ru?"Броски в створ":"Shots on goal"}>
         <rect width="600" height="260" rx="79" fill="#e6edf5" stroke="#adbfcd" strokeWidth="2"/>
@@ -56,9 +73,14 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
           {[61,199].map(z=><circle key={z} cx="95" cy={z} r="43" stroke="#d38c98" fill="none"/>)}
         </g>)}
         {shots.slice().sort((a,b)=>Number(a.type==="goal")-Number(b.type==="goal")).map((e,i)=>
-          <circle key={i} cx={6*e.x} cy={2.6*e.y} r={e===selected?10:e.type==="goal"?8:5} fill={e.team===r.away?"#7551ac":"#126981"} stroke={e===selected?"#14111e":e.type==="goal"?"#ffc554":"#fff"} strokeWidth={e.type==="goal"?3:1.4} role="button" aria-label={describe(e)} tabIndex={0} onFocus={()=>select(e)} onClick={()=>select(e)} onMouseEnter={()=>select(e)} onKeyDown={k=>{if(k.key==="Enter"||k.key===" "){k.preventDefault();select(e)}}}>
+          <circle key={i} cx={6*e.x} cy={2.6*e.y} r={e.type==="goal"?8:5} fill={e.team===r.away?"#7551ac":"#126981"} stroke={e.type==="goal"?"#ffc554":"#fff"} aria-pressed={e===selected} strokeWidth={e.type==="goal"?3:1.4} role="button" aria-label={describe(e)} tabIndex={0} onFocus={()=>select(e)} onClick={()=>select(e)} onMouseEnter={()=>select(e)} onKeyDown={k=>{if(k.key==="Enter"||k.key===" "){k.preventDefault();select(e)}}}>
             <title>{describe(e)}</title>
           </circle>)}
+        {selected && shots.includes(selected) && <g aria-hidden="true" pointerEvents="none">
+          <circle cx={6*selected.x} cy={2.6*selected.y} r="11" fill="none" stroke="#151b29" strokeWidth="2"/>
+          <circle cx={6*selected.x} cy={2.6*selected.y} r="8" fill={selected.team===r.away?"#7551ac":"#126981"}
+            stroke={selected.type==="goal"?"#ffc554":"#fff"} strokeWidth="3"/>
+        </g>}
       </svg>
       <div className="report-legend">{teams.map(t=><b key={t.id}>{t.id} · {shots.filter(e=>e.team===t.id).length}</b>)}<span>{ru?"Золотое кольцо — гол":"Gold ring · goal"}</span></div>
       <p aria-live="polite">{selected?describe(selected):ru?"Выберите бросок на схеме":"Select a shot to see the player and chance quality"}</p>
@@ -73,12 +95,19 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
             <i style={{visibility:a+b?"visible":"hidden",background:"linear-gradient(90deg, #c9acf5 "+100*a/(a+b||1)+"%, #75dad9 0)"}}/></div>;
         })}
       </div>
-      <h3>{ru?"Ход матча":"Scoring plays"}</h3>
-      <div className="scoring-list">
-        {goals.map((e,i)=><button key={i} data-side={e.team===r.away?"away":"home"} onClick={()=>{show(0); select(e)}} disabled={e.type==="shootout"} aria-pressed={selected===e}>
-          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player || e.team}</strong><small>{stamp(e)}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
-        </button>)}
+      <div className="report-log-choice" role="group" aria-label={ru?"Протокол матча":"Game log"}>
+        <button type="button" aria-pressed={!penalties} onClick={()=>setPenalties(false)}>{ru?"Голы":"Scoring plays"} <b>{goals.length}</b></button>
+        <button type="button" aria-pressed={penalties} onClick={()=>setPenalties(true)}>{ru?"Удаления":"Penalties"} <b>{calls.length}</b></button>
       </div>
+      {penalties?<PenaltyLedger calls={calls} ru={ru}/>:<div className="scoring-list">
+        {goals.map((e,i)=><button key={i} data-side={e.team===r.away?"away":"home"} onClick={()=>{
+          if(stretch)focus(flow?.windows.find(w=>w.events.includes(e))?.from);
+          if(filter)show(period(e));
+          select(e);
+        }} disabled={e.type==="shootout"} aria-pressed={selected===e}>
+          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player || e.team}</strong><small>{stamp(e)}{e.emptyNet?(ru?" · В пустые":" · EN"):""}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
+        </button>)}
+      </div>}
     </div>
   </section>
 }

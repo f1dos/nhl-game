@@ -62,7 +62,11 @@ export function clubMatchTeams(g: Game, fixture: ClubFixture): [Team, Team] {
     pair[side] = {...pair[side], tactics:{...pair[side].tactics, markPlayer:coverage.target}};
   const prep = g.matchPreparation;
   if (prep?.date === fixture.date && prep.opponent === pair[1-side].id)
-    pair[side] = {...pair[side], tactics:{...pair[side].tactics, benchOpening:{plan:prep.plan,message:prep.talk?.message}}};
+    pair[side] = {...pair[side], tactics:{...pair[side].tactics, benchOpening:{
+      plan:prep.plan,message:prep.talk?.message,
+      ...(prep.points && {points:prep.points}),
+      ...(side===0 && prep.counter && {counter:prep.counter}),
+    }}};
   return pair;
 }
 

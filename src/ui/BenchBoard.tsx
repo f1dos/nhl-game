@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import { useRef, useState, type PointerEvent } from "react";
 import { ArrowRight, ArrowRightLeft, RotateCcw, Move } from "lucide-react";
 import {
@@ -54,7 +55,7 @@ type BoardProps = {
   setPull: (pull: boolean) => void;
 };
 type Drag = { pointer: number; slot: number; startX: number; startY: number };
-const surname = (p: Player) => p.name.split(" ").at(-1);
+const surname = (p: Player) => familyName(p.name);
 const ready = (p: Player) => Math.max(0, Math.round(100 - p.fatigue));
 const playerType = "application/x-line-skater";
 

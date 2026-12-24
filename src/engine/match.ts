@@ -4,6 +4,8 @@ import { creationSkill } from "./playmaking";
 import { resolveShootout } from "./shootout";
 import { transitionMatchup } from "./transition";
 import { RULES } from "./rules";
+import { fightSchedule } from "./afterWhistle";
+import { MAJOR_SECONDS, minorRisk, checkCommitment } from "./discipline";
 import {
   skaterCounts,
   expireMinors,
@@ -66,6 +68,11 @@ export function simulateMatch(
     events: [],
   };
   const penalty: MinorPenalty[][] = [[], []];
+  // Matching majors remove the two participants, never a skater from
+  // either unit. Keep them out of the minor/PP expiry queue.
+  const majors: MinorPenalty[][] = [[], []];
+  const fights = fightSchedule(r.seed);
+  const boutRandom = new RNG(r.seed ^ 0x63acbe1);
   let currentIce: Player[][] = [[], []];
   let advantage = [false, false];
   const active = teams.map((t) =>
@@ -119,10 +126,12 @@ export function simulateMatch(
     p: Player,
     text: string,
     xg?: number,
+    infraction?: Event["infraction"],
   ) =>
     res.events.push({
       time,
       type,
+      ...(infraction && {infraction}),
       team: teams[side].id,
       player: p.name,
       playerId: p.id,
@@ -187,7 +196,8 @@ export function simulateMatch(
       .map((id) => t.players.find((p) => p.id === id)!)
       .filter(Boolean);
     const available = (p: Player) =>
-      p.injury === 0 && !penalty[i].some((x) => x.playerId === p.id);
+      p.injury === 0 && !penalty[i].some((x) => x.playerId === p.id) &&
+      !majors[i].some((x) => x.playerId === p.id);
     const selected = planned.filter(available);
     for (const missing of planned.filter((p) => !available(p))) {
       const replacement = t.players
@@ -271,6 +281,7 @@ export function simulateMatch(
   };
   function step(time: number, dt = 20) {
     expireMinors(penalty, time - dt);
+    if(majors[0].length)expireMinors(majors,time-dt);
     const counts = skaterCounts(
       penalty,
       !playoffs && time > RULES.regulationSeconds,
@@ -318,10 +329,23 @@ export function simulateMatch(
       if (!emptyNet[i]) participate(p, dt);
     });
     const five=counts[0]===5 && counts[1]===5 && !emptyNet[0] && !emptyNet[1];
+    if(five && fights.length && time>=fights[0] && time<RULES.regulationSeconds &&
+      !majors[0].length && teams.every(t=>t.players.filter(p=>p.pos!=="G" && !p.injury).length>5)){
+      fights.shift();
+      ice.forEach((unit,i)=>{
+        const fighter=unit.map(p=>({p,weight:(p.attributes.checking??70)+boutRandom.next()*38}))
+          .sort((a,b)=>b.weight-a.weight)[0].p;
+        fighter.stats.pim+=MAJOR_SECONDS/60;
+        majors[i].push({playerId:fighter.id,expires:time+MAJOR_SECONDS});
+        emit(time,"penalty",i,fighter,"Драка · 5 минут / Fighting · 5 minutes",undefined,"fighting");
+      });
+      return;
+    }
     const control = teams.map(
       (t, i) =>
         avg(ice[i], "passing") +
         avg(ice[i], "speed") * 0.25 +
+        checkCommitment(t.tactics.physical)*1.6 +
         (t.tactics.forecheck === "2-1-2"
           ? 4
           : t.tactics.forecheck === "1-3-1"
@@ -349,17 +373,17 @@ export function simulateMatch(
       return;
     }
     const roll = r.next();
-    if (
-      roll <
-        RULES.basePenaltyProbability + (t.tactics.physical - 50) * 0.00012 &&
-      penalty[side].length < 2
-    ) {
+    const risk=minorRisk(t.tactics,p.attributes.discipline);
+    if (roll < risk && penalty[side].length < 2) {
       penalty[side].push({
         playerId: p.id,
         expires: time + RULES.minorPenaltySeconds,
       });
       p.stats.pim += 2;
-      emit(time, "penalty", side, p, "2 минуты / 2 minutes");
+      // Reuse the call roll so the label consumes no extra match randomness.
+      const rough=roll<risk*(.24+t.tactics.physical*.006);
+      emit(time,"penalty",side,p,rough ? "Грубость / Roughing · 2 min" : "Задержка / Holding · 2 min",
+        undefined,rough?"roughing":"holding");
       return;
     }
     if (roll < 0.1) {
@@ -410,11 +434,18 @@ export function simulateMatch(
       0.018,
       0.28,
     );
+    const scored=r.next()<chance;
+    // A missed empty net cannot be a save or a shot on goal. Keep the
+    // old coordinate draws so the next play in a seeded save is unchanged.
+    if(!scored && emptyNet[other]){
+      r.next();r.next();
+      return;
+    }
     res.shots[side]++;
     res.xg[side] += xg;
     p.stats.sog++;
     if(!emptyNet[other])goalie.stats.sa++;
-    if (r.next() < chance) {
+    if (scored) {
       res.goals[side]++;
       p.stats.g++;
       if(!emptyNet[other])goalie.stats.ga++;
@@ -446,10 +477,12 @@ export function simulateMatch(
         "goal",
         side,
         p,
+        emptyNet[other] ? "Гол в пустые ворота / Empty-net goal" :
         pp ? "Гол в большинстве / Power play goal" : "ГОЛ / GOAL",
         xg,
       );
       res.events.at(-1)!.assists=helpers;
+      if(emptyNet[other])res.events.at(-1)!.emptyNet=true;
     } else emit(time, "shot", side, p, "Бросок — сейв / Shot saved", xg);
   }
   for (
@@ -471,7 +504,7 @@ export function simulateMatch(
     }
     if (res.goals[0] === res.goals[1]) {
       res.so = true;
-      const blocked=penalty.map(ps=>ps.filter(p=>p.expires>3900).map(p=>p.playerId));
+      const blocked=penalty.map((ps,i)=>[...ps,...majors[i]].filter(p=>p.expires>3900).map(p=>p.playerId));
       const series=res.shootout=resolveShootout(teams,goalies,new RNG(r.int(0,0xffffffff)^0x3c6ef372),[],blocked);
       const winner=series.attempts[series.deciding];
       res.goals[winner.side]++;

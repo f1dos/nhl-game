@@ -29,6 +29,7 @@ const FIRST_NAMES: Record<string, string[]> = {
   SUI: ["Luca", "Noah", "Nico", "Janis", "Timo", "Gaëtan", "Lian", "Kevin", "Dario", "Yannick"],
   LAT: ["Rūdolfs", "Kristers", "Artūrs", "Eduards", "Dans", "Roberts"],
   NOR: ["Mats", "Andreas", "Sander", "Magnus", "Jonas", "Tobias"],
+  NED: ["Thijs", "Daan", "Koen", "Bram", "Joost", "Jeroen", "Stijn", "Wout", "Floris", "Sven", "Tijn", "Luuk", "Joris", "Mees", "Bart", "Pieter", "Ruben"],
   DEN: ["Nikolaj", "Frederik", "Oliver", "Mads", "Jonas", "Lasse"],
   AUT: ["Marco", "Thomas", "Vinzenz", "David", "Lukas", "Benjamin"],
   KAZ: ["Nikita", "Yerlan", "Damir", "Artur", "Ilyas"],
@@ -50,6 +51,7 @@ export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string
   CHE: { ru: "Швейцария", en: "Switzerland", flag: "🇨🇭" },
   LAT: { ru: "Латвия", en: "Latvia", flag: "🇱🇻" },
   NOR: { ru: "Норвегия", en: "Norway", flag: "🇳🇴" },
+  NED: { ru: "Нидерланды", en: "Netherlands", flag: "🇳🇱" },
   DEN: { ru: "Дания", en: "Denmark", flag: "🇩🇰" },
   AUT: { ru: "Австрия", en: "Austria", flag: "🇦🇹" },
   KAZ: { ru: "Казахстан", en: "Kazakhstan", flag: "🇰🇿" },
@@ -59,7 +61,7 @@ export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string
 /** Aliases used by the league feeds (ISO-2 and odd spellings). */
 const NATION_ALIAS: Record<string, string> = {
   SE: "SWE", FI: "FIN", US: "USA", CA: "CAN", NO: "NOR", CZ: "CZE", SK: "SVK",
-  SI: "SLO", DK: "DEN", LV: "LAT", CH: "SUI", DE: "GER", DEU: "GER", CHE: "SUI",
+  NL: "NED", NLD: "NED", SI: "SLO", DK: "DEN", LV: "LAT", CH: "SUI", DE: "GER", DEU: "GER", CHE: "SUI",
   RU: "RUS", BY: "BLR", AT: "AUT", KZ: "KAZ",
 };
 
@@ -101,6 +103,17 @@ export interface Hometown {
 
 type Town = [city: string, region: string, club?: string];
 const TOWNS: Record<string, Town[]> = {
+  NED: [
+    ["Amsterdam", "Noord-Holland"], ["Heerenveen", "Friesland"], ["Tilburg", "Noord-Brabant"],
+    ["Den Haag", "Zuid-Holland"], ["Eindhoven", "Noord-Brabant"], ["Nijmegen", "Gelderland"],
+    ["Geleen", "Limburg"], ["Dordrecht", "Zuid-Holland"], ["Groningen", "Groningen"],
+    ["Zoetermeer", "Zuid-Holland"], ["Utrecht", "Utrecht"], ["Leeuwarden", "Friesland"],
+  ],
+  DEN: [
+    ["Esbjerg", "Syddanmark"], ["Aalborg", "Nordjylland"], ["Herning", "Midtjylland"],
+    ["Odense", "Syddanmark"], ["Rødovre", "Hovedstaden"], ["Rungsted", "Hovedstaden"],
+    ["Frederikshavn", "Nordjylland"], ["Vojens", "Syddanmark"], ["Herlev", "Hovedstaden"],
+  ],
   CAN: [
     ["Toronto", "ON", "TOR"], ["Mississauga", "ON", "TOR"], ["Ottawa", "ON", "OTT"], ["Kingston", "ON", "OTT"],
     ["London", "ON"], ["Sudbury", "ON"], ["Barrie", "ON", "TOR"], ["Hamilton", "ON", "TOR"],

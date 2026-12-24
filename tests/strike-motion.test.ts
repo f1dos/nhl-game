@@ -4,12 +4,61 @@ import {newGame} from "../src/engine/database";
 import {SpatialMatch,type SkaterBody} from "../src/engine/spatialMatch";
 import {blendAction,shotLoad,unitAxis,runOn,type BladeAction} from "../src/engine/bladeAction";
 import {supportLane,reachIn,type PuckContest} from "../src/engine/puckContest";
-import {sampleStrike,tipPosition} from "../src/ui/strikeMotion";
+import {followThrough,quickRelease} from "../src/ui/iceTimeline";
+import {sampleStrike,tipPosition,strikeFit,tapeOffset,tapeYaw} from "../src/ui/strikeMotion";
 import {readScrum} from "../src/ui/scrumMotion";
 import type {InsideDuel} from "../src/engine/insideBattle";
 
 const point={x:19,y:.018,z:-8};
 const action:BladeAction={id:"wing",kind:"snap",load:.3,age:0,point,low:true,axis:unitAxis(3,4)};
+
+test("the shaft turns only enough to close a near miss during the release",()=>{
+  const hand={x:0,z:0},heel={x:0,y:.016,z:.7},toe={x:0,y:.016,z:.94};
+  for(const side of [-1,1]){
+    const puck={x:.055*side,y:.018,z:.82};
+    const shot=sampleStrike({...action,point:puck,axis:unitAxis(side,0)},1,puck)!;
+    const yaw=tapeYaw(heel,toe,hand,shot);
+    assert.ok(yaw*side>0 && Math.abs(yaw)<=.025);
+    const gap=Math.abs(puck.x*Math.cos(yaw)-puck.z*Math.sin(yaw));
+    assert.ok(gap<=.045 && gap>=.043);
+    assert.equal(tapeYaw(heel,toe,hand,{...shot,age:.05}),0);
+    assert.equal(tapeYaw(heel,toe,hand,{...shot,tip:true}),0);
+    assert.equal(tapeYaw({...heel,y:.22},toe,hand,shot),0);
+    assert.equal(tapeYaw(heel,toe,hand,{...shot,blade:{...shot.blade,x:0}}),0);
+    assert.equal(tapeYaw(heel,toe,hand,{...shot,blade:{...shot.blade,z:1.2}}),0);
+  }
+});
+
+test("single-tick releases never rewind the guide hand or chase a departing puck",()=>{
+  for(const hz of [30,60,120]){
+    let prior=-Infinity;
+    for(let i=0;i<=hz*.3;i++){
+      const time=10*i/hz, tick=Math.floor(time), u=time-tick;
+      const frame=quickRelease(u,{x:18+u,z:-8,y:.018},point);
+      const age=tick+(tick===0 ? frame.progress:followThrough(tick,u))-1;
+      assert.ok(age>prior);
+      if(!tick && age>=0)assert.deepEqual(frame.disc,point);
+      prior=age;
+    }
+  }
+  assert.equal(followThrough(1,0),.5);
+  assert.equal(followThrough(3,.25),.25);
+  for(const tip of [false,true]){
+    assert.equal(strikeFit(-.16,tip),0);
+    assert.equal(strikeFit(0,tip),1);
+    assert.equal(strikeFit(.15,tip),0);
+  }
+});
+test("the tape rolls on the rim on either hand and clears after release",()=>{
+  for(const sign of [-1,1]){
+    const correction=tapeOffset(0,sign*.24,1,0,0);
+    assert.ok(Math.abs(.0381-correction.x-.044)<1e-6);
+    assert.equal(Math.abs(correction.z),0);
+    assert.equal(Math.abs(tapeOffset(0,sign*.24,1,0,.1).x),0);
+    const across=tapeOffset(.24,0,1,0,0);
+    assert.equal(Math.hypot(across.x,across.z),0);
+  }
+});
 
 test("a reverse feed takes an edge, plays through the disc once and follows independently",()=>{
   assert.equal(shotLoad("snap",true,-8),.3);
@@ -63,8 +112,8 @@ test("full TOR–MTL game prepares live strokes and records the actual tip insta
   // shooting game and net-front traffic, keeping the release checks in both.
   let tips=0;
   // A changed outlet can eliminate a tip opportunity in an earlier game.
-  // Keep checking those releases too, and cover a real deflection in seed 0.
-  for(const seed of [6,1,2,0]){
+  // Keep those release paths and include the screened deflections in seed 3.
+  for(const seed of [6,1,2,0,3]){
     const match=new SpatialMatch(team("TOR"),team("MTL"),seed,false,{presentation:true,clockRate:2,recordReplay:true});
     let previous:BladeAction|undefined,shots=0;
     while(!match.done && match.frame.tick<50000){
