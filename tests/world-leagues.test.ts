@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame, teamOverall } from "../src/engine/database";
-import { calibrateLeague } from "../src/engine/ratings";
+import { calibrateLeague, overall, setPlayerOverall } from "../src/engine/ratings";
 import { worldClubs, playingLeague, openingClubOverall } from "../src/engine/worldDatabase";
 import { leagueIds, leagues, leagueFirstRound, leagueNextRound, registerSeriesResult, seriesFormat, qualification } from "../src/engine/worldRules";
 import { ensureManagementState, selectFranchiseStrategy } from "../src/engine/management";
@@ -191,12 +191,12 @@ test("an overseas offer survives rollover and checks available funds again befor
   assert.equal(g.internationalOffers![0].status,"rejected");
   assert.equal(g.teams.flatMap(t=>t.players).some(p=>p.id===pid),false);
 });
-test("opening club and transfer ratings follow league strength with a 75 European club ceiling",()=>{
+test("opening club and transfer ratings follow league strength with a 76 European club ceiling",()=>{
   const nhl=newGame("TOR",234,"en");
   ensureManagementState(nhl);
   const mean=(values:number[])=>values.reduce((s,n)=>s+n,0)/values.length;
-  assert.ok(nhl.teams.some(t=>teamOverall(t)>75));
-  const targets={KHL:72,SHL:71,NL:70,LIIGA:69,ELH:68,DEL:67,ICE:65,SVK:64,EIHL:63,METAL:62,NED:60};
+  assert.ok(nhl.teams.some(t=>teamOverall(t)>76));
+  const targets={KHL:70,SHL:73,NL:72,LIIGA:71,ELH:70,DEL:69,ICE:67,SVK:66,EIHL:65,METAL:64,NED:62};
   const all:number[]=[];
   for(const id of leagueIds){
     const first=worldClubs.find(c=>c.league===id)!;
@@ -224,7 +224,50 @@ test("opening club and transfer ratings follow league strength with a 75 Europea
     }
   }
   assert.equal(all.length,153);
-  assert.equal(Math.max(...all),75);
+  assert.equal(Math.max(...all),76);
+});
+
+test("the league adjustment preserves individual rounding ties and the full two points at the top",()=>{
+  for(const id of ["CSK","LOK"])assert.equal(openingClubOverall(id),73);
+  for(const id of ["BIF","FBK","MIF"])assert.equal(openingClubOverall(id),76);
+  // Tied fractional remainders used to make these players move by one or three.
+  for(const [club,player,expected] of [
+    ["BAR","world-KHL-BAR-1",67],["BAR","world-KHL-BAR-8",63],
+    ["RBK","world-SHL-RBK-22",64],["FIS","world-DEL-FIS-27",66],["CEB","world-ELH-CEB-13",68],
+  ] as const){
+    const t=newGame(club,234).teams.find(t=>t.id===club)!;
+    const p=[...t.players,...t.farm!].find(p=>p.id===player)!;
+    assert.equal(p.ovr,expected,p.name);
+    assert.equal(overall(p.pos,p.attributes,p.archetype),expected,p.name);
+  }
+});
+
+test("v2 careers shift the roster, reserves and foreign listings once without creating season gains",()=>{
+  for(const club of ["RBK","BAR","TOR"]){
+    const g=newGame(club,234,"en");
+    ensureManagementState(g);
+    const delta=club==="TOR"?0:club==="BAR"?-2:2;
+    delete g.worldRatingsRevision;
+    if(g.competition)g.dataSource!.ratingModel="World 2026/27 v2";
+    const team=g.teams.find(t=>t.id===club)!;
+    const roster=[...team.players,...team.farm!];
+    const player=roster[0];
+    setPlayerOverall(player,player.ovr+1);
+    player.potential=Math.max(player.ovr,player.potential);
+    const growth=player.ovr-player.seasonOpeningOverall!;
+    const expected=new Map(roster.map(p=>[p.id,p.ovr+delta]));
+    const targets=g.internationalMarket!.map(entry=>entry.player.ovr+(entry.league==="KHL"?-2:2));
+    const load=(game:typeof g)=>validateSave(JSON.parse(JSON.stringify(game)));
+    const once=load(g);
+    for(const save of [once,load(once)]){
+      const updated=save.teams.find(t=>t.id===club)!;
+      for(const p of [...updated.players,...updated.farm!])assert.equal(p.ovr,expected.get(p.id),p.name);
+      const current=updated.players.find(p=>p.id===player.id)!;
+      assert.equal(current.ovr-current.seasonOpeningOverall!,growth);
+      assert.equal(current.salary,player.salary);
+      assert.deepEqual(save.internationalMarket!.map(entry=>entry.player.ovr),targets);
+    }
+  }
 });
 
 test("domestic salaries reflect relative strength in the destination league and keep the NHL scale",()=>{
@@ -247,7 +290,7 @@ test("old equal-strength careers and annual inflation use a single stable correc
   const load=()=>validateSave(JSON.parse(JSON.stringify(game)));
   const restored=load();
   const sum=(g:typeof game)=>g.teams.reduce((s,t)=>s+teamOverall(t),0);
-  assert.equal(sum(restored),62*9);
+  assert.equal(sum(restored),64*9);
   assert.equal(restored.teams[0].leagueRatingOffset,-10);
   assert.deepEqual(restored.teams.map(t=>t.players.map(p=>p.ovr)),game.teams.map(t=>t.players.map(p=>p.ovr)));
   const own=restored.teams.find(t=>t.id===restored.user)!;
@@ -258,7 +301,7 @@ test("old equal-strength careers and annual inflation use a single stable correc
   assert.ok(resumed.teams.every(t=>t.leagueRatingOffset===-10));
   for(const t of game.teams)for(const p of t.players)p.ovr+=3;
   calibrateLeague(game.teams);
-  assert.equal(sum(game),62*9);
+  assert.equal(sum(game),64*9);
   assert.ok(game.teams.every(t=>t.leagueRatingOffset===-13));
 });
 
@@ -268,9 +311,9 @@ test("European team OVR stays capped with an elite roster and on reload, without
   const own=g.teams.find(t=>t.id===g.user)!;
   for(const p of own.players)p.ovr=p.potential=83;
   own.strengthRating=91;
-  assert.equal(teamOverall(own),75);
+  assert.equal(teamOverall(own),76);
   const loaded=validateSave(JSON.parse(JSON.stringify(g))).teams.find(t=>t.id===g.user)!;
-  assert.equal(loaded.strengthRating,75);
+  assert.equal(loaded.strengthRating,76);
   assert.ok(loaded.players.every(p=>p.ovr===83));
   assert.equal(teamOverall({...loaded,competition:undefined}),91);
 });

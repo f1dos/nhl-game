@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { ArrowDown, ArrowUp, Minus, Trophy } from "lucide-react";
 import type { Game } from "../engine/types";
 import {
@@ -18,8 +19,8 @@ import { ClubLink, PlayerLink } from "./links";
 
 type Edit = (fn: (g: Game) => void) => void;
 
-const fmtDate = (date: string, ru: boolean) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString(ru ? "ru-RU" : "en-GB", {
+const fmtDate = (date: string, language: Game["language"]) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString(intlLocale(language), {
     day: "numeric",
     month: "short",
     timeZone: "UTC",
@@ -224,7 +225,7 @@ export default function PreseasonCenter({
 
   const fixtureRow = (f: CupFixture) => (
     <div key={f.id} className={`cup-fixture ${[f.home, f.away].includes(game.user) ? "own" : ""}`}>
-      <span className="cup-date">{fmtDate(f.date, ru)}</span>
+      <span className="cup-date">{fmtDate(f.date, game.language)}</span>
       <span className="cup-stage">
         {f.stage === "final"
           ? tr("Финал", "Final")
@@ -262,7 +263,7 @@ export default function PreseasonCenter({
           <small>{tr("ДО СТАРТА СЕЗОНА", "DAYS TO OPENER")}</small>
           <div>
             {Math.max(0, countdown.opener)}
-            <span>{fmtDate(dates.opener, ru)}</span>
+            <span>{fmtDate(dates.opener, game.language)}</span>
           </div>
         </div>
         <div className="metric">
@@ -282,8 +283,8 @@ export default function PreseasonCenter({
               {state.finalCutsDone
                 ? tr("сокращения завершены", "cuts complete")
                 : state.firstCutsDone
-                  ? tr(`финальные: ${fmtDate(dates.finalCuts, ru)}`, `final cuts ${fmtDate(dates.finalCuts, ru)}`)
-                  : tr(`первые: ${fmtDate(dates.firstCuts, ru)}`, `first cuts ${fmtDate(dates.firstCuts, ru)}`)}
+                  ? tr(`финальные: ${fmtDate(dates.finalCuts, game.language)}`, `final cuts ${fmtDate(dates.finalCuts, game.language)}`)
+                  : tr(`первые: ${fmtDate(dates.firstCuts, game.language)}`, `first cuts ${fmtDate(dates.firstCuts, game.language)}`)}
             </span>
           </div>
         </div>
@@ -296,7 +297,7 @@ export default function PreseasonCenter({
                 ? tr("итог", "final placing")
                 : table[0].gp
                   ? tr("место в группе", "group position")
-                  : fmtDate(dates.cupGroup[0], ru)}
+                  : fmtDate(dates.cupGroup[0], game.language)}
             </span>
           </div>
         </div>
@@ -367,8 +368,8 @@ export default function PreseasonCenter({
             {!state.cup.fixtures.some((f) => f.stage === "final") && (
               <p className="note">
                 {tr(
-                  `Финал и матч за 3-е место — ${fmtDate(dates.cupFinal, ru)}: 1-я команда группы против 2-й, 3-я против 4-й. Очки: 3 за победу в основное время, 2 — в овертайме, 1 — за поражение в овертайме.`,
-                  `Final and third-place game on ${fmtDate(dates.cupFinal, ru)}: 1st vs 2nd, 3rd vs 4th. Points: 3 for a regulation win, 2 for an overtime win, 1 for an overtime loss.`,
+                  `Финал и матч за 3-е место — ${fmtDate(dates.cupFinal, game.language)}: 1-я команда группы против 2-й, 3-я против 4-й. Очки: 3 за победу в основное время, 2 — в овертайме, 1 — за поражение в овертайме.`,
+                  `Final and third-place game on ${fmtDate(dates.cupFinal, game.language)}: 1st vs 2nd, 3rd vs 4th. Points: 3 for a regulation win, 2 for an overtime win, 1 for an overtime loss.`,
                 )}
               </p>
             )}
@@ -379,7 +380,7 @@ export default function PreseasonCenter({
             <div className="cup-fixtures">
               {exhibitions.map((f) => (
                 <div key={f.id} className="cup-fixture own">
-                  <span className="cup-date">{fmtDate(f.date, ru)}</span>
+                  <span className="cup-date">{fmtDate(f.date, game.language)}</span>
                   <span className="cup-stage">{f.home === game.user ? tr("Дома", "Home") : tr("В гостях", "Away")}</span>
                   <ClubLink id={f.home} label="id" crest={16} />
                   <b>{f.result ? `${f.result.goals[0]}:${f.result.goals[1]}` : "—"}</b>
@@ -393,7 +394,7 @@ export default function PreseasonCenter({
               <ul className="camp-decisions">
                 {[...state.decisions].reverse().map((d, i) => (
                   <li key={`${d.playerId}-${i}`} className={d.to}>
-                    <span>{fmtDate(d.date, ru)}</span>
+                    <span>{fmtDate(d.date, game.language)}</span>
                     <PlayerLink id={d.playerId}>
                       <strong>{d.name}</strong>
                     </PlayerLink>
@@ -408,12 +409,12 @@ export default function PreseasonCenter({
               <p className="empty-state">
                 {state.firstCutsDone
                   ? tr(
-                      `Первая волна сокращений: все приглашённые остались в лагере. Финальные — ${fmtDate(dates.finalCuts, ru)}.`,
-                      `First cuts: every invitee stayed in camp. Final cuts on ${fmtDate(dates.finalCuts, ru)}.`,
+                      `Первая волна сокращений: все приглашённые остались в лагере. Финальные — ${fmtDate(dates.finalCuts, game.language)}.`,
+                      `First cuts: every invitee stayed in camp. Final cuts on ${fmtDate(dates.finalCuts, game.language)}.`,
                     )
                   : tr(
-                      `Первые сокращения — ${fmtDate(dates.firstCuts, ru)}, финальные — ${fmtDate(dates.finalCuts, ru)}.`,
-                      `First cuts on ${fmtDate(dates.firstCuts, ru)}, final cuts on ${fmtDate(dates.finalCuts, ru)}.`,
+                      `Первые сокращения — ${fmtDate(dates.firstCuts, game.language)}, финальные — ${fmtDate(dates.finalCuts, game.language)}.`,
+                      `First cuts on ${fmtDate(dates.firstCuts, game.language)}, final cuts on ${fmtDate(dates.finalCuts, game.language)}.`,
                     )}
               </p>
             )}

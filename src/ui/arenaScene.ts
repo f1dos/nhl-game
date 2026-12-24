@@ -1,3 +1,4 @@
+import { displayText } from "../i18n/runtime";
 import {installHomeInterior} from "./homeInterior";
 import {homeRink} from "./homeRinks";
 import { localMarks, clubTexture } from "../engine/worldMarks";
@@ -467,7 +468,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       c.textAlign = "center";
       c.textBaseline = "middle";
       c.font = "900 210px system-ui, Arial, sans-serif";
-      c.fillText("GOAL!", 512, 256);
+      c.fillText(displayText("GOAL!"), 512, 256, 960);
     } else {
       c.textAlign="center";c.textBaseline="middle";
       c.fillStyle="#f5b841";c.font="800 74px Arial,sans-serif";c.fillText(s.clock,512,63);

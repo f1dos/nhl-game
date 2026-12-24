@@ -9,7 +9,7 @@ const en:Record<string,string> = {
   "Подставление": "Deflection",
   "Видеопросмотр": "Video review",
   "Гол отменён · помеха вратарю": "No goal · goaltender interference",
-  "Сейв": "Save",
+  "Сейв": "Goalie save",
   "Победа по буллитам": "Shootout win",
   "2 мин · задержка": "2 min · holding",
   "Драка · по 5 минут": "Fight · 5 minutes each",

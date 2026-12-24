@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { ArrowUpRight, Clock3, FilePenLine } from "lucide-react";
 import { PlayerPortrait } from "./PlayerCard";
 import PlayerDirectory from "./PlayerDirectory";
@@ -55,8 +56,8 @@ export default function ContractCenter({
     depth:ru?"Игрок ротации":"Rotation", "middle-six":ru?"Второе–третье звено":"Middle six",
     "top-six":ru?"Ведущие звенья":"Top six", star:ru?"Лидер команды":"Franchise player",
   })[value];
-  const cash = (n:number) => "$"+n.toLocaleString(ru?"ru-RU":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+(ru?" млн":"M");
-  const shortDate = (date:string) => new Date(date+"T12:00:00Z").toLocaleDateString(ru?"ru-RU":"en-US",{day:"numeric",month:"long"});
+  const cash = (n:number) => "$"+n.toLocaleString(intlLocale(game.language),{minimumFractionDigits:2,maximumFractionDigits:2})+(ru?" млн":"M");
+  const shortDate = (date:string) => new Date(date+"T12:00:00Z").toLocaleDateString(intlLocale(game.language),{day:"numeric",month:"long",timeZone:"UTC"});
   const ruStatus: Record<FreeAgentOffer["status"], [string,string]> = {
     pending:["На рассмотрении","Under review"],countered:["Встречное предложение","Counteroffer"],
     accepted:["Подписан","Signed"],rejected:["Отказ","Declined"],

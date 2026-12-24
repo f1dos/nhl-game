@@ -1,12 +1,12 @@
 import { validTransition } from "./transition";
-import { calibrateLeague, syncGoalieRoles, syncGoalieRole } from "./ratings";
+import { calibrateLeague, migrateWorldRatings, syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
 import {validateEurope} from "./europe";
 import {autoLines, rankTeams, setPlayerOverall, migrateOpeningRatings, migrateAnnualContracts, restoreOpeningPotentials} from "./database";
 import { isIceTimePlan } from "./iceTime";
 import type { Game } from "./types";
-import { isLocale } from "../i18n/locales";
+import { storedLocale } from "../i18n/locales";
 import {
   PROMISE_KINDS,
   REQUEST_TYPES,
@@ -315,6 +315,7 @@ function validLeagueCalendar(g:Game){
 }
 export function validateSave(value: unknown): Game {
   const g = value as Game;
+  const language = storedLocale(g?.language);
   if (
     !g ||
     g.version !== 1 ||
@@ -327,9 +328,10 @@ export function validateSave(value: unknown): Game {
     g.round < 0 ||
     g.round > 84 ||
     !["regular", "playoffs", "offseason"].includes(g.phase) ||
-    !isLocale(g.language)
+    !language
   )
     throw Error("Неподдерживаемое или повреждённое сохранение");
+  g.language = language;
   const ids = new Set(g.teams.map((t) => t.id));
   validateCoaching(g,ids);
   if (
@@ -882,6 +884,7 @@ export function validateSave(value: unknown): Game {
   }
   g.teams.forEach(syncGoalieRoles);
   for (const p of allPlayers(g)) syncGoalieRole(p);
+  migrateWorldRatings(g);
   reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??

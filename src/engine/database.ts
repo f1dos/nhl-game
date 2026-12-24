@@ -1,5 +1,5 @@
 import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
-import { europeanPlayerMean } from "./worldRules";
+import { europeanPlayerMean, worldRatingsRevision } from "./worldRules";
 import { initialDraftAssets } from "./management";
 import { retainedByClub } from "../data/annual-contracts";
 import { applyAnnualContract } from "./annualContract";
@@ -360,6 +360,7 @@ export function newGame(
   );
   const game: Game = {
     version: 1,
+    worldRatingsRevision,
     id: `career-${Date.now()}`,
     seed: r.seed,
     year: OPENING_YEAR,

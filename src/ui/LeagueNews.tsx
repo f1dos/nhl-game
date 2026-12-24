@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { clubTitle } from "../engine/worldRules";
 import {translateEnglish as englishText} from "../i18n/englishMatch";
 import MediaDesk from "./MediaDesk";
@@ -51,7 +52,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
   );
   const lead = items.find((f) => f.id === selected) ?? items[0];
   const date = (s: string) =>
-    new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", {
+    new Intl.DateTimeFormat(intlLocale(g.language), {
       day: "numeric",
       month: "short",
       timeZone: "UTC",

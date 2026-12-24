@@ -8,7 +8,7 @@ import {
 import { teamOverall } from "../engine/database";
 import { likelyStrategy } from "../engine/franchiseWorld";
 import type { Game, Team, Player } from "../engine/types";
-import { LOCALES, LOCALE_NAMES, type Locale } from "../i18n/locales";
+import { formatAge, intlLocale, LOCALES, LOCALE_NAMES, type Locale } from "../i18n/locales";
 import { Crest } from "./components";
 import { divisionNames } from "./LeagueStandings";
 import { portraitUrl } from "./portrait";
@@ -164,7 +164,7 @@ type ClubProps = {
   onStart: (club: string, seed: string) => void;
 };
 
-function Leader({ player, ru }: { player: Player; ru: boolean }) {
+function Leader({ player, language }: { player: Player; language: Locale }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const url = portraitUrl(player);
   return <div className="club-leader">
@@ -173,8 +173,8 @@ function Leader({ player, ru }: { player: Player; ru: boolean }) {
       {url && status !== "failed" && <img src={url} alt="" hidden={status !== "ready"}
         onLoad={() => setStatus("ready")} onError={() => setStatus("failed")}/>}
     </span>
-    <strong>{player.name}</strong>
-    <small>{player.pos} · {player.age} {ru ? "г." : "yr"}</small>
+    <strong data-no-translate>{player.name}</strong>
+    <small>{player.pos} · {formatAge(player.age, language)}</small>
     <b>{player.ovr}</b>
   </div>;
 }
@@ -272,7 +272,7 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
                 onClick={() => setSelected(t.id)} onKeyDown={e => browse(e, col, row)}
                 className={`club-card${team.id === t.id ? " selected" : ""}`} style={clubStyle(t)}>
                 <span className="picker-emblem" aria-hidden><Crest team={t} size={48}/></span>
-                <span><small>{t.city}</small><strong>{t.name}</strong></span>
+                <span data-no-translate><small>{t.city}</small><strong>{t.name}</strong></span>
                 <b>{teamOverall(t)}</b>
               </button>)}
             </section>)}
@@ -284,9 +284,9 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
             <span className="picker-code" aria-hidden>{team.id}</span>
             <span className="picker-logo" aria-hidden><Crest team={team} size={152}/></span>
             <div>
-              <small>{team.city}</small>
-              <h2>{team.name}</h2>
-              {venue?<p>{venue.arena} · {venue.capacity.toLocaleString(ru?"ru":"en")}</p>:<p>{team.conference === "East" ? tr("Восток","Eastern") : tr("Запад","Western")} · {divisionLabel(team.division)}</p>}
+              <small data-no-translate>{team.city}</small>
+              <h2 data-no-translate>{team.name}</h2>
+              {venue?<p>{venue.arena} · {venue.capacity.toLocaleString(intlLocale(language))}</p>:<p>{team.conference === "East" ? tr("Восток","Eastern") : tr("Запад","Western")} · {divisionLabel(team.division)}</p>}
             </div>
             <button className="picker-expand" aria-expanded={details} aria-controls="club-details"
               onClick={() => setDetails(!details)} aria-label={tr("О клубе и код карьеры","Club details and career seed")}>
@@ -309,7 +309,7 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
             </div>
             <div className="picker-leaders">
               <h3>{tr("Лидеры команды","Key players")}<span>OVR</span></h3>
-              {[...team.players].sort((a,b) => b.ovr - a.ovr).slice(0,3).map(p => <Leader key={p.id} player={p} ru={ru}/>)}
+              {[...team.players].sort((a,b) => b.ovr - a.ovr).slice(0,3).map(p => <Leader key={p.id} player={p} language={language}/>)}
             </div>
             <label className="picker-seed">
               {tr("Код карьеры (необязательно)", "Career seed (optional)")}

@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { storedLocale } from "../i18n/locales";
+import { setDocumentLocale } from "../i18n/runtime";
+import { useEffect, useMemo, useState } from "react";
 import { newGame } from "../engine/database";
 import type { Game } from "../engine/types";
 import SpatialMatchCenter from "./SpatialMatchCenter";
@@ -13,11 +15,11 @@ export default function BroadcastDemo() {
   const [round, setRound] = useState(0);
   const game = useMemo<Game>(() => {
     const home = params.get("home")?.toUpperCase() ?? "TOR";
-    const g = newGame(home, 260027 + round * 7919);
-    g.language = params.get("lang") === "en" ? "en" : "ru";
-    return g;
+    const language = storedLocale(params.get("lang")) ?? storedLocale(localStorage.getItem("nhlm27-language")) ?? "ru";
+    return newGame(home, 260027 + round * 7919, language);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
+  useEffect(() => { void setDocumentLocale(game.language); }, [game.language]);
   const away = params.get("away")?.toUpperCase() ?? "MTL";
   const homeTeam = game.teams.find((t) => t.id === game.user) ?? game.teams[0];
   const awayTeam =
@@ -31,7 +33,7 @@ export default function BroadcastDemo() {
       away={awayTeam}
       edit={(fn) => fn(game)}
       onComplete={() => setRound((r) => r + 1)}
-      finishLabel={game.language === "en" ? "Play another game" : "Сыграть ещё матч"}
+      finishLabel={game.language !== "ru" ? "Play another game" : "Сыграть ещё матч"}
     />
   );
 }

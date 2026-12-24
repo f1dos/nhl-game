@@ -773,6 +773,8 @@ export interface Game {
   marketSeed?: number;
   openingRatingsSeed?: number;
   openingRatingsRevision?: number;
+  /** European roster and international market scale, including NHL saves. */
+  worldRatingsRevision?: number;
   id: string;
   seed: number;
   year: number;

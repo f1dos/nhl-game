@@ -9,7 +9,7 @@ import { calibrateLeague, clubOverall, europeanClubCeiling, setPlayerOverall } f
 import { RNG } from "./random";
 import { emptyRecord, type Game, type InternationalCandidate, type Team, type Player, type Position } from "./types";
 import { ensureUserIceTime } from "./iceTime";
-import { leagueCalendar, leagues, matchNounRu, playingLeague, type LeagueId } from "./worldRules";
+import { leagueCalendar, leagues, matchNounRu, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift, type LeagueId } from "./worldRules";
 import type { Locale } from "../i18n/locales";
 
 type PlayerRow = [name:string, pos:Position|"F", number?:number, age?:number, nation?:string,
@@ -20,8 +20,7 @@ export const worldClubs = raw as unknown as ClubRow[];
 const byClub=new Map(worldClubs.map(c=>[c.id,c]));
 export const worldClub = (id:string) => byClub.get(id);
 export { playingLeague };
-function scoutClub(c:ClubRow) {
-  const league=leagues[c.league];
+function scoutClub(c:ClubRow, level:number) {
   const [games,forGoals,against]=c.sample;
   const form=Math.max(-4,Math.min(4,4*(forGoals-against)/(games+12)));
   const positions={C:0,LW:0,RW:0};
@@ -41,7 +40,7 @@ function scoutClub(c:ClubRow) {
     const prior=pos==="D"?.24:.42;
     const production=pos==="G"?Math.min(4,gp/5):((pts-prior*gp)/(gp+12))*12;
     const stage=years<23?(years-23)*1.3:years>35?(35-years)*.65:0;
-    const estimate=league.level+form+stage+production+(gp>18?1:0)+r.int(-4,4)+r.int(-3,3);
+    const estimate=level+form+stage+production+(gp>18?1:0)+r.int(-4,4)+r.int(-3,3);
     return {id,index,years,pos,seed:r.seed,ovr:estimate};
   });
   const ranked=roster.slice().sort((a,b)=>b.ovr-a.ovr);
@@ -56,16 +55,19 @@ function scoutClub(c:ClubRow) {
 
 const opening=new Map<string,ReturnType<typeof scoutClub>>();
 function prepareLeague(id:LeagueId){
-  const squads=worldClubs.filter(c=>c.league===id).map(scoutClub);
+  // Do the largest-remainder pass on the original 2026/27 scale. Moving the
+  // floating-point estimates first would break ties between teammates.
+  const shift=worldRatingShift(id);
+  const level=leagues[id].level-shift;
+  const squads=worldClubs.filter(c=>c.league===id).map(c=>scoutClub(c,level));
   const sum=(ps:{ovr:number}[])=>ps.reduce((n,p)=>n+p.ovr,0);
   const starters=squads.flatMap(t=>t.players);
-  const level=leagues[id].level;
   const target=level*starters.length;
   const center=sum(starters)/starters.length;
   // Compress outlier seasons proportionally across the league. This preserves
   // club order and avoids giving every contender the same capped roster.
   const peak=Math.max(...squads.map(s=>sum(s.players)/s.players.length-center));
-  const headroom=Math.min(3,europeanClubCeiling-8-level);
+  const headroom=Math.min(3,europeanClubCeiling-8-leagues[id].level);
   const scale=peak>headroom?headroom/peak:1;
   // Rounding the mean of each roster can move the club average. Give the
   // extra point to the largest remainders without a second club OVR bonus.
@@ -100,6 +102,7 @@ function prepareLeague(id:LeagueId){
     }).sort((a,b)=>b.remainder-a.remainder);
     for(const {p} of order.slice(0,total-sum(s.players)))p.ovr++;
     for(const p of s.bench)p.ovr=Math.round(p.ovr+change);
+    for(const p of s.roster)p.ovr+=shift;
     opening.set(s.club.id,s);
   }
 }
@@ -256,11 +259,11 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
   const teams=leagueTeams(id);
   const lg=leagues[id];
   const game:Game={
-    competition:id,version:1,id:`career-${id}-${Date.now()}`,user,language,seed,marketSeed:seed,year:2026,
+    competition:id,version:1,worldRatingsRevision,id:`career-${id}-${Date.now()}`,user,language,seed,marketSeed:seed,year:2026,
     teams,round:0,phase:"regular",schedule:leagueCalendar(id,teams,2026),bracket:[],playoffRound:0,
     draftAssets:[],history:[],rules:{cap:lg.cap},juniorPlayers:[],
     dataSource:{kind:"official-identities-modeled-ratings",season:"2026/27",source:worldClub(user)!.source,
-      fetchedAt:id==="NED"?"2026-12-23":id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:"World 2026/27 v2"},
+      fetchedAt:id==="NED"?"2026-12-23":id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:worldRatingModel},
     internationalMarket:[],internationalOffers:[],internationalScouting:12,
     news:[language==="ru"?
       `${lg.name} · ${teams.length} клубов, ${lg.games} ${matchNounRu(lg.games)}. Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны игрой.`:
