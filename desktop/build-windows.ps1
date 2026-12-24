@@ -58,10 +58,16 @@ try {
     $options+="/reference:$sdk\lib\net462\$dll"
     $options+="/resource:$sdk\lib\net462\$dll,$dll"
   }
-  foreach($file in Get-ChildItem -LiteralPath "$dist\assets" -File){
-    $options+="/resource:$($file.FullName),game/assets/$($file.Name)"
+  # Portrait pages are separate assets. Keep the command line below the
+  # Windows limit even with long workspace paths and spaces.
+  $resources=foreach($file in Get-ChildItem -LiteralPath "$dist\assets" -File){
+    '/resource:"{0}","game/assets/{1}"' -f $file.FullName,$file.Name
   }
-  & $compiler @options (Join-Path $PSScriptRoot 'GameWindow.cs')
-  if($LASTEXITCODE){throw 'Windows compilation failed'}
+  $response=Join-Path $cache ("assets-"+[Guid]::NewGuid().ToString("N")+".rsp")
+  try {
+    [IO.File]::WriteAllLines($response,[string[]]$resources,[Text.UTF8Encoding]::new($true))
+    & $compiler @options "@$response" (Join-Path $PSScriptRoot 'GameWindow.cs')
+    if($LASTEXITCODE){throw 'Windows compilation failed'}
+  } finally { Remove-Item -LiteralPath $response -ErrorAction SilentlyContinue }
   Get-Item -LiteralPath $game|Select-Object FullName,Length
 } finally {Pop-Location}

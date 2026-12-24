@@ -33,7 +33,7 @@ export interface Player {
   goalieUse?: import("./creaseRotation").GoalieUse[];
   shoots?: "L" | "R";
   league?:
-    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen";
+    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen" | "Eredivisie";
   currentClub?: string;
   leagueSource?: "hockeytech" | "generated";
   contractType?: "NHL" | "AHL" | "ELC" | "international";
@@ -133,7 +133,7 @@ export interface Tactics {
   transition?: import("./transition").TransitionPlan;
   /** Optional automatic sixth skater at a late attacking draw. */
   emptyNetSeconds?: 0|90|150|210;
-  benchOpening?: { plan?: "wide" | "slot" | "high"; message?: "attack" | "safe" | "support" };
+  benchOpening?: import("./gamePlan").OneNightOrders & { plan?: "wide" | "slot" | "high"; message?: "attack" | "safe" | "support" };
   markPlayer?: string;
   forecheck: "1-2-2" | "2-1-2" | "1-3-1";
   pace: number;
@@ -543,7 +543,17 @@ export interface Fixture {
   away: string;
   result?: Result;
 }
+export type Infraction = "holding" | "roughing" | "fighting" | "minor";
+export interface PenaltyCall {
+  time: number;
+  team: string;
+  player: string;
+  playerId?: string;
+  infraction: Infraction;
+}
 export interface Event {
+  infraction?:Infraction;
+  emptyNet?:boolean;
   assists?:string[];
   scoutFilm?: import("./coaching").ScoutFrame[];
   playerId?: string;
@@ -570,9 +580,14 @@ export interface Event {
 export type ClubMatch = Pick<Result, "home" | "away" | "goals" | "ot" | "so"> &
   Partial<Pick<Result, "shots" | "xg" | "pp" | "ppo" | "events" | "entryReport" | "timeouts" | "shootout">> & {
     date: string;
+    // Undefined for older archives. An empty list means a clean game.
+    penaltyLog?: PenaltyCall[];
     club?: string;
     kind?: "preseason" | "regular" | "playoffs";
     mediaPledge?:import("./mediaPledge").MediaPledge;
+    stretch?:import("./gameFlow").Stretch;
+    plan?:import("./gamePlan").PlanReview;
+    assignment?:import("./coaching").LineMatchup;
   };
 export interface Result {
   shootout?: import("./shootout").Shootout;
@@ -584,6 +599,7 @@ export interface Result {
   iceMinutes?: Record<string,number>;
   scoutTarget?: { id: string; name: string; marked: boolean; priorShots: number; games: number };
   matchups?: import("./coaching").LineMatchup[];
+  planReview?: import("./gamePlan").PlanReview[];
   date?: string;
   home: string;
   away: string;
@@ -678,7 +694,7 @@ export interface Game {
   gmDiscussions?: {club:string;date:string;offered:string[];requested:string[];accepted:boolean}[];
   iceAgreements?: import("./careerDesk").IceAgreement[];
   developmentPlans?: import("./careerDesk").DevelopmentPlan[];
-  matchPreparation?: { date: string; opponent: string; plan?: "wide" | "slot" | "high"; talk?: { tone: "trust" | "challenge"; message: "attack" | "safe" | "support" } };
+  matchPreparation?: import("./gamePlan").OneNightOrders & { date: string; opponent: string; plan?: "wide" | "slot" | "high"; talk?: { tone: "trust" | "challenge"; message: "attack" | "safe" | "support" } };
   matchCoverage?: { date: string; opponent: string; target: string };
   freeAgentMeetings?: Record<string, { year: number; team: string }>;
   freeAgentOffers?: import("./freeAgency").FreeAgentOffer[];

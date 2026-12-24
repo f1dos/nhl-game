@@ -1,13 +1,30 @@
-import { useState } from "react";
-import archive from "../data/pre-career-stats.json";
+import { useEffect, useState } from "react";
 import type { Player } from "../engine/types";
 
 type Season = [number, string, string, number, number, number, number, number | null, number | null, number | null];
-const records = archive as unknown as Record<string, Season[]>;
+type Archive = Record<string, Season[]>;
+let loaded: Archive | undefined;
 export default function PreCareerStats({ player, ru }: { player: Player; ru: boolean }) {
   const [phase, setPhase] = useState(2);
   const key = String(player.externalId ?? player.id.replace(/^draft-\d{4}-/, ""));
-  const all = records[key];
+  const [records,setRecords] = useState<Archive | null | undefined>(() => loaded);
+  const [attempt,retry] = useState(0);
+  const generated = !player.externalId && (player.identitySource === "generated" || player.identitySource === "league-roster");
+  useEffect(() => {
+    if(generated || loaded) return;
+    let active = true;
+    import("../data/pre-career-stats.json").then(data => {
+      loaded = data.default as unknown as Archive;
+      if(active) setRecords(loaded);
+    }, () => { if(active) setRecords(null); });
+    return () => { active=false; };
+  },[generated,attempt]);
+  if(generated) return null;
+  if(records === null && !loaded) return <button type="button" onClick={()=>{setRecords(undefined);retry(n=>n+1);}}>
+    {ru ? "Загрузить статистику карьеры ещё раз" : "Retry loading career stats"}
+  </button>;
+  if(!(records || loaded))return <p role="status">{ru?"Загружаем карьерную статистику…":"Loading career stats…"}</p>;
+  const all = (records ?? loaded)?.[key];
   if (!all?.length) return null;
   const seasons = all.filter(s => s[3] === phase).sort((a,b) => b[0]-a[0]);
   const goalie = player.pos === "G";

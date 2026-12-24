@@ -5,7 +5,8 @@ import type {SpatialMatch} from "../engine/spatialMatch";
 import {CAMERA_MODES,type CameraMode} from "./cameraModes";
 import {BreakTalk, MatchSplits} from "./PlayReport";
 import {useMatchText} from "./playLanguage";
-import {KeyPlays,type Frequency,type Sample,type Play as Action} from "../engine/keyPlays";
+import {familyName} from "../engine/familyName";
+import {KeyPlays,replayForEvent,type Frequency,type Sample,type Play as Action} from "../engine/keyPlays";
 import type {Team} from "../engine/types";
 import logos from "../assets/scoreboard-crests.json";
 import {Component,lazy,Suspense,type ReactNode} from "react";
@@ -170,8 +171,10 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const ack=useRef(-1);
   const controls=useRef<HTMLDivElement>(null);
   const [log,setLog]=useState<Sample[]>([]);
-  const [goalsOnly,filterGoals]=useState(false);
-  const logged=goalsOnly?log.filter(row=>row.event==="goal"||row.event==="shootout"):log;
+  const [filter,setFilter]=useState<"goals"|"wall">();
+  const wallPlays=useMemo(()=>log.filter(row=>row.wallReplay),[log]);
+  const logged=filter==="wall"?wallPlays:filter==="goals"?log.filter(row=>row.event==="goal"||row.event==="shootout"):log;
+  const title=(row:Sample)=>row.wallReplay?(ru?"Стенка · бросок":"Give-and-go · shot"):t(eventTitle(row));
   const [lastBadge,showBadge]=useState<Sample>();
   const badge=replay?replay.clip.slice(0,replay.at+1).reverse().find(x=>x.event):lastBadge;
   const returnToGame=()=>{play(replay?.resume??false);replayAt(undefined)};
@@ -190,6 +193,11 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const manpower=[0,1].map(side=>s.frame.bodies.filter(b=>b.side===side&&!b.goalie).length);
   const penalty=s.frame.penaltyBox.reduce((left,p)=>p.coincidental?left:Math.min(left,p.until-s.time),Infinity);
   const label=(sample:Sample)=>{
+    if(sample.wallReplay){
+      const wing=roster.get(sample.wallReplay.wing)?.player;
+      const shooter=roster.get(sample.actor??"")?.player;
+      if(wing && shooter)return familyName(shooter.name)+" → "+familyName(wing.name)+" → "+familyName(shooter.name);
+    }
     const fight=sample.frame.stoppage?.fight;
     if(sample.event==="fight" && fight)
       return [fight.a,fight.b].map(id=>roster.get(id)?.player.name).filter(Boolean).join("  /  ");
@@ -325,9 +333,18 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
           <div><b>{name===t("Броски в створ")?v[1]:v[1].toFixed(2)}</b>{name}<b>{name===t("Броски в створ")?v[0]:v[0].toFixed(2)}</b></div>
           <div className="kg-bars">{[1,0].map(id=><i key={id} style={{flex:v[0]+v[1]?v[id]:1,background:teams[id].color}}/>)}</div>
         </div>)}
+        {s.specialTeams&&<div className="kg-special">
+          <div><b>{s.specialTeams.pp[1]} / {s.specialTeams.ppo[1]}</b>
+            <span>{ru?"Большинство":"Power play"}</span><b>{s.specialTeams.pp[0]} / {s.specialTeams.ppo[0]}</b></div>
+          <div><b>{s.specialTeams.pim[1]}</b>
+            <span>{ru?"Штраф, мин":"Penalty minutes"}</span><b>{s.specialTeams.pim[0]}</b></div>
+        </div>}
         <div className="kg-log-head">
           <h2>{t("Ключевые моменты")}</h2>
-          {log.length>0&&<button aria-pressed={goalsOnly} onClick={()=>filterGoals(!goalsOnly)}>{ru?"Голы":"Goals"} · {s.score[0]+s.score[1]}</button>}
+          {log.length>0&&<div className="kg-log-filters">
+            {wallPlays.length>0&&<button className="kg-wall-filter" aria-pressed={filter==="wall"} onClick={()=>setFilter(filter==="wall"?undefined:"wall")}>{ru?"Стенки":"Give-and-go"} · {wallPlays.length}</button>}
+            <button aria-pressed={filter==="goals"} onClick={()=>setFilter(filter==="goals"?undefined:"goals")}>{ru?"Голы":"Goals"} · {s.score[0]+s.score[1]}</button>
+          </div>}
         </div>
         <div className="kg-log">{log.length===0&&<p>{t(modes[frequency-1][1])}{t(" · 3D на скорости 1×. ")}{frequency===1?t("Если голов не будет, матч пройдёт на схеме."):t("Остальная игра пройдёт на схеме.")}</p>}
         {!!log.length&&!logged.length&&<p>{ru?"Заброшенных шайб пока нет.":"No goals yet."}</p>}
@@ -336,16 +353,16 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
           const canView=!!clip && !theatre && !failed && !skipping;
           const team=roster.get(row.actor??"")?.team;
           return <button key={row.seq} disabled={!canView} title={canView?t("Смотреть повтор"):undefined}
-            className={row.event==="goal"?"scored":""} onClick={()=>clip&&replayClip(clip)}>
+            className={row.event==="goal"?"scored":""} onClick={()=>clip&&replayClip(replayForEvent(clip,row))}>
             <time>{team&&<img src={mark(team)} alt={team.id}/>}{row.event==="shootout"?(ru?"БУЛ":"SO"):
               (row.period>=4?overtime(row.period):ru?row.period+"П":"P"+row.period)+" · "+playTime(row)}</time>
-            <span>{t(eventTitle(row))}<b>{label(row)}</b></span>
+            <span>{title(row)}<b>{label(row)}</b></span>
             {(row.event==="goal"||row.event==="shootout")&&<strong>{row.score[1]} : {row.score[0]}</strong>}
             {canView&&<Play/>}
           </button>
         })}</div>
       </aside>
-    </main>:badge&&s.seq-badge.seq<33?<div className={"kg-badge kg-"+badge.event}><small>{t(eventTitle(badge))}</small><strong>{label(badge)}</strong></div>:null}
+    </main>:badge&&s.seq-badge.seq<33?<div className={"kg-badge kg-"+badge.event}><small>{title(badge)}</small><strong>{label(badge)}</strong></div>:null}
     <footer>
       {skipping?<button className="kg-primary" onClick={()=>{skipPeriod(false);play(false)}}><Pause/>{t("Остановить")}</button>:s.final?<button className="kg-primary" onClick={()=>again(match)}>{finishLabel?<ArrowRight/>:<RotateCcw/>}{finishLabel??t("Ещё матч")}</button>:<button className="kg-primary" onClick={()=>play(!running)}>{running?<Pause/>:<Play/>}{running?t("Пауза"):s.pause?t("Следующий период"):s.seq?t("Продолжить"):t("Начать матч")}</button>}
       {!skipping&&!s.final&&!replay&&source.canCoach&&<button className="kg-coach" onClick={edit}><SlidersHorizontal/>{t("Пульт")}</button>}

@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import { useState } from "react";
 import { Activity, ClipboardList, GitCompareArrows, Play } from "lucide-react";
 import type { SpatialMatch } from "../engine/spatialMatch";
@@ -146,7 +147,7 @@ export default function BenchDesk({
                   <small>
                     {p.pos} · {role && roles[role]}
                   </small>
-                  <b>{p.name.split(" ").at(-1)}</b>
+                  <b>{familyName(p.name)}</b>
                   <small>
                     {t("Свежесть", "Freshness")} {Math.round(100 - p.fatigue)}%
                   </small>

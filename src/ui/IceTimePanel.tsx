@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import type { IceTimePreset, Player, Team } from "../engine/types";
 import {
   DEFAULT_SHIFT_SECONDS,
@@ -20,7 +21,7 @@ const clock = (minutes: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 
-const surname = (p?: Player) => p?.name.split(" ").slice(-1)[0] ?? "—";
+const surname = (p?: Player) => p ? familyName(p.name) : "—";
 
 export default function IceTimePanel({
   team,

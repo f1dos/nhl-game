@@ -700,6 +700,11 @@ b.poor,
   border-radius: 3px;
   font-size: 12px;
 }
+.pc-form .pc-pim {
+  display:block;
+  color:#edc298;
+  font-variant-numeric:tabular-nums;
+}
 .pc-form small {
   color: #9489a8;
   font-size: 10px;

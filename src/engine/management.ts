@@ -3,6 +3,7 @@ import { openingPickOwners } from "../data/annual-contracts";
 import {isStrategyEvent} from "./agenda";
 
 import { archiveMatch } from "./season";
+import { penaltyLog } from "./discipline";
 import {rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
@@ -16,6 +17,7 @@ import { advance, dateForRound } from "./season";
 import { scoutBrief } from "./coaching";
 import {pendingCupMatch,restoreEurope} from "./europe";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
+import { peakStretch } from "./gameFlow";
 import { RNG } from "./random";
 import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
@@ -817,10 +819,21 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
     }
     const { home, away, goals, ot, so } = result;
     const pledge=mediaPledgeFor(g,fixture.date,home===g.user?away:home)?.pledge;
+    const review=result.planReview?.[home===g.user?0:1];
+    const plan=review && (review.points || review.counter || review.cuts) ? {...review} : undefined;
+    const pair=plan?.counter;
+    const assigned=pair && result.matchups?.find(l=>l.home===pair.ours && l.away===pair.theirs);
+    // Keep only the selected lines and one scoring stretch. The full
+    // shot log and the matchup matrix don't need a second save copy.
+    const stretch=peakStretch(result);
     (g.clubMatchHistory ??= []).push({
+      ...(stretch && {stretch}),
+      ...(plan && {plan}),
+      ...(assigned && {assignment:structuredClone(assigned)}),
       date: fixture.date, club: g.user, kind: fixture.kind, home, away, goals: [...goals], ot, so,
       shots: [...result.shots], xg: [...result.xg], pp: [...result.pp], ppo: [...result.ppo],
       events: archiveMatch(result,true).events,
+      penaltyLog: penaltyLog(result.events),
       ...(pledge?.status && {mediaPledge:{...pledge}}),
       ...(result.shootout && {shootout:structuredClone(result.shootout)}),
       ...(result.entryReport && {entryReport:result.entryReport.map(r=>({...r}))}),

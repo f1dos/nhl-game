@@ -1,16 +1,22 @@
 import {CELEBRATION_LENGTH,FIGHT_LENGTH} from "./afterWhistle";
+import {SpecialTeamsTracker,type SpecialTeamsLine} from "./discipline";
 import type {EntryReport} from "./entryReport";
 import type { SpatialFrame, SpatialMatch } from "./spatialMatch";
+import {exchangeStats, type ExchangeStats} from "./gamePlan";
 import {chooseLane,readLane} from "./cameraLane";
 
 export type Frequency = 1|2|3|4;
 export type Play = "block"|"fight"|"penalty"|"shot"|"goal"|"save"|"rush"|"tip"|"hit"|"battle"|"review"|"overturned"|"shootout";
 export interface Sample {
   frame: SpatialFrame;
+  /** Confirmed two-pass exchange. Start the replay before the first release. */
+  wallReplay?:{wing:string;from:number};
   time: number;
   score: number[];
   shots: number[];
   xg: number[];
+  specialTeams?:SpecialTeamsLine;
+  exchange?:readonly (ExchangeStats|undefined)[];
   period: number;
   overtimeEnd?:number;
   pause: boolean;
@@ -27,6 +33,35 @@ export interface Sample {
   // changes on the same timeline as the players the viewer actually sees.
   forecheck: [string,string];
   pulled: [boolean,boolean];
+}
+
+// A cut marker alone can survive a ricochet. Only call it a give-and-go
+// if both releases are in this same uninterrupted possession.
+function wallReplay(samples:Sample[], shooter:string):Sample["wallReplay"] {
+  let wing:string|undefined;
+  for(let i=samples.length-1;i>=0;i--){
+    const {frame:f,seq}=samples[i];
+    if(f.stoppage || samples[i].pause || f.cues.some(c=>c.kind==="shot" || c.kind==="save"))break;
+    const pass=f.passPlay;
+    if(pass?.age===0){
+      if(!wing){
+        if(pass.target!==shooter || pass.id===shooter)return;
+        wing=pass.id;
+      }else{
+        if(pass.id===shooter && pass.target===wing)return {wing,from:seq-11};
+        return;
+      }
+    }else if(f.carrierId && f.carrierId!==(wing??shooter))break;
+  }
+}
+
+// Avoid replaying an unrelated chance at the start of a long continuous clip.
+// Preserve the complete clip for goals and all other event buttons.
+export function replayForEvent(clip:Sample[], event:Sample):Sample[] {
+  const cue=event.wallReplay;
+  if(!cue)return clip;
+  const start=clip.findIndex(sample=>sample.seq>=cue.from);
+  return start>0?clip.slice(start):clip;
 }
 
 // Tenths of a second of animation. Leave room for the entry and the
@@ -51,6 +86,7 @@ export class KeyPlays {
   private lastBlock=-Infinity;
   private serial=0;
   private lastCue=0;
+  private exchange:Sample["exchange"];
   private lastAction=-Infinity;
   private lastHit=-Infinity;
   private lastBattle=-Infinity;
@@ -71,6 +107,7 @@ export class KeyPlays {
   get nextDecision(){return this.serial}
   get canCoach(){return !this.finished}
 
+  private readonly specialTeams=new SpecialTeamsTracker();
   private snapshot():Sample{
     const {frame:f,time,result,done,intermission}=this.match;
     const cues=f.cues.filter(c=>c.seq>this.lastCue);
@@ -79,7 +116,11 @@ export class KeyPlays {
     const frame:SpatialFrame={...f,bodies:f.bodies.map(b=>({...b})),puck:{...f.puck},
       penaltyBox:f.penaltyBox.map(p=>({...p})),cues,
       stoppage:stop?{...stop,replay:undefined}:undefined};
-    return {frame,time,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
+    const home=exchangeStats(result.planReview?.[0],this.exchange?.[0]);
+    const away=exchangeStats(result.planReview?.[1],this.exchange?.[1]);
+    if(home!==this.exchange?.[0] || away!==this.exchange?.[1])this.exchange=[home,away];
+    return {frame,time,exchange:this.exchange,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
+      specialTeams:this.specialTeams.read(result),
       forecheck:[this.match.currentForecheck(0),this.match.currentForecheck(1)],
       pulled:[this.match.pullGoalie[0],this.match.pullGoalie[1]],
       final:done,pause:intermission,period:this.period,
@@ -135,6 +176,7 @@ export class KeyPlays {
         if((cut || exposed) && Math.abs(shooter.z)<4.5 && (goalie.x-shooter.x)*sign<9) {
           // A quick return through traffic deserves its full lead-in,
           // including the first pass, even with a defender in the lane.
+          if(cut)s.wallReplay=wallReplay(this.ring,shooter.id);
           this.mark(s,"shot",c.id,2);
         }else if(open && Math.abs(shooter.z)<5 && (goalie.x-shooter.x)*sign<10 &&
           s.seq-this.lastBreak>1900 && s.seq-this.lastAction>250){
@@ -184,7 +226,7 @@ export class KeyPlays {
     s.actor=actor;
     this.until[tier]=Math.max(this.until[tier],s.seq+hold[kind]);
     const combination=kind==="shot" && s.frame.cues.some(c=>c.kind==="shot" && c.firstTouch);
-    let count=kind==="goal" || kind==="review" || combination ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
+    let count=kind==="goal" || kind==="review" || combination || s.wallReplay ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
     // Do not open a new segment in the middle of the preceding shot.
     // Include the release even when that preceding save would be filtered out.
     if(this.ring.length>count){

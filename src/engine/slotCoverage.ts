@@ -120,6 +120,20 @@ export function readSpill(players:Body[],puck:Dot,flight:{vx:number;vz:number},
   return winner && aim ? {player:winner,spot:aim}:undefined;
 }
 
+// The first forward occupies a post, the third arrives late above the
+// dots. Stop outside a closing stick instead of following the first man
+// to the same point. Only an unassigned support forward can take this route.
+export function lateSupport(puck:Dot, post:Dot, d:number, defenders:readonly Body[]) {
+  if (Math.abs(puck.z)<2.9 || puck.x*d<16.6 || post.x*d<21) return;
+  const side=Math.sign(puck.z);
+  const x=clamp(puck.x*d-2.6,17.8,20.2);
+  const inside={x:d*x,z:-side*1.35};
+  const cover=defenders.some(b=>distance(lead(b,.32),inside)<2.15);
+  if (!cover) return inside;
+  const high={x:d*(x-1.6),z:side*2.15};
+  return defenders.some(b=>distance(lead(b,.32),high)<1.9) ? undefined : high;
+}
+
 /** A rolling matchup is kept through a pass and a shot. The line can
  * exchange assignments when a better-placed skater arrives. No random
  * draws or knowledge of the future shot outcome are needed. */
@@ -209,8 +223,14 @@ export class SlotCoverage {
         // if already covered; cut to the back post only when there is room.
         const seam=power ? available.find(b=>b.id===power.seam) :
           best(forwards.filter(b=>b!==screen && side*b.z<-.6),b=>distance(lead(b,.25),{x:d*21.2,z:-side*4}));
+        const trail=c.rushWing && mode==="carry" && !power && !giveGo
+          ? lateSupport(puck, target, d, defence) : undefined;
+        const support=trail && best(forwards.filter(b=>b!==screen && eligible(b) &&
+          b.x*d<21.3 && b.x*d>9),b=>distance(lead(b,.3),trail));
         for(const other of power ? available : forwards){
-          if(other===screen || other===giveGo || !eligible(other) || driving===screen)continue;
+          if(other===screen || other===giveGo || !eligible(other))continue;
+          if(trail && other===support){spots.set(other.id,trail);continue}
+          if(driving===screen)continue;
           const lane=spots.get(other.id);
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;

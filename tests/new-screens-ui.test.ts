@@ -137,7 +137,8 @@ test("retired player stays searchable, keeps the pre-save archive and can be hir
   assert(screen.getByText(p.name));
   cleanup();
   render(React.createElement(Card,{game:saved,player:saved.retired!.find(r=>r.player.id===p.id)!.player,tr,onClose:()=>{},onConversation:()=>{}}));
-  assert(screen.getByText("Career before this save"));
+  assert(await screen.findByText("Career before this save", {}, {timeout: 5000}));
+  assert(screen.getByText(/NHL · \d+ GP · \d+ (PTS|W)/));
   assert(screen.getByText(/Retired · 2027/));
   assert.equal(screen.queryByText("Start private meeting"),null);
   fireEvent.click(screen.getByText("Playoffs",{selector:"button"}));

@@ -1,6 +1,65 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KeyPlays } from "../src/engine/keyPlays";
+import { quickRelease, changeSkaterRigs, padLoad, passPocket, poseCues } from "../src/ui/iceTimeline";
+
+test("a one-tick shot leaves only once the blade and the disc reach the release point together",()=>{
+  const point={x:24,z:-2,y:.018};
+  for(const t of [0,.16,.25,.49,.5,.75,1]){
+    const track={x:23+t,z:-1-t,y:.018};
+    const {progress,disc}=quickRelease(t,track,point);
+    assert.ok(Math.abs(disc.x-(23+Math.min(1,t*2)))<1e-8);
+    assert.equal(progress>=1,t>=.5);
+    if(t>=.5)assert.deepEqual(disc,point);
+    assert.equal(track.x,23+t);
+  }
+});
+
+test("a rolling change preserves the outgoing stick, reorders survivors and never replaces an opposing skater or goalie",()=>{
+  const rig=(id:string,visible=true)=>({root:{visible,userData:{playerId:id}}});
+  const out=rig("wing"),stay=rig("centre"),spare=rig("wing",false),keeper=rig("net"),rival=rig("away");
+  const actors=[{rig:out,side:0,slot:0},{rig:stay,side:0,slot:1},{rig:keeper,side:0,slot:6},{rig:rival,side:1,slot:0}];
+  const seat={rig:spare,side:0};
+  const calls:string[]=[];
+  changeSkaterRigs(actors,[[{id:"centre"},{id:"new"}],[{id:"away"}]],new Map([["wing",seat]]),(id,r)=>{
+    calls.push(id);assert.equal(r,spare);
+  });
+  assert.equal(actors[0].rig,stay);
+  assert.equal(actors[1].rig,spare);
+  assert.equal(spare.root.userData.playerId,undefined);
+  assert.equal(actors[2].rig,keeper);assert.equal(actors[3].rig,rival);
+  assert.equal(seat.rig,out);assert.equal(seat.rig.root.userData.playerId,"wing");
+  assert.deepEqual(calls,["wing"]);
+});
+
+test('receiving a pass does not use a full pin four ticks before shoulder contact',()=>{
+  for(const load of [.26,.61,1]){
+    assert.equal(padLoad(load,4,true),0);
+    assert.ok(padLoad(load,3,true)<load*.3);
+    assert.ok(padLoad(load,2,true)<padLoad(load,2,false));
+    assert.equal(padLoad(load,1,true),load);
+  }
+});
+
+test('a moving receiver starts the grip before arrival but ignores misses and receding pucks',()=>{
+  const b={x:2,z:5,vx:4,vz:1};
+  const puck={x:2,z:2};
+  const lane=passPocket(b,puck,{vx:4,vz:11});
+  assert.ok(lane && Math.abs(lane.dz+.72)<1e-7 && lane.dx===0);
+  assert.equal(passPocket(b,puck,{vx:4,vz:-11}),undefined);
+  assert.equal(passPocket(b,puck,{vx:4,vz:1}),undefined);
+  assert.equal(passPocket(b,{x:4,z:2},{vx:4,vz:11}),undefined);
+  assert.equal(passPocket(b,{x:2,z:-1},{vx:4,vz:11}),undefined);
+});
+
+test("a retained check or blocked wrist release cannot reattach the puck on later ticks",()=>{
+  const history=[{kind:"check",tick:19},{kind:"shot",tick:23},{kind:"block",tick:24}];
+  assert.deepEqual(poseCues(history,24,false),[history[2]]);
+  assert.deepEqual(poseCues(history,25,false),[]);
+  assert.equal(poseCues(history,-1,true),history);
+  const old=[{kind:"shot",tick:undefined}];
+  assert.equal(poseCues(old,5,false),old);
+});
 import { newGame } from "../src/engine/database";
 import { createClubMatch } from "../src/engine/careerMatch";
 import { boardSlots, emptyOrders } from "../src/engine/benchShape";

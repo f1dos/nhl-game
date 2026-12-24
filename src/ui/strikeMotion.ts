@@ -5,6 +5,25 @@ import {MathUtils} from "three";
 
 const {smoothstep:e,clamp}=MathUtils;
 
+// Time the final grip across a full render interval either side of
+// release, including a contact falling between two 30 Hz samples.
+export function strikeFit(age:number,tip:boolean){
+  return e(age,tip?-.089:-.141,-.024)*(1-e(age,.021,tip?.079:.118));
+}
+
+// The animation targets the striking face, whereas the two sampled
+// landmarks run down the middle of the tape. Offset toward the back
+// of the blade, including on an oblique sweep. Fade at a grazing angle
+// so a change of side cannot snap the stick across the puck.
+export function tapeOffset(dx:number,dz:number,axisX:number,axisZ:number,age:number){
+  const n=Math.hypot(dx,dz);
+  if(n<.001)return {x:0,z:0};
+  const normal=(dz*axisX-dx*axisZ)/n;
+  const w=(1-e(Math.abs(age),.01,.066))*clamp(normal/.42,-1,1);
+  const correction=(.044-.0381*Math.abs(normal))*w/n;
+  return {x:-dz*correction,z:dx*correction};
+}
+
 // Match the last rolling touch, sweep under the puck and keep going along
 // the measured launch vector. No attachment to the disc once it is airborne.
 export function wristSweep(edge:ShootingEdge,puck:Dot){
@@ -52,6 +71,30 @@ export function sampleStrike(a:BladeAction,progress:number,puck:Dot){
 }
 export type StrikePose=NonNullable<ReturnType<typeof sampleStrike>>;
 
+// Small final yaw around the planted top glove. The mark travels with the
+// swing, not with the puck in flight. Work on the finite strip of tape.
+type TapeEnd=Dot & {y:number};
+export function tapeYaw(heel:TapeEnd,toe:TapeEnd,hand:Dot,shot:StrikePose){
+  const phase=1-e(Math.abs(shot.age),.004,.047);
+  if(!phase || shot.tip)return 0;
+  const x=shot.blade.x+.0381*shot.x,z=shot.blade.z+.0381*shot.z;
+  const u=toe.x-heel.x,v=toe.z-heel.z;
+  // When the heel lifts in a backhand sweep, only the low end of the
+  // tape can push a flat puck. Ignore the part already above the disc.
+  const high=shot.blade.lift+.048;
+  const height=toe.y-heel.y;
+  const split=Math.abs(height)>.001?clamp((high-heel.y)/height,0,1):0;
+  const k=clamp(((x-heel.x)*u+(z-heel.z)*v)/Math.max(1e-6,u*u+v*v),
+    height<-.001?split:0,height>.001?split:1);
+  const px=heel.x+u*k,pz=heel.z+v*k;
+  const dx=x-px,dz=z-pz,d=Math.hypot(dx,dz);
+  if(d<=.044 || d>.09)return 0;
+  // Signed closing speed of this spot per radian of yaw. Dampen
+  // nearly radial contacts instead of turning the wrist abruptly.
+  const rate=((pz-hand.z)*dx-(px-hand.x)*dz)/d;
+  return phase*(1-e(d,.065,.09))*clamp((d-.044)*rate/(rate*rate+.016),-.025,.025);
+}
+
 export function tipPosition(a:BladeAction,progress:number,puck:Dot&{y:number}){
   if(!a.from||a.turn===undefined)return;
   const first=progress<a.turn;
@@ -67,10 +110,15 @@ export function shotGrip(kind:ShootingEdge["kind"]|"tip",age:number,load:number)
   const slap=kind==="slap",tip=kind==="tip",back=kind==="backhand";
   // Start the guide hand a little ahead of a short windup so the
   // glove can reach the power grip without a last-frame jump.
-  const set=e(age,-Math.min(.4,Math.max(.198,load+.052)),-.028);
+  const set=e(age,-Math.min(.4,Math.max(.245,load+.052)),-.028);
   const release=1-e(age,tip?.025:.051,tip?.193:slap?.38:.29);
   const weight=set*release;
   const pull=e(age,back?-.061:-.09,.046)*release*(tip?.28:back?.6:1);
-  const span=slap?.489:kind==="wrist"?.471:tip?.374:back?.429:.456;
-  return {weight,span,pull,flare:weight*(slap?1.12:tip?.38:back?.65:.86)};
+  // Let the lower glove travel down the shaft BEFORE pressure peaks.
+  // Bring it back up as the hands roll over and the elbow opens.
+  const loadGrip=e(age,-Math.max(.244,load+.045),-.053);
+  const unwind=e(age,.008,slap?.236:.169);
+  const power=slap?.091:kind==="wrist"?.073:back?.052:.067;
+  const span=tip?.374:(back?.38:.398)+power*loadGrip-(power+.024)*unwind;
+  return {weight,span,pull,reverse:back,flare:weight*(slap?1.12:tip?.38:back?.65:.86)};
 }

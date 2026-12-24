@@ -1,5 +1,62 @@
 import type { Vector3 } from "three";
 
+// For a single-tick flight the first half of the update ends at contact.
+// The incoming track has already advanced by t. Only advance the remaining
+// distance, then let the blade follow through independently of the flight.
+export function quickRelease(t:number,track:{x:number;z:number;y:number},point:{x:number;z:number;y:number}){
+  const u=Math.min(1,2*t);
+  const k=t>=.5?1:t/(1-t);
+  return {progress:u+Math.max(0,t-.5),disc:{
+    x:track.x+k*(point.x-track.x),y:track.y+k*(point.y-track.y),z:track.z+k*(point.z-track.z),
+  }};
+}
+
+// A half-tick launch is already 50 ms into the follow-through at
+// the next publication. Decay that lead over two ticks without running
+// the strike backwards or changing the body's skating clock.
+export function followThrough(ticks:number,progress:number){
+  const t=ticks-1+progress;
+  if(ticks<1 || t>=2)return progress;
+  const u=t*.5;
+  return progress+.5*(1-u*u*(3-2*u));
+}
+
+// A substitution changes a roster slot immediately, but the outgoing
+// skater is still crossing the ice. Keep his animated figure (including
+// both wrists, the shaft and the skating phase) until he leaves the rink.
+// Only the hidden duplicate at his seat is safe to rebind to the new man.
+export function changeSkaterRigs<R extends { root: { visible: boolean; userData: {playerId?:string} } }>(
+  actors: {rig:R;slot:number;side:number}[],
+  lines: readonly (readonly {id:string}[])[],
+  seats: ReadonlyMap<string,{rig:R;side:number}>,
+  onChange:(id:string,spare:R)=>void,
+) {
+  for(const a of actors){
+    if(a.slot===6 || !a.rig.root.visible)continue;
+    const id=a.rig.root.userData.playerId;
+    if(!id || lines[a.side][a.slot]?.id===id)continue;
+    const next=lines[a.side].findIndex(b=>b.id===id);
+    if(next>=0)continue;
+    const member=seats.get(id);
+    if(!member || member.side!==a.side || member.rig.root.visible)continue;
+    const spare=member.rig;
+    member.rig=a.rig;
+    a.rig=spare;
+    delete spare.root.userData.playerId;
+    onChange(id,spare);
+  }
+  // With a penalty or a double change, the remaining skaters may move
+  // slots. A player already skating should not receive a fresh pose.
+  for(const a of actors){
+    if(a.slot===6)continue;
+    const id=lines[a.side][a.slot]?.id;
+    if(!id || a.rig.root.userData.playerId===id && a.rig.root.visible)continue;
+    const keep=actors.find(b=>b.slot!==6 && b.side===a.side &&
+      b.rig.root.visible && b.rig.root.userData.playerId===id);
+    if(keep)[a.rig,keep.rig]=[keep.rig,a.rig];
+  }
+}
+
 /** Presentation time has no relationship to time spent in the tactics window.
  * Use one monotonic clock for skates, blade samples, puck flights and the lens.
  * The first render of a cut is also the first sample, even after tab suspension. */
@@ -15,6 +72,38 @@ export class IceTimeline {
     this.position+=delta;
     return this.position;
   }
+}
+
+// With no pre-buffered catch (continuous play, cut-in or older replay)
+// lead the stick to the near edge of the receiver's reach. Use relative
+// velocity. Never aim at a pass that has already gone behind him.
+export function passPocket(body:{x:number;z:number;vx:number;vz:number},
+   puck:{x:number;z:number}, feed:{vx:number;vz:number}){
+  const x=puck.x-body.x,z=puck.z-body.z;
+  const vx=feed.vx-body.vx,vz=feed.vz-body.vz;
+  const v2=vx*vx+vz*vz, inward=-(x*vx+z*vz);
+  if(inward<=0 || v2<1)return;
+  const gap2=x*x+z*z;
+  const miss2=Math.max(0,gap2-inward*inward/v2);
+  if(miss2>1.3**2)return;
+  const eta=Math.max(0,inward-Math.sqrt(Math.max(0,(.72*.72-miss2)*v2)))/v2;
+  if(eta>.38)return;
+  return {dx:x+vx*eta,dz:z+vz*eta};
+}
+
+// Preparing for a check and actually being pinned are different poses.
+// A receiver should have time to catch a pass before tucking the stick.
+export function padLoad(force:number,ticksUntil:number,receiver:boolean) {
+  const x=Math.min(1,Math.max(0,(4-ticksUntil)/(receiver?3:2.5)));
+  return Math.min(1.15,Math.max(0,force))*x*x*(3-2*x);
+}
+
+// The simulator retains a short cue history so a skipped render can't
+// swallow an event. A one-tick pose (e.g. wrist release) must not be held
+// for the entire history. Pre-cut film has its own synthetic tick numbers.
+export function poseCues<T extends {tick?:number}>(cues:readonly T[],tick:number,film:boolean){
+  if(film || !cues.length || cues[0].tick===undefined || cues[0].tick===tick)return cues;
+  return cues.filter(c=>c.tick===tick || c.tick===undefined);
 }
 
 /** A tied draw already reports ice height, a clean win reports handoff

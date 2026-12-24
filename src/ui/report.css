@@ -40,7 +40,21 @@
 .game-report h3{font-size:17px}
 .report-filters button{min-width:33px;padding:6px 9px;border-radius:8px;font-size:12px;min-height:32px}
 .report-filters button[aria-pressed=true]{color:#1d1924;background:#ccbaec}
-.report-scoring{display:flex;flex-direction:column}
+.report-scoring{display:flex;flex-direction:column;min-width:0}
+.report-log-choice{display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.report-log-choice button{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:6px 12px;border-radius:8px;color:#cabed9;background:transparent;border:1px solid transparent;font-size:13px;font-weight:600}
+.report-log-choice button[aria-pressed=true]{background:#c9b8ed1c;border-color:#c9b8ed50;color:#f4efff}
+.report-log-choice button b{font-variant-numeric:tabular-nums;color:#c9b8ed}
+.penalty-ledger{display:grid;align-content:start;margin:0;padding:0;gap:4px;list-style:none;overflow:auto;max-height:210px;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+.penalty-ledger li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;background:#ffffff06;padding:9px 12px;border-radius:9px}
+.penalty-ledger img{width:30px;height:30px;object-fit:contain}
+.penalty-ledger strong{font-size:14px;overflow-wrap:anywhere}
+.penalty-ledger small{display:block;color:#ccc4d8;margin-top:3px;font-size:12px}
+.penalty-ledger b{color:#f3ca86;font-size:14px}
+.penalty-clean{color:#d0c8db;padding:12px}
+.cr-calls{padding:10px 12px;border-block:1px solid #fff1}
+.cr-calls summary{font-weight:600;cursor:pointer;font-size:14px}
+.cr-calls[open] summary{margin-bottom:10px}
 .report-scoring h3{margin:0 0 10px}
 .report-summary{display:flex;align-items:center;justify-content:space-between}
 .report-summary h3{margin:0}

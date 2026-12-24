@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  backDoor,
+  boxRead,
+  lateralRecovery,
+  insideRelay,
   findRelay,
+  findPivot,
   findTriangle,
   findSetup,
   finishAim,
@@ -22,6 +27,81 @@ const lane = (x: number, z: number, id = "B") => ({
   space: 2,
   mate: { id },
 });
+test("a settled receiver sees the third man unless the far lane closes or his own angle is better",()=>{
+  for(const d of [-1,1]) for(const side of [-1,1]){
+    const from={x:18*d,z:side*5};
+    const net={...keeper,x:d*25};
+    const best=lane(d*22,-side*1,"F3"),prior=lane(d*22,-side*1,"F1");
+    const feed=(defence:typeof keeper[]=[],origin=from)=>
+      insideRelay([prior,best],origin,d,net,defence,"F1",1.3);
+    assert.equal(feed(),best);
+    assert.equal(feed([],{x:d*23,z:side*.8}),undefined);
+    assert.equal(feed([{x:d*23,z:-side*1,vx:0,vz:0}]),undefined);
+    best.space=.9;
+    assert.equal(feed(),undefined);
+    best.space=2;
+    best.laneGap=.7;
+    assert.equal(feed(),undefined);
+  }
+});
+
+test("lateral recovery is lost only on successive accurate feeds, and a set PK goalie reads the shot",()=>{
+  assert.equal(lateralRecovery(.93,1,.1,3),0);
+  assert.equal(lateralRecovery(2,0,.1,3),0);
+  assert.ok(lateralRecovery(1.95,.85,.1,2.7)>lateralRecovery(1.95,.85,1,.1));
+  assert.ok(boxRead(1,0,0)>boxRead(.12,2.95,1.9));
+  assert.equal(boxRead(.63,-2.5,1.4),boxRead(.63,2.5,1.4));
+});
+
+test("a bench call switches the third-man outlet without forcing a covered or repeat pass",()=>{
+  for(const d of [-1,1]) for(const side of [-1,1]){
+    const from={x:d*21,z:side*6};
+    const high=lane(d*14,side*4,"D"),flank=lane(d*17,-side*6.4,"W"),slot=lane(d*21,-side*1,"C");
+    const options=[slot,high,flank].map(p=>({...p,space:3}));
+    const read=(call:"wide"|"high"|"slot",last?:string)=>
+      findPivot(options,from,d,call,last,.5,id=>id==="D");
+    assert.equal(read("slot")?.mate.id,"C");
+    assert.equal(read("wide")?.mate.id,"W");
+    assert.equal(read("high")?.mate.id,"D");
+    assert.notEqual(read("slot","C")?.mate.id,"C");
+    options[0].laneGap=.6;
+    assert.notEqual(read("slot")?.mate.id,"C");
+    options[1].target.x=d*7;
+    options[2].space=.8;
+    assert.equal(read("high"),undefined);
+  }
+});
+
+test("a winger can cycle back to the third forward only above the wall with a clear lane",()=>{
+  for(const d of [-1,1]) for(const side of [-1,1]){
+    const from={x:22*d,z:8*side};
+    const outlet={...lane(16*d,5*side,"F"),space:2.8};
+    const read=()=>findPivot([outlet],from,d,"auto","D",.5,()=>false);
+    assert.equal(read()?.mate.id,"F");
+    outlet.laneGap=.95;
+    assert.equal(read(),undefined);
+    outlet.laneGap=2;
+    outlet.target.x=21.5*d;
+    assert.equal(read(),undefined);
+  }
+});
+
+test("a short back door feed needs a committed goalie, clear shot and a free stick", () => {
+  for (const d of [-1, 1]) for (const w of [-1, 1]) {
+    const from = { x: 23*d, z: 1.28*w };
+    const far = { ...lane(23.3*d, -1.32*w), length: 2.62 };
+    const net = { ...keeper, x: d*25, z: .51*w };
+    assert.equal(finishRoute(from, far.target, d, false), "seam");
+    assert.equal(backDoor([far], from, d, net, []), far);
+    assert.equal(backDoor([far], from, d, { ...net, z: 0 }, []), undefined);
+    assert.equal(backDoor([far], from, d, { ...net, vz: -3*w }, []), undefined);
+    assert.equal(backDoor([{ ...far, laneGap: .72 }], from, d, net, []), undefined);
+    assert.equal(backDoor([{ ...far, space: .7 }], from, d, net, []), undefined);
+    assert.equal(backDoor([far], from, d, net, [{ ...net, x: 24*d, z: -w }]), undefined);
+    assert.equal(backDoor([far], from, d, { ...net, x: 23.2*d }, []), undefined);
+  }
+});
+
 test("a seam requires an open pass AND room for the shot, from either end", () => {
   for (const d of [1, -1])
     for (const w of [1, -1]) {

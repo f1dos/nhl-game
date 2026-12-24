@@ -1,5 +1,9 @@
+import {penaltyTotals} from "../engine/discipline";
+import PenaltyLedger from "./PenaltyLedger";
 import ShootoutRecap from "./Shootout";
 import EntryReport from "./EntryReport";
+import { PlanDebrief } from "./OpeningBoard";
+import { clockLabel } from "./GameFlow";
 import {PledgeCard} from "./PledgeCard";
 import { useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
@@ -18,6 +22,8 @@ function FormReport({games,id,ru}:{games:ClubMatch[];id:string;ru:boolean}) {
   const top=leaders?.[index];
   const metric=(title:string,value:string,note:string)=><div><small>{title}</small><strong>{value}</strong><span>{note}</span></div>;
   const coverage=s.tracked<games.length && s.tracked>0;
+  const logs=games.flatMap(m=>m.penaltyLog?[penaltyTotals(m.penaltyLog,id)]:[]);
+  const minutes=logs.reduce((sum,g)=>sum+g.pim,0);
   return <div className="cr-report" aria-live="polite">
     {metric(ru?"В – П – П в ОТ":"W – L – OTL",s.wins+"–"+s.losses+"–"+s.extra,id+" · "+(ru?"Игр · ":"Games · ")+games.length)}
     {metric(ru?"Забито / пропущено":"Goals for / against",s.gf+" : "+s.ga,(ru?"Поражений в одну шайбу · ":"One-goal losses · ")+s.closeLosses)}
@@ -26,6 +32,8 @@ function FormReport({games,id,ru}:{games:ClubMatch[];id:string;ru:boolean}) {
       {metric(ru?"Большинство":"Power play",pct(s.pp,s.ppo),s.pp+" / "+s.ppo+(ru?" реализовано":" converted"))}
       {metric(ru?"Меньшинство":"Penalty kill",pct(s.pko-s.conceded,s.pko),(s.pko-s.conceded)+" / "+s.pko+(ru?" отбито":" killed"))}
     </>}
+    {logs.length>0&&metric(ru?"Штраф за матч":"PIM per game",(minutes/logs.length).toFixed(1),
+      minutes+(ru?" мин · матчей с протоколом ":" min · games tracked ")+logs.length+"/"+games.length)}
     {leaders&&top&&<div className="cr-lead">
       <small>{leaders.length>1?(ru?"Лучшие снайперы":"Top goal scorers"):(ru?"Лучший снайпер":"Top goal scorer")}</small>
       <strong><PlayerLink id={top.id} name={top.name}/></strong>
@@ -46,6 +54,7 @@ function GameStats({game:m,ru}:{game:ClubMatch;ru:boolean}) {
     {row(ru?"Броски в створ":"Shots on goal",shots.map(String))}
     {row(ru?"Ожидаемые голы":"Expected goals",xg.map(x=>x.toFixed(2)))}
     {row(ru?"Большинство":"Power play",pp.map((n,i)=>ppo[i]?n+" / "+ppo[i]:"—"))}
+    {m.penaltyLog&&row(ru?"Штраф, мин":"Penalty minutes",[m.home,m.away].map(id=>String(penaltyTotals(m.penaltyLog!,id).pim)))}
   </div>;
 }
 
@@ -126,6 +135,16 @@ export default function ClubResults({game,ru,initialDate,initialOpponent}:{game:
             <ClubLink id={m.away} label="id"/> @ <ClubLink id={m.home} label="id"/>
           </div>
           <GameStats game={m} ru={ru}/>
+          {m.stretch && <div className="cr-stretch">
+            <span>{ru?"Наибольший перевес":"Biggest edge"} · {clockLabel(m.stretch.from)}–{clockLabel(m.stretch.to)}</span>
+            <strong>{m.away} {m.stretch.away} – {m.stretch.home} {m.home}</strong>
+            <span>{m.stretch.key==="xg"?"xG":ru?"Броски":"Shots"}</span>
+          </div>}
+          {m.plan && <PlanDebrief result={m} club={id} ru={ru}/>}
+          {m.penaltyLog&&<details className="cr-calls">
+            <summary>{ru?"Удаления":"Penalties"} · {m.penaltyLog.length}</summary>
+            <PenaltyLedger calls={m.penaltyLog} ru={ru}/>
+          </details>}
           {m.mediaPledge && <PledgeCard ru={ru} promise={m.mediaPledge}/>}
           {m.shootout&&<ShootoutRecap series={m.shootout} home={m.home} away={m.away} ru={ru}/>}
           <EntryReport match={m} ru={ru}/>

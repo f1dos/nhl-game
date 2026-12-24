@@ -1,3 +1,4 @@
+import { familyName } from "../engine/familyName";
 import {hash01,stickSide} from "../engine/handedness";
 import type {LaneIntent} from "./lanePosture";
 import {openToLane,type CreaseRead} from "./creaseMotion";
@@ -107,7 +108,7 @@ export interface RigInput {
   stroke?:number;
   stickImpulse?:{vx:number;vz:number;age:number};
   bladeAim?:{x:number;z:number;lift:number;weight?:number};
-  liveDisc?:{x:number;z:number;impact:number};
+  liveDisc?:{x:number;z:number;impact:number;catchPhase?:number};
   windupAge?:number;
   strike?:import("./strikeMotion").StrikePose;
   passDelivery?:{age:number;x:number;z:number;wind:number;drive:number};
@@ -141,6 +142,7 @@ export interface RigInput {
   stickObstacles?:readonly {x:number;z:number;goalie?:boolean}[];
   /** Projected separation from the puck carrier a quarter-second ahead. */
   challengeGap?: number;
+  challengeClearance?: number;
   laneRead?: LaneIntent;
   slotRead?:CreaseRead;
   brace?:import("../engine/shotBlock").LaneBlock;
@@ -1125,7 +1127,7 @@ export class HockeyRig {
       ctx.fillStyle = this.mats.numberInk;
       ctx.font = "800 46px system-ui, Arial, sans-serif";
       if (this.hasStick) {
-        const last = id.name.split(" ").slice(-1)[0].toUpperCase().slice(0, 12);
+        const last = familyName(id.name).toUpperCase().slice(0, 12);
         ctx.fillText(last, 128, 44);
       }
       ctx.font = "900 170px system-ui, Arial, sans-serif";

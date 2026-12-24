@@ -1,0 +1,28 @@
+.game-flow {grid-column:1/-1;display:grid;grid-template-columns: minmax(200px,23%) minmax(0,1fr);align-items:center;
+  gap:20px;padding:18px 22px;background:#24242e;border:1px solid #413f4d;border-radius:12px}
+.gf-caption {display:grid;gap:6px;align-content:center}
+.gf-caption small{font-size:11px;color:#c5b7df;letter-spacing:.085em;text-transform:uppercase}
+.gf-caption h3{margin:0;font-size:23px;letter-spacing:-.03em}
+.gf-caption b{font-size:13px;font-weight:600}
+.gf-caption span,.gf-note{font-size:11px;color:#beb9c9}
+.gf-graph{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;min-width:0}
+.gf-side,.gf-bars button{display:grid;grid-template-rows:36px 36px 19px;grid-template-columns:100%;}
+.gf-side b{align-self:center;font-size:11px;color:#d0bbff}
+.gf-side b+b{color:#7edbd8}
+.gf-bars{display:flex;align-items:flex-start;gap:2px;overflow-x:auto}
+.gf-bars button{position:relative;flex:1 0 24px;padding:0;gap:0;justify-content:stretch;min-height:91px;height:auto;
+  border:0;border-left:1px solid #ffffff0f;border-radius:0;background:transparent;overflow:hidden}
+.gf-bars button[data-period=true]{border-left-color:#ffffff4a}
+.gf-bars button:disabled{opacity:.62}
+.gf-bars button[data-top=true]{background:#ffffff0b}
+.gf-bars button:is(:hover:enabled,:focus-visible,[aria-pressed=true]){background:#ffffff15;box-shadow:inset 0 0 0 1px #cec2e9}
+.gf-bars button span{display:flex;height:100%;width:100%;align-self:stretch;box-sizing:border-box;align-items:flex-end;justify-content:center;position:relative;border-bottom:1px solid #ffffff36}
+.gf-bars button span+span{align-items:flex-start;border-bottom:0}
+.gf-bars i{display:block;width:60%;background:#c9b4ed;border-radius:3px 3px 0 0}
+.gf-bars span+span i{background:#67c3c0;border-radius:0 0 3px 3px}
+.gf-bars strong{position:absolute;color:#ffd483;text-shadow:0 1px 3px #000b;font-size:12px;line-height:1.2}
+.gf-bars small{color:#cac6d5;text-align:center;align-self:end;font-size:10px}
+.gf-note{grid-column:2;display:flex;align-items:center;gap:12px;min-height:22px}
+.gf-note b{color:#ffd69b;font-weight:550;white-space:nowrap}
+.gf-note button{margin-left:auto;background:none;height:auto;padding:2px 6px;font-size:11px;border-color:#554d62}
+@media (max-width:760px){.game-flow{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}.gf-note{grid-column:1/-1;flex-wrap:wrap}}

@@ -1,10 +1,11 @@
+import { familyName } from "../engine/familyName";
 import {skipEmptyBones} from "./rigSkinning";
 import {deferBoneEuler} from "./poseMath";
 import {PadResponse} from "./padResponse";
 import {leadershipPatch,makeBands,patternFor} from "./uniformPattern";
 import {bladeReach} from "./stickSample";
-import {carryPocket, seatGuide, slideStation, fitHandle, handleSpan, HandExchange, settleBlade, wrapElbow, setHandleLane} from "./handLeverage";
-import {shotGrip} from "./strikeMotion";
+import {BladeApproach, braceHandle, carryPocket, clearGrip, endGrip, releasePocket, seatGuide, slideStation, fitHandle, handleSpan, HandExchange, liveDrawGrip, settleBlade, sweepBearing, sweepPickup, wrapElbow, setHandleLane} from "./handLeverage";
+import {shotGrip,strikeFit,tapeOffset,tapeYaw} from "./strikeMotion";
 import {drawStance} from "./dotStance";
 import {LanePosture} from "./lanePosture";
 import {CreasePose} from "./creaseMotion";
@@ -20,7 +21,7 @@ import {battleBase, checkResponse, ContactGuard, PadFriction, padShift, type Con
 import {SweaterDynamics} from "./sweaterDynamics";
 import {fitEquipment} from "./equipmentFit";
 import {releaseGloves} from "./fightGloves";
-import {makeCuff,WristFit} from "./gloveFit";
+import {makeCuff,WristFit,WristMotion} from "./gloveFit";
 import {gauntletStitch,positionUnderCuff} from "./gauntletFit";
 import {loadHeadSurfaces, PlayerHead, type HeadSurfaces} from "./playerHead";
 import { localMarks, clubTexture } from "../engine/worldMarks";
@@ -41,7 +42,7 @@ import * as THREE from "three";
 import {fightBeat,ramp} from "../engine/afterWhistle";
 import {TorsoBalance} from "./torsoBalance";
 import {PoseHandoff} from "./poseHandoff";
-import {ElbowRoom} from "./elbowRoom";
+import {ElbowRoom,transportBend} from "./elbowRoom";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -792,6 +793,8 @@ class MatchNightPlayer implements RigLike {
   private readonly friction=new PadFriction();
   private escapeSide=0;
   private elbowPlanes={L:new THREE.Vector3(),R:new THREE.Vector3()};
+  private elbowAxes={L:new THREE.Vector3(),R:new THREE.Vector3()};
+  private axisStart={L:new THREE.Vector3(),R:new THREE.Vector3()};
   private bendStart={L:new THREE.Vector3(),R:new THREE.Vector3()};
   private edgeCross=0;
   private boxWeight=0;
@@ -821,19 +824,44 @@ class MatchNightPlayer implements RigLike {
     const to=visual.worldToLocal(goal.clone()).sub(pivot).normalize();
     const arc=new THREE.Quaternion().setFromUnitVectors(from,to);
     const turn=this.modelRotation(top).premultiply(arc);
-    if(shift && shift.lengthSq()>1e-7){
-      // A shaft pinned against another player's cuff can't be freed
-      // by twisting the blade alone. Fold the upper elbow to give room
-      // and then fit the second palm on the translated handle.
-      const pole=visual.worldToLocal(top.parent.getWorldPosition(new THREE.Vector3()));
-      const next=visual.worldToLocal(origin.clone().add(shift));
-      this.reachArm("R",next,pole);
-      pivot.copy(visual.worldToLocal(top.getWorldPosition(new THREE.Vector3())));
+    const next=shift ? visual.worldToLocal(origin.clone().add(shift)) : pivot.clone();
+    const pole=jointOrigin(visual,top.parent);
+    // After a stick clash, the original lower-hand station may no
+    // longer be reachable. Share the correction across BOTH shoulders
+    // before rotating the wrists. Do not lower the heel through the ice.
+    if(this.freeArm<.055 && this.gripOffset && top.parent.parent && lower.parent.parent){
+      const near=jointOrigin(visual,top.parent.parent),far=jointOrigin(visual,lower.parent.parent);
+      const fore=jointOrigin(visual,lower.parent);
+      const arm=near.distanceTo(pole)+pole.distanceTo(pivot);
+      const reach=.938*(far.distanceTo(fore)+fore.distanceTo(jointOrigin(visual,lower)));
+      const offset=this.gripOffset.clone().applyQuaternion(slider.quaternion).applyQuaternion(turn);
+      const span=THREE.MathUtils.clamp(this.seatedSpan??this.palmSpacing??.311,.228,.44);
+      const y=next.y;
+      seatGuide(next,next.clone().addScaledVector(to,1.39),near,far,.37*arm,.935*arm,reach,offset,span,1,y);
+      next.y=y;
+      // The collision solve runs after the ordinary grip. Preserve space
+      // for the cage when an opponent presses the top glove back in.
+      const face=this.bones.get("Head");
+      if(face){
+        const chin=jointOrigin(visual,face);
+        const dx=next.x-chin.x,dz=next.z-chin.z;
+        const safe=.218*.218-(next.y-chin.y)**2;
+        if(safe>0 && dx*dx+dz*dz<safe){
+          const room=Math.sqrt(safe)-Math.hypot(dx,dz);
+          const outward=new THREE.Vector3(dx,0,dz);
+          if(outward.lengthSq()<.0001)outward.set(near.z-far.z,0,far.x-near.x);
+          next.addScaledVector(outward.normalize(),Math.min(.068,room));
+        }
+      }
+    }
+    if(next.distanceToSquared(pivot)>1e-7){
+      this.reachArm("R",next,pole,to);
+      pivot.copy(jointOrigin(visual,top));
     }
     this.saveRotation(top);this.saveRotation(slider);
     top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn));
     const grip=this.wristLinks.find(w=>w.hand===top);
-    if(grip)this.wristFit.apply(top,grip.axis,grip.inverse,slider,0,grip.handle);
+    if(grip)this.wristFit.apply(top,grip.axis,grip.inverse,slider,0,grip.handle,grip.motion);
     if(knob){
       this.saveRotation(knob);
       knob.quaternion.copy(slider.quaternion);
@@ -858,13 +886,20 @@ class MatchNightPlayer implements RigLike {
         const arm=target.clone().sub(shoulder);
         const parallel=arm.dot(to);
         const room=Math.sqrt(Math.max(0,reach*reach-arm.lengthSq()+parallel*parallel));
-        target.addScaledVector(to,THREE.MathUtils.clamp(-parallel+room,-.078,0));
+        // A check can make the near end *or* the far end unreachable.
+        // Do not trap the bottom glove on the wrong side of the reach arc.
+        const station=target.clone().sub(pivot).dot(to);
+        const delta=THREE.MathUtils.clamp(0,-parallel-room,-parallel+room);
+        target.addScaledVector(to,THREE.MathUtils.clamp(delta,.208-station,.50-station));
       }
       this.reachArm("L",target,elbow,to);
       this.saveRotation(lower);
       lower.quaternion.copy(this.modelRotation(lower.parent).invert().multiply(this.modelRotation(slider)).multiply(this.gripRotation));
       const link=this.wristLinks.find(w=>w.hand===lower);
-      if(link)this.wristFit.apply(lower,link.axis,link.inverse,undefined,0,link.handle);
+      if(link){
+        this.transportForearm(link);
+        this.wristFit.apply(lower,link.axis,link.inverse,undefined,0,link.handle,link.motion);
+      }
       if(this.clothMeshes.length)this.sweater.fitHem(this.clothMeshes[0],this.bones,visual);
     }
   }
@@ -887,6 +922,7 @@ class MatchNightPlayer implements RigLike {
   private wallBrace=0;
   private wallTurn=0;
   private clearGripHistory(){
+    for(const link of this.wristLinks){link.motion.reset();link.roll=0;}
     this.padResponse.reset();
     this.posture.reset();
     this.upperGrip=undefined;
@@ -901,8 +937,10 @@ class MatchNightPlayer implements RigLike {
     this.shinOffset.set(0,0,0);
     this.lastDrag=undefined;
     this.lastSlide=0;
+    this.bladeApproach.reset();
+    this.lastEnd=undefined;this.carryReach=0;
     this.lastButt=undefined;this.gatherHandle=0;this.carryInset=0;
-    this.releaseRay=undefined;
+    this.releaseRay=undefined;this.pickupBlend=0;
     this.freeArm=0;
     this.handExchange.reset();
     this.carryTurn=0;
@@ -912,6 +950,8 @@ class MatchNightPlayer implements RigLike {
     this.guardPressure.setScalar(0);this.yieldingHand.setScalar(0);
     this.pokeTime=this.contactTuck=this.escapeSide=this.padApproach=this.openAfterHit=0;
     this.guard.reset();
+    this.elbowAxes.L.set(0,0,0);this.elbowAxes.R.set(0,0,0);
+    this.axisStart.L.set(0,0,0);this.axisStart.R.set(0,0,0);
     this.elbowPlanes.L.set(0,0,0);this.elbowPlanes.R.set(0,0,0);
     this.bendStart.L.set(0,0,0);this.bendStart.R.set(0,0,0);
     this.edgeCross=this.boxWeight=this.boardWeight=0;
@@ -1030,14 +1070,22 @@ class MatchNightPlayer implements RigLike {
   }
   private carryInset=0;
   private carryBlend=0;
+  private carryReach=0;
   private upperGrip?:THREE.Vector3;
   private chestBindInverse?:THREE.Quaternion;
   private gazeBind?:THREE.Vector3;
   private headOffset?:THREE.Vector3;
   private paddle?:{hand:THREE.Bone;sole:THREE.Vector3[];mid?:THREE.Vector3};
-  private wristLinks:{fore:THREE.Object3D; hand:THREE.Object3D; inverse:THREE.Quaternion; axis:THREE.Vector3; handle?:THREE.Vector3; roll:number}[]=[];
+  private wristLinks:{fore:THREE.Object3D; hand:THREE.Object3D; inverse:THREE.Quaternion; axis:THREE.Vector3; handle?:THREE.Vector3; roll:number; motion:WristMotion}[]=[];
   private wristDelta=new THREE.Quaternion();
   private forearmTwist=new THREE.Quaternion();
+  private forearmModel=new THREE.Quaternion();
+
+  private transportForearm(link:typeof this.wristLinks[number]){
+    const q=this.forearmModel.copy(link.fore.quaternion);
+    for(let p=link.fore.parent;p && p!==this.visual;p=p.parent)q.premultiply(p.quaternion);
+    link.motion.transportArm(q,link.axis,link.fore.quaternion,link.hand.quaternion);
+  }
   private handoff=new PoseHandoff();
   private displayedPose=new Map<THREE.Object3D,THREE.Quaternion>();
   private filteredJoints:THREE.Object3D[]=[];
@@ -2310,7 +2358,7 @@ class MatchNightPlayer implements RigLike {
               fore.add(shell);
             }
             if(fore && hand?.parent===fore)this.wristLinks.push({
-              fore,hand,inverse:hand.quaternion.clone().invert(),axis:hand.position.clone().normalize(),roll:0
+              fore,hand,inverse:hand.quaternion.clone().invert(),axis:hand.position.clone().normalize(),roll:0,motion:new WristMotion()
             });
           }
         }
@@ -2412,7 +2460,7 @@ class MatchNightPlayer implements RigLike {
       const cross=this.role==="skater" && this.currentState==="play" ?
         THREE.MathUtils.smoothstep(-axis.dot(out),.34,.81) : 0;
       const lead=cross>0 ? new THREE.Vector3(-out.z,0,out.x).multiplyScalar((side==="L"?1:-1)*(rod && side==="L"?.17:.49)*cross) : undefined;
-      const bias=out.multiplyScalar(this.role==="goalie"?.24:.17-.065*tucked).add(new THREE.Vector3(0,-.099-.12*tucked,-.047+.088*tucked));
+      const bias=out.clone().multiplyScalar(this.role==="goalie"?.24:.17-.065*tucked).add(new THREE.Vector3(0,-.099-.12*tucked,-.047+.088*tucked));
       // When the lower glove crosses the crest, take the elbow in
       // front of the ribs rather than letting it fold through the pads.
       if(lead)bias.add(lead);
@@ -2421,7 +2469,8 @@ class MatchNightPlayer implements RigLike {
       // Re-solving the lower hand after correcting the shaft must not
       // apply several frames' worth of bend in a single displayed frame.
       const old=this.bendStart[side].clone();
-      old.addScaledVector(axis,-old.dot(axis));
+      if(this.role==="skater")transportBend(old,this.axisStart[side],axis);
+      else old.addScaledVector(axis,-old.dot(axis));
       if(old.lengthSq()>.001){
         old.normalize();
         if(bend.lengthSq()<.002)bend.copy(old);
@@ -2467,8 +2516,9 @@ class MatchNightPlayer implements RigLike {
       if(this.role==="skater" && chest && pelvis && this.currentState==="play"){
         visual.updateWorldMatrix(true,false);
         const inverse=this.jointMatrix.copy(visual.matrixWorld).invert();
-        this.elbowRoom.correct(bend,old,axis,origin,d,x,Math.sqrt(Math.max(0,l1*l1-x*x)),chest,pelvis,inverse,this.armStep,rod,side==="R");
+        this.elbowRoom.correct(bend,old,axis,origin,d,x,Math.sqrt(Math.max(0,l1*l1-x*x)),chest,pelvis,inverse,this.armStep,rod,side==="R",out);
       }
+      this.elbowAxes[side].copy(axis);
       this.elbowPlanes[side].copy(bend).normalize();
     }
     bend.normalize();
@@ -2527,7 +2577,7 @@ class MatchNightPlayer implements RigLike {
   // The contact solver above uses a variable wrist-to-ice ray. It is
   // only a proposal for the heel, not a dimension of the rendered stick.
   // Fit both arms to a rigid handle before wrist roll and sleeve skinning.
-  private closeHandle(dt:number,draw:boolean,holding:boolean,pressure=Infinity,control?:RigInput['bladeAim'],approach=false){
+  private closeHandle(dt:number,draw:boolean,holding:boolean,pressure=Infinity,control?:RigInput['bladeAim'],approach=false,gather=false,releasing=false,snap=false){
     const v=this.visual,stick=this.bones.get("StickSlide"),top=this.bones.get("Hand.R");
     const lower=this.bones.get("Hand.L"),shoulder=this.bones.get("UpperArm.R");
     const guide=this.bones.get("UpperArm.L");
@@ -2541,7 +2591,7 @@ class MatchNightPlayer implements RigLike {
     const at=(joint:THREE.Object3D)=>jointOrigin(v,joint);
     const start=at(top), low=at(lower), high=at(shoulder), far=at(guide);
     const heel=start.clone().addScaledVector(dir,ray);
-    const faceoff=draw || this.drawTime>0;
+    const faceoff=draw || this.drawTime>0 && !control;
     const eye=this.bones.get("Head");
     const forehead=eye?at(eye):undefined;
     const elbow=at(top.parent),fore=at(lower.parent);
@@ -2583,7 +2633,11 @@ class MatchNightPlayer implements RigLike {
       if(control && relaxed && loading<1 && this.bladeEnds(this.lipA,this.bladeToe)){
         const centre=this.lipA.lerp(this.bladeToe,.16+.27*THREE.MathUtils.smoothstep(Math.hypot(heel.x,heel.z),.56,.94));
         const delta=v.worldToLocal(new THREE.Vector3(control.x,centre.y,control.z)).sub(v.worldToLocal(centre));
-        heel.addScaledVector(delta.clampLength(0,.42),(1-loading)*(control.weight??1));
+        // A receiver being checked may have to reach to the other side
+        // of the skates. Give the elbow solve the real target first. The
+        // sweep budget below still limits travel each frame.
+        const radius=approach || gather ? 1.48 : .42;
+        heel.addScaledVector(delta.clampLength(0,radius),(1-loading)*(control.weight??1));
       }
       // In a cross-body drag the puck may sit directly beneath the
       // top elbow. Extend forward instead of spearing the grip upwards.
@@ -2675,6 +2729,7 @@ class MatchNightPlayer implements RigLike {
         if(control){
           const strength=weight*THREE.MathUtils.smoothstep(control.weight??1,.04,.96);
           carryPocket(wanted,mid,outside,front,heel,radius,this.handExchange,strength);
+          wanted.addScaledVector(front,.064*strength*this.carryReach);
         }
         const lack=radius-.083-wanted.distanceTo(heel);
         if(lack>0 && !control){
@@ -2691,6 +2746,25 @@ class MatchNightPlayer implements RigLike {
         }
       }
     }
+    const brace=!holding && !faceoff && this.stickRank<2 && this.currentState==="play" ?
+      Math.max(this.contactTuck,.76*this.guard.weight,.65*Math.abs(this.padApproach)) : 0;
+    if(brace>.015){
+      braceHandle(wanted,heel,high,far,brace);
+      wanted.sub(high).clampLength(inner,outer).add(high);
+    }
+    if(control && !faceoff && this.wristAge>=WRIST_END && this.shotTime<=0 && this.passTime<=0){
+      // A low pass can be farther from the upper hand than the entire
+      // shaft. Take up the deficit with both arms on approach, before
+      // limiting the speed of the butt and solving the guide elbow.
+      // Keep a few centimetres of elbow travel for the blade roll and
+      // the last separation pass against a nearby checker.
+      const distance=wanted.distanceTo(heel);
+      const reserve=.058*THREE.MathUtils.smoothstep(distance-radius,-.09,.025);
+      if(distance>radius-reserve){
+        wanted.lerp(heel,Math.min(.29,distance-radius+reserve)/distance);
+        wanted.sub(high).clampLength(inner,outer).add(high);
+      }
+    }
     // A collision correction can call us twice in a frame. Do not spend
     // a second frame's worth of wrist travel on the same puck sample.
     if(last && !faceoff)wanted.sub(last).clampLength(0,dt>0?dt*4.4:.018).add(last);
@@ -2698,20 +2772,17 @@ class MatchNightPlayer implements RigLike {
     // Gather the guide before the elbow reaches extension on the wall.
     // Leaving the hands at shooting width here would bury the knob in
     // the chest protector when the defender leans in.
-    const jam=faceoff || this.shotTime>0 ? 0 : this.boardWeight*this.contactTuck;
+    const jam=faceoff || this.shotTime>0 ? 0 : Math.max(this.boardWeight*this.contactTuck,.75*brace);
     const compact=THREE.MathUtils.lerp(request,Math.min(request,.266),jam);
-    const station=slideStation(this.seatedSpan,compact,dt);
+    const dock=faceoff || this.gripAction ? 0 : this.handExchange.recovery(this.freeArm).slide;
+    const station=slideStation(this.seatedSpan,Math.max(.233,compact-dock),dt);
     // A new recovery assignment can jump from one side of the skater
     // to the other. Sweep into the passing lane before the first touch.
     // Once the puck arrives its physical path takes priority.
-    if(approach && this.releaseRay && dt>0){
-      const offset=heel.clone().sub(wanted);
-      const old=this.releaseRay.clone().multiplyScalar(offset.length());
-      const floor=heel.y;
-      heel.copy(wanted).add(old).add(offset.sub(old).clampLength(0,dt*9.1));
-      heel.y=Math.min(heel.y,floor,.026);
+    if((approach || gather) && this.releaseRay && dt>0){
+      sweepPickup(heel,wanted,this.releaseRay,radius,dt*(gather?12.8:10.4));
     }
-    const engaged=1-THREE.MathUtils.smoothstep(this.freeArm,.09,.65);
+    const engaged=1-THREE.MathUtils.smoothstep(this.handExchange.recovery(this.freeArm).travel,.018,.58);
     // During the follow-through the top elbow used to unfold across the
     // chest, leaving both glove sockets pointing away from the stick.
     const recoil=this.shotTime>0 ? THREE.MathUtils.smoothstep(1-this.shotTime/this.shotLength,.03,.35) : 0;
@@ -2720,9 +2791,44 @@ class MatchNightPlayer implements RigLike {
       const lane=wanted.clone().sub(high).dot(outside);
       wanted.addScaledVector(outside,recoil*Math.max(0,-.116-lane));
     }
+    // On the backhand the knob leads across the chest. On the forehand
+    // keep it outside the top shoulder. A short reach otherwise puts
+    // the butt vertically under the chin in a crowd.
+    const action=this.gripAction;
+    if(action && holding && !faceoff && action.weight>.01){
+      const cross=far.clone().sub(high);cross.y=0;cross.normalize();
+      const out=new THREE.Vector3(-cross.z,0,cross.x);
+      const hand=wanted.clone().sub(high);
+      const lateral=hand.dot(cross),forward=hand.dot(out);
+      const target=action.reverse ? .265 : -.116;
+      const weight=action.weight*(1-THREE.MathUtils.smoothstep(Math.hypot(heel.x-wanted.x,heel.z-wanted.z),.47,.96));
+      wanted.addScaledVector(cross,(target-lateral)*weight);
+      const forwardGoal=action.reverse ? .333 : .213;
+      wanted.addScaledVector(out,THREE.MathUtils.clamp(forwardGoal-forward,-.18,.21)*weight);
+      wanted.y+=THREE.MathUtils.clamp(high.y-.147-wanted.y,-.12,.08)*weight;
+      wanted.sub(high).clampLength(inner,outer).add(high);
+    }
     const ceiling=faceoff || !dt || this.wristAge<WRIST_END ?
       Infinity : (high.y+far.y)*.5-(this.shotTime>0 ? .162*recoil : .125+.053*jam);
     if(engaged>0)seatGuide(wanted,heel,high,far,inner,outer,reach,localGrip,station,engaged,ceiling);
+    // Choked-up draw grip. Move the butt in front of the shoulder
+    // before rolling the wrist inside. The shoulder itself travels as
+    // the centre leans in, so measure clearance in the shoulder frame.
+    if(this.drawTime>0 && !faceoff && this.lastStation>.09){
+      const cross=far.clone().sub(high);cross.y=0;cross.normalize();
+      const out=new THREE.Vector3(-cross.z,0,cross.x);
+      const hand=wanted.clone().sub(high);
+      const rod=heel.clone().sub(wanted).normalize();
+      const extension=Math.min(.35,this.lastStation+.04);
+      const near=1-THREE.MathUtils.smoothstep(Math.abs(hand.dot(cross)-extension*rod.dot(cross)),.14,.32);
+      const gap=.135+extension*rod.dot(out)-hand.dot(out);
+      wanted.addScaledVector(out,Math.max(0,gap)*near*THREE.MathUtils.smoothstep(this.drawTime,0,.15));
+      wanted.sub(high).clampLength(inner,outer).add(high);
+    }
+    // The lower arm can ask for more reach as it reattaches to the
+    // handle. Gather over several frames rather than yanking both elbows.
+    if(last && !faceoff && (approach || gather || releasing || this.stickRank<3))
+      wanted.sub(last).clampLength(0,dt>0?dt*(releasing?6.8:4.4):.018).add(last);
     if(start.distanceToSquared(wanted)>1e-8){
       if(control && weight>0){
         const outward=high.clone().sub(far);outward.y=0;outward.normalize();
@@ -2796,18 +2902,58 @@ class MatchNightPlayer implements RigLike {
        (this.wristAge>WRIST_RELEASE && this.wristAge<WRIST_END || this.shotTime<=0 && this.passTime<=0)){
       if(this.wristAge>=WRIST_END)pitch(drop);
       const theta=this.releaseRay.angleTo(aim);
-      const limit=dt*(this.wristAge<WRIST_END ? 9.8 : 10.8);
+      const limit=dt*(this.wristAge<WRIST_END ? 9.8 : 10.8-4.9*brace);
       if(theta>limit){
         const arc=new THREE.Quaternion().setFromUnitVectors(this.releaseRay,aim);
         aim.copy(this.releaseRay).applyQuaternion(new THREE.Quaternion().slerp(arc,limit/theta));
       }
     }else if(!faceoff && (!holding || Math.abs(residual-inset)>.008))pitch(drop);
+    // The top glove steers the sweep through a turn. In particular a dig
+    // can be re-solved after skater separation with no elapsed time. Keep
+    // its original bearing, including on the second solve of a pickup.
+    const transit=this.releaseRay && !faceoff && (approach || gather || releasing || snap || this.stickRank<3);
+    // On the forward sweep of a snap shot the shaft can feed through
+    // the palm as the lie changes. Constrain the edge first: restricting
+    // both height and hand position at impact would lever it off the ice.
+    const slip=dt>0 ? (snap ? .45 : (releasing ? 3.8 : approach ? 2.85 : 2.15)*dt) : .002;
+    const minInset=transit ? Math.max(0,this.lastStation-slip) : 0;
+    const maxInset=transit ? Math.min(.45,this.lastStation+slip) : .45;
+    if(transit && this.releaseRay){
+      // A faceoff starts with the hand far down the handle. Rate-limit
+      // the actual knob offset too, including a late re-fit at dt=0.
+      inset=THREE.MathUtils.clamp(inset,minInset,maxInset);
+      const travel=dt>0 ? (snap?18.8:releasing?15.6:approach?10.2:gather || this.stickRank===2?10.3:7.1-1.35*brace)*dt : .012;
+      const lever=this.handleRadius(aim)-inset;
+      sweepBearing(this.releaseRay,aim,lever,travel);
+      // Keep orientation in rink space but move the old tip along with
+      // the skates. Otherwise during a fast pivot a skater can outrun the
+      // blade and pin it behind their own hip for several strides.
+      const prior=v.worldToLocal(this.lastSole.clone().add(this.root.position));
+      const target=aim.clone().multiplyScalar(lever).add(actual);
+      const step=travel;
+      const delta=target.sub(prior);
+      if(delta.lengthSq()>step*step && delta.lengthSq()<9){
+        const edge=delta.setLength(step).add(prior).sub(actual);
+        const length=edge.length();
+        if(length>.4){
+          aim.copy(edge).multiplyScalar(1/length);
+          const reach=this.handleRadius(aim);
+          // Slip only within the padded top glove. The stick stays rigid.
+          inset=THREE.MathUtils.clamp(reach-length,minInset,maxInset);
+          pitch(edge.y);
+        }
+      }
+    }
     let turn=orient();
     // Rolling the wrists moves the playable part of the blade in an arc.
     // Re-centre it in the ice plane before the sole check. Keep secondary
     // contacts and intended gaps intact, and never move the simulated puck.
     if(!approach && control && settled>0 && this.bladeEnds(this.lipA,this.bladeToe)){
-      const edge=this.lipA.lerp(this.bladeToe,.46);
+      // Slide the working point along the tape toward the trailing
+      // edge. The blade leads the stride without pushing the puck forward
+      // in the renderer or moving either contact across the shaft.
+      const along=v.worldToLocal(this.bladeToe.clone()).sub(v.worldToLocal(this.lipA.clone())).normalize().z;
+      const edge=this.lipA.lerp(this.bladeToe,.46-.285*along*this.carryReach);
       const delta=v.worldToLocal(new THREE.Vector3(control.x,edge.y,control.z)).sub(v.worldToLocal(edge));
       const d=delta.length();
       if(d>.018 && d<.34){
@@ -2816,7 +2962,7 @@ class MatchNightPlayer implements RigLike {
         aim.multiplyScalar(lever).addScaledVector(delta.clampLength(0,.115),arc);
         const length=aim.length();
         aim.normalize();
-        inset=THREE.MathUtils.clamp(this.handleRadius(aim)-length,Math.max(0,inset-.072),inset+.072);
+        inset=THREE.MathUtils.clamp(this.handleRadius(aim)-length,Math.max(minInset,inset-.072),Math.min(maxInset,inset+.072));
         turn=orient();
       }
     }
@@ -2826,7 +2972,7 @@ class MatchNightPlayer implements RigLike {
         const floor=lowestContact(this.profile.sole,stick.matrixWorld);
         if(floor>=-.0003 || faceoff && floor>-.009){
           if(settled && control && inset>.01 && floor>control.lift+.008 && aim.y<-.4){
-            inset-=settled*Math.min(inset,(floor-control.lift-.002)/(-v.scale.y*aim.y));
+            inset-=settled*Math.min(inset-minInset,(floor-control.lift-.002)/(-v.scale.y*aim.y));
             turn=orient();
           }
           break;
@@ -2835,13 +2981,15 @@ class MatchNightPlayer implements RigLike {
         // sends the blade away from the puck. Take up the vertical error
         // on the handle first and let pitch cover only the remainder.
         const lift=(.002-floor)/v.scale.y;
-        const slideUp=Math.min(Math.max(0,.45-inset),lift/Math.max(.5,-aim.y))*weight;
+        const slideUp=Math.min(Math.max(0,maxInset-inset),lift/Math.max(.5,-aim.y))*weight;
         const drop=aim.y*(this.handleRadius(aim)-inset);
         inset+=slideUp;
         pitch(drop+lift);
         turn=orient();
       }
     }
+    this.lastStation=inset;
+    v.localToWorld(this.lastSole.copy(aim).multiplyScalar(this.handleRadius(aim)-inset).add(actual)).sub(this.root.position);
     (this.releaseRay??=new THREE.Vector3()).copy(aim);
     if(this.freeArm>=.94){
       this.seatedSpan=undefined;
@@ -2868,12 +3016,151 @@ class MatchNightPlayer implements RigLike {
 
   private lastButt?:THREE.Vector3;
   private releaseRay?:THREE.Vector3;
+  private readonly lastSole=new THREE.Vector3();
+  private lastStation=0;
+  private pickupBlend=0;
 
   // Project a fixed length in rink metres into the non-uniform skater
   // transform. A player's build scales torso width and height differently.
   private handleRadius(dir:THREE.Vector3){
     const s=this.visual!.scale;
-    return 1.468*Math.abs(s.y)/Math.max(.001,Math.hypot(s.x*dir.x,s.y*dir.y,s.z*dir.z));
+    // Grip centre to heel. The taped end above the wrist is a separate
+    // part of the mesh. Use the same length for every pose and contact.
+    return 1.388*Math.abs(s.y)/Math.max(.001,Math.hypot(s.x*dir.x,s.y*dir.y,s.z*dir.z));
+  }
+
+  // Final shooting constraint in rink space. Contact separation, the
+  // forearm limits and the fixed shaft all affect the point that can hit
+  // the disc. Use the low portion of the tape and refit both glove sockets.
+  private seatStrike(top:THREE.Object3D,slider:THREE.Object3D,aim:NonNullable<RigInput["bladeAim"]>,
+                     age:number,tip:boolean,axisX:number,axisZ:number){
+    const v=this.visual,lower=this.bones.get("Hand.L");
+    const blend=strikeFit(age,tip);
+    if(!blend || !v || !top.parent || !lower?.parent || !this.shaftRest || !this.palmRest || !this.profile)return;
+    const axis=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert());
+    const base=jointOrigin(v,top), elbow=jointOrigin(v,top.parent);
+    const guide=jointOrigin(v,lower), pole=jointOrigin(v,lower.parent);
+    const hand=this.modelRotation(lower);
+    const handle=axis.clone().applyQuaternion(slider.quaternion);
+    const inset=slider.position.dot(handle);
+    const first=this.modelRotation(top);
+    const turn=first.clone(),delta=new THREE.Quaternion();
+    const point=new THREE.Vector3(),goal=new THREE.Vector3(),offset=new THREE.Vector3();
+    const shaft=new THREE.Vector3(),origin=base.clone();
+    const from=this.lipA,to=this.bladeToe;
+    const step=1-Math.pow(1-blend,1/6);
+    for(let i=0;i<6;i++){
+      if(!this.bladeEnds(from,to))break;
+      // A reverse sweep can leave the heel high and the toe pointing
+      // through the ice. Roll around the rigid shaft before finding the
+      // low contact, never by rotating an isolated glove afterwards.
+      if(i<5 && !tip && Math.abs(from.y-to.y)>.05){
+        const toe=v.worldToLocal(to.clone()).sub(v.worldToLocal(from.clone()));
+        shaft.copy(handle).applyQuaternion(turn);
+        const roll=THREE.MathUtils.clamp(settleBlade(shaft,toe),-.155,.155)*blend;
+        if(Math.abs(roll)>.002){
+          turn.premultiply(delta.setFromAxisAngle(shaft,roll));
+          top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn));
+          this.rigidEquipment();
+          if(!this.bladeEnds(from,to))break;
+        }
+      }
+      const floor=lowestContact(this.profile.sole,slider.matrixWorld);
+      const h=from.y-to.y;
+      // Use the toe for a raised heel, the heel for an open face. Move
+      // the contact continuously along the tape instead of flipping ends.
+      const k=THREE.MathUtils.clamp((tip?.68:.49)+h*4,.10,.9);
+      point.lerpVectors(from,to,k);
+      const lift=aim.lift+.0015-floor;
+      const tape=tapeOffset(to.x-from.x,to.z-from.z,axisX,axisZ,age);
+      offset.set(aim.x+tape.x-point.x,lift,aim.z+tape.z-point.z);
+      if(offset.lengthSq()<.000004)break;
+      // Iterate fully inside the contact window. At the edges of the
+      // window only spend the fraction left for this iteration.
+      goal.copy(point).addScaledVector(offset,step);
+      v.worldToLocal(goal).sub(origin);
+      v.worldToLocal(point).sub(origin);
+      shaft.copy(handle).applyQuaternion(turn);
+      const proj=point.dot(shaft);
+      const slide=Math.sqrt(Math.max(0,goal.lengthSq()-point.lengthSq()+proj*proj))-proj;
+      const now=slider.position.dot(handle);
+      const shift=THREE.MathUtils.clamp(now+slide,Math.max(-.52,inset-.36*blend),Math.min(0,inset+.26*blend))-now;
+      slider.position.addScaledVector(handle,shift);
+      point.addScaledVector(shaft,shift);
+      // In tight the puck can be directly under the hands. Take the
+      // excess length back through the high glove, with the shoulder
+      // limiting the pull. Never let the heel follow the glove up.
+      if(i===0 && !tip && now+shift<-.11 && top.parent.parent){
+        const high=jointOrigin(v,top.parent.parent);
+        const travel=Math.min(.175,Math.max(0,high.y+.015-origin.y),(-now-shift-.11)*.72)*blend;
+        if(travel>.002){
+          const pull=goal.clone().normalize().multiplyScalar(-travel);
+          const want=origin.clone().add(pull);
+          if(lower.parent.parent){
+            const target=goal.clone().add(origin);
+            releasePocket(want,high,jointOrigin(v,lower.parent.parent),target,
+              !!this.gripAction?.reverse,blend*THREE.MathUtils.smoothstep(travel,.002,.048));
+            shaft.subVectors(target,want).normalize();
+          }
+          this.reachArm("R",want,elbow.clone(),shaft);
+          const moved=jointOrigin(v,top);
+          goal.add(origin).sub(moved);
+          origin.copy(moved);
+          const back=Math.min(-now-shift,Math.max(0,goal.length()-point.length()));
+          slider.position.addScaledVector(handle,back);
+          point.addScaledVector(shaft,back);
+        }
+      }
+      // If the shaft cannot span the distance, translate the upper hand
+      // inside its elbow reach. Keep the rod rigid and the blade grounded.
+      const extra=goal.length()-point.length();
+      if(Math.abs(extra)>.002){
+        const requested=origin.clone().addScaledVector(goal,extra/Math.max(.1,goal.length()));
+        requested.sub(base).clampLength(0,.125*blend).add(base);
+        requested.y=Math.min(requested.y,Math.max(base.y,1.19));
+        this.reachArm("R",requested,elbow.clone(),shaft);
+        const moved=jointOrigin(v,top);
+        goal.add(origin).sub(moved);
+        origin.copy(moved);
+      }
+      delta.setFromUnitVectors(point.normalize(),goal.normalize());
+      turn.premultiply(delta);
+      top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(turn));
+      this.rigidEquipment();
+    }
+    // Do not trade penetration for reach when both elbows saturate.
+    // Move the entire rigid stick in its socket by the remaining rise.
+    slider.updateWorldMatrix(true,false);
+    const sole=lowestContact(this.profile.sole,slider.matrixWorld);
+    if(sole<0){
+      const rise=(.001-sole)/Math.max(.35,-handle.clone().applyQuaternion(turn).y*v.scale.y);
+      slider.position.addScaledVector(handle,-Math.min(.10,rise));
+    }
+    delta.copy(turn).multiply(first.invert());
+    guide.sub(base).applyQuaternion(delta);
+    shaft.copy(handle).applyQuaternion(turn);
+    const gap=guide.dot(shaft);
+    const minGap=Math.min(.375,this.gripAction?.span??.35);
+    let station=gap+Math.max(0,minGap-gap)*blend;
+    if(lower.parent.parent){
+      const high=jointOrigin(v,lower.parent.parent);
+      const reach=.941*(high.distanceTo(pole)+pole.distanceTo(jointOrigin(v,lower)));
+      const start=guide.clone().addScaledVector(shaft,-gap).add(origin).sub(high);
+      const dot=start.dot(shaft);
+      const available=Math.sqrt(Math.max(0,reach*reach-start.lengthSq()+dot*dot));
+      station=THREE.MathUtils.clamp(station,Math.max(.226,-dot-available),Math.max(.226,-dot+available));
+    }
+    guide.addScaledVector(shaft,station-gap).add(origin);
+    this.reachArm("L",guide,pole,shaft);
+    lower.quaternion.copy(this.modelRotation(lower.parent).invert().multiply(hand.premultiply(delta)));
+    this.refitPalms(top,slider);
+    // Next frame's speed limiter must start at the actual solved pose.
+    this.lastButt=origin;
+    const ray=axis.applyQuaternion(this.modelRotation(slider));
+    this.lastStation=slider.position.length();
+    this.releaseRay?.copy(ray);
+    v.localToWorld(this.lastSole.copy(ray).multiplyScalar(this.handleRadius(ray)-this.lastStation)
+      .add(origin)).sub(this.root.position);
   }
 
   private followEdge(top:THREE.Object3D,slider:THREE.Object3D,disc:NonNullable<RigInput["liveDisc"]>,
@@ -2918,7 +3205,172 @@ class MatchNightPlayer implements RigLike {
       const rod=handle.clone().applyQuaternion(this.modelRotation(top));
       this.reachArm("L",guide,jointOrigin(v,lower.parent),rod);
       lower.quaternion.copy(this.modelRotation(lower.parent).invert().multiply(pose));
+      // Reaching the edge of a loose puck is a late correction too.
+      // Keep the new blade location, but spend no extra wrist rotation.
+      this.refitPalms(top,slider);
     }
+  }
+
+  private refitPalms(top:THREE.Object3D,slider?:THREE.Object3D){
+    for(const link of this.wristLinks){
+      this.transportForearm(link);
+      this.wristFit.apply(link.hand,link.axis,link.inverse,link.hand===top?slider:undefined,0,link.handle,link.motion);
+    }
+    this.rigidEquipment();
+  }
+
+  // Face-offs, catches, swings and congestion all produce provisional
+  // blade lines. Turn their axial offsets into actual shoulder/elbow motion
+  // once, after the last contact solve. Keep the whole rigid tool on the
+  // upper glove. Only the guide hand may change stations on the shaft.
+  private readonly bladeApproach=new BladeApproach();
+  private shotTape?:RigInput["strike"];
+  private pickupSeat?:RigInput["liveDisc"];
+  private lastEnd?:THREE.Vector3;
+  private seatHeldStick(){
+    const refit=this.refitStrike;
+    if(refit)this.refitStrike=()=>{refit();this.pinEnd()};
+    else if(this.pickupSeat)this.refitStrike=()=>this.pinEnd();
+    else this.pinEnd();
+  }
+  private pinEnd(){
+    const v=this.visual,stick=this.bones.get("StickSlide");
+    if(!v || !stick || !this.shaftRest || !this.palmRest || stick.position.lengthSq()<1e-10){this.bladeApproach.reset();this.lastEnd=undefined;return;}
+    const axis=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert()).applyQuaternion(stick.quaternion);
+    const slide=stick.position.dot(axis);
+    if(Math.abs(slide)<.00001){this.bladeApproach.reset();this.lastEnd=undefined;return;}
+    const top=stick.parent,low=this.bones.get("Hand.L");
+    if(!top?.parent?.parent || !low?.parent?.parent || !this.bladeEnds(this.lipA,this.bladeToe))return;
+    const at=(joint:THREE.Object3D)=>jointOrigin(v,joint);
+    const high=at(top.parent.parent),other=at(low.parent.parent);
+    const elbow=at(top.parent),fore=at(low.parent);
+    const origin=at(top),guide=at(low);
+    const reach=.938*(high.distanceTo(elbow)+elbow.distanceTo(origin));
+    const guideReach=.937*(other.distanceTo(fore)+fore.distanceTo(guide));
+    const rotation=this.modelRotation(top),lower=this.modelRotation(low);
+    const shaft=axis.clone().applyQuaternion(rotation);
+    const grip=origin.clone().addScaledVector(shaft,slide);
+    const k=THREE.MathUtils.clamp(.5+(this.lipA.y-this.bladeToe.y)*4,.08,.92);
+    const seat=this.pickupSeat;
+    const edge=v.worldToLocal(this.lipA.lerp(this.bladeToe,k));
+    const radius=edge.clone().sub(grip);
+    if(this.currentState==="play"){
+      v.localToWorld(edge);
+      if(seat){
+        this.bladeApproach.cushion(edge,this.root.position,this.armStep,seat);
+      }
+      this.bladeApproach.follow(edge,this.root.position,this.armStep,this.stickRank>=3);
+      v.worldToLocal(edge);
+    }else this.bladeApproach.reset();
+    const want=endGrip(origin.clone(),high,other,edge,radius.length(),reach,-slide,this.freeArm<.055?guideReach:0);
+    if(this.lastEnd && this.armStep>0 && this.lastEnd.distanceToSquared(want)<1.44){
+      const step=this.armStep*(this.stickRank===3?8.2:5.7);
+      want.sub(this.lastEnd).clampLength(0,step).add(this.lastEnd);
+    }
+    // Spend the correction along the blade arc. Constraining the hand
+    // in a straight line alone can leave a release short of the puck.
+    want.sub(edge).setLength(radius.length()).add(edge);
+    const head=this.bones.get("Head");
+    if(head && this.currentState==="play")
+      clearGrip(want,high,other,at(head),edge,radius.length(),reach,this.freeArm<.055?guideReach:0,this.stickRank<3);
+    const radiusLength=radius.length();
+    const delta=new THREE.Quaternion().setFromUnitVectors(radius.normalize(),edge.clone().sub(want).normalize());
+    const rod=shaft.clone().applyQuaternion(delta);
+    // The true shaft runs to the heel, not to the point on the curved
+    // blade. On a toe pickup the difference matters near full extension.
+    if(this.freeArm<.055 && this.gripOffset){
+      const offset=this.gripOffset.clone().applyQuaternion(stick.quaternion).applyQuaternion(rotation).applyQuaternion(delta);
+      const near=want.clone().sub(other).add(offset);
+      const span=THREE.MathUtils.clamp(-near.dot(rod),.224,.44);
+      near.addScaledVector(rod,span-offset.dot(rod));
+      if(near.lengthSq()>(guideReach-.01)**2){
+        const before=want.clone();
+        seatGuide(want,rod.clone().multiplyScalar(this.handleRadius(rod)).add(want),
+          high,other,.39*reach,reach,guideReach,offset,span,1);
+        if(this.stickRank<3){
+          edge.x+=want.x-before.x;edge.z+=want.z-before.z;
+        }
+        want.sub(edge).setLength(radiusLength).add(edge);
+        delta.setFromUnitVectors(radius,edge.clone().sub(want).normalize());
+        rod.copy(shaft).applyQuaternion(delta);
+      }
+    }
+    if(this.currentState==="play" && this.stickRank<3){
+      v.localToWorld(edge);
+      const bounded=this.bladeApproach.settle(edge,this.root.position,this.armStep);
+      v.worldToLocal(edge);
+      if(bounded){
+        want.sub(edge).setLength(radiusLength).add(edge);
+        delta.setFromUnitVectors(radius,edge.clone().sub(want).normalize());
+        rod.copy(shaft).applyQuaternion(delta);
+      }
+    }
+    this.reachArm("R",want,elbow,rod);
+    const pivot=at(top);
+    (this.lastEnd??=new THREE.Vector3()).copy(pivot);
+    delta.setFromUnitVectors(radius,edge.sub(pivot).normalize());
+    stick.position.addScaledVector(axis,-slide);
+    rotation.premultiply(delta);
+    top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
+    this.rigidEquipment();
+    if(this.profile){
+      // A low toe can be the pivot of a backhand. Roll the entire handle
+      // off the ice around the glove, without feeding it through the fist.
+      for(let j=0;j<2;j++){
+        stick.updateWorldMatrix(true,false);
+        const floor=lowestContact(this.profile.sole,stick.matrixWorld);
+        if(floor>=-.0003)break;
+        const rod=shaft.clone().applyQuaternion(delta);
+        const lateral=new THREE.Vector3(-rod.z,0,rod.x);
+        if(lateral.lengthSq()<1e-6)lateral.set(1,0,0);
+        const lift=new THREE.Quaternion().setFromAxisAngle(lateral.normalize(),
+          Math.min(.25,(.001-floor)/(v.scale.y*Math.max(.28,Math.hypot(rod.x,rod.z)*this.handleRadius(rod)))));
+        delta.premultiply(lift);
+        rotation.premultiply(lift);
+        top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
+        this.rigidEquipment();
+      }
+    }
+    if(this.shotTape && this.bladeEnds(this.lipA,this.bladeToe)){
+      const angle=tapeYaw(this.lipA,this.bladeToe,v.localToWorld(pivot.clone()),this.shotTape);
+      if(Math.abs(angle)>.0001){
+        const yaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),
+          v.matrixWorld.determinant()<0?-angle:angle);
+        delta.premultiply(yaw);
+        rotation.premultiply(yaw);
+        top.quaternion.copy(this.modelRotation(top.parent).invert().multiply(rotation));
+        this.rigidEquipment();
+      }
+    }
+    if(this.freeArm<.94){
+      const offset=guide.clone().sub(origin);
+      const old=offset.dot(shaft);
+      // Preserve the model's thumb socket, not an earlier reach error.
+      offset.addScaledVector(shaft,-old);
+      if(this.gripOffset && offset.lengthSq()>.033**2 && this.freeArm<.055){
+        offset.copy(this.gripOffset).applyQuaternion(stick.quaternion).applyQuaternion(rotation);
+        const dir=shaft.clone().applyQuaternion(delta);
+        offset.addScaledVector(dir,-offset.dot(dir));
+      }else offset.applyQuaternion(delta);
+      shaft.applyQuaternion(delta);
+      const seat=offset.add(pivot);
+      const d=seat.clone().sub(other),along=d.dot(shaft);
+      const room=Math.sqrt(Math.max(0,guideReach*guideReach-d.lengthSq()+along*along));
+      const span=THREE.MathUtils.clamp(old-slide*.48,Math.max(.178,-along-room),Math.max(.178,-along+room));
+      const weight=1-THREE.MathUtils.smoothstep(this.freeArm,.055,.94);
+      this.reachArm("L",guide.lerp(seat.addScaledVector(shaft,span),weight),fore,shaft);
+      const closed=this.gripRotation && this.freeArm<.055 ?
+        this.modelRotation(stick).multiply(this.gripRotation) : lower.premultiply(delta);
+      low.quaternion.copy(this.modelRotation(low.parent).invert().multiply(closed));
+    }
+    for(const link of this.wristLinks){
+      const main=link.hand===top;
+      if(!main && this.freeArm>=.94)continue;
+      this.transportForearm(link);
+      this.wristFit.apply(link.hand,link.axis,link.inverse,main?stick:undefined,
+        main?0:this.handExchange.recovery(this.freeArm).align,link.handle,link.motion);
+    }
+    this.rigidEquipment();
   }
 
   private rigidEquipment(){
@@ -2941,6 +3393,11 @@ class MatchNightPlayer implements RigLike {
     visual.updateWorldMatrix(true,false);
     const origin=jointOrigin(visual,shoulder);
     this.carryBlend=THREE.MathUtils.damp(this.carryBlend,carry?1:0,9,dt);
+    const openCarry=input.hasPuck && !faceoff && !input.dig && !input.passDelivery &&
+      !input.shooting && !input.strike && !input.wristContact && !input.padContact;
+    const openReach=openCarry ? (1-this.contactTuck)*(.5+.5*THREE.MathUtils.smoothstep(this.previousSpeed,1.3,7))*
+      THREE.MathUtils.smoothstep(input.pressure??Infinity,.85,2.4) : 0;
+    this.carryReach=THREE.MathUtils.damp(this.carryReach,openReach,openCarry?12:25,dt);
     const age=this.wristAge;
     const edge=input.shooting,action=input.strike;
     // Keep the hand targets stable through every secondary heel adjustment.
@@ -3127,15 +3584,15 @@ class MatchNightPlayer implements RigLike {
     const check=exchange.update(dt,input,this.motion.yaw,this.driver.skeletonSource().hs,cushion,
       freeToCoast,grip?.weight??0,this.contactTuck);
     const reachLane=Math.max(exchange.cover,exchange.wall);
-    const targetReach=input.expectingPass || input.receiving ? 0 :
+    const targetReach=input.expectingPass || input.receiving || exchange.gathering ? 0 :
       Math.max(room*ease(this.openStrideTime,.245,.37),check);
     // A long pass gives the off hand time to come back around the hip.
     // Close up faster only if contact or the catch itself is imminent.
     const urgent=input.receiving || input.hasPuck || !freeGrip || input.padContact || input.loadCheck;
-    const closing=urgent ? 8.6 : input.expectingPass ? 6.4 : 4.65;
-    const next=THREE.MathUtils.damp(this.freeArm,targetReach,targetReach>this.freeArm?7:19,dt);
-    this.freeArm=THREE.MathUtils.clamp(next,this.freeArm-closing*dt,this.freeArm+4.4*dt);
+    this.freeArm=exchange.exchangeGrip(this.freeArm,targetReach,dt,
+      !!urgent,!!input.expectingPass || exchange.gathering);
     if(faceoff || this.currentState!=="play")this.freeArm=this.openStrideTime=0;
+    const recovery=exchange.recovery(this.freeArm);
     const strideReach=ease(this.freeArm,.055,.94);
     hand.x-=(.109+.116*rest)*strideReach;
     hand.z+=(.100+.12*reachLane)*strideReach;
@@ -3156,7 +3613,7 @@ class MatchNightPlayer implements RigLike {
     this.escapeSide=THREE.MathUtils.damp(this.escapeSide,loadPad>.04?escape:0,13,dt);
     this.contactTuck=THREE.MathUtils.damp(this.contactTuck,Math.min(1,loadPad),loadPad>0?19:8,dt);
     hand.x+=(.10+.109*Math.abs(this.padApproach))*this.escapeSide*this.contactTuck;
-    hand.y+=.105*this.padApproach-.081*open;
+    hand.y+=.046*this.padApproach-.081*open;
     hand.z+=.115*open-.03*Math.abs(this.padApproach);
     // A pin loads the near shoulder while both gloves protect the
     // shaft on the open side. On release the lower hand can slide
@@ -3165,7 +3622,8 @@ class MatchNightPlayer implements RigLike {
     const post=this.armFollow*this.boxWeight;
     const absorb=this.padCrush+.51*this.spill;
     hand.z+=.072*post-.061*absorb+.069*Math.abs(roll)-.017*this.contactTuck;
-    hand.y+=.028*this.contactTuck-.078*this.boardWeight+.041*absorb+.045*post;
+    hand.y-=.036*this.contactTuck+.078*this.boardWeight;
+    hand.y+=.041*absorb+.045*post;
     hand.x+=.094*roll+.049*this.escapeSide*absorb;
     // The top elbow clears the ribs as the low arm punches out. On a
     // short touch in traffic the knob stays near the hip.
@@ -3331,7 +3789,7 @@ class MatchNightPlayer implements RigLike {
     // is released by possession ending, not by the earlier windup cue.
     // On a draw the body stays in the brace clip, but the winning blade
     // must follow the actual sweep until the pass leaves the heel.
-    const wonDraw=this.drawTime>0 && input.hasPuck && (this.drawWinner || !!input.liveDisc);
+    const wonDraw=this.drawTime>0 && liveDrawGrip(input,this.drawWinner);
     const delivery=input.passDelivery;
     const plant=delivery ? 1-ease(Math.abs(delivery.age),.017,.1) : 0;
     const follow=!faceoff && (input.hasPuck||input.receiving||delivery||input.brace) && input.bladeAim && (this.drawTime<=0 || wonDraw)
@@ -3805,13 +4263,30 @@ class MatchNightPlayer implements RigLike {
     // Separation from a nearby screen can translate the entire rig after
     // animation. Re-seat a live stroke in world space with both palms.
     const touch=follow>.001 || !!input.wristContact || !!input.strike;
+    // A tip can first appear almost a third of a second before the
+    // shot arrives. During preparation there is no contact to pin in
+    // world space. Keep the final tenth of a second for the strike.
+    const liningUpTip=!!input.strike?.tip && input.strike.age<-.105;
+    // Wind and recover through a continuous arc. Preserve the final
+    // contact interval for the physical strike and its immediate exit.
+    const actionAge=input.strike?.age ?? input.shooting?.age ?? input.passDelivery?.age;
+    const releasing=actionAge!==undefined && (actionAge<-.105 || actionAge>.064);
+    const snap=!releasing && input.shooting?.kind==="snap" && !!input.strike && !input.strike.tip;
     const control=(input.hasPuck || input.receiving) && !input.dig && !input.strike ? input.bladeAim : undefined;
-    if(input.liveDisc && slider && input.bladeAim && !faceoff && this.freeArm<.055 && !input.wristContact){
+    const shotAim=input.strike?.blade??input.wristContact;
+    const shotAge=input.strike?.age??input.shooting?.age;
+    const tip=!!input.strike?.tip;
+    if(shotAim && shotAge!==undefined && strikeFit(shotAge,tip)>0 && slider && !faceoff){
+      const axis=input.strike??input.shooting?.axis;
+      this.shotTape=input.strike;
+      this.refitStrike=()=>this.seatStrike(top,slider,shotAim,shotAge,tip,axis?.x??0,axis?.z??0);
+    }else if(input.liveDisc && slider && input.bladeAim && !faceoff && this.freeArm<.055){
       // The collision pass moves both skaters after IK. Only then is the
       // separation from the physical sweep known. Never pull on a flight.
       const disc=input.liveDisc,aim=input.bladeAim;
-      this.refitStrike=()=>this.followEdge(top,slider,disc,aim);
-    }else if(input.strike || input.wristContact || input.dig && follow){
+      if(input.dig && input.hasPuck)this.pickupSeat=disc;
+      else this.refitStrike=()=>this.followEdge(top,slider,disc,aim);
+    }else if(input.strike && !liningUpTip || input.wristContact || input.dig && follow){
       const x=this.root.position.x,z=this.root.position.z;
       this.refitStrike=()=>{
         if(Math.hypot(x-this.root.position.x,z-this.root.position.z)<.001)return;
@@ -3824,10 +4299,8 @@ class MatchNightPlayer implements RigLike {
           slider.scale.setScalar(1);
         }
         finishGrip();
-        this.closeHandle(0,faceoff,true,input.pressure,control);
-        for(const link of this.wristLinks)
-          this.wristFit.apply(link.hand,link.axis,link.inverse,link.hand===top?slider:undefined,0,link.handle);
-        this.rigidEquipment();
+        this.closeHandle(0,faceoff,true,input.pressure,control,approach,gather,releasing,snap);
+        this.refitPalms(top,slider);
       };
     }
     this.previousTop=clearKnob||faceoff?jointOrigin(visual,top):undefined;
@@ -3836,14 +4309,20 @@ class MatchNightPlayer implements RigLike {
       this.lastDrag.copy(visual.worldToLocal(this.lipA.lerp(this.bladeToe,.55)));
     }
     this.lastSlide=slider?.position.length()??0;
-    const approach=!!input.receiving && !input.hasPuck && !input.strike && !input.dig && !input.wristContact;
-    this.closeHandle(dt,faceoff,touch || !!input.hasPuck,input.hasPuck ? input.pressure ?? input.challengeGap : undefined,control,approach);
+    const approach=liningUpTip || !!input.receiving && !input.hasPuck && !input.strike && !input.dig && !input.wristContact;
+    const gather=!faceoff && !!(input.dig || input.hasPuck) && this.pickupBlend<.085 &&
+      !input.passDelivery && !input.strike && !input.wristContact && !input.shooting &&
+      this.wristAge>=WRIST_END && this.shotTime<=0 && this.passTime<=0;
+    this.pickupBlend=input.hasPuck?Math.min(.1,this.pickupBlend+dt):0;
+    this.closeHandle(dt,faceoff,touch || !!input.hasPuck,input.hasPuck ? input.pressure ?? input.challengeGap : undefined,control,approach,gather,releasing,snap);
     if(strideReach>0 && lowerShoulder && lowerPalm){
       // Start at the solved grip and go *around* the shaft. Beginning
       // from bind pose would pop the hand whenever the stick changes lie.
       const shoulder=jointOrigin(visual,lowerShoulder);
       const from=jointOrigin(visual,lowerPalm);
-      const pump=-this.upperFollow*(1-.82*rest)*(1-reachLane);
+      // Stop pumping the arm before the palm meets the moving handle.
+      const finding=exchange.closing;
+      const pump=-this.upperFollow*(1-.82*rest)*(1-reachLane)*(1-.83*finding);
       // The return stroke passes the hip before coming up in front of the ribs.
       // Keep the elbow behind the wrist throughout the recovery, even part way
       // between the shaft and a full swing. A lateral pole flares the sleeve.
@@ -3855,15 +4334,18 @@ class MatchNightPlayer implements RigLike {
       arm.x+=.151*exchange.cover+.095*exchange.wall;
       arm.y+=.136*exchange.cover+.30*exchange.wall;
       arm.z+=.065*exchange.cover+.24*exchange.wall;
-      from.lerp(arm,strideReach);
-      const sweep=4*strideReach*(1-strideReach);
-      from.x+=.094*sweep;
-      from.y-=.042*sweep;
-      from.z+=.063*sweep;
+      // The trailing arm first clears the pants, then curves inward.
+      // Keep the palm leading the cuff as the elbow comes forward.
+      const travel=recovery.travel;
+      from.lerp(arm,travel);
+      const sweep=4*travel*(1-travel);
+      from.x+=(.088-.035*finding)*sweep;
+      from.y+=(.091*finding-.033)*sweep;
+      from.z+=(.071+.046*finding)*sweep;
       const pole=shoulder.add(new THREE.Vector3(.083,-.308,-.46+.092*pump));
       this.reachArm("L",from,pole);
       const neutral=this.armRest.get(lowerPalm);
-      if(neutral)lowerPalm.quaternion.slerp(neutral,strideReach);
+      if(neutral)lowerPalm.quaternion.slerp(neutral,recovery.align);
     }
   }
   /** Steer the shaft around the posed shin, then let the existing sole
@@ -4886,7 +5368,7 @@ class MatchNightPlayer implements RigLike {
     ctx.fillStyle=print.ink;
     ctx.strokeStyle=print.outline;
     ctx.lineJoin="round"; ctx.textAlign="center"; ctx.textBaseline="middle";
-    const surname=id.name.trim().split(/\s+/).at(-1)!.toUpperCase();
+    const surname=familyName(id.name).toUpperCase();
     ctx.font="900 31px Arial";ctx.letterSpacing="1.25px";ctx.lineWidth=2;
     ctx.save();ctx.fillStyle=print.name;ctx.strokeStyle=print.name==="#f3f5f4"?"#101829":"#f4f4f5";ctx.lineWidth=1.6;
     ctx.strokeText(surname,128,30,236);ctx.fillText(surname,128,30,236);ctx.restore();
@@ -4937,7 +5419,6 @@ class MatchNightPlayer implements RigLike {
     this.clearGripHistory();
     this.edges.reset();
     this.driver.setIdentity(id, pos);
-    for(const link of this.wristLinks)link.roll=0;
     this.identity=id;
     this.assignHead(id);
     this.paintLettering();
@@ -5312,6 +5793,8 @@ class MatchNightPlayer implements RigLike {
       this.trackedPass=false;
     }
     this.refitStrike=undefined;
+    this.shotTape=undefined;
+    this.pickupSeat=undefined;
     this.stickRank=4;
     this.yieldingHand.lerp(this.guardPressure,1-Math.exp(-animDt*(this.guardPressure.lengthSq()>.000001?39:16)));
     this.guardPressure.setScalar(0);
@@ -5396,6 +5879,7 @@ class MatchNightPlayer implements RigLike {
     this.elbowRoom.clear();
     this.armStep=Math.min(.066,Math.max(0,animDt));
     this.palmStart=this.palmSpacing;
+    this.axisStart.L.copy(this.elbowAxes.L);this.axisStart.R.copy(this.elbowAxes.R);
     this.bendStart.L.copy(this.elbowPlanes.L);this.bendStart.R.copy(this.elbowPlanes.R);
     this.mixer.update(animDt);
     for(const {bone,offset} of this.armLinks)bone.position.copy(offset);
@@ -6958,7 +7442,7 @@ class MatchNightPlayer implements RigLike {
       st==="play" && (lift<.001 || vault>.67))){
       // The draw cue describes the initial sweep. The other centre
       // can recover the puck before that 440 ms animation ends.
-      const liveDraw=drawing && (this.drawWinner || !!input.liveDisc) && input.hasPuck && !!input.bladeAim;
+      const liveDraw=drawing && liveDrawGrip(input,this.drawWinner);
       const faceoff=st==="faceoff-stance" || (drawing && !liveDraw);
       const target=drawing ? this.drawDot.clone() : new THREE.Vector3(input.puckX,.026,input.puckZ);
       if(!faceoff && input.bladeAim)target.set(input.bladeAim.x,.026,input.bladeAim.z);
@@ -6976,16 +7460,20 @@ class MatchNightPlayer implements RigLike {
       const shotLift=wrist ? .30*ease(age,WRIST_RELEASE,.68)*(1-ease(age,.68,WRIST_END)) :
         this.shotTime>0 ? .28*Math.sin(Math.PI*(1-this.shotTime/this.shotLength)) : 0;
       if(drawing && !liveDraw)target.z-=.16*Math.sin(Math.PI*this.drawTime/.44)*Math.cos(this.drawYaw);
+      // After a hit the nearest stick often reaches for a newly loose
+      // puck. Retain the clearance angle until the player actually wins
+      // it. Dropping the whole avoidance offset here made the blade jump.
       this.stickRank=input.hasPuck || liveDraw || input.wristContact || input.strike ||
-        input.passDelivery || (input.receiving && !input.dig) || input.shooting ? 3 :
-        input.expectingPass || input.dig || drawing && this.drawWinner ? 2 : 0;
+        input.passDelivery || (input.receiving && !input.dig && input.expectingPass) || input.shooting ? 3 :
+        input.expectingPass || input.receiving || input.dig || drawing && this.drawWinner ? 2 : 0;
       if(st==="play" && !drawing && !lift)this.turnIntoGrip(input,animDt);
       else this.carryTurn=0;
       this.playingGrip(target,faceoff,input.hasPuck || !!input.expectingPass,shotLift,input,dt);
     }else {
       this.previousTop=undefined;
+      this.bladeApproach.reset();this.lastEnd=undefined;this.carryReach=0;
       this.lastButt=undefined;this.gatherHandle=0;this.carryInset=0;
-      this.releaseRay=undefined;
+      this.releaseRay=undefined;this.pickupBlend=0;
       this.seatedSpan=undefined;
       this.lastSlide=0;
       this.freeArm=this.openStrideTime=0;
@@ -7461,15 +7949,25 @@ class MatchNightPlayer implements RigLike {
       const tool=this.role==="skater"?this.bones.get("StickSlide"):undefined;
       const mounted=tool?.parent===link.hand;
       const grasp=(st==="play" || st==="faceoff-ready" || st==="faceoff-stance")&&!scrap&&!input.railTap&&!lift;
-      const gripping=grasp && (mounted || this.freeArm<.055) ? link.handle : undefined;
+      const free=mounted ? 0 : celebrating ? ease(reaction,.18,.55) :
+        this.handExchange.recovery(this.freeArm).align;
+      const gripping=grasp && (mounted || free<1) ? link.handle : undefined;
+      const braced=grasp && this.stickRank<3 ? Math.max(this.contactTuck,this.guard.weight*.72) : 0;
+      if(grasp)link.motion.begin(animDt,braced,!!input.strike || !!input.wristContact || !!input.passDelivery || !!input.shooting);
+      else link.motion.reset();
       let twist=THREE.MathUtils.clamp(Math.atan2(Math.sin(angle),Math.cos(angle))*.65,-1.05,1.05);
       if(gripping){
         const roll=this.wristFit.gripRoll(link.hand,link.axis,link.inverse,gripping,mounted?tool:undefined);
         const delta=roll-link.roll;
         const nearest=link.roll+Math.atan2(Math.sin(delta),Math.cos(delta));
-        twist=THREE.MathUtils.clamp(.82*nearest,-1.45,1.45);
+        // Roll the forearm into the grip before the fingers close. A
+        // small residual turn is left to the wrist. The palm doesn't
+        // suddenly change reference when the guide touches the stick.
+        twist=THREE.MathUtils.lerp(THREE.MathUtils.clamp(.84*nearest,-1.35,1.35),twist,free);
       }
-      link.roll=THREE.MathUtils.damp(link.roll,twist,gripping?28:14,animDt);
+      const nextRoll=THREE.MathUtils.damp(link.roll,twist,gripping?24-9*braced:14,animDt);
+      const turnLimit=(this.stickRank===3?13:8-3.4*braced)*animDt;
+      link.roll=grasp?THREE.MathUtils.clamp(nextRoll,link.roll-turnLimit,link.roll+turnLimit):nextRoll;
       this.forearmTwist.setFromAxisAngle(link.axis,link.roll);
       this.saveRotation(link.fore);this.saveRotation(link.hand);
       link.fore.quaternion.multiply(this.forearmTwist);
@@ -7478,9 +7976,9 @@ class MatchNightPlayer implements RigLike {
         const slider=tool;
         const top=mounted;
         if(top && slider)this.saveRotation(slider);
+        if(grasp)this.transportForearm(link);
         this.wristFit.apply(link.hand,link.axis,link.inverse,top?slider:undefined,
-          top ? 0 : celebrating ? ease(reaction,.18,.55) : ease(this.freeArm,.055,.94),
-          grasp ? link.handle : undefined);
+          free, grasp ? link.handle : undefined, grasp ? link.motion : undefined);
         if(top && slider && gripping && this.buttSocket && this.tapeCentre && this.shaftRest && this.palmRest){
           const shaft=this.shaftRest.clone().normalize().applyQuaternion(this.palmRest.clone().invert()).applyQuaternion(slider.quaternion);
           const delta=this.buttSocket.clone().sub(this.tapeCentre.clone().applyQuaternion(slider.quaternion).multiplyScalar(slider.scale.x));
@@ -7545,7 +8043,11 @@ class MatchNightPlayer implements RigLike {
         knob.position.copy(slide.position);knob.quaternion.copy(slide.quaternion);
       }
     }
-    if(this.role==="skater")this.rigidEquipment();
+    if(this.role==="skater"){
+      this.rigidEquipment();
+      if(!scrap && !beat?.flip)this.seatHeldStick();
+      else {this.bladeApproach.reset();this.lastEnd=undefined;}
+    }
     if(scrap && scrap.t>=.46 && this.gearSkin){
       this.looseGloves??=releaseGloves(this.gearSkin,this.wristLining,this.cheekColor);
       this.looseGloves?.move(scrap);

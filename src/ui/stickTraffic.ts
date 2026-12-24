@@ -17,6 +17,23 @@ class Stick {
   readonly knob=this.joints[0];
   readonly shaft=new Vector3();
   readonly previous=new Vector3();
+  // Actual shaft rotation after the grip and clearance solve, in rink space.
+  pressure=0;
+  yawSpeed=0;
+  liftSpeed=0;
+  capture(dt:number){
+    const u=this.previous,v=this.shaft.subVectors(this.heel,this.knob);
+    if(!this.movable || dt>.06 || u.lengthSq()<.36){
+      this.pressure=this.yawSpeed=this.liftSpeed=0;
+    }else{
+      const k=1-Math.exp(-dt*57);
+      const turn=Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z);
+      const rise=Math.atan2(v.y,Math.hypot(v.x,v.z))-Math.atan2(u.y,Math.hypot(u.x,u.z));
+      this.yawSpeed+=k*(limit(turn/dt,-7,7)-this.yawSpeed);
+      this.liftSpeed+=k*(limit(rise/dt,-3,3)-this.liftSpeed);
+    }
+    this.previous.copy(v);
+  }
   readonly along=new Vector3();
   readonly slide=new Vector3();
   yaw=0;
@@ -34,6 +51,7 @@ class Stick {
     const id=rig.root.userData.playerId;
     if(this.age!==frame-1 || this.key!==id){
       this.previous.setScalar(0);
+      this.pressure=this.yawSpeed=this.liftSpeed=0;
       this.yaw=this.lift=0;this.slide.setScalar(0);
     }
     this.age=frame;
@@ -62,6 +80,7 @@ export class StickTraffic {
   private active:Stick[]=[];
   private near:Stick[]=[];
   private frame=0;
+  private step=0;
   private gap=new Vector3();
   private heel=new Vector3();
   private toe=new Vector3();
@@ -146,7 +165,8 @@ export class StickTraffic {
 
   resolve(bodies:readonly Body[],owner:string|undefined,dt:number){
     if(!(dt>0))return;
-    for(const s of this.active)s.previous.subVectors(s.heel,s.knob);
+    for(const s of this.active)s.capture(this.step);
+    this.step=dt;
     this.frame++;
     const active=this.active;
     active.length=0;
@@ -254,12 +274,28 @@ export class StickTraffic {
         tryPose(yaw,l0+.032);tryPose(yaw,l0-.032);
       }
       if(!yaw&&!angle&&!s.yaw&&!s.lift && s.slide.lengthSq()===0 && resting<.023)continue;
+      // All of the searches below share ONE travel allowance. In a jam
+      // the original search, shin refinement, translation and IK retry
+      // could each spend a full swing in opposite directions in one tick.
       const t=Math.min(dt,.065);
+      const oldYaw=s.yaw,oldLift=s.lift;
+      const yawStep=(forearm?6.9:5.1)*t;
+      let minYaw=Math.max(-.47,oldYaw-yawStep),maxYaw=Math.min(.47,oldYaw+yawStep);
+      const minLift=Math.max(0,oldLift-3.1*t),maxLift=Math.min(.34,oldLift+5.25*t);
+      if(s.previous.lengthSq()>.36){
+        // A shoulder turn has already used part of the available rotation.
+        // Bound the *sum* in rink space, but don't trap the player in a bind
+        // if the new starting pose is outside the reachable interval.
+        const u=s.shaft,v=s.previous;
+        const held=Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z);
+        const arc=(forearm?10.6:8.6)*t/Math.max(.7,Math.hypot(u.x,u.z));
+        const lo=limit(held-arc,minYaw,maxYaw),hi=limit(held+arc,minYaw,maxYaw);
+        minYaw=lo;maxYaw=hi;
+      }
       const rate=resting>.025?112:resting>0?53:18;
       const k=1-Math.exp(-rate*t);
-      const turnStep=(forearm?9.5:6.1)*t;
-      s.yaw+=limit((yaw-s.yaw)*k,-turnStep,turnStep);
-      s.lift+=limit((angle-s.lift)*k,-3.3*t,7.3*t);
+      s.yaw=limit(oldYaw+(yaw-oldYaw)*k,minYaw,maxYaw);
+      s.lift=limit(oldLift+(angle-oldLift)*k,minLift,maxLift);
       if(Math.abs(s.yaw)+s.lift<.001){
         s.yaw=s.lift=0;
         if(!s.slide.lengthSq() && resting<.023)continue;
@@ -281,7 +317,7 @@ export class StickTraffic {
           const y=s.yaw,r=s.lift;
           let best=cost;
           const refine=(dy:number,dr:number)=>{
-            const yy=limit(y+dy,-.415,.415),rr=limit(r+dr,0,.33);
+            const yy=limit(y+dy,minYaw,maxYaw),rr=limit(r+dr,minLift,maxLift);
             const effort=.014*(sq((yy-y)/.085)+sq((rr-r)/.077));
             if(effort>=best)return;
             this.swing(s,yy,rr);
@@ -320,7 +356,7 @@ export class StickTraffic {
           if(cost>.035){
             const y=s.yaw,r=s.lift;
             for(const sign of [-1,1])for(const amount of [-.092,.092])for(const rise of [0,.088]){
-              const yy=limit(y+sign*.118,-.47,.47),rr=limit(r+rise,0,.33);
+              const yy=limit(y+sign*.118,minYaw,maxYaw),rr=limit(r+rise,minLift,maxLift);
               this.swing(s,yy,rr);
               const off=this.handlePush.copy(s.along).multiplyScalar(amount);
               this.pivot.copy(s.knob).add(off);
@@ -333,8 +369,40 @@ export class StickTraffic {
         }
       }
       const rateSlide=this.ideal.lengthSq()>0?92:24;
-      s.slide.lerp(this.ideal,1-Math.exp(-rateSlide*t));
+      s.slide.add(this.ideal.sub(s.slide).multiplyScalar(1-Math.exp(-rateSlide*t)).clampLength(0,2.1*t));
       if(s.slide.lengthSq()<.000002)s.slide.setScalar(0);
+      // The neutral pose changes as the shoulders roll. Damping the offset
+      // alone can double the swing when the check releases. Predict the
+      // last displayed shaft instead, and veto any new pad/board contact.
+      // A light blade tap shouldn't keep a new correction alive. Only
+      // retain inertia after an actual bind and let it go over one stride.
+      const bind=Math.max(Math.abs(oldYaw)+oldLift,Math.abs(s.yaw)+s.lift);
+      // A flat, light brush is already being cleared by the yaw solve.
+      // Let the blade settle flat instead of carrying it into a second lift.
+      const threshold=Math.max(oldLift,s.lift)>.015 ? .07 : .112;
+      s.pressure=Math.max(s.pressure*Math.exp(-t*7),limit((bind-threshold)/.07,0,1));
+      if(s.pressure>.04 && t<.06 && s.previous.lengthSq()>.36){
+        const u=s.shaft,v=s.previous;
+        const drift=Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z);
+        const rise=Math.atan2(v.y,Math.hypot(v.x,v.z))-Math.atan2(u.y,Math.hypot(u.x,u.z));
+        const carry=Math.exp(-t*25);
+        const weight=carry*Math.min(1,s.pressure*3);
+        const y=limit(s.yaw+weight*(drift+carry*t*s.yawSpeed-s.yaw),minYaw,maxYaw);
+        const r=limit(s.lift+weight*(rise+carry*t*s.liftSpeed-s.lift),minLift,maxLift);
+        if(Math.abs(y-s.yaw)+Math.abs(r-s.lift)>.003){
+          const cost=this.loss(s,-.005,100);
+          this.swing(s,y,r);
+          const budget=cost+.003;
+          if(this.loss(s,-.005,budget)<=budget){
+            s.yaw=y;s.lift=r;
+          }else{
+            this.swing(s,(y+s.yaw)*.5,(r+s.lift)*.5);
+            if(this.loss(s,-.005,budget)<=budget){
+              s.yaw=(s.yaw+y)*.5;s.lift=(s.lift+r)*.5;
+            }else this.swing(s,s.yaw,s.lift);
+          }
+        }
+      }
       s.bodyRig.yieldStick!(s.knob,s.heel,this.heel,s.lift,s.slide);
       s.bodyRig.bladeEnds!(s.heel,s.toe);
       s.bodyRig.contactJoint!("Hand.R",s.knob);
@@ -353,14 +421,14 @@ export class StickTraffic {
         const arc=Math.min(.112,6.6*t);
         if(best>.17 && s.previous.lengthSq()>.36){
           const u=s.shaft,v=s.previous;
-          const before=limit(Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z),-.26,.26);
+          const before=limit(Math.atan2(u.z*v.x-u.x*v.z,u.x*v.x+u.z*v.z),minYaw-s.yaw,maxYaw-s.yaw);
           this.swing(s,before,0);
           const candidate=this.loss(s,-.01,best)+.026;
           if(candidate<best){best=candidate;correct=before}
         }
         for(const dy of [-arc,arc,0,-arc*.52,arc*.52]){
           for(const pitch of [0,.064]){
-            if(!dy&&!pitch)continue;
+            if(!dy&&!pitch || s.yaw+dy<minYaw || s.yaw+dy>maxYaw || s.lift+pitch>maxLift)continue;
             this.swing(s,dy,pitch);
             const effort=.014*(sq(dy/.08)+sq(pitch/.07));
             const candidate=this.loss(s,-.01,best)+effort;

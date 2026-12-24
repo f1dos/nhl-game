@@ -276,6 +276,8 @@ export function openingRoster(team: string) {
   return team === "NYI" && !roster.some(p => p.id === barzal.id) ? [barzal, ...roster] : roster;
 }
 
+export const OPENING_YEAR = 2026;
+
 export function newGame(
   user = "TOR",
   seed = 260027,
@@ -360,7 +362,7 @@ export function newGame(
     version: 1,
     id: `career-${Date.now()}`,
     seed: r.seed,
-    year: 2026,
+    year: OPENING_YEAR,
     user,
     teams,
     round: 0,

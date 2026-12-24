@@ -13,6 +13,7 @@ export const leagues = {
   SVK:   { name:"Экстралига Словакии", en:"Slovak Extraliga", region:"Slovensko", trophy:"Vladimír Dzurilla Trophy", ru:"Кубок Владимира Дзуриллы", games:54, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:56, cap:51 },
   EIHL:  { name:"EIHL", en:"EIHL", region:"United Kingdom", trophy:"Playoff Championship", ru:"Плей-офф EIHL", games:54, points:2, seeds:8, direct:8, clubs:10, nation:"GBR", level:55, cap:50 },
   METAL: { name:"Metal Ligaen", en:"Metal Ligaen", region:"Danmark", trophy:"Danish Championship", ru:"Чемпионат Дании", games:48, points:3, seeds:8, direct:8, clubs:9, nation:"DEN", level:54, cap:50 },
+  NED:   { name:"Эредивизи", en:"Eredivisie", region:"Nederland", trophy:"Dutch Championship", ru:"Чемпионат Нидерландов", games:24, points:3, seeds:8, direct:8, clubs:13, nation:"NED", level:52, cap:50 },
 } as const;
 export type LeagueId = keyof typeof leagues;
 export function clubTitle(t:Pick<Team,"name"|"city"|"competition">) {
@@ -20,7 +21,7 @@ export function clubTitle(t:Pick<Team,"name"|"city"|"competition">) {
 }
 export const leagueIds = Object.keys(leagues) as LeagueId[];
 export function playingLeague(id:LeagueId):InternationalCandidate["league"] {
-  return id==="LIIGA"?"Liiga":id==="ELH"?"Czech":id==="METAL"?"Metal Ligaen":id;
+  return id==="LIIGA"?"Liiga":id==="ELH"?"Czech":id==="METAL"?"Metal Ligaen":id==="NED"?"Eredivisie":id;
 }
 const playerLevels=new Map<string,number>(leagueIds.map(id=>[playingLeague(id),leagues[id].level]));
 export const europeanPlayerMean=(league?:string)=>league ? playerLevels.get(league) : undefined;
@@ -108,6 +109,9 @@ export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):
   if(id==="NL"&&bracket.length===2)
     return pairs([...ranked.slice(0,6),ranked.find(t=>t.id===bracket[0][0].winner)!,...winners]);
   if(current.length===1)return;
+  // Dutch semifinals follow the quarterfinal bracket even after an upset.
+  if(id==="NED" && bracket.length===1)
+    return [[0,3],[1,2]].map(indices=>pairs(winners.filter(t=>indices.some(i=>current[i].winner===t.id)))[0]);
   if(id==="KHL"&&bracket.length===1){
     const [west,east]=["West","East"].map(c=>winners.filter(t=>t.conference===c));
     return [series(west[0],east[3]),series(east[1],west[2]),series(east[0],west[3]),series(west[1],east[2])];
@@ -117,6 +121,7 @@ export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):
   return pairs(winners);
 }
 export function seriesFormat(id:LeagueId|undefined,round:number) {
+  if(id==="NED")return round===0 ? 2 : 3;
   if(id==="EIHL")return round===0 ? "aggregate":1;
   if(id==="NL"&&round<2)return "points";
   if(!id||round>0||id==="KHL"||id==="METAL")return 4;

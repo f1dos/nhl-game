@@ -215,6 +215,23 @@ function validatePreseasonAndInternational(g: Game, ids: Set<string>) {
 import { allPlayers, ensurePotentialModel, POTENTIAL_MODEL } from "./potential";
 function validateCoaching(g:Game,ids:Set<string>){
   const gameDate=(s:string)=>typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
+  const unit=(n:number)=>Number.isInteger(n) && n>=0 && n<=3;
+  const count=(n:number)=>Number.isSafeInteger(n) && n>=0;
+  const invalidOrder=(p:import("./gamePlan").OneNightOrders)=>!p || typeof p!=="object" ||
+    (p.points!==undefined && !["auto","hold","exchange","pinch"].includes(p.points)) ||
+    (p.counter!==undefined && (!p.counter || !unit(p.counter.ours) || !unit(p.counter.theirs)));
+  const invalidReview=(p:import("./gamePlan").PlanReview)=>invalidOrder(p) ||
+    (p.personnel!==undefined && (!p.counter || !p.personnel ||
+      ![p.personnel.ours,p.personnel.theirs].every(line=>Array.isArray(line) && line.length===3 &&
+        new Set(line).size===3 && line.every(id=>typeof id==="string" && id.length>0)))) ||
+    ((p.wallControls!==undefined || p.returnPasses!==undefined) &&
+      (p.wallControls===undefined || p.returnPasses===undefined || !count(p.wallControls) || !count(p.returnPasses) ||
+       p.cuts<p.wallControls || p.wallControls<p.returnPasses || p.returnPasses<p.catches)) ||
+    ![p.cuts,p.catches,p.releases,p.assignments].every(count) || p.cuts<p.catches || p.catches<p.releases;
+  if(g.matchPreparation!==undefined && (invalidOrder(g.matchPreparation) || !gameDate(g.matchPreparation.date) ||
+      typeof g.matchPreparation.opponent!=="string"))throw Error("Invalid game plan");
+  if(g.last?.planReview!==undefined && (!Array.isArray(g.last.planReview) || g.last.planReview.length!==2 ||
+      g.last.planReview.some(invalidReview)))throw Error("Invalid plan review");
   const invalidMedia=(p:NonNullable<import("./types").ClubMatch["mediaPledge"]>)=>
     !p || !ids.has(p.club) || !ids.has(p.opponent) || p.club===p.opponent ||
     !["power","volume","contain"].includes(p.target) ||
@@ -237,6 +254,18 @@ function validateCoaching(g:Game,ids:Set<string>){
   if(g.last?.shootout!==undefined && invalidSeries(g.last.shootout))throw Error("Invalid shootout");
   if(g.clubMatchHistory!==undefined && (!Array.isArray(g.clubMatchHistory) || g.clubMatchHistory.some(m=>
     !m || (m.mediaPledge!==undefined && invalidMedia(m.mediaPledge)) ||
+    (m.plan!==undefined && invalidReview(m.plan)) ||
+    (m.stretch!==undefined && (!m.stretch || !["xg","shots"].includes(m.stretch.key) ||
+      ![m.stretch.from,m.stretch.to,m.stretch.home,m.stretch.away].every(x=>Number.isFinite(x) && x>=0) ||
+      m.stretch.to<=m.stretch.from || m.stretch.to>m.stretch.from+300)) ||
+    (m.assignment!==undefined && (!m.assignment || !m.plan?.counter ||
+      m.assignment.home!==m.plan.counter.ours || m.assignment.away!==m.plan.counter.theirs ||
+      !Number.isFinite(m.assignment.seconds) || m.assignment.seconds<0 ||
+      ![m.assignment.shots,m.assignment.goals].every(a=>Array.isArray(a) && a.length===2 && a.every(count)))) ||
+    (m.penaltyLog!==undefined && (!Array.isArray(m.penaltyLog) || m.penaltyLog.some(p=>
+      !p || typeof p.player!=="string" || (p.playerId!==undefined && typeof p.playerId!=="string") ||
+      (p.team!==m.home && p.team!==m.away) || !Number.isFinite(p.time) || p.time<0 ||
+      !["holding","roughing","fighting","minor"].includes(p.infraction)))) ||
     (m.shootout!==undefined && invalidSeries(m.shootout)) ||
     (m.entryReport!==undefined && (!Array.isArray(m.entryReport) || m.entryReport.length!==2 ||
       m.entryReport.some(e=>!e || ![e.controlled,e.carryChances,e.dumps,e.recovered,e.chipChances,e.extraShots,

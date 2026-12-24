@@ -1,10 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {startExchange,routeExchange,returnLane} from "../src/engine/pointExchange";
+import {exchangeStats} from "../src/engine/gamePlan";
+import {startExchange,routeExchange,returnLane,wallOffer} from "../src/engine/pointExchange";
 import type {SkaterBody} from "../src/engine/spatialMatch";
 import {newGame} from "../src/engine/database";
 import {SpatialMatch} from "../src/engine/spatialMatch";
-import {KeyPlays} from "../src/engine/keyPlays";
+import {KeyPlays,replayForEvent} from "../src/engine/keyPlays";
+
+test("wing shows the blade on the incoming side at a reachable distance",()=>{
+  for(const d of [-1,1])for(const hand of [-1,1]){
+    const wing={x:19*d,z:9,vx:2*d,vz:.3};
+    const offset=wallOffer({x:13*d,z:6},wing,hand)!;
+    assert.ok(offset.x*(-6*d)+offset.z*(-3)>4);
+    assert.ok(Math.abs(Math.hypot(offset.x,offset.z)-.72)<.01);
+    assert.equal(wallOffer({x:18*d,z:9},wing,hand),undefined);
+    assert.equal(wallOffer({x:0,z:9},wing,hand),undefined);
+    const stopped=wallOffer({x:13*d,z:9},{...wing,vx:0,vz:0},hand)!;
+    assert.equal(Math.sign(stopped.z),d*hand);
+  }
+});
+
+test("bench counts belong to the displayed frame, even when the engine runs ahead",()=>{
+  const plan={cuts:1,wallControls:1,returnPasses:0,catches:0,releases:0,assignments:2};
+  const first=exchangeStats(plan)!;
+  assert.equal(exchangeStats(plan,first),first);
+  plan.returnPasses++;
+  const next=exchangeStats(plan,first)!;
+  assert.equal(first.returnPasses,0);
+  assert.equal(next.returnPasses,1);
+  assert.equal(exchangeStats({...plan,returnPasses:undefined}),undefined);
+});
 
 for(const d of [1,-1])test("a point cut requires cover, space and an open return lane, direction "+d,()=>{
   const player=(id:string,x:number,z:number)=>({id,x:x*d,z,side:0,goalie:false,vx:0,vz:0} as SkaterBody);
@@ -23,6 +48,14 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
   assert.equal(returnLane(play,a,play.pocket,.7,2,d),false);
   assert.equal(routeExchange(play,spots,d,team,"enemy",undefined,1.9),false);
   assert.equal(routeExchange(play,spots,d,team,b.id,undefined,4.5),false);
+  // A second checker closing from the boards is closer on the next stride.
+  // The wing must turn inside regardless of the ordering of the bodies.
+  const inside={...player("inside",18,7),side:1};
+  const closing={...player("pinch",21,10),side:1,vx:-5*d};
+  for(const checks of [[inside,closing],[closing,inside]]){
+    assert.ok(routeExchange({...play,called:true},spots,d,[...team,...checks],b.id,undefined,1.3));
+    assert.ok(spots.get(b.id)!.x*d<b.x*d && spots.get(b.id)!.z<b.z);
+  }
   play.returning=true;
   const aim={x:17*d,z:2};
   spots.set(a.id,aim);
@@ -55,6 +88,17 @@ test("dangerous moments include both strokes, the cut, the trap and the shot thr
       if(passes===2 && catchTick>=0 && f.tick-catchTick<10 && f.cues.some(c=>c.kind==="shot" && c.id===cutter)){
         assert.equal(s.eventTier,2);
         assert.equal(s.event,"shot");
+        assert.equal(s.wallReplay?.wing,wall);
+        const clip=plays.clips.get(s.seq)!;
+        const replay=replayForEvent(clip,s);
+        assert.equal(replay.at(-1),s);
+        assert.deepEqual(replay.filter(r=>r.frame.passPlay?.age===0).slice(-2).map(r=>r.frame.passPlay?.id),[cutter,wall]);
+        assert.equal(replayForEvent(clip,{...s,wallReplay:undefined}),clip);
+        const review=match.result.planReview![f.bodies.find(b=>b.id===cutter)!.side];
+        assert.ok(review.cuts>=review.wallControls! && review.wallControls!>=review.returnPasses! &&
+          review.returnPasses!>=review.catches && review.catches>=review.releases && review.releases>0);
+        const shown=s.exchange![f.bodies.find(b=>b.id===cutter)!.side]!;
+        assert.ok(shown.releases>0 && shown.releases<=review.releases);
         return;
       }
     }

@@ -18,6 +18,7 @@ test('penalized players miss subsequent shifts; OT events use reduced units',()=
  const g=newGame('TOR',seed),[a,b]=g.teams;
  const result=simulateMatch(a,b,new RNG(seed));
  const excluded=new Map<string,number>();
+ const majors=new Map<string,number>();
  for(const e of result.events){
   if(e.type==='shootout')continue;
   for(const ids of e.skaters!){
@@ -26,7 +27,14 @@ test('penalized players miss subsequent shifts; OT events use reduced units',()=
    if(ids.length===6)assert(e.time>=3480,"extra attacker is only allowed in the final two minutes");
   }
   for(const [id,until] of excluded)if(e.time<=until)assert(!e.skaters!.flat().includes(id));
-  if(e.type==='penalty'){excluded.set(e.playerId!,e.time+120);penalties++;}
+  // A pair of fighting calls records the same pre-whistle lineup.
+  // Neither participant is available on a subsequent shift, even after a PP goal.
+  for(const [id,start] of majors)
+    if(e.time>start && e.time<=start+300)assert(!e.skaters!.flat().includes(id));
+  if(e.type==='penalty'){
+    if(e.infraction==='fighting')majors.set(e.playerId!,e.time);
+    else {excluded.set(e.playerId!,e.time+120);penalties++;}
+  }
   if(e.type==='goal'&&e.text.includes('большинстве')){
     const other=e.team===a.id?b:a;
     const candidates=[...excluded.entries()].filter(([id,until])=>until>=e.time&&other.players.some(p=>p.id===id)).sort((x,y)=>x[1]-y[1]);

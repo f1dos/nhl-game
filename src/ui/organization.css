@@ -95,6 +95,9 @@
   object-fit: contain;
   filter: drop-shadow(0 3px 5px #0008);
 }
+.crest.official[data-club="AMS"] img {
+  filter: drop-shadow(0 0 .7px #f1eff4) drop-shadow(0 0 1px #e3d8f6) drop-shadow(0 3px 4px #0006);
+}
 .player-mini-photo {
   width: 29px;
   height: 29px;

@@ -2,6 +2,20 @@ import type { SkaterBody } from "./spatialMatch";
 import { RINK, type Dot } from "./rink";
 import { clamp } from "./random";
 
+// Show the tape to the passer ahead of the skates. On the wall a full
+// forehand extension can put the boots in the lane, so open up diagonally.
+// Store an offset on the pass, never a world-space magnet on the puck.
+export function wallOffer(from:Dot, wing:Pick<SkaterBody,"x"|"z"|"vx"|"vz">, hand:number):Dot|undefined {
+  const x=from.x-wing.x,z=from.z-wing.z;
+  const length=Math.hypot(x,z);
+  if(length<2 || length>16)return;
+  const glide=Math.hypot(wing.vx,wing.vz);
+  const across=glide>1 ? (x*wing.vz-z*wing.vx)/length/glide : 0;
+  const side=Math.abs(across)>.35?Math.sign(across):-Math.sign(hand);
+  const lateral=side*.37;
+  return {x:(.62*x-lateral*z)/length,z:(.62*z+lateral*x)/length};
+}
+
 export interface PointExchange {
   side:number;
   cutter:string;
@@ -11,30 +25,46 @@ export interface PointExchange {
   depth:number;
   pocket:Dot;
   returning?:boolean;
+  controlled?:boolean;
+  called?:boolean;
 }
 
 // Leave the blue line only after releasing the puck to a real outlet.
 // Choose the lane once, so a moving checker can't flip the cut every tick.
 export function startExchange(passer:SkaterBody, wing:SkaterBody, partner:SkaterBody,
-                              players:SkaterBody[], d:number, time:number):PointExchange|undefined {
+                              players:SkaterBody[], d:number, time:number, called=false):PointExchange|undefined {
   const depth=passer.x*d, side=passer.side;
-  if(depth<RINK.blueLine+.4 || depth>18.3 || wing.x*d<12 || wing.x*d>25 ||
-     Math.abs(wing.z)<4 || partner.x*d>17.8 || partner.x*d>depth+4.4 ||
+  if(depth<RINK.blueLine+.4 || depth>(called?19.1:18.3) || wing.x*d<(called?11.8:12) || wing.x*d>25 ||
+     Math.abs(wing.z)<(called?3.7:4) || partner.x*d>17.8 || partner.x*d>depth+4.4 ||
      Math.hypot(passer.x-wing.x,passer.z-wing.z)>17.5) return;
   const wall=Math.sign(wing.z);
   let pocket:Dot|undefined,best=1.15;
-  for(const z of [-wall*1.35,wall*2.15,-wall*3.4]){
-    const x=d*(Math.abs(z)<2?19.9:19.2);
+  const targets=called?[wall*3.35,wall*1.7,-wall*1.35,-wall*3.4]:[-wall*1.35,wall*2.15,-wall*3.4];
+  for(const z of targets){
+    const x=d*(called?20.45:Math.abs(z)<2?19.9:19.2);
     // Account for the next half-second of the marker's movement.
     let room=4.5;
     for(const b of players) {
       if(b===passer || b===wing || b===partner || b.goalie) continue;
       room=Math.min(room,Math.hypot(x-b.x-b.vx*.48,z-b.z-b.vz*.48));
     }
-    const value=room-.09*Math.abs(z-passer.z)-.09*Math.abs(z);
+    // A vacant pocket is useless if the return crosses a defender.
+    // Favour a shorter cut on the puck side when it has a clear seam.
+    let seam=4;
+    if(called){
+      const dx=x-wing.x,dz=z-wing.z;
+      for(const b of players){
+        if(b.side===side || b.goalie)continue;
+        const ax=b.x+.38*b.vx-wing.x,az=b.z+.38*b.vz-wing.z;
+        const t=clamp((ax*dx+az*dz)/Math.max(.01,dx*dx+dz*dz),0,1);
+        seam=Math.min(seam,Math.hypot(ax-t*dx,az-t*dz));
+      }
+    }
+    if(called && room<1.15)continue;
+    const value=room-.09*Math.abs(z-passer.z)-.09*Math.abs(z)+(called?.63*(seam-1.6)+.25*wall*z:0);
     if(value>best){best=value;pocket={x,z}}
   }
-  if(pocket) return {side, cutter:passer.id, wall:wing.id, cover:partner.id, start:time, depth, pocket};
+  if(pocket) return {side, cutter:passer.id, wall:wing.id, cover:partner.id, start:time, depth, pocket, called};
 }
 
 // Preserve the normal puck interception target on the return. The second
@@ -51,10 +81,22 @@ export function routeExchange(play:PointExchange,spots:Map<string,Dot>,d:number,
   const safe=cover.x*d<=15.6 && Math.abs(cover.z)<6.8;
   spots.set(play.cutter,safe?play.pocket:{x:d*Math.min(16.7,play.depth+2.4),z:play.pocket.z*.7});
   if(holder===play.wall && Math.abs(wing.z)>4) {
-    // Roll away from the checking shoulder instead of carrying into it.
-    const checker=players.find(b=>b.side!==play.side && !b.goalie && Math.hypot(b.x-wing.x,b.z-wing.z)<3.8);
+    // Read the closest pressure at the next stride, not the first opponent
+    // in the roster. A pinching defender leaves the up-ice shoulder free.
+    let gap=3.8,checker:Dot|undefined;
+    const stride=play.called ? .26 : 0;
+    for(const b of players){
+      if(b.side===play.side || b.goalie)continue;
+      const x=b.x+(b.vx-wing.vx)*stride,z=b.z+(b.vz-wing.vz)*stride;
+      const r=Math.hypot(x-wing.x,z-wing.z);
+      if(r<gap){gap=r;checker={x,z}}
+    }
     const step=checker && (checker.x-wing.x)*d>0?-2.45:1.75;
-    const width=Math.abs(wing.z)+(checker && Math.abs(checker.z)<Math.abs(wing.z)?1.35:0);
+    let width=Math.abs(wing.z);
+    if(checker){
+      if(Math.abs(checker.z)<width)width+=1.35;
+      else if(play.called)width-=1.35;
+    }
     spots.set(wing.id,{x:d*clamp(wing.x*d+step,12.4,22.5),z:side*clamp(width,5.3,10.8)});
   }
   return true;
@@ -66,5 +108,5 @@ export function returnLane(play:PointExchange, mate:SkaterBody, aim:Dot, space:n
   // man just because his jersey number matches the initial passer.
   const inside=depth>play.depth+.8 || (mate.vx*d>1.25 && aim.x*d>play.depth+1.15);
   return mate.id===play.cutter && inside && depth>13.6 &&
-    aim.x*d>15.4 && aim.x*d<22.6 && Math.abs(aim.z)<4.5 && space>1.38 && gap>1.16;
+    aim.x*d>15.4 && aim.x*d<22.6 && Math.abs(aim.z)<4.5 && space>1.38 && gap>(play.called?.96:1.16);
 }

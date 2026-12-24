@@ -20,12 +20,12 @@ import { contactInternationalPlayer, evaluateInternationalOffer, internationalPo
 import { refreshInternationalMarket } from "../src/engine/database";
 import { RNG } from "../src/engine/random";
 
-test("the 140 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
+test("the 153 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
   const nhl=newGame("TOR",123,"en");
   assert.equal(nhl.teams.length,32);
   assert.equal(nhl.competition,undefined);
-  assert.equal(worldClubs.length,140);
-  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id)).size,172);
+  assert.equal(worldClubs.length,153);
+  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id)).size,185);
   for(const c of worldClubs){
     assert.ok(c.capacity>0 && c.arena && c.logo.startsWith("https://") && c.source,c.id);
     assert.ok(localMarks[c.id].startsWith("data:image/"));
@@ -89,8 +89,20 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
     if(!next)break;
     round=next;
   }
-  assert.equal(g.bracket.length,id==="NL"?5:id==="EIHL"||id==="METAL"?3:4);
+  assert.equal(g.bracket.length,id==="NL"?5:id==="EIHL"||id==="METAL"||id==="NED"?3:4);
   assert.equal(g.bracket.at(-1)!.length,1);
+});
+test("Eredivisie plays home and away, then keeps the bracket after a quarterfinal upset",()=>{
+  const g=newGame("AMS",7788,"en");
+  assert.equal(g.competition,"NED");
+  for(const a of g.teams)for(const b of g.teams)if(a!==b)
+    assert.equal(g.schedule.filter(s=>s.home===a.id&&s.away===b.id).length,1);
+  const ranked=standings(g.teams);
+  const qf=leagueFirstRound("NED",ranked);
+  qf.forEach((s,i)=>s.winner=i===0?s.b:s.a);
+  const sf=leagueNextRound("NED",ranked,[qf])!;
+  assert.deepEqual(sf.map(s=>[s.a,s.b]),[[ranked[3].id,ranked[7].id],[ranked[1].id,ranked[2].id]]);
+  assert.deepEqual([0,1,2].map(n=>seriesFormat("NED",n)),[2,3,3]);
 });
 test("Metal Ligaen gives each pair three home and three away games, then reseeds best-of-seven series",()=>{
   const g=newGame("ESB",458,"ru");
@@ -184,7 +196,7 @@ test("opening club and transfer ratings follow league strength with a 75 Europea
   ensureManagementState(nhl);
   const mean=(values:number[])=>values.reduce((s,n)=>s+n,0)/values.length;
   assert.ok(nhl.teams.some(t=>teamOverall(t)>75));
-  const targets={KHL:72,SHL:71,NL:70,LIIGA:69,ELH:68,DEL:67,ICE:65,SVK:64,EIHL:63,METAL:62};
+  const targets={KHL:72,SHL:71,NL:70,LIIGA:69,ELH:68,DEL:67,ICE:65,SVK:64,EIHL:63,METAL:62,NED:60};
   const all:number[]=[];
   for(const id of leagueIds){
     const first=worldClubs.find(c=>c.league===id)!;
@@ -211,7 +223,7 @@ test("opening club and transfer ratings follow league strength with a 75 Europea
       assert.equal(player.potential,domestic.potential,player.name);
     }
   }
-  assert.equal(all.length,140);
+  assert.equal(all.length,153);
   assert.equal(Math.max(...all),75);
 });
 

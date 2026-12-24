@@ -1,6 +1,6 @@
 import type { Event } from "../engine/types";
 
-export function scoringTime(e:Event,ru:boolean){
+export function scoringTime(e:Pick<Event,"time"|"type">,ru:boolean){
   if(e.type==="shootout")return ru?"БУЛ":"SO";
   const seconds=Math.max(0,Math.floor(e.time));
   const period=Math.max(1,Math.ceil(seconds/1200));
