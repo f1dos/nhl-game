@@ -14,7 +14,7 @@ const order: Locale[] = [
   "es",
   "pt",
   "it",
-  "kk",
+  "sk",
 ];
 const rows: [string, string, ...string[]][] = [
   [
@@ -33,7 +33,7 @@ const rows: [string, string, ...string[]][] = [
     "Nueva carrera",
     "Nova carreira",
     "Nuova carriera",
-    "Жаңа мансап",
+    "Nová kariéra",
   ],
   [
     "Продолжить",
@@ -51,7 +51,7 @@ const rows: [string, string, ...string[]][] = [
     "Continuar",
     "Continuar",
     "Continua",
-    "Жалғастыру",
+    "Pokračovať",
   ],
   [
     "Обзор клуба",
@@ -69,7 +69,7 @@ const rows: [string, string, ...string[]][] = [
     "Resumen del club",
     "Visão geral do clube",
     "Panoramica del club",
-    "Клуб шолуы",
+    "Prehľad klubu",
   ],
   [
     "Входящие",
@@ -87,7 +87,7 @@ const rows: [string, string, ...string[]][] = [
     "Bandeja de entrada",
     "Caixa de entrada",
     "Posta in arrivo",
-    "Кіріс хаттар",
+    "Doručená pošta",
   ],
   [
     "Пресс-центр",
@@ -105,7 +105,7 @@ const rows: [string, string, ...string[]][] = [
     "Centro de prensa",
     "Centro de imprensa",
     "Sala stampa",
-    "Баспасөз орталығы",
+    "Tlačové centrum",
   ],
   [
     "Состав",
@@ -123,7 +123,7 @@ const rows: [string, string, ...string[]][] = [
     "Plantilla",
     "Elenco",
     "Rosa",
-    "Құрам",
+    "Súpiska",
   ],
   [
     "Тактика и звенья",
@@ -141,7 +141,7 @@ const rows: [string, string, ...string[]][] = [
     "Táctica y líneas",
     "Tática e linhas",
     "Tattica e linee",
-    "Тактика және бестіктер",
+    "Taktika a formácie",
   ],
   [
     "Развитие",
@@ -159,7 +159,7 @@ const rows: [string, string, ...string[]][] = [
     "Desarrollo",
     "Desenvolvimento",
     "Sviluppo",
-    "Даму",
+    "Rozvoj",
   ],
   [
     "Лазарет",
@@ -177,7 +177,7 @@ const rows: [string, string, ...string[]][] = [
     "Centro médico",
     "Departamento médico",
     "Infermeria",
-    "Жарақат орталығы",
+    "Zranení hráči",
   ],
   [
     "Контракты и рынок",
@@ -195,7 +195,7 @@ const rows: [string, string, ...string[]][] = [
     "Contratos y mercado",
     "Contratos e mercado",
     "Contratti e mercato",
-    "Келісімшарттар және нарық",
+    "Zmluvy a trh",
   ],
   [
     "Обмены",
@@ -213,7 +213,7 @@ const rows: [string, string, ...string[]][] = [
     "Traspasos",
     "Trocas",
     "Scambi",
-    "Айырбастар",
+    "Výmeny",
   ],
   [
     "Календарь",
@@ -231,7 +231,7 @@ const rows: [string, string, ...string[]][] = [
     "Calendario",
     "Calendário",
     "Calendario",
-    "Күнтізбе",
+    "Kalendár",
   ],
   [
     "Матч-центр",
@@ -249,7 +249,7 @@ const rows: [string, string, ...string[]][] = [
     "Centro de partido",
     "Central da partida",
     "Centro partita",
-    "Матч орталығы",
+    "Zápasové centrum",
   ],
   [
     "Таблица лиги",
@@ -267,7 +267,7 @@ const rows: [string, string, ...string[]][] = [
     "Clasificación",
     "Classificação",
     "Classifica",
-    "Лига кестесі",
+    "Tabuľka ligy",
   ],
   [
     "Статистика",
@@ -285,7 +285,7 @@ const rows: [string, string, ...string[]][] = [
     "Estadísticas",
     "Estatísticas",
     "Statistiche",
-    "Статистика",
+    "Štatistiky",
   ],
   [
     "Начать матч",
@@ -303,7 +303,7 @@ const rows: [string, string, ...string[]][] = [
     "Comenzar partido",
     "Iniciar partida",
     "Inizia partita",
-    "Матчты бастау",
+    "Začať zápas",
   ],
   [
     "Трансляция",
@@ -321,7 +321,7 @@ const rows: [string, string, ...string[]][] = [
     "Transmisión",
     "Transmissão",
     "Trasmissione",
-    "Трансляция",
+    "Prenos",
   ],
   [
     "Тактика",
@@ -339,7 +339,7 @@ const rows: [string, string, ...string[]][] = [
     "Táctica",
     "Tática",
     "Tattica",
-    "Тактика",
+    "Taktika",
   ],
   [
     "Спецбригады",
@@ -357,7 +357,7 @@ const rows: [string, string, ...string[]][] = [
     "Unidades especiales",
     "Equipes especiais",
     "Unità speciali",
-    "Арнайы бестіктер",
+    "Špeciálne formácie",
   ],
   [
     "Разговор с игроком",
@@ -375,7 +375,7 @@ const rows: [string, string, ...string[]][] = [
     "Conversación con el jugador",
     "Conversa com o jogador",
     "Colloquio con il giocatore",
-    "Ойыншымен әңгіме",
+    "Rozhovor s hráčom",
   ],
   [
     "Мораль",
@@ -393,7 +393,7 @@ const rows: [string, string, ...string[]][] = [
     "Moral",
     "Moral",
     "Morale",
-    "Мораль",
+    "Morálka",
   ],
   [
     "Контракт",
@@ -411,7 +411,7 @@ const rows: [string, string, ...string[]][] = [
     "Contrato",
     "Contrato",
     "Contratto",
-    "Келісімшарт",
+    "Zmluva",
   ],
   [
     "Подтвердить",
@@ -429,7 +429,7 @@ const rows: [string, string, ...string[]][] = [
     "Confirmar",
     "Confirmar",
     "Conferma",
-    "Растау",
+    "Potvrdiť",
   ],
   [
     "Назад",
@@ -447,7 +447,7 @@ const rows: [string, string, ...string[]][] = [
     "Atrás",
     "Voltar",
     "Indietro",
-    "Артқа",
+    "Späť",
   ],
   [
     "Закрыть",
@@ -465,7 +465,7 @@ const rows: [string, string, ...string[]][] = [
     "Cerrar",
     "Fechar",
     "Chiudi",
-    "Жабу",
+    "Zavrieť",
   ],
   [
     "Загрузка…",
@@ -483,7 +483,7 @@ const rows: [string, string, ...string[]][] = [
     "Cargando…",
     "Carregando…",
     "Caricamento…",
-    "Жүктелуде…",
+    "Načítava sa…",
   ],
 ];
 

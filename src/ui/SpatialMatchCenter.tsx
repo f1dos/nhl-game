@@ -26,7 +26,7 @@ export default function SpatialMatchCenter({
   exhibition?: boolean;
   eliminationRules?: boolean;
 }) {
-  const ru = game.language !== "en";
+  const ru = game.language === "ru";
   const tr = (a: string, b: string) => (ru ? a : b);
 
 

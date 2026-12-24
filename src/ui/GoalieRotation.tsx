@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import {useState} from "react";
 import type {Game} from "../engine/types";
 import {upcomingClubFixtures} from "../engine/careerMatch";
@@ -50,7 +51,7 @@ export default function GoalieRotation({game,edit}:{game:Game;edit:(fn:(g:Game)=
       const work=projectedWork(player,f.date,prior);
       const load=goalieReadinessLoad(player,work);
       const stale=!bookings[i]&&game.netBookings?.some(b=>b.club===team.id && b.date===f.date && b.opponent===opponent);
-      const date=new Date(f.date+"T12:00Z").toLocaleDateString(ru?"ru":"en-GB",{month:"short",day:"numeric",timeZone:"UTC"});
+      const date=new Date(f.date+"T12:00Z").toLocaleDateString(intlLocale(game.language),{month:"short",day:"numeric",timeZone:"UTC"});
       return <div key={f.date} className={advice && !bookings[i]?"rot-suggested":""}>
         <div><img src={badgeFor(opponent)} alt=""/><b>{home?"vs":"@"} {opponent}</b><time>{date}</time></div>
         <select disabled={!!advice} value={advice?player.id:bookings[i]?.id??""} aria-label={(ru?"Стартовый вратарь ":"Starter ")+date+" "+opponent} onChange={e=>{

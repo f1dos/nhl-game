@@ -12,7 +12,7 @@ import LeagueStandings from "./LeagueStandings";
 import TacticalCenter from "./TacticalCenter";
 import RoleTrials from "./RoleTrials";
 import GoalieRotation from "./GoalieRotation";
-import { LOCALES, LOCALE_NAMES, type Locale } from "../i18n/locales";
+import { intlLocale, storedLocale, LOCALES, LOCALE_NAMES, type Locale } from "../i18n/locales";
 import { setDocumentLocale } from "../i18n/runtime";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import {
@@ -328,7 +328,7 @@ const baseNav = [
 ] as const;
 function preferredLanguage() {
   const stored = localStorage.getItem("nhlm27-language");
-  return LOCALES.find(locale => locale === stored);
+  return storedLocale(stored);
 }
 
 function loadCareer(data: Game) {
@@ -389,7 +389,7 @@ export default function App() {
   function changeLanguage(locale: Locale) {
     setLanguage(locale);
     localStorage.setItem("nhlm27-language", locale);
-    if (g && !creating) edit(career => { career.language = locale; });
+    if (g && g.language !== locale) edit(career => { career.language = locale; });
   }
   const tr = (a: string, b: string) => (ru ? a : b);
   useEffect(() => {
@@ -399,6 +399,7 @@ export default function App() {
   }, []);
   useEffect(() => gameAudio.installUnlock(), []);
   useEffect(() => {
+    if (localStorage.getItem("nhlm27-language") === "kk") localStorage.setItem("nhlm27-language", "sk");
     void setDocumentLocale(activeLanguage);
   }, [activeLanguage]);
   useEffect(() => {
@@ -737,7 +738,7 @@ export default function App() {
           <div key={f.date+opp.id} className="fixture-row upcoming-game">
             <time>
               {new Date(f.date).toLocaleDateString(
-                ru ? "ru-RU" : "en-GB",
+                intlLocale(activeLanguage),
                 { day: "2-digit", month: "short", timeZone:"UTC" },
               )}
             </time>
@@ -1600,7 +1601,7 @@ export default function App() {
               <CalendarDays size={15} />
               {g.phase === "regular"
                 ? new Date(`${gameDate(g)}T00:00:00Z`).toLocaleDateString(
-                    ru ? "ru-RU" : "en-GB",
+                    intlLocale(activeLanguage),
                     {
                       timeZone:"UTC",
                       day: "numeric",

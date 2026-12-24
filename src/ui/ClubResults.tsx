@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import {penaltyTotals} from "../engine/discipline";
 import PenaltyLedger from "./PenaltyLedger";
 import ShootoutRecap from "./Shootout";
@@ -79,7 +80,7 @@ export default function ClubResults({game,ru,initialDate,initialOpponent}:{game:
   const reset=()=>{setDetail(undefined);setPage(0)};
   const resetAll=()=>{reset();setOpponent("");setStage("");setVenue("");setLimit(0)};
   const stages={regular:ru?"Регулярный сезон":"Regular season",playoffs:ru?"Плей-офф":"Playoffs",preseason:ru?"Предсезонка":"Preseason"};
-  const date=new Intl.DateTimeFormat(ru?"ru":"en",{day:"numeric",month:"short",timeZone:"UTC"});
+  const date=new Intl.DateTimeFormat(intlLocale(game.language),{day:"numeric",month:"short",timeZone:"UTC"});
   const name=(id:string)=>game.teams.find(c=>c.id===id)?.name??id;
   const club=(id:string)=><span className="cr-team"><img src={badgeFor(id)} alt=""/><span>{name(id)}</span><b>{id}</b></span>;
   return <section className="club-results">

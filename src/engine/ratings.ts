@@ -1,6 +1,6 @@
 import {clamp} from './random';
-import {leagues} from './worldRules';
-import type {Player, Position, Team} from './types';
+import {leagueIds, leagues, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift} from './worldRules';
+import type {Game, Player, Position, Team} from './types';
 export const archetypes = {
  Sniper:['accuracy','shooting','offensivePosition'],
  Playmaker:['passing','puckControl','decisions'],
@@ -77,7 +77,7 @@ export function syncGoalieRoles(team: Team) {
 
 export const rosterAverage = (team: Team) =>
   team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
-export const europeanClubCeiling = 75;
+export const europeanClubCeiling = 76;
 export function clubOverall(average: number, competition?: Team["competition"]) {
   const value = Math.round(average) + 8;
   return competition ? Math.min(europeanClubCeiling, value) : value;
@@ -114,6 +114,36 @@ export function setPlayerOverall(player: Player, target: number) {
     shiftAttributes(player, delta);
   }
   player.ovr = overall(player.pos, player.attributes, player.archetype);
+}
+
+// Shift the live roster, never a historical season or an NHL signing.
+// Move the season baselines with OVR so the change isn't shown as training.
+export function migrateWorldRatings(g: Game) {
+  if ((g.worldRatingsRevision ?? 0) >= worldRatingsRevision) return;
+  const adjust = (p: Player, shift: number) => {
+    const before = p.ovr;
+    setPlayerOverall(p, clamp(before + shift, 30, 99));
+    const delta = p.ovr - before;
+    if (p.trainingStartOverall !== undefined) p.trainingStartOverall += delta;
+    if (p.seasonOpeningOverall !== undefined) p.seasonOpeningOverall += delta;
+    if (p.potentialBeforeForm !== undefined) p.potentialBeforeForm = clamp(p.potentialBeforeForm + delta, 30, 99);
+    p.potential = clamp(p.potential + delta, p.ovr, 99);
+  };
+  if (g.competition && g.dataSource?.ratingModel === "World 2026/27 v2") {
+    const shift = worldRatingShift(g.competition);
+    for (const team of g.teams) {
+      for (const p of [...team.players, ...(team.farm ?? []), ...(team.prospects ?? [])]) adjust(p, shift);
+    }
+    for (const p of g.freeAgents ?? []) {
+      if (p.league === playingLeague(g.competition)) adjust(p, shift);
+    }
+    g.dataSource.ratingModel = worldRatingModel;
+  }
+  for (const entry of g.internationalMarket ?? []) {
+    const league = leagueIds.find(id => playingLeague(id) === entry.league);
+    if (league) adjust(entry.player, worldRatingShift(league));
+  }
+  g.worldRatingsRevision = worldRatingsRevision;
 }
 
 export function resolveOpeningInjury(player: Player) {

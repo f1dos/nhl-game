@@ -34,7 +34,7 @@ export default function IceTimePanel({
   language?: string;
   onPlayer?: (player: Player) => void;
 }) {
-  const ru = language !== "en";
+  const ru = !language || language === "ru";
   const tr = (a: string, b: string) => (ru ? a : b);
   const plan = resolveIceTime(team);
   const forecast = forecastIceTime(team, plan);

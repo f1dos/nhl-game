@@ -1,3 +1,4 @@
+import { displayText } from "../i18n/runtime";
 import { BenchRail } from "./skinnedBounds";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -412,7 +413,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
     const leaveArena = gameAudio.enterArena();
     let director = new BroadcastDirector();
     const replayBadge = document.createElement("div");
-    replayBadge.textContent = language === "en" ? "REPLAY" : "ПОВТОР";
+    replayBadge.textContent = language === "en" ? displayText("REPLAY") : "ПОВТОР";
     Object.assign(replayBadge.style, { position: "absolute", top: "15%", left: "50%", transform:"translateX(-50%)", zIndex:"3", padding: "6px 14px", background: "#c8102e", color: "white", font: "800 14px Inter, Arial, sans-serif", letterSpacing: "0.14em", borderRadius: "3px", display: "none", pointerEvents: "none", boxShadow: "0 6px 18px #0008" });
     container.appendChild(replayBadge);
     const lookAt = new THREE.Vector3(), desired = new THREE.Vector3();
@@ -621,7 +622,8 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           ? (language==="en" ? "VIDEO REVIEW" : "ВИДЕОПРОСМОТР")
           : review==="confirmed" ? (language==="en" ? "GOOD GOAL" : "ГОЛ ЗАСЧИТАН") : (language==="en" ? "NO GOAL · INTERFERENCE" : "ГОЛ ОТМЕНЁН · ПОМЕХА ВРАТАРЮ")
         : (language==="en" ? "REPLAY" : "ПОВТОР");
-      if(replayBadge.textContent!==replayCaption)replayBadge.textContent=replayCaption;
+      const localizedCaption=displayText(replayCaption);
+      if(replayBadge.textContent!==localizedCaption)replayBadge.textContent=localizedCaption;
       replayBadge.style.display = director.replaying || showReview ? "block" : "none";
       if (data.running !== wasRunning) { wasRunning = data.running; gameAudio.setRunning(data.running); }
       const stopKey = stoppage ? `${stoppage.kind}:${stoppage.phase}:${stoppage.actor}` : "";
@@ -1481,7 +1483,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           const holding=liveStop.infraction==="holding";
           const announcement=language==="en" ? team.id+", number "+player?.number+", two minutes for "+(holding?"holding":"roughing") : team.id+", номер "+player?.number+", две минуты за "+(holding?"задержку соперника":"грубость");
           replayBadge.classList.add("referee-announcement");
-          replayBadge.textContent=announcement;replayBadge.style.display="block";
+          replayBadge.textContent=displayText(announcement);replayBadge.style.display="block";
           if(data.running && calledPenalty!==liveStop.actor){
             calledPenalty=liveStop.actor;
             if(gameAudio.prefs.sound){

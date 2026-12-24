@@ -1,124 +1,36 @@
 import type { Locale } from "./locales";
-import { buildCoreCatalog } from "./coreCatalog";
-import { englishMatch, englishDynamic } from "./englishMatch";
+import { loadLocalizer } from "./catalog";
 
-type Catalog = Record<string, string>;
+let translated = (value: string) => value;
 
-let locale: Locale = "ru";
-let catalog: Catalog = {};
+// Used by the arena scoreboard and the frame loop, which draw outside React.
+export const displayText = (value: string) => translated(value);
 let observer: MutationObserver | undefined;
 let generation = 0;
 const originalText = new WeakMap<Text, string>();
 const renderedText = new WeakMap<Text, string>();
 const originalAttributes = new WeakMap<Element, Map<string, string>>();
 const renderedAttributes = new WeakMap<Element, Map<string, string>>();
-const translatedAttributes = ["placeholder", "title", "aria-label"] as const;
-const machineCache = new Map<string, string>();
-const pending = new Set<string>();
-
-type BrowserTranslator = { translate: (text: string) => Promise<string> };
-type TranslatorApi = {
-  availability?: (options: {
-    sourceLanguage: string;
-    targetLanguage: string;
-  }) => Promise<string>;
-  create: (options: {
-    sourceLanguage: string;
-    targetLanguage: string;
-  }) => Promise<BrowserTranslator>;
-};
-const translators = new Map<string, Promise<BrowserTranslator | null>>();
-
-const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
-
-function translated(value: string) {
-  const key = normalize(value);
-  if (!key) return value;
-  const next = catalog[key] ?? (locale === "en" ? englishDynamic(key) : machineCache.get(`${locale}:${key}`));
-  if (!next || next === key) return value;
-  const leading = value.match(/^\s*/)?.[0] ?? "";
-  const trailing = value.match(/\s*$/)?.[0] ?? "";
-  return `${leading}${next}${trailing}`;
-}
-
-function sourceLanguage(value: string) {
-  return /[А-Яа-яЁё]/.test(value) ? "ru" : "en";
-}
-
-function looksLikePersonOrClubName(value: string) {
-  return /^[A-ZÀ-ÖØ-Ý][\p{L}'’-]+(?:\s+[A-ZÀ-ÖØ-Ý][\p{L}'’-]+){0,3}$/u.test(
-    value,
-  );
-}
-
-async function getBrowserTranslator(source: string, target: Locale) {
-  const key = `${source}:${target}`;
-  if (!translators.has(key)) {
-    translators.set(
-      key,
-      (async () => {
-        const api = (
-          globalThis as typeof globalThis & { Translator?: TranslatorApi }
-        ).Translator;
-        if (!api || source === target) return null;
-        try {
-          const availability = await api.availability?.({
-            sourceLanguage: source,
-            targetLanguage: target,
-          });
-          if (availability === "unavailable") return null;
-          return await api.create({
-            sourceLanguage: source,
-            targetLanguage: target,
-          });
-        } catch {
-          return null;
-        }
-      })(),
-    );
-  }
-  return translators.get(key)!;
-}
-
-function queueMachineTranslation(value: string) {
-  const key = normalize(value);
-  if (!key || locale === "ru" || catalog[key] || looksLikePersonOrClubName(key))
-    return;
-  const cacheKey = `${locale}:${key}`;
-  if (machineCache.has(cacheKey) || pending.has(cacheKey)) return;
-  pending.add(cacheKey);
-  const requestedLocale = locale;
-  void getBrowserTranslator(sourceLanguage(key), requestedLocale).then(
-    async (translator) => {
-      try {
-        if (!translator) return;
-        const result = normalize(await translator.translate(key));
-        if (result) machineCache.set(cacheKey, result);
-        if (locale === requestedLocale) translateTree(document.body);
-      } catch {
-        // The browser may remove an on-device model while the game is open.
-      } finally {
-        pending.delete(cacheKey);
-      }
-    },
-  );
-}
+const translatedAttributes = [
+  "placeholder", "title", "aria-label", "aria-description", "aria-valuetext", "alt", "label",
+] as const;
+const skip = "[data-no-translate], [translate=no], script, style, textarea, [contenteditable=true]";
 
 function translateTextNode(node: Text) {
   const parent = node.parentElement;
-  if (!parent || parent.closest("[data-no-translate]")) return;
+  if (!parent || parent.closest(skip)) return;
   if (!originalText.has(node) || node.data !== renderedText.get(node)) originalText.set(node, node.data);
   const source = originalText.get(node)!;
-  queueMachineTranslation(source);
-  const next = locale === "ru" ? source : translated(source);
+  const next = translated(source);
   if (node.data !== next) node.data = next;
   renderedText.set(node, next);
 }
 
 function translateElement(element: Element) {
-  if (element.closest("[data-no-translate]")) return;
+  if (element.closest(skip)) return;
   if (element.tagName === "OPTION" && !element.hasAttribute("value"))
     element.setAttribute("value", (element as HTMLOptionElement).value);
+  if (!originalAttributes.has(element) && !translatedAttributes.some(name => element.hasAttribute(name))) return;
   let originals = originalAttributes.get(element);
   let rendered = renderedAttributes.get(element);
   if (!originals || !rendered) {
@@ -129,14 +41,18 @@ function translateElement(element: Element) {
   }
   for (const name of translatedAttributes) {
     const current = element.getAttribute(name);
+    if (current === null) {
+      originals.delete(name);
+      rendered.delete(name);
+      continue;
+    }
     // React may replace the attribute (e.g. after a language switch): the new
     // value becomes the source instead of the stale first-seen original.
-    if (current !== null && current !== rendered.get(name))
+    if (current !== rendered.get(name))
       originals.set(name, current);
     const source = originals.get(name);
-    if (source !== undefined && current !== null) {
-      queueMachineTranslation(source);
-      const next = locale === "ru" ? source : translated(source);
+    if (source !== undefined) {
+      const next = translated(source);
       if (current !== next) element.setAttribute(name, next);
       rendered.set(name, next);
     }
@@ -156,44 +72,42 @@ function translateTree(root: Node) {
   }
 }
 
-async function loadCatalog(next: Locale) {
-  return next === "ru" ? {} : { ...buildCoreCatalog(next), ...(next === "en" ? englishMatch : {}) };
+const observerOptions: MutationObserverInit = {
+  subtree: true,
+  childList: true,
+  characterData: true,
+  attributes: true,
+  attributeFilter: [...translatedAttributes],
+};
+
+function observeChanges(apply: () => void) {
+  observer?.disconnect();
+  try {
+    apply();
+  } finally {
+    observer?.observe(document.body, observerOptions);
+  }
 }
 
 export async function setDocumentLocale(next: Locale) {
-  locale = next;
-  const currentGeneration = ++generation;
-  const loaded = await loadCatalog(next);
-  if (currentGeneration !== generation) return;
-  catalog = loaded;
+  const request = ++generation;
+  const localize = await loadLocalizer(next);
+  if (request !== generation) return;
+  translated = localize;
   document.documentElement.lang = next;
   document.documentElement.dir = "ltr";
-  translateTree(document.body);
+  observeChanges(() => translateTree(document.body));
 }
 
 export function installDomLocalization() {
   observer?.disconnect();
-  observer = new MutationObserver((mutations) => {
-    observer?.disconnect();
+  observer = new MutationObserver(mutations => observeChanges(() => {
     for (const mutation of mutations) {
-      mutation.addedNodes.forEach(translateTree);
+      if (!mutation.target.isConnected) continue;
+      mutation.addedNodes.forEach(node => { if (node.isConnected) translateTree(node); });
       if (mutation.type === "characterData") translateTextNode(mutation.target as Text);
-      if (mutation.type === "attributes")
-        translateElement(mutation.target as Element);
+      if (mutation.type === "attributes") translateElement(mutation.target as Element);
     }
-    observer?.observe(document.body, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: [...translatedAttributes],
-    });
-  });
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: [...translatedAttributes],
-  });
+  }));
+  observer.observe(document.body, observerOptions);
 }

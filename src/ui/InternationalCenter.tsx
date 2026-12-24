@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { useState } from "react";
 import { Medal } from "lucide-react";
 import type { Game } from "../engine/types";
@@ -17,8 +18,8 @@ import { Panel } from "./components";
 import { PlayerLink } from "./links";
 import Select from "./Select";
 
-const fmtDate = (date: string, ru: boolean) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString(ru ? "ru-RU" : "en-GB", {
+const fmtDate = (date: string, language: Game["language"]) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString(intlLocale(language), {
     day: "numeric",
     month: "short",
     timeZone: "UTC",
@@ -50,7 +51,7 @@ function score(game: TournamentGame) {
   return `${game.goals[0]}:${game.goals[1]}${game.so ? " SO" : game.ot ? " OT" : ""}`;
 }
 
-function GameRow({ game, ru, winner }: { game: TournamentGame; ru: boolean; winner?: string }) {
+function GameRow({ game, language, ru, winner }: { game: TournamentGame; language: Game["language"]; ru: boolean; winner?: string }) {
   return (
     <div className="bracket-game">
       {[game.home, game.away].map((code, i) => (
@@ -64,7 +65,7 @@ function GameRow({ game, ru, winner }: { game: TournamentGame; ru: boolean; winn
         </div>
       ))}
       <small>
-        {fmtDate(game.date, ru)}
+        {fmtDate(game.date, language)}
         {game.goals && (game.so ? " · SO" : game.ot ? " · OT" : "")}
       </small>
     </div>
@@ -120,16 +121,16 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
         <div>
           <h2>{name}</h2>
           <p>
-            {ru ? t.host.ru : t.host.en} · {fmtDate(t.start, ru)} – {fmtDate(t.end, ru)} · {statusText}
+            {ru ? t.host.ru : t.host.en} · {fmtDate(t.start, game.language)} – {fmtDate(t.end, game.language)} · {statusText}
           </p>
         </div>
         <p className="tournament-rule">
           {game.competition ? (t.kind==="best-on-best"?
-            tr(`Пауза в чемпионате с ${fmtDate(t.start,ru)} на ${game.internationalSeason?.breakDays??12} дней.`,`League play pauses for ${game.internationalSeason?.breakDays??12} days from ${fmtDate(t.start,ru)}.`):
+            tr(`Пауза в чемпионате с ${fmtDate(t.start,game.language)} на ${game.internationalSeason?.breakDays??12} дней.`,`League play pauses for ${game.internationalSeason?.breakDays??12} days from ${fmtDate(t.start,game.language)}.`):
             tr("Игроки, завершившие клубный сезон, могут сыграть за сборную.","Players whose club season has ended can join their national teams.")) : t.kind === "best-on-best"
             ? tr(
-                `Лучшие игроки мира, включая NHL. Лига прерывается на ${game.internationalSeason?.breakDays ?? 12} дней с ${fmtDate(t.start, ru)}.`,
-                `Best-on-best, NHL players included. The league pauses for ${game.internationalSeason?.breakDays ?? 12} days from ${fmtDate(t.start, ru)}.`,
+                `Лучшие игроки мира, включая NHL. Лига прерывается на ${game.internationalSeason?.breakDays ?? 12} дней с ${fmtDate(t.start, game.language)}.`,
+                `Best-on-best, NHL players included. The league pauses for ${game.internationalSeason?.breakDays ?? 12} days from ${fmtDate(t.start, game.language)}.`,
               )
             : tr(
                 "Едут игроки клубов, не попавших в плей-офф или уже выбывших, плюс AHL и Европа.",
@@ -146,7 +147,7 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
           <small>{tr("ВАШИ ИГРОКИ", "YOUR PLAYERS")}</small>
           <div>
             {called.length}
-            <span>{t.status === "scheduled" ? tr(`вызов ${fmtDate(t.announce, ru)}`, `called up ${fmtDate(t.announce, ru)}`) : tr("в сборных", "called up")}</span>
+            <span>{t.status === "scheduled" ? tr(`вызов ${fmtDate(t.announce, game.language)}`, `called up ${fmtDate(t.announce, game.language)}`) : tr("в сборных", "called up")}</span>
           </div>
         </div>
         <div className="metric">
@@ -165,8 +166,8 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
         <Panel title={tr("ДО ТУРНИРА", "COMING UP")}>
           <p className="empty-state">
             {tr(
-              `Составы сборных объявят ${fmtDate(t.announce, ru)}. Сборные набираются по гражданству игроков: лучшие по позициям (14 нападающих, 8 защитников, 3 вратаря), недостающих добирают из европейских лиг.`,
-              `Rosters will be announced on ${fmtDate(t.announce, ru)}. Teams are picked by nationality: the best at each position (14 forwards, 8 defensemen, 3 goalies), with European-league depth where a nation runs short.`,
+              `Составы сборных объявят ${fmtDate(t.announce, game.language)}. Сборные набираются по гражданству игроков: лучшие по позициям (14 нападающих, 8 защитников, 3 вратаря), недостающих добирают из европейских лиг.`,
+              `Rosters will be announced on ${fmtDate(t.announce, game.language)}. Teams are picked by nationality: the best at each position (14 forwards, 8 defensemen, 3 goalies), with European-league depth where a nation runs short.`,
             )}
           </p>
         </Panel>
@@ -192,7 +193,7 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
                     <div key={stage} className="bracket-col">
                       <h4>{ru ? STAGE_LABELS[stage].ru : STAGE_LABELS[stage].en}</h4>
                       {games.map((g) => (
-                        <GameRow key={g.id} game={g} ru={ru} winner={winnerOf(g)} />
+                        <GameRow language={game.language} key={g.id} game={g} ru={ru} winner={winnerOf(g)} />
                       ))}
                       {Array.from({ length: expected - games.length }, (_, i) => (
                         <div key={i} className="bracket-game pending">
@@ -205,7 +206,7 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
                           .map((g) => (
                             <div key={g.id}>
                               <h4>{ru ? STAGE_LABELS.bronze.ru : STAGE_LABELS.bronze.en}</h4>
-                              <GameRow game={g} ru={ru} winner={winnerOf(g)} />
+                              <GameRow language={game.language} game={g} ru={ru} winner={winnerOf(g)} />
                             </div>
                           ))}
                     </div>

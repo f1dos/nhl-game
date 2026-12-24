@@ -22,8 +22,6 @@ test("every non-Russian locale translates the core game navigation", () => {
       "Разговор с игроком",
     ]) {
       assert.ok(catalog[key], `${locale} is missing ${key}`);
-      // International hockey vocabulary legitimately shares a few spellings
-      // (for example Kazakh and Russian both use «Тактика»).
       assert.ok(catalog[key].trim().length > 0);
     }
   }

@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { useState, type DragEvent } from "react";
 import {
   CalendarDays,
@@ -405,7 +406,7 @@ export function TrainingCenter({
 
   // ---- Staff recommendations ------------------------------------------
   const dateLabel = (date: string, opts: Intl.DateTimeFormatOptions) =>
-    new Date(`${date}T00:00:00Z`).toLocaleDateString(ru ? "ru-RU" : "en-GB", {
+    new Date(`${date}T00:00:00Z`).toLocaleDateString(intlLocale(game.language), {
       timeZone: "UTC",
       ...opts,
     });

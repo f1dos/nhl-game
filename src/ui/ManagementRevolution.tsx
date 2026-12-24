@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import {dailyAgenda,expiredNotice,needsDecision} from "../engine/agenda";
 import ScoringSummary from "./ScoringSummary";
 import { nextClubFixture } from "../engine/careerMatch";
@@ -566,7 +567,7 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
         <div className="franchise-world-grid">
           <div>
             <small>{ru ? "ФАНАТСКАЯ БАЗА" : "FAN BASE"}</small>
-            <strong>{fans?.supporters.toLocaleString() ?? "—"}</strong>
+            <strong>{fans?.supporters.toLocaleString(intlLocale(game.language)) ?? "—"}</strong>
             <p>
               {ru ? "Счастье" : "Happiness"} {fans?.happiness ?? 50}% ·{" "}
               {ru ? "вовлечённость" : "engagement"} {fans?.engagement ?? 50}%
@@ -751,7 +752,7 @@ export function DailyCalendar({ game }: { game: Game }) {
         </div>
         <span className="season-tag">
           {new Date(`${game.calendar!.date}T00:00:00Z`).toLocaleDateString(
-            ru ? "ru-RU" : "en-GB",
+            intlLocale(game.language),
             { day: "numeric", month: "long" },
           )}
           <small>{stage}</small>
@@ -794,7 +795,7 @@ export function DailyCalendar({ game }: { game: Game }) {
               <header>
                 <span>
                   {new Date(`${date}T00:00:00Z`).toLocaleDateString(
-                    ru ? "ru-RU" : "en-GB",
+                    intlLocale(game.language),
                     { weekday: "short" },
                   )}
                 </span>

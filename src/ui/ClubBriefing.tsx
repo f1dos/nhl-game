@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import type {CSSProperties} from "react";
 import {ArrowUpRight,CalendarDays,SlidersHorizontal,Trophy} from "lucide-react";
 import {belongsTo,clubForm,opponentOf,seasonOf} from "../engine/clubForm";
@@ -30,7 +31,7 @@ export default function ClubBriefing({game:g,team,go,openResult}:{game:Game;team
   const meetings=opponent ? season.filter(m=>opponentOf(m,g.user)===opponent.id && m.kind===f?.kind) : [];
   const record=clubForm(meetings,g.user);
   const today=f && f.date===g.calendar?.date;
-  const full=(date:string)=>new Date(date+"T12:00:00Z").toLocaleDateString(ru?"ru-RU":"en-GB",{day:"numeric",month:"short",timeZone:"UTC"});
+  const full=(date:string)=>new Date(date+"T12:00:00Z").toLocaleDateString(intlLocale(g.language),{day:"numeric",month:"short",timeZone:"UTC"});
   const year=g.year+" / "+String(g.year+1).slice(-2);
   const series=g.bracket[g.playoffRound]?.find(s=>!s.winner&&(s.a===g.user||s.b===g.user));
   const fired=g.managerEmployment?.status==="fired";

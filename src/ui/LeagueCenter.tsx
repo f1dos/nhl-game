@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import { useMemo, useState } from "react";
 import type { Game, Player } from "../engine/types";
 import { Panel, Rating } from "./components";
@@ -186,7 +187,7 @@ export default function LeagueCenter({
               </span>
               <strong>{key}</strong>
               <small>
-                {count.toLocaleString()} {ru ? "игроков" : "players"}
+                {count.toLocaleString(intlLocale(game.language))} {ru ? "игроков" : "players"}
               </small>
             </button>
           );

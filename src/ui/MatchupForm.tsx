@@ -1,3 +1,4 @@
+import { intlLocale } from "../i18n/locales";
 import type { Game } from "../engine/types";
 import { recentMatchup, clubForm } from "../engine/clubForm";
 
@@ -10,7 +11,7 @@ export default function MatchupForm({game,opponent,ru,open}:{game:Game;opponent:
   const success=(a:number,b:number)=>b?Math.round(a/b*100)+"%":"—";
   const stats=(s:typeof us)=>[record(s),s.gf+" : "+s.ga,
     success(s.pp,s.ppo),success(s.pko-s.conceded,s.pko),
-    s.tracked?(s.pko/s.tracked).toLocaleString(ru?"ru":"en",{minimumFractionDigits:1,maximumFractionDigits:1}):"—"];
+    s.tracked?(s.pko/s.tracked).toLocaleString(intlLocale(game.language),{minimumFractionDigits:1,maximumFractionDigits:1}):"—"];
   const labels=ru?["В – П – П в ОТ","Шайбы","Большинство","Меньшинство","Меньшинств за матч"]:["W – L – OTL","Goals","Power play","Penalty kill","Times short per game"];
   const first=stats(us),second=stats(them);
   const danger=them.ppo>=4 && them.pp/them.ppo>=.25;
