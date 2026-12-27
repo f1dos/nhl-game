@@ -1,3 +1,4 @@
+import {localBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
 import { annualContracts } from "../data/annual-contracts";
 import { autoLines, rankTeams } from "./database";
@@ -18,7 +19,7 @@ export const unitOf = (p: Player) =>
 export function coverFor(team: Team, p: Player) {
   const pos = unitOf(p);
   const required =
-    team.players.filter((x) => unitOf(x) === pos).length <=
+    !p.loan && team.players.filter((x) => !x.loan && unitOf(x) === pos).length <=
     { F: 12, D: 6, G: 2 }[pos];
   const replacement = required
     ? (team.farm ?? [])
@@ -79,6 +80,8 @@ export function quoteBuyout(g: Game, team: Team, p: Player) {
   let reason = "";
   if (!active && !team.farm?.includes(p))
     reason = tx(g, "Игрок недоступен", "Player unavailable");
+  else if (p.loan)reason=tx(g,"Контракт принадлежит другому клубу","Parent club holds the contract");
+  else if(active&&localBlock(g,team,[p],replacement?[replacement]:[]))reason=localBlock(g,team,[p],replacement?[replacement]:[]);
   else if (p.injury > 0)
     reason = tx(
       g,

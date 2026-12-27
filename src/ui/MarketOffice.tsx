@@ -1,3 +1,4 @@
+import {registrationSummary} from "./EuropeanOffice";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -261,13 +262,15 @@ function FeeTerms({
   const [years, term] = useState(q.years),
     [salary, wage] = useState(q.salary);
   const [confirm, ask] = useState(false);
-  const check = transferTerms(g, from, t, p, q.fee, years, salary);
+  const [bonus,setBonus]=useState(0);
+  const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus);
   return (
     <>
       <div className="hm-person">
         <PlayerPortrait player={p} size={68} />
         <div>
           <strong>{p.name}</strong>
+          <small>{registrationSummary(g,t,p)}</small>
           <small>
             {p.pos} · {p.age} · {p.ovr} OVR ·{" "}
             {q.leaving
@@ -280,7 +283,7 @@ function FeeTerms({
           </small>
         </div>
         <div>
-          <small>{l("Компенсация клубу", "Club release fee")}</small>
+          <small>{q.waiver?l("Драфт отказов","Waivers"):l("Компенсация клубу", "Club release fee")}</small>
           <b>{cash(q.fee)}</b>
         </div>
         <div>
@@ -298,10 +301,10 @@ function FeeTerms({
             <label>
               {l("Срок", "Term")}
               <select
-                value={years}
+                disabled={q.waiver} value={years}
                 onChange={(e) => {
                   const y = +e.target.value;
-                  term(y);
+                  term(y);setBonus(0);
                   wage(transferTerms(g, from, t, p, q.fee, y, salary).ask);
                   ask(false);
                 }}
@@ -319,7 +322,7 @@ function FeeTerms({
                 type="number"
                 step=".01"
                 min=".8"
-                value={salary || ""}
+                disabled={q.waiver} value={salary || ""}
                 onChange={(e) => {
                   wage(+e.target.value);
                   ask(false);
@@ -339,9 +342,16 @@ function FeeTerms({
               <small>
                 {l("Останется на трансферы", "Transfer funds left")}
               </small>
-              <b>{cash(transferAccount(g, t).available - q.fee)}</b>
+              <b>{cash(transferAccount(g, t).available - q.fee-bonus)}</b>
             </div>
           </div>
+          {!q.waiver&&<label className="eu-bonus">{l("Подписной бонус","Signing bonus")} · {cash(bonus)}
+            <input type="range" min="0" max={check.maxBonus} step=".01" value={bonus} onChange={e=>{
+              const b=+e.target.value;setBonus(b);ask(false);
+              wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,b).ask)
+            }}/>
+            <small>{l("Бонус снижает запрос по зарплате. Выплачивается из трансферного бюджета.","A signing bonus reduces the wage request and comes from transfer funds.")}</small>
+          </label>}
           <div className="hm-action">
             <span className={check.issue ? "hm-warn" : ""}>
               {check.issue ||
@@ -350,7 +360,7 @@ function FeeTerms({
                   "Club has agreed to release. Total contract value",
                 ) +
                   " · " +
-                  cash(salary * years)}
+                  cash(salary * years+bonus)}
             </span>
             {confirm ? (
               <>
@@ -370,7 +380,7 @@ function FeeTerms({
                         seller.players.find((x) => x.id === p.id)!,
                         q.fee,
                         d.calendar?.date,
-                        { salary, years },
+                        { salary, years,bonus },
                       );
                     })
                   }

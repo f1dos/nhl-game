@@ -1,3 +1,6 @@
+import {settleLoans,loanDay} from "./loans";
+import {europeanDraft,youthRound,ensureSchools} from "./academy";
+import {recordLicences} from "./registration";
 import {addSplits,orderTeams} from "./tableOrder";
 import {recordGate,nextBudget} from "./clubOperations";
 import {moveDivisions,preparePromotion} from "./promotion";
@@ -188,19 +191,22 @@ export function advance(
     const homeTeam = g.teams.find(t => t.id === home)!;
     const awayTeam = g.teams.find(t => t.id === away)!;
     const fixture={home,away,kind:po?"playoffs":"regular",date};
+    const homeSheet=withRotation(g,homeTeam,fixture),awaySheet=withRotation(g,awayTeam,fixture);
     const result = completed?.home === home && completed.away === away
       ? completed
       : simulateMatch(
-          withRotation(g,homeTeam,fixture),
-          withRotation(g,awayTeam,fixture),
+          homeSheet,awaySheet,
           r,
           po,
           date,
         );
+    if(result!==completed){
+      recordLicences(homeTeam,g.year,homeSheet.players);recordLicences(awayTeam,g.year,awaySheet.players);
+    }
     recordGate(g,home,away,date,po);
     if(g.netBookings && (home===g.user || away===g.user))
       g.netBookings=g.netBookings.filter(b=>b.club===g.user && b.date>date);
-    for (const team of [homeTeam, awayTeam])
+    for (const team of [homeSheet, awaySheet])
       for (const player of team.players)
         if (result.ratings?.[player.id] !== undefined) player.nhlDebutYear ??= g.year;
     return result;
@@ -220,7 +226,8 @@ export function advance(
       );
     }
     processRoundTrades(g, dateForRound(g).toISOString().slice(0, 10));
-    g.round++;
+    youthRound(g);loanDay(g,date);
+    g.round++;settleLoans(g);
     advanceOpeningAgeing(g);
     resolveInternationalOffers(g,dateForRound(g,g.round-1).toISOString().slice(0,10));
     if(!g.competition)progressScouting(g);
@@ -294,6 +301,7 @@ export function advance(
           series[0].winner === series[0].a ? series[0].b : series[0].a,
         );
         reconcileFinishedSeason(g);
+        settleLoans(g,true);europeanDraft(g);
         preparePromotion(g);
         if (!g.competition) {
         prepareLottery(g, r);
@@ -343,7 +351,9 @@ function rollover(g: Game) {
   finishInternationalSeason(g);
   const r = new RNG(g.seed);
   if(!g.competition)autoCompleteDraft(g);
+  settleLoans(g,true);europeanDraft(g);
   const promotedOrder=moveDivisions(g);
+  ensureSchools(g);
   g.year++;
   g.clubBids=undefined;
   for(const rivalry of g.rivalries??[]){
@@ -364,11 +374,11 @@ function rollover(g: Game) {
   g.round = 0;
   g.phase = "regular";
   if (g.calendar) {
-    g.calendar.date = `${g.year}-09-15`;
+    g.calendar.date = g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`;
     g.calendar.preseasonStart = g.calendar.date;
     g.calendar.seasonStart = `${g.year}-10-07`;
     g.calendar.day = 0;
-    g.calendar.lastProcessedDate = `${g.year}-09-14`;
+    g.calendar.lastProcessedDate = g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`;
   }
   g.preseasonFixtures = undefined;
   g.preseason = undefined;

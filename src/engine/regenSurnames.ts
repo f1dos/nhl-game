@@ -7,6 +7,12 @@ const compounds = (roots: string, endings: string) =>
   words(roots).flatMap(root => words(endings).map(ending => root + ending));
 
 const families: Record<string,string[]> = {
+  GBR: words("Fletcher Bailey Croft Macleod Hargreaves Wilkinson Hughes Davies Morgan Wright Walsh Graham Ellis Bennett Chapman Thornton Edwards Scott Hewitt Payne Gibbons Fraser Gibson Hunter Campbell Walton Bradley Williamson Turnbull Atkinson Stevenson Barton Pearson Gibson Barker Shepherd Wallace Houghton"),
+  ITA: words("Rossi Rinaldi Fontana DeLuca Romano DeSantis Conti Martinelli Ferrari Ferraro Pavan Bianchi Moretti Benedetti Pichler Hofer Gruber Unterweger Rizzi Volpi Greco Sala Sartori Bellini Lombardi Melchiori Bernardini Neri Baroni Martini Esposito Zanetti"),
+  HUN: words("Kovács Nagy Tóth Szabó Horváth Varga Kiss Molnár Németh Farkas Balogh Papp Lakatos Takács Juhász Mészáros Oláh Simon Rácz Fekete Szilágyi Gál Balázs Bíró Kocsis László Antal Fehér Sipos Magyar"),
+  CRO: words("Horvat Kovačević Babić Marić Novak Jurić Kovačić Vuković Knežević Marković Petrović Tomić Kralj Vidović Božić Šarić Matić Barišić Pavlović Perić Radić Filipović Grgić Kovač Šimić Varga Bošnjak Jović Župan Perković"),
+  CHN: words("Wang Li Zhang Liu Chen Yang Huang Zhao Wu Zhou Xu Sun Ma Zhu Hu Guo He Lin Gao Luo Zheng Liang Xie Song Tang Han Cao Deng Peng Xiao"),
+
   CAN: [
     ...compounds("Ash Bram Alder Beck Black Bracken Briar Brock Calder Cran Fern Flint Har Hart Hazle Hazel High Kirk Kings Lock Marsh North Oak Raven Red Rush Sher Stan Thorn West Whit Wick Wood", "brook burn by dale field ford ham heath hurst land ley mere stone ton well wick wood worth"),
     ...words("Arsenault Beaulac Bellemare Berthiaume Boileau Brousseau Carbonneau Charlebois Chouinard Cloutier Courtemanche Daigneault D'Amours D'Astous Deschênes Deslauriers Desmarais Desormeaux Dufault Durocher Fauteux Fillion Francoeur Galarneau Gendreau Geoffrion Grenier Guénette Janvier Lafrenière Lamoureux Lapalme Lapierre Larochelle Laverdière Lépine Lesage Levasseur Marcil Michaud Mongeon Normandin Paquette Poulin Prévost Quenneville Racette Riendeau Robidoux Savard Thériault Vachon Vaillancourt"),

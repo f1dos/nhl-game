@@ -1,3 +1,5 @@
+import {waiverWindow} from "./leagueMarket";
+import {groupBlock,noteMove} from "./registration";
 import {fixedCharge} from "./cap";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { rosterCharge as payroll } from "./cap";
@@ -107,9 +109,11 @@ export function evaluateTrade(
     incoming = [...b.players, ...(b.farm ?? [])].filter((p) =>
       take.includes(p.id),
     );
-  if(incoming.some(p=>blockedRegistration(g,a,p))||outgoing.some(p=>blockedRegistration(g,b,p)))
-    return reject(tx(g,"Возврат после выкупа пока запрещён","Buyout return restriction still active"));
-  if(g.competition && [...incoming,...outgoing].some(p=>p.extension||g.transferBook?.some(x=>x.year===g.year && x.playerId===p.id)))
+  if(waiverWindow(g))return reject(tx(g,"В этот период доступны только заявки на отказников","Only waiver claims during this period"));
+  const reason=groupBlock(g,a,outgoing,incoming)||groupBlock(g,b,incoming,outgoing)||
+    incoming.map(p=>blockedRegistration(g,a,p,outgoing)).find(Boolean)||outgoing.map(p=>blockedRegistration(g,b,p,incoming)).find(Boolean);
+  if(reason)return reject(reason);
+  if(g.competition && [...incoming,...outgoing].some(p=>p.loan||p.extension||g.transferBook?.some(x=>x.year===g.year && x.playerId===p.id)))
     return reject(tx(g,"Игрок уже согласовал контракт","The player has already agreed a deal"));
   const incomingNhl = b.players.filter((p) => take.includes(p.id));
   const outgoingNhl = a.players.filter((p) => give.includes(p.id));
@@ -118,7 +122,7 @@ export function evaluateTrade(
       ...incomingNhl,
     ],
     nextB = [...b.players.filter((p) => !take.includes(p.id)), ...outgoingNhl];
-  if (!legal(nextA) || !legal(nextB))
+  if (!legal(nextA) || !legal(nextB)||!legal(nextA.filter(p=>!p.loan))||!legal(nextB.filter(p=>!p.loan)))
     return reject(
       tx(g, "Недостаточно игроков по позициям", "Invalid roster balance"),
     );
@@ -202,6 +206,7 @@ export function executeTrade(
   const incomingNhl = b.players.filter((p) => take.includes(p.id));
   const outgoingFarm = (a.farm ?? []).filter((p) => give.includes(p.id));
   const incomingFarm = (b.farm ?? []).filter((p) => take.includes(p.id));
+  noteMove(g,a,outgoing,incoming);noteMove(g,b,incoming,outgoing);
   a.players = [
     ...a.players.filter((p) => !give.includes(p.id)),
     ...incomingNhl,

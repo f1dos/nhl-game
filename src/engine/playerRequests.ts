@@ -1291,7 +1291,7 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
   if (regular && date >= `${g.year}-12-01` && g.calendar!.day % 7 === 4) {
     // Extension talks after a good first half.
     for (const player of team.players) {
-      if (player.extension || player.firstPaidSeason===g.year+1 || player.age >= 36) continue;
+      if (player.loan || player.extension || player.firstPaidSeason===g.year+1 || player.age >= 36) continue;
       const minimumGames=g.competition?Math.max(4,Math.min(20,Math.round(clubGames(g.competition,team)*.32))):20;
       if(player.stats.gp < minimumGames)continue;
       const base = player.ovr - (player.formAdjustment ?? 0);
@@ -1318,7 +1318,7 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
     const sample=g.competition?Math.max(4,Math.round(clubGames(g.competition,team)*.30)):25;
     const rebuilding = g.franchiseStrategy === "draft-lottery" || (team.record.gp >= sample && pct < 0.45);
     for (const player of orgPlayers(team)) {
-      if (isListedByRequest(g, player.id)) continue;
+      if (player.loan || isListedByRequest(g, player.id)) continue;
       const group = groupOf(player);
       if ((s.lowMorale?.[player.id] ?? 0) >= 21 && (player.relationship ?? 50) < 50) {
         out.push({ type: "trade", player, context: { group, reason: "unhappy" }, weight: 7 });

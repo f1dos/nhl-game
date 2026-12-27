@@ -1,0 +1,400 @@
+import { waiverWindow } from "./leagueMarket";
+import { localBlock, noteMove } from "./registration";
+import type { Game, Player, Team } from "./types";
+import { rankTeams, autoLines } from "./database";
+import { capCharge } from "./cap";
+import { salaryTotal, rosterFit } from "./contracts";
+import {
+  blockedRegistration,
+  closedForSeason,
+  tradeDeadlineDate,
+} from "./leagueMarket";
+import { tx } from "./text";
+import { coverFor, detachPlayer } from "./buyouts";
+import { domesticLevel } from "./domesticBalance";
+import { seeded } from "./names";
+import { sheetFor } from "./registration";
+
+export type Loan = {
+  parent: string;
+  club: string;
+  year: number;
+  start: number;
+  end: number;
+  share: number;
+  reserve: boolean;
+  number: number;
+  gp: number;
+};
+const money = (n: number) => Math.round(n * 1e6) / 1e6;
+const all = (t: Team) => [...t.players, ...(t.farm ?? [])];
+export function currentLoans(g: Game) {
+  return g.teams.flatMap((t) =>
+    all(t)
+      .filter((p) => p.loan)
+      .map((p) => ({ p, t, deal: p.loan! })),
+  );
+}
+export function rebuildLoans(g: Game) {
+  if (!g.competition) return;
+  const teams = new Map(g.teams.map((t) => [t.id, t]));
+  for (const t of g.teams) t.loanCharge = t.returningCharge = 0;
+  for (const { p, t, deal: d } of currentLoans(g)) {
+    const owner = teams.get(d.parent);
+    if (
+      !owner ||
+      t.id !== d.club ||
+      owner === t ||
+      d.year !== g.year ||
+      !Number.isInteger(d.start) ||
+      d.start < 0 ||
+      d.start > g.round ||
+      !Number.isInteger(d.end) ||
+      (d.end !== 0 &&
+        (d.end <= d.start || d.end > g.schedule.at(-1)!.round + 1)) ||
+      ![50, 75, 100].includes(d.share) ||
+      typeof d.reserve !== "boolean" ||
+      !Number.isInteger(d.number) ||
+      !Number.isInteger(d.gp) ||
+      d.gp < 0 ||
+      p.extension ||
+      !t.players.includes(p) ||
+      !(p.salary > 0)
+    )
+      throw Error("Invalid loan contract");
+    if (!d.reserve && p.years > 1)
+      owner.returningCharge = money((owner.returningCharge ?? 0) + p.salary);
+    owner.loanCharge = money(
+      (owner.loanCharge ?? 0) + (p.salary * (100 - d.share)) / 100,
+    );
+  }
+}
+export function loanQuote(
+  g: Game,
+  from: Team,
+  to: Team,
+  p: Player,
+  share = 75,
+  term = 0,
+  date = g.calendar?.date,
+) {
+  const active = from.players.includes(p);
+  const cover = active
+    ? coverFor(from, p)
+    : { required: false, replacement: undefined };
+  const due = term ? g.round + term : 0;
+  const base = p.ovr - (p.formAdjustment ?? 0);
+  const group = to.players
+    .filter((x) => x.pos === p.pos && !x.injury)
+    .sort((a, b) => b.ovr - a.ovr);
+  const slot = p.pos === "G" ? 1 : p.pos === "D" ? 6 : 4;
+  const depth = group.filter((x) => x.ovr > base).length;
+  const involved =
+    from.goalie === p.id ||
+    [...from.lines.flat(), ...from.defense.flat()].includes(p.id);
+  const senior = involved && base >= domesticLevel(from) + 3;
+  const wantsOut =
+    !!p.tradeRequest ||
+    !!g.playerRequests?.listed.some((x) => x.playerId === p.id);
+  const minimum = senior || p.age > 27 ? 100 : active && involved ? 75 : 50;
+  const borrower = money((p.salary * share) / 100),
+    owner = money(p.salary - borrower);
+  let issue = "";
+  if (
+    !g.competition ||
+    !g.teams.includes(from) ||
+    !g.teams.includes(to) ||
+    from === to ||
+    !all(from).includes(p) ||
+    !p.years ||
+    p.injury > 0 ||
+    p.age < 16
+  )
+    issue = tx(g, "Игрок недоступен", "Player unavailable");
+  else if (
+    g.phase !== "regular" ||
+    closedForSeason(g, date) ||
+    waiverWindow(g, date)
+  )
+    issue = tx(
+      g,
+      "Аренда закрыта до следующего сезона",
+      "Loans closed until next season",
+    );
+  else if (
+    p.loan ||
+    p.lastLoanYear === g.year ||
+    p.extension ||
+    p.id === from.captainId ||
+    from.alternateCaptainIds?.includes(p.id) ||
+    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year) ||
+    (senior && !wantsOut && from.id !== g.user)
+  )
+    issue = tx(
+      g,
+      "Клуб не готов отдать игрока в аренду",
+      "Club will not release this player on loan",
+    );
+  else if (
+    active &&
+    localBlock(g, from, [p], cover.replacement ? [cover.replacement] : [])
+  )
+    issue = localBlock(
+      g,
+      from,
+      [p],
+      cover.replacement ? [cover.replacement] : [],
+    );
+  else if (blockedRegistration(g, to, p, [], date))
+    issue = blockedRegistration(g, to, p, [], date);
+  else if (cover.required && !cover.replacement)
+    issue = tx(g, "У клуба нет замены", "No replacement available");
+  else if (
+    to.players.length >= 30 ||
+    to.players.filter((x) => x.loan).length >= 3
+  )
+    issue = tx(g, "Нет места для аренды", "No loan slot available");
+  else if (
+    ![0, 5, 10].includes(term) ||
+    due > (g.schedule.at(-1)?.round ?? 0) + 1
+  )
+    issue = tx(
+      g,
+      "Срок превышает остаток регулярного чемпионата",
+      "Term exceeds remaining regular season",
+    );
+  else if (![50, 75, 100].includes(share) || share < minimum)
+    issue =
+      tx(g, "Клуб просит оплатить не менее ", "Club requires at least ") +
+      minimum +
+      "%";
+  else if (!wantsOut && depth > slot)
+    issue = tx(
+      g,
+      "Агент сомневается в игровой практике",
+      "Agent doubts there will be enough ice time",
+    );
+  else if (
+    to.id !== g.user &&
+    depth >= slot &&
+    base < domesticLevel(to) - 2 &&
+    !to.players.some((x) => x.injury > 0 && x.pos === p.pos)
+  )
+    issue = tx(
+      g,
+      "Нет потребности на этой позиции",
+      "No need at this position",
+    );
+  else if (
+    salaryTotal(to) + borrower > g.rules.cap + 1e-8 ||
+    salaryTotal(from) -
+      (active ? capCharge(p) : 0) +
+      owner +
+      (cover.replacement ? capCharge(cover.replacement) : 0) >
+      g.rules.cap + 1e-8
+  )
+    issue = tx(
+      g,
+      "Недостаточно места в ведомости",
+      "Insufficient payroll space",
+    );
+  return {
+    issue,
+    borrower,
+    owner,
+    due,
+    minimum,
+    cover: cover.replacement,
+    active,
+    depth,
+  };
+}
+function number(t: Team, p: Player, preferred: number) {
+  const used = new Set(
+    all(t)
+      .filter((x) => x !== p)
+      .map((x) => x.number),
+  );
+  return used.has(preferred)
+    ? (Array.from({ length: 99 }, (_, i) => i + 1).find((n) => !used.has(n)) ??
+        preferred)
+    : preferred;
+}
+function announce(
+  g: Game,
+  p: Player,
+  from: Team,
+  to: Team,
+  returning: boolean,
+  date = g.calendar?.date,
+) {
+  const message =
+    tx(
+      g,
+      returning ? "Возврат из аренды" : "Аренда",
+      returning ? "Loan return" : "Loan",
+    ) +
+    " · " +
+    p.name +
+    " · " +
+    from.id +
+    " → " +
+    to.id +
+    (p.loan ? " · " + p.loan.share + "%" : "");
+  g.news.unshift(message);
+  (g.transactions ??= []).push({
+    year: g.year,
+    round: g.round,
+    date,
+    mechanism: returning ? "return" : "loan",
+    message,
+    playerIds: [p.id],
+    moves: [{ id: p.id, from: from.id, to: to.id, ovr: p.ovr }],
+  });
+}
+export function agreeLoan(
+  g: Game,
+  fromId: string,
+  toId: string,
+  pid: string,
+  share: number,
+  term: number,
+  date = g.calendar?.date,
+) {
+  const from = g.teams.find((t) => t.id === fromId),
+    to = g.teams.find((t) => t.id === toId);
+  const p = from && all(from).find((x) => x.id === pid);
+  if (!from || !to || !p) throw Error("Player unavailable");
+  const q = loanQuote(g, from, to, p, share, term, date);
+  if (q.issue) throw Error(q.issue);
+  noteMove(g, from, [p], [], date);
+  noteMove(g, to, [], [p], date);
+  detachPlayer(g, from, p, q.cover);
+  p.loan = {
+    parent: from.id,
+    club: to.id,
+    year: g.year,
+    start: g.round,
+    end: q.due,
+    share,
+    reserve: !q.active,
+    number: p.number,
+    gp: p.stats.gp,
+  };
+  p.number = number(to, p, p.number);
+  p.currentClub = to.id;
+  to.players.push(p);
+  rebuildLoans(g);
+  autoLines(to);
+  rankTeams(g);
+  announce(g, p, from, to, false, date);
+}
+export function recallAllowed(g: Game, p: Player) {
+  const d = p.loan;
+  return (
+    !!d &&
+    d.parent === g.user &&
+    g.round >= d.start + 3 &&
+    g.phase === "regular" &&
+    !closedForSeason(g) &&
+    p.stats.gp - d.gp < (g.round - d.start) * 0.5
+  );
+}
+function returnOne(g: Game, t: Team, p: Player, final: boolean) {
+  const d = p.loan!,
+    owner = g.teams.find((x) => x.id === d.parent)!;
+  const cover = coverFor(t, p);
+  if (cover.required && !cover.replacement && !final)
+    throw Error("No replacement for loanee");
+  noteMove(g, t, [p], []);
+  noteMove(g, owner, [], [p]);
+  detachPlayer(g, t, p, cover.replacement);
+  delete p.loan;
+  p.lastLoanYear = g.year;
+  p.currentClub = owner.id;
+  p.number = number(owner, p, d.number);
+  rebuildLoans(g);
+  if (
+    !d.reserve &&
+    owner.players.length < 30 &&
+    salaryTotal(owner) + capCharge(p) <= g.rules.cap + 1e-8
+  )
+    owner.players.push(p);
+  else (owner.farm ??= []).push(p);
+  autoLines(owner);
+  announce(g, p, t, owner, true);
+}
+export function recallLoan(g: Game, id: string) {
+  const entry = currentLoans(g).find((x) => x.p.id === id);
+  if (!entry || !recallAllowed(g, entry.p))
+    throw Error(
+      tx(g, "Досрочный отзыв недоступен", "Early recall unavailable"),
+    );
+  returnOne(g, entry.t, entry.p, false);
+  rankTeams(g);
+}
+export function settleLoans(g: Game, final = false) {
+  if (!g.competition) return;
+  const list = currentLoans(g).filter(
+    ({ deal }) => final || (deal.end && deal.end <= g.round),
+  );
+  for (const { t, p } of list) returnOne(g, t, p, final);
+  if (list.length) rankTeams(g);
+}
+export function loanDay(g: Game, date: string) {
+  if (
+    !g.competition ||
+    g.phase !== "regular" ||
+    g.round % 6 !== 3 ||
+    date >= tradeDeadlineDate(g.year, g.competition) ||
+    closedForSeason(g, date)
+  )
+    return;
+  const pool = g.teams.filter((x) => x.id !== g.user);
+  const start =
+    seeded(g.year + ":" + g.round + ":" + g.marketSeed) % pool.length;
+  for (let i = 0; i < pool.length; i++) {
+    const to = pool[(start + i) % pool.length];
+    if (to.players.length >= 26 || to.players.some((p) => p.loan)) continue;
+    const needs = to.players.filter((p) => p.injury >= 3);
+    const candidates = pool
+      .filter((x) => x !== to)
+      .flatMap((from) =>
+        (from.farm ?? [])
+          .filter(
+            (p) =>
+              p.age <= 25 &&
+              !p.injury &&
+              !p.loan &&
+              !p.extension &&
+              p.ovr >= domesticLevel(to) - 6,
+          )
+          .map((p) => ({
+            from,
+            p,
+            score:
+              rosterFit(to, p) +
+              p.ovr -
+              domesticLevel(to) +
+              (needs.some((x) => p.pos === x.pos) ? 10 : 0),
+          })),
+      )
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8);
+    for (const { from, p } of candidates) {
+      const q = loanQuote(g, from, to, p, 75, 0, date);
+      if (q.issue || q.depth >= (p.pos === "G" ? 2 : p.pos === "D" ? 6 : 4))
+        continue;
+      const projected = {
+        ...to,
+        players: [...to.players, p],
+        lines: to.lines.map((row) => [...row]),
+        defense: to.defense.map((row) => [...row]),
+      };
+      autoLines(projected);
+      if (!sheetFor(projected, g.year).selected.includes(p)) continue;
+      agreeLoan(g, from.id, to.id, p.id, 75, 0, date);
+      return;
+    }
+  }
+}

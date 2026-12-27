@@ -17,6 +17,11 @@ export function seeded(text: string) {
 const pick = <T>(list: readonly T[], seed: string) => list[seeded(seed) % list.length];
 
 const FIRST_NAMES: Record<string, string[]> = {
+  GBR: ["Harry","Jack","Oliver","Thomas","Callum","Alfie","Lucas","Jamie","Finlay","Rhys","Archie","Rory","Lewis","Liam","Max"],
+  ITA: ["Marco","Luca","Andrea","Matteo","Alessandro","Felix","Simon","Davide","Lorenzo","Jonas","Pietro","Nicolò"],
+  HUN: ["Bence","Ákos","Dániel","Márk","Gergő","Dominik","Levente","Zoltán","Balázs","Bálint","Soma","Patrik"],
+  CRO: ["Luka","Matej","Jan","Ivan","Toni","Roko","Borna","Josip","David","Patrik","Nikola","Leon"],
+  CHN: ["Hao","Yichen","Zihan","Tianyu","Junjie","Haoran","Zixuan","Yibo","Jiahao","Ming","Yutong","Rui"],
   CAN: ["Liam", "Owen", "Carter", "Brayden", "Logan", "Ethan", "Nolan", "Connor", "Tyson", "Cole", "Mason", "Jack", "Ryan", "Evan", "Dylan", "Brody", "Jaxon", "Hunter", "Mathieu", "Gabriel", "Samuel", "Olivier", "Zach", "Easton", "Cameron", "Gavin", "Riley", "Landon"],
   USA: ["Jack", "Cole", "Gavin", "Ryan", "Will", "Charlie", "Sam", "Ben", "Brady", "Tyler", "Luke", "Danny", "Cooper", "Matt", "Nick", "Drew", "Chase", "Logan", "Wyatt", "Caden", "Trevor", "Max", "Aidan", "Mikey", "Quinn", "Patrick", "Kyle", "Colin"],
   SWE: ["Oskar", "Elias", "Viktor", "Axel", "Isak", "Hugo", "Lucas", "Emil", "Filip", "Albin", "Linus", "Anton", "Måns", "Noah", "Theo", "Rasmus", "Jesper", "Gustav", "Ludvig", "Melvin", "Leo", "William"],
@@ -55,6 +60,11 @@ export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string
   DEN: { ru: "Дания", en: "Denmark", flag: "🇩🇰" },
   AUT: { ru: "Австрия", en: "Austria", flag: "🇦🇹" },
   KAZ: { ru: "Казахстан", en: "Kazakhstan", flag: "🇰🇿" },
+  GBR: {ru:"Великобритания",en:"Great Britain",flag:"🇬🇧"},
+  ITA: {ru:"Италия",en:"Italy",flag:"🇮🇹"},
+  HUN: {ru:"Венгрия",en:"Hungary",flag:"🇭🇺"},
+  CRO: {ru:"Хорватия",en:"Croatia",flag:"🇭🇷"},
+  CHN: {ru:"Китай",en:"China",flag:"🇨🇳"},
   SLO: { ru: "Словения", en: "Slovenia", flag: "🇸🇮" },
 };
 

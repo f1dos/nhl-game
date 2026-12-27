@@ -1,3 +1,4 @@
+import {LicenceList} from "./EuropeanOffice";
 import {tradeDeadlineDate} from "../engine/leagueMarket";
 import {pathway,eligible} from "../engine/promotion";
 import { useState } from "react";
@@ -78,6 +79,7 @@ function RuleBook({game:g,team}:{game:Game;team:Team}) {
     ["DEL","DEL2","SHL","HA"].includes(id)?l("Разница шайб, забитые голы","Goal difference, goals scored"):l("Победы в основное время, все победы","Regulation wins, wins");
   return <details className="wr-rulebook"><summary>{l("Регламент лиги","League rules")} · {domesticName(g,ru)}</summary>
     <dl>
+      <LicenceList game={g} team={team}/>
       <dt>{l("Дедлайн переходов","Transfer deadline")}</dt><dd>{tradeDeadlineDate(g.year,id)}</dd>
       <dt>{l("Очки за победу / в ОТ / поражение в ОТ","Points for win / OT win / OT loss")}</dt><dd>{league.points} / 2 / 1</dd>
       <dt>{l("При равенстве очков","Tiebreakers")}</dt><dd>{criterion}</dd>

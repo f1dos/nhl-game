@@ -1,3 +1,4 @@
+import {recordLicences} from "./registration";
 import {firstHome} from "./worldRules";
 import {withRotation,logGoalieUse} from "./creaseRotation";
 import { campLineup } from "./preseason";
@@ -82,7 +83,14 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
       const index = g.teams.findIndex(t => t.id === team.id);
       const normalStarter=g.teams[index].goalie;
       const date=g.calendar?.date;
-      g.teams[index] = structuredClone(team);
+      if(team.matchSelection){
+        const original=g.teams[index];
+        const played=new Map(structuredClone(team.players).map(p=>[p.id,p]));
+        original.players=original.players.map(p=>played.get(p.id)??p);
+        original.farm=original.farm?.map(p=>played.get(p.id)??p);
+        original.tactics=structuredClone(team.tactics);
+        recordLicences(original,g.year,team.players);
+      }else g.teams[index] = structuredClone(team);
       const club=g.teams[index];
       delete club.creaseLoad;
       const sheet=match.result.deployment;

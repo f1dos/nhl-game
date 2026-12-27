@@ -1,3 +1,4 @@
+import {eligibleLineup} from "./registration";
 import type {Game,Player,Team} from "./types";
 import {clamp} from "./random";
 
@@ -115,8 +116,8 @@ export function withRotation(g:Game,t:Team,f:Fixture){
     const strain=goalieReadinessLoad(p,goalieWork(p,f.date));
     if(strain>0)load[p.id]=strain;
   }
-  if(starter?.id===t.goalie && !Object.keys(load).length)return t;
-  return {...t,goalie:starter?.id??t.goalie,creaseLoad:load};
+  const rotated=starter?.id===t.goalie && !Object.keys(load).length?t:{...t,goalie:starter?.id??t.goalie,creaseLoad:load};
+  return eligibleLineup(rotated,g.year);
 }
 
 export function logGoalieUse(p:Player,sample:GoalieUse){

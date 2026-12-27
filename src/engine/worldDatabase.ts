@@ -1,3 +1,5 @@
+import {identify,rosterIdentity} from "./registration";
+import {ensureSchools,intake} from "./academy";
 import { domesticSystem, intakeOverall, domesticLevel } from "./domesticBalance";
 import {europeSeason} from "./europe";
 import {evaluateField, relativeStrength} from "./europeanStrength";
@@ -135,6 +137,7 @@ function makeClub(c:ClubRow):Team {
     p.shoots=hand==="R"||hand==="L"?hand:undefined;
     p.heightCm=h||undefined;p.weightKg=w||undefined;
     if(img)p.headshot=img;
+    identify(p,2026);
     let number=no||p.number;
     while(used.has(number)||number>99)number=number%99+1;
     p.number=number;used.add(number);
@@ -212,6 +215,7 @@ function available(g:Game,c:ClubRow,known:ReturnType<typeof knownPlayers>){
   const team=partner??makeClub(c);
   return [...team.players,...(team.farm??[])].filter(p=>{
     const age=p.age+(partner?0:g.year-2026);
+    if(!g.competition&&age<=20&&(!p.birthDate||p.birthDate>"2008-09-15"))return false;
     return !known(p)&&age>=18&&age<39;
   });
 }
@@ -299,9 +303,52 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
     assignPotential(p);
     return p;
   });
+  ensureSchools(game);
   europeSeason(game);
   game.internationalMarket=foreignWindow(game);
   ensurePotentialModel(game);
   ensureUserIceTime(game);
   return game;
 }
+// A fresh class is drawn from actual club identities first. Once the opening
+// database ages out the U18 cohorts keep supplying the Entry Draft.
+export function europeanClass(year:number,g?:Game){
+ const known=g?knownPlayers(g):()=>false;
+ const next=(date:string)=>date>(year-19)+"-09-15"&&date<=(year-18)+"-09-15";
+ const real:{player:Player;club:string;league:string}[]=[];
+ const junior=[];
+ for(const c of worldClubs){
+   for(const [index,row] of c.players.entries()){
+     const [name,,,,nation,img,date,hand,h,w]=row;
+     const bio=rosterIdentity("world-"+c.league+"-"+c.id+"-"+index,name);
+     const born=bio?.year??(row[3]?2026-row[3]:undefined);
+     if((date?!next(date):born!==year-18)||(c.academyFrom!==undefined&&index>=c.academyFrom))continue;
+     const item=openingSquad(c).roster.find(x=>x.index===index);
+     if(!item)continue;
+     const player=createPlayer(new RNG(item.seed),item.id,item.pos,item.ovr);
+     Object.assign(player,{name,nation:nation||bio?.nation||leagues[c.league].nation,secondNation:bio?.secondNation,headshot:img||undefined,birthDate:date||undefined,birthYear:born,estimatedAge:!date,identitySource:"league-roster",heightCm:h||undefined,weightKg:w||undefined});
+     if(hand==="L"||hand==="R")player.shoots=hand;
+     if(known(player))continue;
+     setPlayerOverall(player,clampDraft(item.ovr+year-2027));
+     real.push({player,club:c.name,league:playingLeague(c.league)});
+   }
+   for(const age of [17,18])for(const p of intake({id:c.id,competition:c.league},year-1,age,g?.marketSeed??0)){
+      if(next(p.birthDate))junior.push({p,c});
+   }
+ }
+ const list=real.sort((a,b)=>b.player.ovr-a.player.ovr).slice(0,14);
+ junior.sort((a,b)=>b.p.potential-a.p.potential||b.p.ovr-a.p.ovr);
+ const represented=new Set<string>();
+ for(const {p,c} of junior){
+    if(list.length>=18)break;
+    if(represented.has(c.league))continue;
+    const player=createPlayer(new RNG(stableHash(p.id)),p.id,p.pos,p.ovr);
+    Object.assign(player,{name:p.name,nation:p.nation,birthDate:p.birthDate,identitySource:"generated",trainedIn:p.nation});
+    if(known(player))continue;
+    setPlayerOverall(player,clampDraft(p.ovr-4));
+    list.push({player,club:c.name+" U20",league:playingLeague(c.league)});
+    represented.add(c.league);
+ }
+ return list;
+}
+const clampDraft=(n:number)=>Math.min(70,Math.max(42,n));

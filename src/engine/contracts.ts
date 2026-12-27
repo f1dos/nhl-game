@@ -1,3 +1,4 @@
+import {licenceBlock,noteMove} from "./registration";
 import {tx} from "./text";
 import {blockedRegistration,chargeFor} from "./leagueMarket";
 import {domesticLevel} from "./domesticBalance";
@@ -50,11 +51,11 @@ export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rule
 }
 export function committedNextSeason(g:Game,team:Team){
   const next=g.year+1;
-  return chargeFor(team,next)+team.players.reduce((sum,p)=>sum+(p.extension?.salary??(p.years>1 || p.firstPaidSeason===next?p.salary:0)),0);
+  return (team.returningCharge??0)+chargeFor(team,next)+team.players.filter(p=>!p.loan).reduce((sum,p)=>sum+(p.extension?.salary??(p.years>1 || p.firstPaidSeason===next?p.salary:0)),0);
 }
 
 export function canRenew(p: Player, g: Game) {
-  if(p.extension||p.firstPaidSeason===g.year+1)return false;
+  if(p.loan||p.extension||p.firstPaidSeason===g.year+1)return false;
   return p.years === 1 || !!g.playerRequests?.requests.some(r => r.playerId === p.id &&
     r.type === "contract" && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status) && p.salary < r.context.askingAav);
 }
@@ -121,6 +122,7 @@ export function signContract(
     if(g.competition)p.league=t.players[0]?.league??p.league;
     g.freeAgents = g.freeAgents!.filter((x) => x.id !== p.id);
     t.players.push(p);
+    if(!renewal)noteMove(g,t,[],[p]);
   }
   recordContract(g,t.id,p,owned || renewal ? "extend" : "sign");
   g.news.unshift(`${teamId}: ${p.name} — ${years} yr / $${p.salary}M`);
@@ -245,6 +247,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
     const salary = askingSalary(p,g,t.id);
     if (t.players.length + reserve >= CONTRACT_RULES.maxRoster ||
         salaryTotal(t)+salary+reserve*CONTRACT_RULES.minimumSalary > g.rules.cap+1e-8) continue;
+    if(blockedRegistration(g,t,p))continue;
     signContract(g,t.id,p.id,p.age >= 34 ? 1 : p.age < 28 ? 4 : 3,salary,true);
     retained.set(t,(retained.get(t) ?? 0)+1);
     renewed++;
@@ -271,7 +274,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
           const signed = t
             .farm!.filter(
               (p) =>
-                group(p) === unit &&
+                group(p) === unit && !licenceBlock(g,t,p) &&
                 p.contractType !== "AHL" &&
                 p.salary <= room + 1e-8,
             )
@@ -363,7 +366,7 @@ export function registerRoster(t: Team, cap: number) {
   while (salaryTotal(t) > cap + 1e-8) {
     const extras = t.players.filter(
       (p) =>
-        t.players.filter((x) => group(x) === group(p)).length >
+        !p.loan && t.players.filter((x) => !x.loan && group(x) === group(p)).length >
         minimum[group(p)],
     );
     const option = extras.sort(
@@ -374,7 +377,7 @@ export function registerRoster(t: Team, cap: number) {
       t.farm.push(option);
       continue;
     }
-    const swaps = t.players
+    const swaps = t.players.filter(p=>!p.loan)
       .flatMap((out) =>
         t
           .farm!.filter(

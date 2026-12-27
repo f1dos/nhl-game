@@ -1,3 +1,5 @@
+import {waiverWindow} from "./leagueMarket";
+import {localBlock,noteMove,netBlock} from "./registration";
 import {blockedRegistration} from "./leagueMarket";
 import {rankTeams} from "./database";
 import {clubGames} from "./worldRules";
@@ -242,16 +244,16 @@ export function ensureManagementState(g: Game) {
   ensureStaff(g);
   const start = `${g.year}-10-07`;
   g.calendar ??= {
-    date: g.round === 0 ? `${g.year}-09-15` : iso(dateForRound(g, g.round)),
+    date: g.round === 0 ? (g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`) : iso(dateForRound(g, g.round)),
     seasonStart: start,
-    preseasonStart: `${g.year}-09-15`,
+    preseasonStart: g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`,
     day: Math.max(0, g.round * 2),
     lastProcessedDate:
       g.round === 0
-        ? `${g.year}-09-14`
+        ? (g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`)
         : addDays(iso(dateForRound(g, g.round)), -1),
   };
-  g.calendar.preseasonStart ??= `${g.year}-09-15`;
+  g.calendar.preseasonStart ??= g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`;
   ensureInternationalSeason(g);
   seedPreseasonCamp(g);
   g.events ??= [];
@@ -585,7 +587,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
     .flatMap(t => t.playerIds ?? []));
   if(g.competition)for(const tx of g.transferBook??[])if(tx.year===g.year)moved.add(tx.playerId);
   const clubs = g.teams.filter(t => t.id !== g.user).map(team => {
-    const eligible = (p:Skater) => !p.extension && p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
+    const eligible = (p:Skater) => !p.loan && !p.extension && p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
       !team.alternateCaptainIds?.includes(p.id);
     return {team, players:team.players.filter(eligible), picks:availablePicks(g,team,date),
       farm:(team.farm ?? []).filter(p => eligible(p) && baseRating(p) < (team.competition ? domesticLevel(team)+(tier==="depth"?-2:3) : tier==="depth"?70:75))};
@@ -629,13 +631,14 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
       }
     }
   }
+  if(waiverWindow(g,date))return false;
   for(const {club,p:pa} of targets){
     for(const {buyer} of shortlist(club,pa)){
       const a=club.team,b=buyer.team;
-      const returns = buyer.players.filter(p=>p.pos === pa.pos && baseRating(p)<=85)
+      const returns = buyer.players.filter(p=>!p.loan&&!p.extension&&p.pos === pa.pos && baseRating(p)<=85)
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
       for (const pb of returns) {
-        if (blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
+        if (localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
         if(g.competition){
           // No draft pick currency in these leagues. Both rosters must benefit
           // from a positional swap or be receiving a suitable reserve.
@@ -698,6 +701,8 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
 
 function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,picks:DraftAsset[],extra?:Skater) {
   const incoming = extra ? [pb,extra] : [pb];
+  if(netBlock(g,a,[pa],incoming,date)||netBlock(g,b,incoming,[pa],date))return false;
+  noteMove(g,a,[pa],incoming,date);noteMove(g,b,incoming,[pa],date);
   for (const p of [pa,...incoming]) delete p.tradeRequest;
   for(const p of incoming)p.currentClub=a.id;
   pa.currentClub=b.id;

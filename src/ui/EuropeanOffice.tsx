@@ -1,0 +1,613 @@
+import { useState } from "react";
+import { ArrowRightLeft, GraduationCap, Globe2 } from "lucide-react";
+import {
+  levels,
+  draftWatch,
+  firstWage,
+  youthAction,
+  type Level,
+} from "../engine/academy";
+import {
+  agreeLoan,
+  currentLoans,
+  loanQuote,
+  recallAllowed,
+  recallLoan,
+} from "../engine/loans";
+import {
+  homeNation,
+  isImport,
+  sheetFor,
+  slotCost,
+} from "../engine/registration";
+import { closedForSeason } from "../engine/leagueMarket";
+import { tx } from "../engine/text";
+import type { Game, Player, Team } from "../engine/types";
+import { Crest } from "./components";
+import "./europeanOffice.css";
+type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
+const tr = (g: Game) => (a: string, b: string) => tx(g, a, b);
+const cash = (n: number) => "$" + n.toFixed(2) + "M";
+export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
+  const l = tr(g),
+    s = sheetFor(t, g.year),
+    r = s.rule;
+  const imports = t.players.filter((p) => isImport(t, p));
+  const played = s.selected.filter((p) => isImport(t, p));
+  const left = s.original.filter((p) => s.excluded.has(p.id) && !p.injury);
+  return (
+    <>
+      {t.competition === "NL" && (
+        <>
+          <dt>{l("Местные игроки", "Swiss players")}</dt>
+          <dd>
+            {g.year + 1}-02-01 ·{" "}
+            {l("Один переход за сезон", "One domestic transfer per season")}
+          </dd>
+        </>
+      )}
+      {(t.competition === "METAL" || t.competition === "DIV1") && (
+        <>
+          <dt>
+            {l("Баланс переходов, старше 20 лет", "Net arrivals over age 20")}
+          </dt>
+          <dd>
+            {t.movement?.year === g.year ? t.movement.net : 0} / 5 · 01.10 –
+            31.01 · {l("модель", "model")}
+          </dd>
+        </>
+      )}
+      {t.competition === "NED" && (
+        <>
+          <dt>{l("Нидерланды", "Netherlands")}</dt>
+          <dd>
+            {l(
+              "Переходы до 01.09, международные до 01.10. Драфт отказов 01–14.09 и 07–14.11.",
+              "Domestic to Sep 1, international to Oct 1. Waivers Sep 1–14 and Nov 7–14.",
+            )}
+          </dd>
+        </>
+      )}
+      <dt>
+        {l("Легионеры", "Imports")} · {homeNation(t)}
+      </dt>
+      <dd>
+        {r.match !== undefined
+          ? s.used +
+            " / " +
+            r.match +
+            " " +
+            (r.basis === "points"
+              ? l("баллов в протоколе", "sheet points")
+              : l("на матч", "per game"))
+          : r.local
+            ? t.players.length -
+              imports.length +
+              " / " +
+              r.local +
+              " " +
+              l("местных, минимум", "locals required")
+            : played.length +
+              " · " +
+              l("Жёсткий лимит не применяется", "No hard cap applied")}
+        {r.registered
+          ? " · " +
+            imports.filter(
+              (p) =>
+                !(t.competition === "EIHL" && p.injuryStatus && p.injury > 0),
+            ).length +
+            " / " +
+            r.registered +
+            " " +
+            l("в заявке", "registered")
+          : ""}
+        {r.season
+          ? " · " +
+            s.last.length +
+            " / " +
+            r.season +
+            " " +
+            l("за сезон", "season licences")
+          : ""}
+        {r.goalies !== undefined
+          ? " · " +
+            l("вратари", "goalies") +
+            " " +
+            played.filter((x) => x.pos === "G").length +
+            " / " +
+            r.goalies
+          : ""}
+      </dd>
+      {r.youth && (
+        <>
+          <dt>{l("Местная молодёжь", "Domestic youth")}</dt>
+          <dd>{t.competition === "ALPS" ? "1 × U20 + 3 × U22" : "2 × U24"}</dd>
+        </>
+      )}
+      <dt>{l("Статус игрока", "Player status")}</dt>
+      <dd>
+        {r.basis === "points"
+          ? "U20 · 1 / U22 · 2 / 22+ · 4"
+          : r.basis === "trained"
+            ? l("Местная подготовка", "Homegrown status")
+            : l("Гражданство", "Nationality")}
+        {" · "}
+        {l(
+          "При неполных данных статус оценочный.",
+          "Estimated where data is missing.",
+        )}
+        {r.evidence === "template" &&
+          l(
+            " Лимит по образцу предыдущих регламентов.",
+            " Model based on prior regulations.",
+          )}
+        {t.competition === "ELH" &&
+          l(
+            " Квота носит рекомендательный характер.",
+            " The import guideline is advisory.",
+          )}
+        {r.evidence === "unconfirmed" &&
+          l(" Актуальная квота не подтверждена.", " Current quota unverified.")}
+      </dd>
+      {!!left.length && (
+        <>
+          <dt>{l("Вне протокола", "Projected scratches")}</dt>
+          <dd>{left.map((p) => p.name).join(" · ")}</dd>
+        </>
+      )}
+    </>
+  );
+}
+export function registrationSummary(g: Game, t: Team, p: Player) {
+  const r = sheetFor(t, g.year);
+  const l = tr(g),
+    cost = slotCost(t, p, g.year);
+  return [
+    cost
+      ? l("Легионер", "Import") + (cost > 1 ? " × " + cost : "")
+      : l("Местный", "Domestic"),
+    r.rule.match !== undefined
+      ? l("Матч", "Match") + " " + r.used + "/" + r.rule.match
+      : null,
+    r.rule.season
+      ? l("Сезон", "Season") + " " + r.last.length + "/" + r.rule.season
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+export function LoanOffice({ game: g, edit }: Props) {
+  const t = g.teams.find((x) => x.id === g.user)!,
+    l = tr(g);
+  const [out, send] = useState(false),
+    [club, setClub] = useState(""),
+    [id, setId] = useState(""),
+    [share, setShare] = useState(75),
+    [term, setTerm] = useState(0);
+  const teams = g.teams.filter((x) => x !== t);
+  const partner = teams.find((x) => x.id === club) ?? teams[0];
+  const [from, to] = out ? [t, partner] : [partner, t];
+  const list = [...from.players, ...(from.farm ?? [])]
+    .map((p) => ({ p, q: loanQuote(g, from, to, p, share, term) }))
+    .sort(
+      (a, b) => Number(!!a.q.issue) - Number(!!b.q.issue) || b.p.ovr - a.p.ovr,
+    );
+  const { p, q } = list.find((x) => x.p.id === id) ?? list[0];
+  const active = currentLoans(g).sort(
+    (a, b) =>
+      Number([b.deal.parent, b.t.id].includes(g.user)) -
+      Number([a.deal.parent, a.t.id].includes(g.user)),
+  );
+  return (
+    <section className="eu-office eu-loans">
+      <div className="eu-bar">
+        <ArrowRightLeft size={20} />
+        <h2>{l("Аренда", "Loans")}</h2>
+        {[false, true].map((x) => (
+          <button
+            key={String(x)}
+            aria-pressed={x === out}
+            onClick={() => {
+              send(x);
+              setId("");
+            }}
+          >
+            {x ? l("Отдать", "Loan out") : l("Взять", "Bring in")}
+          </button>
+        ))}
+      </div>
+      <div className="eu-controls">
+        <label>
+          {l("Клуб", "Club")}
+          <select
+            value={partner.id}
+            onChange={(e) => {
+              setClub(e.target.value);
+              if (!out) setId("");
+            }}
+          >
+            {teams.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.city} · {x.id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {l("Игрок", "Player")}
+          <select value={p.id} onChange={(e) => setId(e.target.value)}>
+            {list.map(({ p: x, q: z }) => (
+              <option key={x.id} value={x.id}>
+                {z.issue ? "– " : "✓ "}
+                {x.name} · {x.pos} · {x.ovr} OVR{z.active ? "" : " · B"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {l("Срок", "Duration")}
+          <select value={term} onChange={(e) => setTerm(+e.target.value)}>
+            <option value="0">{l("До конца сезона", "Season end")}</option>
+            {[5, 10].map((x) => (
+              <option key={x} value={x}>
+                {x} {l("туров", "rounds")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {to.id} · {l("доля зарплаты", "wage share")}
+          <select value={share} onChange={(e) => setShare(+e.target.value)}>
+            {[50, 75, 100].map((x) => (
+              <option value={x} key={x}>
+                {x}%
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="eu-feature">
+        <Crest team={from} size={53} />
+        <div>
+          <b>
+            {p.name} · {p.pos}
+          </b>
+          <small>
+            {from.id} {cash(q.owner)} → {to.id} {cash(q.borrower)} ·{" "}
+            {registrationSummary(g, to, p)}
+          </small>
+          <small className={q.issue ? "eu-warning" : ""}>
+            {q.issue ||
+              l(
+                "Клуб и агент согласны. Контракт сохраняется.",
+                "Club and agent agree. Parent contract stays in force.",
+              )}
+          </small>
+        </div>
+        <button
+          className="eu-sign"
+          disabled={!!q.issue}
+          onClick={() =>
+            edit((d) => agreeLoan(d, from.id, to.id, p.id, share, term))
+          }
+        >
+          {l("Оформить аренду", "Confirm loan")}
+        </button>
+      </div>
+      <details
+        open={active.some((x) => x.deal.parent === g.user || x.t.id === g.user)}
+      >
+        <summary>
+          {l("Действующие аренды", "Active loans")} · {active.length}
+        </summary>
+        <p>
+          {l(
+            "Отзыв доступен после трёх туров до дедлайна, если игрок сыграл меньше половины матчей.",
+            "Recall before the deadline after three rounds with fewer than half played.",
+          )}
+        </p>
+        {active.map(({ p: x, t: b, deal: d }) => (
+          <div key={x.id} className="eu-item">
+            <strong>{x.name}</strong>
+            <span>
+              {d.parent} → {b.id} · {d.share}%
+            </span>
+            <span>
+              {x.stats.gp - d.gp} GP ·{" "}
+              {d.end
+                ? l("до тура ", "through round ") + d.end
+                : l("до конца сезона", "season end")}
+            </span>
+            {d.parent === g.user && (
+              <button
+                disabled={!recallAllowed(g, x)}
+                onClick={() => edit((draft) => recallLoan(draft, x.id))}
+              >
+                {l("Отозвать", "Recall")}
+              </button>
+            )}
+          </div>
+        ))}
+      </details>
+    </section>
+  );
+}
+export function YouthHub({ game: g, edit }: Props) {
+  const [level, setLevel] = useState<Level | 0>(20),
+    [id, setId] = useState(""),
+    [confirm, setConfirm] = useState(false);
+  const t = g.teams.find((x) => x.id === g.user)!,
+    l = tr(g),
+    s = t.school;
+  if (!s) return null;
+  const roster = s.players
+    .filter((p) => p.level === level)
+    .sort((a, b) => b.ovr - a.ovr || b.potential - a.potential);
+  const p = roster.find((x) => x.id === id) ?? roster[0];
+  const act = (action: Parameters<typeof youthAction>[2]) => {
+    setConfirm(false);
+    edit((d) => youthAction(d, p.id, action));
+  };
+  const spots = 3 + (g.operations?.levels.academy ?? 0);
+  const used = s.players.filter((x) => x.focus).length;
+  const points = level
+    ? g.teams
+        .map((x) => ({ x, stat: x.school!.table[level] }))
+        .sort(
+          (a, b) =>
+            b.stat.pts - a.stat.pts ||
+            b.stat.gf - b.stat.ga - a.stat.gf + a.stat.ga,
+        )
+    : [];
+  const results = (g.europeanDraft ?? [])
+    .slice()
+    .sort((a, b) => b.year - a.year || a.pick - b.pick);
+  return (
+    <section className="eu-office eu-school">
+      <div className="eu-bar">
+        <GraduationCap size={24} />
+        <h2>{l("Школа клуба", "Club academy")}</h2>
+        {[...levels, 0 as const].map((x) => (
+          <button
+            key={x}
+            aria-pressed={x === level}
+            onClick={() => {
+              setLevel(x);
+              setConfirm(false);
+              setId("");
+            }}
+          >
+            {x ? "U" + x : "NHL Draft"}
+          </button>
+        ))}
+      </div>
+      {level && p ? (
+        <div className="eu-split">
+          <div>
+            <div className="eu-bar">
+              <b>
+                U{level} · {roster.length}
+              </b>
+              <span>
+                {l("Место", "Rank")} #
+                {points.findIndex((row) => row.x.id === t.id) + 1} ·{" "}
+                {s.table[level].gp} GP · {s.table[level].pts} PTS
+              </span>
+            </div>
+            <div className="eu-list" key={level}>
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      l("Игрок", "Player"),
+                      l("Лет", "Age"),
+                      "OVR",
+                      "POT",
+                      "GP",
+                      "G / A · SV%",
+                    ].map((x) => (
+                      <th key={x}>{x}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {roster.map((x) => (
+                    <tr
+                      key={x.id}
+                      aria-selected={x === p}
+                      onClick={() => {
+                        setId(x.id);
+                        setConfirm(false);
+                      }}
+                    >
+                      <td>
+                        <button>
+                          {x.pos} · {x.name}
+                          {x.focus ? " ✦" : ""}
+                        </button>
+                      </td>
+                      <td>{x.age}</td>
+                      <td>
+                        {x.ovr}
+                        {x.improved > 0 && <sup> +{x.improved}</sup>}
+                      </td>
+                      <td>{x.potential}</td>
+                      <td>{x.gp}</td>
+                      <td>
+                        {x.pos === "G"
+                          ? x.sa
+                            ? ((1 - x.ga / x.sa) * 100).toFixed(1) + "%"
+                            : "—"
+                          : x.g + " / " + x.a}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details>
+              <summary>
+                {l("Таблица", "Standings")} · U{level}
+              </summary>
+              {points.map(({ x, stat }, i) => (
+                <div className="eu-item" key={x.id}>
+                  <strong>
+                    {i + 1}. {x.name}
+                  </strong>
+                  <span>
+                    {stat.gp} GP · {stat.gf}–{stat.ga}
+                  </span>
+                  <b>{stat.pts} PTS</b>
+                </div>
+              ))}
+            </details>
+          </div>
+          <aside className="eu-side">
+            <Crest team={t} size={57} />
+            <h3>{p.name}</h3>
+            <small>
+              {p.nation} · {p.pos} · {p.birthDate}
+              {p.nhlRights
+                ? " · NHL " + p.nhlRights.nhl + " #" + p.nhlRights.pick
+                : ""}
+            </small>
+            {!!p.seniorGames && (
+              <small>
+                {l("Вызовы в основу", "Senior call-ups")} · {p.seniorGames}
+              </small>
+            )}
+            <label>
+              {l("Индивидуальная работа", "Individual coaching")} · {used} /{" "}
+              {spots}
+              <select
+                value={p.focus ?? "normal"}
+                onChange={(e) =>
+                  act(e.target.value as Parameters<typeof act>[0])
+                }
+              >
+                <option value="normal">
+                  {l("Общая программа", "Team programme")}
+                </option>
+                <option disabled={!p.focus && used >= spots} value="speed">
+                  {p.pos === "G"
+                    ? l("Рефлексы", "Reflexes")
+                    : l("Катание", "Skating")}
+                </option>
+                <option disabled={!p.focus && used >= spots} value="skill">
+                  {p.pos === "G"
+                    ? l("Ловушка", "Glove")
+                    : l("Передачи", "Passing")}
+                </option>
+                <option disabled={!p.focus && used >= spots} value="defence">
+                  {l("Выбор позиции", "Positioning")}
+                </option>
+              </select>
+            </label>
+            {level < 20 && (
+              <button disabled={p.age !== level - 1} onClick={() => act("up")}>
+                {l("Перевести в ", "Move up to ")}U{level + 2}
+              </button>
+            )}
+            <p>
+              {l(
+                "Игровая практика и тренировки влияют на рост. В 20 лет лучшие выпускники получат контракты в резерве.",
+                "Games and training drive development. Top graduates earn reserve deals at 20.",
+              )}
+            </p>
+            <button
+              className="eu-sign"
+              disabled={
+                p.age < 16 ||
+                closedForSeason(g) ||
+                g.phase !== "regular" ||
+                (t.farm ?? []).length >= 50
+              }
+              onClick={() => (confirm ? act("contract") : setConfirm(true))}
+            >
+              {p.age < 16
+                ? l("Контракт с 16 лет", "Contract from age 16")
+                : confirm
+                  ? l("Подписать в резерв", "Confirm reserve signing")
+                  : l("Первый контракт", "First contract")}{" "}
+              · 3 × {cash(firstWage(p))}
+            </button>
+            {confirm && (
+              <button onClick={() => setConfirm(false)}>
+                {l("Отмена", "Cancel")}
+              </button>
+            )}
+            {!!s.last?.length && (
+              <small>
+                {l("Выпуск", "Graduates")} · {s.last.join(", ")}
+              </small>
+            )}
+          </aside>
+        </div>
+      ) : !level ? (
+        <div>
+          <p>
+            <Globe2 size={15} />{" "}
+            {l(
+              "В год драфта игроку должно исполниться 18 лет к 15 сентября. Выбор в НХЛ сохраняет действующий контракт.",
+              "Players must turn 18 by September 15 of the draft year. A pick does not end a European contract.",
+            )}
+          </p>
+          <div className="eu-split">
+            <div>
+              <h3>
+                {l("На радаре", "On the radar")} · {g.year + 1}
+              </h3>
+              <div className="eu-list">
+                {draftWatch(g)
+                  .filter((x) => x.score >= 58 || x.t.id === g.user)
+                  .map(({ p: x, t: y }) => (
+                    <div
+                      key={x.id}
+                      className="eu-item"
+                      aria-selected={y.id === g.user}
+                    >
+                      <strong>{x.name}</strong>
+                      <span>
+                        {y.id} · {"level" in x ? "U" + x.level : x.pos}
+                      </span>
+                      <b>{x.ovr} OVR</b>
+                    </div>
+                  ))}
+              </div>
+            </div>
+            <div>
+              <h3>{l("Выбраны на драфте", "Drafted")}</h3>
+              <div className="eu-list">
+                {!results.length && (
+                  <p>
+                    {l(
+                      "Итоги появятся после плей-офф.",
+                      "Results appear after the playoffs.",
+                    )}
+                  </p>
+                )}
+                {results.map((x) => (
+                  <div
+                    className="eu-item"
+                    key={x.playerId}
+                    aria-selected={x.club === g.user}
+                  >
+                    <strong>
+                      {x.name} · {x.club}
+                    </strong>
+                    <span>
+                      {x.year} · {x.nhl}
+                    </span>
+                    <b>#{x.pick}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <p>{l("Состав пуст", "Empty roster")}</p>
+      )}
+    </section>
+  );
+}

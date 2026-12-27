@@ -1,0 +1,239 @@
+.eu-office {
+  --e-line: #b7acc92e;
+  --e-ice: #dbccf0;
+  --e-sub: #c4bfd2;
+  min-width: 0;
+  margin-block: 16px;
+  padding: clamp(14px, 2vw, 26px);
+  border: 1px solid var(--e-line);
+  border-radius: 16px;
+  color: #f1eff4;
+  background:
+    radial-gradient(ellipse at 0% 0%, #5344624d, transparent 56%), #212027;
+  font-variant-numeric: tabular-nums;
+}
+.eu-office :is(h2, h3, b, strong) {
+  letter-spacing: -0.02em;
+  color: #f8f6fb;
+}
+.eu-office h2 {
+  margin: 0 auto 0 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+.eu-office h3 {
+  margin: 6px 0;
+  font-size: 19px;
+}
+.eu-office :is(label, small, p) {
+  display: block;
+  font: inherit;
+  font-size: 13px;
+  color: var(--e-sub);
+  line-height: 1.55;
+}
+.eu-office p {
+  margin: 8px 0 14px;
+}
+.eu-office small.eu-warning {
+  color: #fac89e;
+}
+.eu-office .eu-bar,
+.eu-office .eu-item,
+.eu-office .eu-feature {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.eu-office .eu-bar {
+  padding-bottom: 14px;
+}
+.eu-office > .eu-bar {
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--e-line);
+}
+.eu-bar > svg,
+.eu-office sup {
+  color: var(--e-ice);
+}
+.eu-bar > span {
+  margin-left: auto;
+  color: var(--e-sub);
+}
+.eu-office .eu-item {
+  border-bottom: 1px solid var(--e-line);
+  font-size: 13px;
+  padding: 12px;
+}
+.eu-item > strong {
+  flex: 1;
+}
+.eu-item span {
+  color: var(--e-sub);
+}
+.eu-office .eu-feature {
+  padding: 18px;
+  background: #ffffff06;
+  border: 1px solid var(--e-line);
+  border-radius: 11px;
+  margin: 18px 0;
+  gap: 18px;
+}
+.eu-feature div {
+  flex: 1 1 270px;
+}
+.eu-feature b {
+  font-size: 18px;
+}
+.eu-office .eu-controls,
+.eu-office .eu-split {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 1fr 1.65fr 1fr 1fr;
+}
+.eu-office .eu-split {
+  grid-template-columns: minmax(0, 1.9fr) minmax(265px, 1fr);
+}
+.eu-office .eu-split > * {
+  min-width: 0;
+}
+.eu-office .eu-controls label {
+  min-width: 0;
+}
+.eu-office select {
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px 26px 9px 10px;
+  min-height: 40px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.eu-office button {
+  border: 1px solid var(--e-line);
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.eu-office button:is(.eu-sign, [aria-pressed="true"]) {
+  color: #241e2e;
+  background: var(--e-ice);
+}
+.eu-office button:disabled {
+  opacity: 0.5;
+}
+.eu-office summary {
+  color: var(--e-ice);
+  cursor: pointer;
+  padding: 7px 0;
+  font-weight: 600;
+}
+.eu-office .eu-list {
+  overflow: auto;
+  max-height: 405px;
+  border: 1px solid var(--e-line);
+  border-radius: 10px;
+  scrollbar-color: #746b82 #26242d;
+}
+.eu-list table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  white-space: nowrap;
+  table-layout: auto;
+  font-size: 13px;
+}
+.eu-list :is(td, th) {
+  padding: 11px 9px;
+  border-bottom: 1px solid var(--e-line);
+  text-align: left;
+}
+.eu-list th {
+  position: sticky;
+  top: 0;
+  background: #2c2935;
+  color: var(--e-sub);
+  font-size: 11px;
+  z-index: 1;
+}
+.eu-list tr {
+  cursor: pointer;
+}
+.eu-list [aria-selected="true"] {
+  background: #c5ade422;
+  box-shadow: inset 3px 0 var(--e-ice);
+}
+.eu-list tr:hover {
+  background: #ffffff0b;
+}
+.eu-office .eu-list button {
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+}
+.eu-side {
+  padding: 20px;
+  border: 1px solid var(--e-line);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #453a54a8, #28252f);
+}
+.eu-side label {
+  margin: 20px 0 8px;
+}
+.eu-side button {
+  width: 100%;
+  margin-bottom: 6px;
+}
+@media (max-width: 1050px) {
+  .eu-office .eu-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .eu-office .eu-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eu-office .eu-list {
+    max-height: 310px;
+  }
+}
+@media (max-width: 600px) {
+  .eu-office .eu-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eu-office h2 {
+    flex-basis: 80%;
+  }
+  .eu-office .eu-bar button {
+    padding: 8px;
+  }
+  .eu-office .eu-feature {
+    padding: 10px;
+  }
+}
+
+.eu-office .eu-item > strong {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.hm-market .eu-bonus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hm-market .eu-bonus input {
+  flex: 1;
+  min-width: 120px;
+  accent-color: #c1b4d8;
+}
+.hm-market .eu-bonus small {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 400;
+}

@@ -1,3 +1,4 @@
+import {licenceBlock,localBlock} from "./registration";
 import { teamOverall } from "./ratings";
 import { capCharge } from "./cap";
 import { tx } from "./text";
@@ -22,6 +23,9 @@ export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player
   let issue="";
   if(out && !team.players.includes(out) || incoming && !team.farm?.includes(incoming) || !out && !incoming)
     issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(out?.loan) issue=tx(g,"Арендованный игрок должен оставаться в основе","Loanee must stay on the senior roster");
+  else if(incoming&&licenceBlock(g,team,incoming,out?[out]:[]))issue=licenceBlock(g,team,incoming,out?[out]:[]);
+  else if(out&&localBlock(g,team,[out],incoming?[incoming]:[]))issue=localBlock(g,team,[out],incoming?[incoming]:[]);
   else if(incoming?.contractType==="AHL")
     issue=tx(g,"Игрок имеет только контракт AHL — сначала подпишите NHL/ELC соглашение","The player only has an AHL contract — sign an NHL/ELC deal first");
   else if(out && g.competition && (team.captainId===out.id || team.alternateCaptainIds?.includes(out.id)))
@@ -29,7 +33,7 @@ export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player
   else if(out && incoming && (unit(out)!==unit(incoming) || incoming.injury>0))
     issue=tx(g,"Игрок недоступен","Player unavailable");
   else if(next.length>30) issue=tx(g,"Основной состав заполнен","Active roster is full");
-  else if(out && !legalActiveRoster(next))
+  else if(out && !legalActiveRoster(next.filter(p=>!p.loan)))
     issue=tx(g,"Оставьте в основе 12 нападающих, 6 защитников и 2 вратарей","Active roster must retain 12 forwards, 6 defensemen and 2 goalies");
   else if(incoming && available < -1e-8)
     issue=tx(g,"Вызов превысит потолок зарплат","Call-up would exceed the salary cap");

@@ -1,3 +1,4 @@
+import {LoanOffice} from "./EuropeanOffice";
 import {DomesticMarket} from "./MarketOffice";
 import {domesticLevel} from "../engine/domesticBalance";
 import {salaryTotal} from "../engine/contracts";
@@ -195,6 +196,7 @@ export default function TradeCenter({
   return (
     <div className="trade-workbench">
       {game.competition&&<DomesticMarket game={game} edit={edit}/>}
+      {game.competition&&<LoanOffice game={game} edit={edit}/>}
       <details className="agent-meeting">
         <summary>{tr("Обмены в лиге за сезон","League trades this season")} · {seasonTrades.length}　★ {tr("Блокбастеры","Blockbusters")} · {stars}</summary>
         <p>{tr("Максимальный OVR в сделке","Highest OVR in trade")}　★ {high}+ · {stars}　|　{top}–{high-1} · {countRange(top,high-1)}　|　{rotation}–{top-1} · {countRange(rotation,top-1)}　|　≤{rotation-1} · {countRange(0,rotation-1)}

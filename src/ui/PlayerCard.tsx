@@ -441,6 +441,8 @@ export default function PlayerCard({
               {isAlternate && <em title={tr("Ассистент", "Alternate")}>A</em>}
             </span>
             <h1>{p.name}</h1>
+            {p.nhlRights&&<div>NHL Draft {p.nhlRights.year} · #{p.nhlRights.pick} · {p.nhlRights.nhl}</div>}
+            {p.loan&&<div>{tr("Аренда","Loan")} · {p.loan.parent} → {p.loan.club} · {p.loan.share}%</div>}
             <div className="pc-chips">
               <span className="pc-chip pos">
                 {p.pos} · {posName[p.pos][ru ? 0 : 1]}

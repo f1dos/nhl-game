@@ -1,3 +1,5 @@
+import {waiverWindow} from "./leagueMarket";
+import {localBlock,noteMove} from "./registration";
 import type { Game, Player, Team } from "./types";
 import { autoLines, rankTeams } from "./database";
 import { capCharge } from "./cap";
@@ -56,9 +58,10 @@ export function domesticQuote(
       Math.max(0, p.potential - rating(p)) * (p.age < 25 ? 0.055 : 0)) *
     (expiry ? 0.78 : 1 + 0.16 * Math.min(4, p.years - 1)) *
     (leaving ? 0.65 : buried ? 0.8 : competing ? 1.26 : 1);
-  const fee = cents(price);
-  const years = expiry ? (p.age >= 33 ? 1 : 2) : p.years;
-  const salary = cents(
+  const waiver=waiverWindow(g,date);
+  const fee = waiver?0:cents(price);
+  const years = waiver?p.years:expiry ? (p.age >= 33 ? 1 : 2) : p.years;
+  const salary = waiver?p.salary:cents(
     Math.max(p.salary, askingSalary(p, g, to.id)) * (crowded ? 1.13 : 1),
   );
   let issue = "";
@@ -70,11 +73,13 @@ export function domesticQuote(
     !p.years
   )
     issue = tx(g, "Игрок недоступен", "Player unavailable");
+  else if(waiver&&!leaving&&!buried)issue=tx(g,"Нет согласия на драфт отказов","No consent for waivers");
   else if (closedForSeason(g, date))
     issue = tx(g, "Окно закрыто", "Window closed");
-  else if (blockedRegistration(g, to, p)) issue = blockedRegistration(g, to, p);
+  else if(localBlock(g,from,[p],replacement?[replacement]:[]))issue=localBlock(g,from,[p],replacement?[replacement]:[]);
+  else if (blockedRegistration(g, to, p,[],date)) issue = blockedRegistration(g, to, p,[],date);
   else if (
-    p.extension ||
+    p.loan || p.extension ||
     core(from, p) ||
     g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year)
   )
@@ -116,6 +121,7 @@ export function domesticQuote(
     fee,
     issue,
     replacement,
+    waiver,
     upgrade,
     buried,
     expiry,
@@ -133,6 +139,7 @@ export function transferTerms(
   years: number,
   salary: number,
   date = g.calendar?.date,
+  bonus=0,
 ) {
   const q = domesticQuote(g, from, to, p, date);
   const premium =
@@ -141,13 +148,17 @@ export function transferTerms(
       : (p.age >= 31 && years < q.years) || (p.age < 25 && years > q.years)
         ? 0.12
         : 0.05;
-  const ask = cents(q.salary * (1 + premium));
-  let issue = q.issue;
+  const guaranteed=cents(q.salary*(1+premium));
+  const maxBonus=q.waiver?0:cents(guaranteed*years*.15);
+  const ask=Math.max(.8,cents(guaranteed-bonus/Math.max(1,years)));
+  let issue=q.issue;
+  if(!issue&&q.waiver&&(salary!==p.salary||years!==p.years||fee!==0))issue=tx(g,"Сохраните условия контракта","Claim the existing contract");
+  if(!issue&&(!Number.isFinite(bonus)||bonus<0||bonus>maxBonus))issue=tx(g,"Слишком большой подписной бонус","Signing bonus too high");
   if (
     !issue &&
     (!Number.isFinite(fee) ||
       fee < q.fee ||
-      fee > transferAccount(g, to).available)
+      cents(fee+bonus) > transferAccount(g, to).available)
   )
     issue = tx(g, "Проверьте сумму компенсации", "Check the transfer fee");
   if (
@@ -161,7 +172,7 @@ export function transferTerms(
       salaryTotal(to) + salary > g.rules.cap + 1e-8)
   )
     issue = tx(g, "Проверьте срок и зарплату", "Check the term and salary");
-  return { issue, ask };
+  return { issue, ask, maxBonus };
 }
 
 export function completeTransfer(
@@ -171,14 +182,17 @@ export function completeTransfer(
   p: Player,
   fee: number,
   date = g.calendar?.date,
-  terms?: { salary: number; years: number },
+  terms?: { salary: number; years: number;bonus?:number },
 ) {
   const q = domesticQuote(g, from, to, p, date);
   const { salary, years } = terms ?? q;
-  const check = transferTerms(g, from, to, p, fee, years, salary, date);
+  const bonus=terms?.bonus??0;
+  const check = transferTerms(g, from, to, p, fee, years, salary, date,bonus);
   if (check.issue) throw Error(check.issue);
+  noteMove(g,from,[p],[],date);noteMove(g,to,[],[p],date);
   detachPlayer(g, from, p, q.replacement);
   p.currentClub = to.id;
+  if(!q.waiver){
   p.firstPaidSeason = g.year + Number(g.phase === "offseason");
   p.salary = cents(salary);
   p.years = years;
@@ -187,6 +201,7 @@ export function completeTransfer(
   p.contractSource = "generated";
   p.contractType = "international";
   p.contractStatus = "UFA";
+  }
   const used = new Set(
     [...to.players, ...(to.farm ?? [])].map((x) => x.number),
   );
@@ -197,8 +212,8 @@ export function completeTransfer(
   to.players.push(p);
   if (to.id !== g.user) autoLines(to);
   rankTeams(g);
-  recordTransfer(g, p, from.id, to.id, fee, 0, date);
-  recordContract(g, to.id, p, "sign");
+  recordTransfer(g, p, from.id, to.id, fee, bonus, date);
+  if(!q.waiver)recordContract(g, to.id, p, "sign");
   const message =
     from.id +
     " → " +
@@ -207,7 +222,7 @@ export function completeTransfer(
     p.name +
     " · $" +
     cents(fee).toFixed(2) +
-    "M";
+    "M"+(q.waiver?" · Waivers":bonus?tx(g," · бонус $"," · bonus $")+bonus.toFixed(2)+"M":"");
   (g.transactions ??= []).push({
     year: g.year,
     round: g.round,

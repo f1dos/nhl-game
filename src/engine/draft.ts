@@ -1,3 +1,4 @@
+import { europeanClass } from "./worldDatabase";
 import { tx } from "./text";
 import { createPlayer, setPlayerOverall } from "./database";
 import { RNG, clamp } from "./random";
@@ -218,7 +219,7 @@ const GENERATED_CLUBS: Record<string, [string, string][]> = {
   USA: [["USNTDP", "U.S. NTDP U18"], ["NCAA", "Boston University"], ["NCAA", "University of Michigan"]],
 };
 
-export function createDraftState(year: number, r: RNG, count = 224): DraftState {
+export function createDraftState(year: number, r: RNG, count = 224, g?:Game): DraftState {
   const positions: Position[] = ["LW", "C", "RW", "D", "D", "G"];
   const real = realCandidates(year);
   // Leave room for Europe and Russia, which the feeds do not cover.
@@ -294,6 +295,25 @@ export function createDraftState(year: number, r: RNG, count = 224): DraftState 
       ...profileFor(id, pos, league),
     });
   }
+  if(count>=100){
+    const used=new Set(prospects.map(x=>x.player.name));
+    let index=prospects.length-1;
+    for(const {player,club,league} of europeanClass(year,g)){
+      if(index<realCount||used.has(player.name))continue;
+      used.add(player.name);
+      player.age=player.birthDate&&player.birthDate>(year-18)+"-06-30"?17:18;
+      player.salary=player.years=player.number=0;
+      player.currentClub=club;player.league=league as Player["league"];
+      assignPotential(player,{league:"draft"});
+      player.id="draft-"+year+"-"+player.id;
+      const id=player.id,pos=player.pos,real=player.identitySource==="league-roster";
+      const profile=profileFor(id,pos,league);
+      prospects[index]={player,region:regionFor(player.nation),trueRank:index,source:real?"real":"generated",
+        league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:generatedStats(id,pos,player.ovr),
+        ...profile,shoots:player.shoots??profile.shoots};
+      index--;
+    }
+  }
   rankDraftClass(prospects);
   return {
     year,
@@ -312,7 +332,7 @@ export function createDraftState(year: number, r: RNG, count = 224): DraftState 
 
 export function ensureDraft(g: Game) {
   if (!g.draft) {
-    g.draft = createDraftState(g.year + 1, new RNG(g.seed ^ g.year));
+    g.draft = createDraftState(g.year + 1, new RNG(g.seed ^ g.year),224,g);
     const user = g.teams.find((t) => t.id === g.user);
     g.draft.interviewsLeft = 10 + Math.max(0, Math.floor(scoutPersuasion(user) / 2));
   }
@@ -862,7 +882,7 @@ export function prepareNextDraft(g: Game, r: RNG) {
       }),
     });
   }
-  g.draft = createDraftState(g.year + 1, r);
+  g.draft = createDraftState(g.year + 1, r,224,g);
   const user = g.teams.find((t) => t.id === g.user);
   g.draft.interviewsLeft = 10 + Math.max(0, Math.floor(scoutPersuasion(user) / 2));
 }

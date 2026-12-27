@@ -1,3 +1,4 @@
+import {licenceBlock,movementBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
 import type { LeagueId } from "./worldRules";
 import { tx } from "./text";
@@ -12,13 +13,16 @@ export function internationalDeadline(year: number) {
 }
 export function tradeDeadlineDate(year: number, id?: LeagueId) {
   if (!id) return year + 1 + "-03-05";
+  if (id === "NED") return year + "-11-14";
+  if (id === "METAL" || id === "DIV1") return year+1+"-01-31";
   if (id === "KHL") return year + 1 + "-01-25";
   if (id === "ELH" || id === "MAXA") return year + 1 + "-01-31";
-  if (id === "SHL" || id === "HA") return year + 1 + "-02-15";
+  if (id === "SHL" || id === "HA" || id === "LIIGA" || id === "MESTIS") return year + 1 + "-02-15";
   return internationalDeadline(year);
 }
 export function closedForSeason(g: Game, date = g.calendar?.date) {
   const end = tradeDeadlineDate(g.year, g.competition);
+  if(g.competition==="NED"&&g.phase==="regular"&&date&&date>g.year+"-09-14"&&date<g.year+"-11-07")return true;
   return (
     g.phase === "playoffs" ||
     (g.phase === "regular" &&
@@ -28,8 +32,8 @@ export function closedForSeason(g: Game, date = g.calendar?.date) {
           g.deadlineMarket.hour >= 15)))
   );
 }
-export function blockedRegistration(g: Game, team: Team, p: Player) {
-  if (g.competition && closedForSeason(g))
+export function blockedRegistration(g: Game, team: Team, p: Player, leaving:Player[]=[],date=g.calendar?.date) {
+  if (g.competition && closedForSeason(g,date))
     return tx(
       g,
       "Регистрация закрыта до межсезонья",
@@ -45,7 +49,7 @@ export function blockedRegistration(g: Game, team: Team, p: Player) {
       "Нельзя вернуть игрока в период запрета после выкупа",
       "This club cannot re-sign the player during the buyout restriction",
     );
-  return "";
+  return movementBlock(g,team,p,leaving,date)||licenceBlock(g,team,p,leaving);
 }
 
 export interface Settlement {
@@ -214,4 +218,10 @@ export function validateMarket(g: Game) {
         throw Error("Invalid extension");
     }
   }
+}
+
+export const waiverWindow=(g:Game,date=g.calendar?.date)=>g.competition==="NED"&&g.phase==="regular"&&!!date&&date>g.year+"-09-01";
+export function internationalClosed(g:Game,date=g.calendar?.date){
+ if(g.competition==="NED"&&g.phase==="regular"&&date)return date>g.year+"-10-01";
+ return closedForSeason(g,date);
 }

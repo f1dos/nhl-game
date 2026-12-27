@@ -1,3 +1,6 @@
+import {identify} from "./registration";
+import {rebuildLoans} from "./loans";
+import {validateSchools} from "./academy";
 import {validClosingPlan} from "./closingPlan";
 import {validOperations} from "./clubOperations";
 import { validTransition } from "./transition";
@@ -903,6 +906,12 @@ export function validateSave(value: unknown): Game {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));
   }
+  if(g.competition)for(const t of [...g.teams,...(g.pyramid?.other??[])])
+    for(const p of [...t.players,...(t.farm??[])])identify(p,g.year);
+  validateSchools(g);rebuildLoans(g);
+  for(const t of g.teams)if(t.movement&&(!Number.isInteger(t.movement.year)||!Number.isInteger(t.movement.net)))throw Error("Invalid movement log");
+  for(const t of g.teams)if(t.importLog&&(!Number.isInteger(t.importLog.year)||!Array.isArray(t.importLog.ids)||
+    !t.importLog.ids.every(x=>typeof x==="string")||new Set(t.importLog.ids).size!==t.importLog.ids.length))throw Error("Invalid licence log");
   validateMarket(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
   if(g.competition){

@@ -1,3 +1,4 @@
+import {graduateSchool} from "./academy";
 import {fixedCharge} from "./cap";
 import { intakeOverall, seasonShare } from "./domesticBalance";
 import {academyGrowth} from "./clubOperations";
@@ -214,7 +215,8 @@ export function ageWorld(g: Game, r: RNG) {
   const positions: Position[] = ["LW", "C", "RW", "D", "D", "G"];
   const entrantSurnames = new Set<string>();
   const source=g.competition?leagues[g.competition]:null;
-  const incoming=source?g.teams.length*3:240;
+  if(source)for(const t of g.teams)graduateSchool(g,t);
+  const incoming=source?g.teams.length:240;
   for (let i = 0; i < incoming; i++) {
     const p = createPlayer(
       r,
@@ -226,22 +228,14 @@ export function ageWorld(g: Game, r: RNG) {
     );
     // The unsigned pool includes older junior and college graduates.
     if(source&&g.competition){
-      const team=g.teams[Math.floor(i/3)];
-      const local=team.id==="BAR"?"KAZ":team.id==="DMN"?"BLR":g.competition==="ICE"?
-        (["HCB","HCP","MHC"].includes(team.id)?"ITA":["FTC","AVS"].includes(team.id)?"HUN":team.id==="OLL"?"SLO":"AUT"):source.nation;
-      p.nation=i%3===2?p.nation:local;
+      const team=g.teams[i];
       p.name=nationalName(p.nation,p.id+team.id,entrantSurnames);
       p.league=playingLeague(g.competition);
       p.age=r.int(17,21);
-      setPlayerOverall(p,intakeOverall(source.level,2*hashUnit(p.id+team.id+"-ability")-1,i%3!==2));
+      setPlayerOverall(p,intakeOverall(source.level,2*hashUnit(p.id+team.id+"-ability")-1,false));
       p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
       p.identitySource="generated";
       assignPotential(p);
-      if(i%3!==2){
-        p.contractType="international";p.years=3;p.salary=.8;p.contractRemainingValue=2.4;p.contractExpiryYear=g.year+2;
-        team.farm!.push(p);
-        continue;
-      }
     }else p.age = r.int(20, 25);
     assignPotential(p);
     p.years = 0;

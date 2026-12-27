@@ -1,4 +1,6 @@
-import { closedForSeason,recordTransfer,transferAccount } from "./leagueMarket";
+import {internationalClosed} from "./leagueMarket";
+import {licenceBlock,movementBlock,noteMove} from "./registration";
+import { recordTransfer,transferAccount } from "./leagueMarket";
 import {recordContract} from "./contractLedger";
 import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
@@ -97,7 +99,8 @@ export function evaluateInternationalOffer(
   );
   const team = g.teams.find((x) => x.id === g.user)!;
   if (!candidate) throw Error("International player unavailable");
-  if(g.competition && closedForSeason(g))throw Error(tx(g,"Окно закрыто","Window closed"));
+  if(g.competition && internationalClosed(g))throw Error(tx(g,"Окно закрыто","Window closed"));
+  const invalid=movementBlock(g,team,candidate.player)||licenceBlock(g,team,candidate.player);if(invalid)throw Error(invalid);
   if(terms.signingBonus+terms.transferFee>transferAccount(g,team).available+1e-8)
     throw Error(tx(g,"Бонус и компенсация превышают трансферный бюджет","Bonus and fee exceed available transfer funds"));
   if(candidate.transferStatus==="rights-restricted")
@@ -221,11 +224,13 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       (x) => x.player.id === offer.playerId,
     );
     const team = g.teams.find((x) => x.id === offer.team);
-    if (!candidate || !team || (g.competition&&closedForSeason(g,date))) {
+    if (!candidate || !team || (g.competition&&internationalClosed(g,date))) {
       offer.status="rejected";
       offer.message=tx(g,"Регистрация недоступна","Registration unavailable");
       continue;
     }
+    const invalid=movementBlock(g,team,candidate.player,[],date)||licenceBlock(g,team,candidate.player);
+    if(invalid){offer.status="rejected";offer.message=invalid;g.news.unshift(candidate.player.name+" · "+invalid);continue;}
     if(offer.signingBonus+offer.transferFee>transferAccount(g,team).available+1e-8){
       offer.status="rejected";
       offer.message=tx(g,"Недостаточно денег на переход","Insufficient transfer funds");
@@ -262,6 +267,7 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       player.contractType = g.competition?"international":player.age<=24?"ELC":"NHL";
       player.league = g.competition?playingLeague(g.competition):"NHL";
       player.currentClub = team.id;
+      noteMove(g,team,[],[player],date);
       recordTransfer(g,player,"@"+candidate.club,team.id,offer.transferFee,offer.signingBonus,date);
       recordContract(g,team.id,player,"sign");
       if (

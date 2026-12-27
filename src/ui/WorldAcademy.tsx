@@ -1,3 +1,4 @@
+import {YouthHub} from "./EuropeanOffice";
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, GraduationCap, Check } from "lucide-react";
 import { academyEligible, academyTarget, nominate, operations } from "../engine/clubOperations";
@@ -42,6 +43,7 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
       <div><small>Cap space</small><strong>{money(space)}</strong></div>
       <button onClick={onClub}><GraduationCap size={21}/><span>Youth academy</span><b>{state.prospects.length} / {seats}</b></button>
     </header>
+      <YouthHub game={g} edit={edit}/>
     <div className="hmac-depth">
       {["F","D","G"].map(pos=>{
         const pool=squad.filter(p=>group(p)===pos&&!p.injury).sort((a,b)=>b.ovr-a.ovr);

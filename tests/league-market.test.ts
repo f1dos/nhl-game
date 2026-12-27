@@ -62,7 +62,13 @@ test("separate holiday, registration and closing-hour rules in every division", 
   assert.equal(tradeWindowOpen(nhl, "2026-12-22"), false);
   for (const id of leagueIds) {
     const g = open(worldClubs.find((c) => c.league === id)!.id);
-    assert.ok(tradeWindowOpen(g, "2026-12-22"));
+    // Both Dutch waiver periods end before the NHL holiday freeze begins.
+    assert.equal(tradeWindowOpen(g, "2026-12-22"),id!=="NED");
+    if(id==="NED"){
+      assert.equal(tradeDeadlineDate(g.year,id),"2026-11-14");
+      assert.ok(tradeWindowOpen(g,"2026-11-08"));
+      assert.ok(!tradeWindowOpen(g,"2026-11-15"));
+    }
     g.calendar!.date = tradeDeadlineDate(g.year, id);
     assert.ok(tradeWindowOpen(g));
     advanceDeadline(g, true);
