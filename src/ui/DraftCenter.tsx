@@ -1,3 +1,5 @@
+import {base, juniorRestriction, unsignedRights} from "../engine/dealRules";
+import {DraftRights} from "./DealRoom";
 import DraftLottery from "./DraftLottery";
 import {Observations} from "./CareerDesk";
 import type {ScoutFocus} from "../engine/careerDesk";
@@ -245,6 +247,7 @@ export default function DraftCenter({
 
       {error && <div className="staff-error" role="alert">{error}</div>}
 
+      {!!game.teams.find(t=>t.id===game.user)?.prospects?.length&&<details className="dr-open-rights"><summary>{tr("Мои проспекты и первые контракты","My prospects & entry-level contracts")}</summary><DraftRights game={game} edit={edit}/></details>}
       <div className="draft-tabs tabs">
         {(
           [
@@ -502,6 +505,11 @@ function ProspectProfile({
 }) {
   const [tab, setTab] = useState<"overview" | "talk">("overview");
   const p = prospect.player;
+  const draftYear=game.draft?.year??game.year+1;
+  const club=game.teams.find(t=>t.id===game.user)!;
+  const established=club.players.filter(x=>x.pos===p.pos && base(x)>report.estimatedOvr);
+  const prospects=club.prospects?.filter(x=>x.pos===p.pos).length??0;
+  const juniors=juniorRestriction({...p,draftLeague:prospect.league},draftYear);
   const ru = tr("ru", "en") === "ru";
   const meeting = game.draft?.interviews?.[p.id];
   const interest = prospectInterest(game, prospect);
@@ -592,9 +600,14 @@ function ProspectProfile({
               <span>{tr("Амплуа", "Type")}: {p.archetype ?? "—"}</span>
               {prospect.stats && (
                 <span>
-                  2026/27: {prospect.stats.gp} GP · {prospect.stats.g} G · {prospect.stats.a} A · {prospect.stats.g + prospect.stats.a} PTS
+                  {draftYear-1}/{String(draftYear).slice(-2)} · {prospect.stats.gp} GP · {prospect.stats.g} G · {prospect.stats.a} A · {prospect.stats.g + prospect.stats.a} PTS
                 </span>
               )}
+            </div>
+            <div className="dr-watch">
+              <div><small>{club.id} · {p.pos} · {tr("По оценке скаута","Scout estimate")}</small><b>#{established.length+1} · {tr("в иерархии","on depth chart")}</b></div>
+              <div><small>{tr("Другие проспекты","Other prospects")} · {p.pos}</small><b>{prospects}</b></div>
+              <div><small>{tr("Развитие после драфта","After the draft")}</small><b>{juniors?tr("НХЛ или юниоры","NHL or juniors"):tr("Доступна АХЛ","AHL eligible")}</b></div>
             </div>
             <Observations p={p} counts={report.observations} ru={ru} observe={onScout} available={canScout}/>
             <div className="prospect-report">
@@ -703,7 +716,8 @@ function Pipeline({ players, game, tr }: { players: Player[]; game: Game; tr: Tr
               <h3>
                 <PlayerLink player={player} />
               </h3>
-              <p>{player.archetype}</p>
+              <p>{player.archetype} · {player.draftLeague??player.currentClub}</p>
+              {unsignedRights(player)&&<small>{tr("Права до","Rights through")} 01.06.{unsignedRights(player)!.through}</small>}
               <div>
                 <b>
                   {player.ovr}

@@ -12,7 +12,7 @@ import {expiredNotice} from "./agenda";
  * Text is written in the career language at creation time (ru / en).
  */
 import { addDays, pushEvent } from "./management";
-import { askingSalary } from "./contracts";
+import { canRenew, negotiationAsk } from "./contracts";
 import { objectiveProgress } from "./strategy";
 import { payroll, tradeValue } from "./trades";
 import type {
@@ -283,12 +283,12 @@ function contractTalks(
   const core = new Set(ranked.slice(0, 6).map((player) => player.id));
   const player = ranked.find(
     (candidate) =>
-      candidate.years <= 1 && !candidate.extension && candidate.firstPaidSeason!==g.year+1 &&
+      candidate.years === 1 && canRenew(candidate,g) &&
       (core.has(candidate.id) || candidate.ovr >= 80) &&
       ready(state, `contract:${candidate.id}`, 60, date),
   );
   if (!player) return;
-  const ask = askingSalary(player, g, g.user);
+  const ask = negotiationAsk(g,team,player);
   const ufa =
     (player.contractStatus ?? (player.age >= 27 ? "UFA" : "RFA")) === "UFA";
   out.push({

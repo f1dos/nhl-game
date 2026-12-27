@@ -64,7 +64,7 @@ export default function PlayerDirectory({ game, onNegotiate }: {
       <label>{tr("Сортировка","Sort by")}<select value={order} onChange={e=>change(setOrder,e.target.value)}><option value="rating">{tr("Сильнейшие","Highest rating")}</option><option value="age">{tr("Самые молодые","Youngest")}</option><option value="salary">{tr("По зарплате ↑","Lowest salary")}</option></select></label>
     </div>
     <p aria-live="polite">{tr("Найдено игроков","Players found")} · {filtered.length}</p>
-    {market && !rows.length && <p className="market-empty">{tr("Сейчас свободных агентов нет. Ниже можно обсудить продление с игроками своего клуба.", "No free agents are available. Players on expiring deals can discuss extensions below.")}</p>}
+    {market && !rows.length && <p className="market-empty">{tr("Сейчас свободных агентов нет. Продления доступны во вкладке «Переговоры».", "No free agents are available. Open Negotiations to extend expiring contracts.")}</p>}
     {market && <div className="agent-shortlist">{filtered.slice(0,limit).map(({player:p})=><article className="agent-profile" key={p.id}>
       <PlayerPortrait player={p} size={58}/><div><small>{p.pos} · {p.age} {tr("лет","yrs")} · {p.nation}</small><strong><PlayerLink player={p}/></strong></div>
       <div className="agent-ovr"><b>{baseOverall(p)}</b><small>OVR</small></div>

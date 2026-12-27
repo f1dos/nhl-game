@@ -1,4 +1,5 @@
 import {licenceBlock,localBlock} from "./registration";
+import { juniorRestriction } from "./dealRules";
 import { teamOverall } from "./ratings";
 import { capCharge } from "./cap";
 import { tx } from "./text";
@@ -23,6 +24,8 @@ export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player
   let issue="";
   if(out && !team.players.includes(out) || incoming && !team.farm?.includes(incoming) || !out && !incoming)
     issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(out && !g.competition && juniorRestriction(out,g.year))
+    issue=tx(g,"До 20 лет доступна только основа или юниорская команда","NHL or junior team only before age 20");
   else if(out?.loan) issue=tx(g,"Арендованный игрок должен оставаться в основе","Loanee must stay on the senior roster");
   else if(incoming&&licenceBlock(g,team,incoming,out?[out]:[]))issue=licenceBlock(g,team,incoming,out?[out]:[]);
   else if(out&&localBlock(g,team,[out],incoming?[incoming]:[]))issue=localBlock(g,team,[out],incoming?[incoming]:[]);

@@ -1,4 +1,6 @@
-import {registrationSummary} from "./EuropeanOffice";
+import { Balance, DepthStrip } from "./DealRoom";
+import {base} from "../engine/dealRules";
+
 import { useState } from "react";
 import {
   ArrowRight,
@@ -10,7 +12,7 @@ import {
 import { PlayerPortrait } from "./PlayerCard";
 import { Crest } from "./components";
 import type { Game, Team, Player } from "../engine/types";
-import { committedNextSeason, salaryTotal } from "../engine/contracts";
+import { committedNextSeason, signingPayroll } from "../engine/contracts";
 import { buyOut, quoteBuyout } from "../engine/buyouts";
 import {
   tradeDeadlineDate,
@@ -258,7 +260,7 @@ function FeeTerms({
 }: { from: Team; p: Player } & Props) {
   const l = tr(g),
     t = own(g),
-    q = domesticQuote(g, from, t, p);
+    q = domesticQuote(g, from, t, p, g.calendar?.date, true);
   const [years, term] = useState(q.years),
     [salary, wage] = useState(q.salary);
   const [confirm, ask] = useState(false);
@@ -266,11 +268,11 @@ function FeeTerms({
   const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus);
   return (
     <>
-      <div className="hm-person">
-        <PlayerPortrait player={p} size={68} />
+      <div className="dr-player-line">
+        <PlayerPortrait player={p} size={78} />
         <div>
           <strong>{p.name}</strong>
-          <small>{registrationSummary(g,t,p)}</small>
+
           <small>
             {p.pos} · {p.age} · {p.ovr} OVR ·{" "}
             {q.leaving
@@ -293,6 +295,7 @@ function FeeTerms({
           </b>
         </div>
       </div>
+      <DepthStrip game={g} team={t} p={p}/>
       {q.issue ? (
         <p className="hm-warn">{q.issue}</p>
       ) : (
@@ -329,23 +332,10 @@ function FeeTerms({
                 }}
               />
             </label>
-            <div>
-              <small>
-                {l(
-                  "Место под потолком после сделки",
-                  "Cap space after signing",
-                )}
-              </small>
-              <b>{cash(g.rules.cap - salaryTotal(t) - salary)}</b>
-            </div>
-            <div>
-              <small>
-                {l("Останется на трансферы", "Transfer funds left")}
-              </small>
-              <b>{cash(transferAccount(g, t).available - q.fee-bonus)}</b>
-            </div>
+            <Balance label={l("Место после перехода","Payroll room")} limit={g.rules.cap} used={signingPayroll(g,t)} change={salary}/>
+            <Balance label={l("Трансферный остаток","Transfer funds left")} limit={transferAccount(g,t).available} used={0} change={q.fee+bonus}/>
           </div>
-          {!q.waiver&&<label className="eu-bonus">{l("Подписной бонус","Signing bonus")} · {cash(bonus)}
+          {check.maxBonus>0&&<label className="eu-bonus">{l("Подписной бонус","Signing bonus")} · {cash(bonus)}
             <input type="range" min="0" max={check.maxBonus} step=".01" value={bonus} onChange={e=>{
               const b=+e.target.value;setBonus(b);ask(false);
               wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,b).ask)
@@ -356,11 +346,11 @@ function FeeTerms({
             <span className={check.issue ? "hm-warn" : ""}>
               {check.issue ||
                 l(
-                  "Клуб согласен отпустить игрока. Сумма контракта",
-                  "Club has agreed to release. Total contract value",
+                  "Общие затраты с учётом компенсации",
+                  "All-in cost including club fee",
                 ) +
                   " · " +
-                  cash(salary * years+bonus)}
+                  cash(salary * years+bonus+q.fee)}
             </span>
             {confirm ? (
               <>
@@ -411,17 +401,22 @@ export function DomesticMarket({ game: g, edit }: Props) {
   const [club, choose] = useState(""),
     [id, pick] = useState("");
   const clubs = g.teams.filter((x) => x.id !== t.id);
-  const seller = clubs.find((x) => x.id === club) ?? clubs[0];
-  const list = seller.players
-    .map((p) => ({ p, q: domesticQuote(g, seller, t, p) }))
-    .sort(
-      (a, b) => Number(!!a.q.issue) - Number(!!b.q.issue) || b.p.ovr - a.p.ovr,
-    );
-  const p = list.find((x) => x.p.id === id)?.p ?? list[0].p;
+  const [position,setPosition]=useState("");
+  const [available,setAvailable]=useState(true);
+  const [search,find]=useState("");
+  const normal=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const needle=normal(search.trim());
+  const list=clubs.filter(c=>!club||c.id===club)
+    .flatMap(from=>from.players.filter(p=>(!position||p.pos===position) &&
+      normal(p.name+" "+from.name).includes(needle))
+      .map(p=>({p,from,q:domesticQuote(g,from,t,p,g.calendar?.date,true)})))
+    .filter(x=>!available||!x.q.issue)
+    .sort((a,b)=>Number(!!a.q.issue)-Number(!!b.q.issue)||base(b.p)-base(a.p)||a.q.fee-b.q.fee);
+  const active=list.find(x=>x.p.id===id)??list[0];
   const rule = leagues[g.competition!];
   const closed = closedForSeason(g);
   return (
-    <section className="hm-market">
+    <section className="hm-market dr-transfer">
       <div className="hm-mast">
         <CalendarDays />
         <h2>
@@ -482,36 +477,25 @@ export function DomesticMarket({ game: g, edit }: Props) {
         </p>
       ) : (
         <>
-          <div className="hm-filters">
-            <Crest team={seller} size={42} />
-            <label>
-              {l("Клуб", "Club")}
-              <select
-                value={seller.id}
-                onChange={(e) => {
-                  choose(e.target.value);
-                  pick("");
-                }}
-              >
-                {clubs.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {l("Игрок", "Player")}
-              <select value={p.id} onChange={(e) => pick(e.target.value)}>
-                {list.map(({ p, q }) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {p.pos} · {p.ovr} OVR · {q.issue || cash(q.fee)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="dr-tools">
+            <label>{l("Поиск","Search")}<input type="search" value={search} placeholder={l("Игрок или клуб","Player or club")} onChange={e=>find(e.target.value)}/></label>
+            <label>{l("Клуб","Club")}<select value={club} onChange={e=>{choose(e.target.value);pick("")}}>
+              <option value="">{l("Все клубы","All clubs")}</option>
+              {clubs.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></label>
+            <label>{l("Позиция","Position")}<select value={position} onChange={e=>setPosition(e.target.value)}><option value="">{l("Все","All")}</option>
+              {["G","D","LW","C","RW"].map(x=><option key={x}>{x}</option>)}</select></label>
+            <button aria-pressed={available} onClick={()=>setAvailable(!available)}>{l("Только доступные","Available only")} · {list.length}</button>
           </div>
-          <FeeTerms game={g} edit={edit} from={seller} p={p} key={p.id} />
+          {active?<div className="dr-split">
+            <div className="dr-list">{list.map(x=><button key={x.p.id} aria-pressed={x===active} onClick={()=>pick(x.p.id)}>
+              <Crest team={x.from} size={38}/>
+              <span><b>{x.p.name}</b><small>{x.from.id} · {x.p.pos} · {x.p.age} · {x.q.issue||cash(x.q.fee)}</small></span>
+              <strong>{base(x.p)}<small>OVR</small></strong></button>)}</div>
+            <article><header><Crest team={active.from} size={30}/>{active.from.name}<ArrowRight size={16}/><Crest team={t} size={30}/>{t.name}</header>
+              <FeeTerms game={g} edit={edit} from={active.from} p={active.p} key={active.p.id}/>
+            </article>
+          </div>:<p>{l("Нет подходящих игроков. Измените условия поиска или откройте список недоступных.","No matches. Change the filters or include unavailable players.")}</p>}
         </>
       )}
     </section>

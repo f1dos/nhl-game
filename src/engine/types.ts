@@ -69,6 +69,12 @@ export interface Player {
   openingAgeingTarget?: 73 | 74;
   /** Overall pick number when drafted in this career. */
   draftOverall?: number;
+  draftYear?: number;
+  draftLeague?: string;
+  rightsThrough?: number;
+  holdoutUntil?: number;
+  elcSlidesLeft?: number;
+  roleCommitment?: import("./freeAgency").RoleCommitment;
   ratingSource?: "nhl-stats-model" | "generated";
   contractSource?: "puckpedia" | "capwages" | "generated";
   annualContractKey?: string;

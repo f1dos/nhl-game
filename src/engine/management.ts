@@ -13,7 +13,8 @@ import {isStrategyEvent} from "./agenda";
 
 import { archiveMatch } from "./season";
 import { penaltyLog } from "./discipline";
-import {committedNextSeason,rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
+import {nextCap} from "./dealRules";
+import {negotiationAsk,canRenew,committedNextSeason,rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
 import { publishMedia } from "./media";
@@ -29,7 +30,7 @@ import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { peakStretch } from "./gameFlow";
 import { RNG } from "./random";
 import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
-import { processFreeAgentOffers } from "./freeAgency";
+import { processFreeAgentOffers, counterDeadline, roleLabel } from "./freeAgency";
 import { ensureTrainingSchedule, treatmentDay, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
 import { ensureUserIceTime } from "./iceTime";
@@ -198,7 +199,7 @@ function seedOpeningEvents(g: Game) {
       requiresResponse: true,
       responseDue: addDays(g.calendar!.date, 3),
     });
-  const expiring = team.players.filter((player) => player.years <= 1 && !player.extension && player.firstPaidSeason!==g.year+1);
+  const expiring = team.players.filter((player) => player.years === 1 && canRenew(player,g));
   if (expiring.length)
     pushEvent(g, {
       date: g.calendar!.date,
@@ -391,17 +392,19 @@ function aiContractDay(g: Game) {
     .filter((team) => team.id !== g.user)
     .flatMap((team) =>
       team.players
-        .filter((player) => player.years === 1 && !player.extension && player.firstPaidSeason!==g.year+1 && player.age < 34)
+        .filter((player) => player.years === 1 && player.age < 34 && canRenew(player, g))
         .map((player) => ({ team, player })),
     )
     .sort((a, b) => rosterFit(b.team,b.player) - rosterFit(a.team,a.player));
-  const candidate =
-    candidates.find(({team,player}) => !player.tradeRequest && (g.competition?committedNextSeason(g,team):salaryTotal(team)-capCharge(player))+askingSalary(player,g,team.id)<=g.rules.cap);
+  const candidate = candidates.find(({team,player})=>{
+    if(player.tradeRequest)return false;
+    const wage=negotiationAsk(g,team,player);
+    return wage<=g.rules.cap*.2+1e-8 && committedNextSeason(g,team)+wage<=nextCap(g)+1e-8;
+  });
   if (!candidate) return;
   const { team, player } = candidate;
-  const years = player.age < 27 ? 4 : 2;
-  const salary = askingSalary(player,g,team.id);
-  if (!g.competition && salaryTotal(team) - capCharge(player) + capCharge(player,salary) > g.rules.cap) return;
+  const years=g.competition?(player.age>=31?1:player.age<=23?3:2):player.age<27?4:2;
+  const salary = negotiationAsk(g,team,player);
   signContract(g,team.id,player.id,years,salary);
   pushEvent(g, {
     date: g.calendar!.date,
@@ -820,7 +823,7 @@ function simulateDeadline(g:Game,finish:boolean) {
     if (g.calendar?.date === date && hour < 15 && (hour % 2 === 0 || !state.offers.length)) solicitDeadlineOffer(g,rng,hour,allowCore);
     if(hour===15&&g.competition){
       resolveInternationalOffers(g,date,true);
-      processFreeAgentOffers(g);
+      settleAgentMail(g,date);
       g.clubBids=[];
     }
     state.hour = hour;
@@ -830,6 +833,27 @@ function simulateDeadline(g:Game,finish:boolean) {
           !offer.take || !evaluateTrade(g,offer.team,[offer.give],[offer.take],{takePicks:offer.takePicks}).accepted))
         offer.status = "expired";
     }
+  }
+}
+
+function settleAgentMail(g:Game,date:string) {
+  const tr=textFor(g);
+  for(const o of processFreeAgentOffers(g)){
+    const p=g.teams.flatMap(t=>t.players).find(p=>p.id===o.playerId)??g.freeAgents?.find(p=>p.id===o.playerId);
+    const counter=o.status==="countered";
+    const until=counterDeadline(g,o);
+    const role=p&&o.counterRole?roleLabel(g,p,o.counterRole):o.counterRole;
+    const body=counter
+      ? tr("Агент просит $"+o.counterSalary?.toFixed(2)+" млн за сезон на "+o.counterYears+" г. Роль — "+role+". Ответ до "+until+".",
+           "Agent asks for $"+o.counterSalary?.toFixed(2)+"M per year for "+o.counterYears+" years. Role — "+role+". Reply by "+until+".")
+      : o.status==="accepted"?tr("Контракт зарегистрирован. Выполнение обещанной роли проверим за 10 матчей.","Deal registered. The player will review his role after 10 games.")
+      : o.status==="signed-elsewhere"?tr("Игрок подписал контракт с другим клубом.","Player signed elsewhere.")+" "+(o.competingTeamId??"")
+      : o.status==="expired"?tr("Срок предложения истёк.","The offer has expired.")
+      : tr("Агент отклонил предложение.","The agent declined the proposal.");
+    const status=counter?tr("Встречное предложение","Counteroffer"):o.status==="accepted"?tr("Подписан","Signed"):o.status==="expired"?tr("Истекло","Expired"):tr("Переговоры завершены","Talks closed");
+    pushEvent(g,{date,category:"contract",priority:counter||o.status==="signed-elsewhere"?"high":"normal",
+      title:tr("Свободные агенты · ","Free agency: ")+(p?.name??o.playerId)+" — "+status,
+      body,action:"contracts",teamId:o.teamId,playerId:o.playerId,requiresResponse:counter,responseDue:counter?until:undefined});
   }
 }
 
@@ -868,33 +892,7 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
     // Preseason fixtures and playoff rest days skip the NHL training tick.
     for (const team of g.teams) treatmentDay(team,team.id===g.user?g.operations?.levels.medical:0);
   }
-  for (const offer of processFreeAgentOffers(g)) {
-    const player =
-      g.teams.flatMap((t) => t.players).find((p) => p.id === offer.playerId) ??
-      g.freeAgents?.find((p) => p.id === offer.playerId);
-    pushEvent(g, {
-      date,
-      category: "contract",
-      priority:
-        offer.status === "countered" || offer.status === "signed-elsewhere"
-          ? "high"
-          : "normal",
-      title: `Free agency: ${player?.name ?? offer.playerId} — ${offer.status}`,
-      body:
-        offer.status === "countered"
-          ? `Agent requests ${offer.counterSalary?.toFixed(2)}M AAV and a ${offer.counterRole} role. Counteroffer valid for seven days.`
-          : offer.status === "accepted"
-            ? "Your proposed contract has been accepted and registered."
-            : offer.status === "signed-elsewhere"
-              ? `The player signed with ${offer.competingTeamId ?? "another team"}.`
-              : "The agent declined the proposal. Review the contract negotiations.",
-      action: "contracts",
-      teamId: g.user,
-      playerId: offer.playerId,
-      requiresResponse: offer.status === "countered",
-      responseDue: offer.status === "countered" ? addDays(date, 7) : undefined,
-    });
-  }
+  settleAgentMail(g,date);
   adaptAiStrategies(g);
   if (g.calendar!.day % 7 === 0) applyWeeklyMood(g);
   aiContractDay(g);
@@ -1107,7 +1105,7 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
       action: "trades",
     });
   const expiring = team.players.filter(
-    (player) => player.years <= 1 && !player.extension && player.firstPaidSeason!==g.year+1 && baseRating(player) >= (team.competition?level+3:78),
+    (player) => player.years === 1 && canRenew(player,g) && baseRating(player) >= (team.competition?level+3:78),
   );
   if (expiring.length)
     recommendations.push({

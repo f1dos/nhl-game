@@ -396,6 +396,22 @@ export function newGame(
     },
     juniorPlayers,
   };
+  // A small fictional walk-on pool complements the club rosters.
+  // Its RNG is separate from the fixtures, draft and opening ratings.
+  const marketRng=new RNG(seed^0x2a719);
+  const usedNames=new Set<string>();
+  const freePositions:Position[]=["C","RW","LW","D","D","G"];
+  game.freeAgents=Array.from({length:24},(_,i)=>{
+    const p=createPlayer(marketRng,"camp-ufa-"+game.year+"-"+i,freePositions[i%6],66,usedNames);
+    p.identitySource="generated";
+    p.age=marketRng.int(23,35);
+    setPlayerOverall(p,marketRng.int(60, i<6?75:70));
+    p.potential=p.ovr;
+    assignPotential(p);
+    p.years=p.salary=p.contractRemainingValue=0;
+    p.contractStatus="UFA";
+    return p;
+  });
   const participants = new Map(allPlayers(game).map(p => [tradeName(p.name), p.id]));
   game.realTradeSnapshot = true;
   game.draftAssets = initialDraftAssets(game);

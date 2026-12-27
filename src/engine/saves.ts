@@ -400,6 +400,17 @@ export function validateSave(value: unknown): Game {
       !t.players.some((p) => p.id === t.tactics.iceTime!.doubleShift)
     )
       delete t.tactics.iceTime.doubleShift;
+    for(const p of [...t.players,...t.farm??[],...t.prospects??[]]){
+      const promise=p.roleCommitment;
+      if(promise && (typeof promise.club!=="string"||!["depth","middle-six","top-six","star"].includes(promise.role)
+        || !Number.isInteger(promise.games) || promise.games<0 || promise.games>=10
+        || !Number.isInteger(promise.met) || promise.met<0 || promise.met>promise.games))
+        throw Error("Invalid role commitment");
+      if(p.elcSlidesLeft!==undefined&&![0,1,2].includes(p.elcSlidesLeft))
+        throw Error("Invalid entry-level status");
+      if([p.draftYear,p.rightsThrough,p.holdoutUntil].some(year=>year!==undefined&&!Number.isSafeInteger(year)))
+        throw Error("Invalid draft rights");
+    }
     for (const p of t.players) {
       if (
         players.has(p.id) ||

@@ -491,6 +491,13 @@ function dob(p: Junior | Player, year: number) {
     (("birthYear" in p && p.birthYear) || year - p.age) + "-09-15"
   );
 }
+function projectedPick(score:number){
+  return 206-(score-64)*8;
+}
+export function projectedRound(score:number){
+  return score<63?0:Math.ceil(clamp(Math.round(projectedPick(score)),1,224)/32);
+}
+
 export function draftWatch(g: Game) {
   const year = g.year + 1;
   return g.teams
@@ -511,7 +518,8 @@ export function draftWatch(g: Game) {
               p.identitySource === "generated"),
         )
         .map((p) => {
-          const stats = "level" in p ? p : p.stats;
+          const stats = "level" in p ? p :
+            p.history.find(h=>h.year===g.year && h.stage!=="playoffs")?.stats ?? p.stats;
           const impact =
             p.pos === "G"
               ? stats.sa > 100
@@ -524,7 +532,9 @@ export function draftWatch(g: Game) {
             impact -
             (year - 18 - Number(dob(p, g.year).slice(0, 4))) * 2 +
             ("level" in p ? 0 : 3);
-          return { p, t, score };
+          const parent = "loan" in p && p.loan?.parent;
+          const owner = parent && g.teams.find(club=>club.id===parent);
+          return { p, t:owner||t, playingClub:t, score, stats, round:projectedRound(score) };
         });
     })
     .sort((a, b) => b.score - a.score);
@@ -538,7 +548,7 @@ export function europeanDraft(g: Game) {
     if (score < 63 || taken.size >= Math.ceil(g.teams.length * 0.85)) break;
     if (r.next() > clamp((score - 60) / 13, 0.14, 0.95)) continue;
     let pick = clamp(
-      Math.round(206 - (score - 64) * 8 + r.int(-36, 36)),
+      Math.round(projectedPick(score) + r.int(-36, 36)),
       1,
       224,
     );

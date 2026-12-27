@@ -6,7 +6,9 @@ import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
 import { europeanPlayerMean } from "./worldRules";
 import { playingLeague } from "./worldDatabase";
-import { askingSalary, salaryTotal } from "./contracts";
+import { promiseRole } from "./freeAgency";
+import { wageFloor,signingCap } from "./dealRules";
+import { askingSalary, signingPayroll } from "./contracts";
 import { clamp } from "./random";
 import type { Game, InternationalOffer, InternationalRole } from "./types";
 import { tx } from "./text";
@@ -111,7 +113,7 @@ export function evaluateInternationalOffer(
     );
   if (
     !Number.isFinite(terms.salary) ||
-    terms.salary < 0.8 ||
+    terms.salary < wageFloor(g) ||
     terms.salary > g.rules.cap * 0.2
   )
     throw Error(tx(g, "Некорректный AAV", "Invalid AAV"));
@@ -133,7 +135,7 @@ export function evaluateInternationalOffer(
         "The signing bonus must be between 0 and one AAV",
       ),
     );
-  if (salaryTotal(team) + terms.salary > g.rules.cap + 1e-8)
+  if (signingPayroll(g,team) + terms.salary > signingCap(g) + 1e-8)
     throw Error(
       tx(g, "Предложение превышает потолок зарплат", "The offer exceeds the salary cap"),
     );
@@ -237,7 +239,7 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       g.news.unshift(candidate.player.name+" · "+offer.message);
       continue;
     }
-    if (salaryTotal(team) + offer.salary > g.rules.cap + 1e-8) {
+    if (offer.salary < wageFloor(g) || signingPayroll(g,team) + offer.salary > signingCap(g) + 1e-8) {
       offer.status="rejected";
       offer.message=tx(g,"Бюджет клуба изменился, контракт не зарегистрирован.","No room left in the club budget to register this deal.");
       g.news.unshift(candidate.player.name+" · "+offer.message);
@@ -262,17 +264,18 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
         Math.round(offer.salary * offer.years * 100) / 100;
       player.firstPaidSeason=g.year+Number(g.phase==="offseason");
       player.contractExpiryYear = player.firstPaidSeason + offer.years;
-      player.contractStatus = !g.competition && player.age < 27 ? "RFA" : "UFA";
+      player.contractStatus = !g.competition && player.age + offer.years + Number(g.phase==="offseason") < 27 ? "RFA" : "UFA";
       player.contractSource = "generated";
       player.contractType = g.competition?"international":player.age<=24?"ELC":"NHL";
       player.league = g.competition?playingLeague(g.competition):"NHL";
       player.currentClub = team.id;
+      promiseRole(team,player,offer.role==="rotation"?"middle-six":offer.role);
       noteMove(g,team,[],[player],date);
       recordTransfer(g,player,"@"+candidate.club,team.id,offer.transferFee,offer.signingBonus,date);
       recordContract(g,team.id,player,"sign");
       if (
         team.players.length < 30 &&
-        salaryTotal(team) + player.salary <= g.rules.cap
+        signingPayroll(g,team) + player.salary <= signingCap(g)
       )
         team.players.push(player);
       else (team.farm ??= []).push(player);

@@ -10,8 +10,8 @@ import {
 import { ensureManagementState, advanceDay } from "../src/engine/management";
 import { validateSave } from "../src/engine/saves";
 
-function world() {
-  const g = ensureManagementState(newGame("TOR", 424242));
+function world(language:"ru"|"en"="ru") {
+  const g = ensureManagementState(newGame("TOR", 424242, language));
   g.rules.cap = 220; // Isolate agent behavior from a full NHL cap.
   const p = createPlayer(new RNG(1001), "test-free-agent-001", "C", 73);
   p.age=24;p.ovr=76;p.potential=86;p.years=0;p.salary=0;
@@ -69,7 +69,7 @@ test("weak offers can be declined, withdrawal is atomic, and role preference mat
   assert.throws(()=>withdrawFreeAgentOffer(g,next.id),/cannot be withdrawn/);
 });
 test("agent counteroffers become actionable inbox letters on the calendar",()=>{
-  const {g,p}=world();
+  const {g,p}=world("en");
   g.phase="offseason"; // No real fixtures: free-agent negotiations must still progress.
   const ask=askingSalary(p,g,g.user);
   const offer=proposeFreeAgentContract(g,p.id,1,Math.max(.8,ask*.8),"depth");
@@ -78,5 +78,10 @@ test("agent counteroffers become actionable inbox letters on the calendar",()=>{
   const event=g.events?.find(e=>e.title.includes("Free agency:") && e.playerId===p.id);
   assert(event?.requiresResponse);
   assert.equal(event.action,"contracts");
+  assert.ok(event.responseDue && event.responseDue>offer.decisionDate);
+  const revised=proposeFreeAgentContract(g,p.id,offer.counterYears!,offer.counterSalary!,offer.counterRole!);
+  assert.equal(revised.replyTo,offer.id);
+  assert.equal(event.resolved,true);
+  assert.equal(event.read,true);
   assert.doesNotThrow(()=>validateSave(JSON.parse(JSON.stringify(g))));
 });

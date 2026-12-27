@@ -131,6 +131,7 @@ function hometownFor(id: string, league: string, nation: string): Hometown {
 
 interface RealCandidate {
   sourceId: string;
+  birthDate?: string;
   name: string;
   pos: Position;
   league: string;
@@ -157,7 +158,7 @@ function realCandidates(year: number): RealCandidate[] {
     if (p.birthDate < "2008-09-16" || p.birthDate > "2009-09-15") continue;
     const ovr = 48 + (seeded(p.id) % 18);
     const rated = normalizeExternalRating("OHL", 17, ovr, ovr + 12, { id: p.id, pos: p.pos });
-    list.push({ sourceId: p.id, name: p.name, pos: p.pos, league: "OHL", club: p.club, nation: normalizeNation(p.nation, "CAN"), nationKnown: knownNation(p.nation), age: 17, ...rated });
+    list.push({ sourceId: p.id, birthDate:p.birthDate, name: p.name, pos: p.pos, league: "OHL", club: p.club, nation: normalizeNation(p.nation, "CAN"), nationKnown: knownNation(p.nation), age: 17, ...rated });
   }
   const feeds: [keyof typeof SCOUT_LEAGUE_PLAYERS, string, number[]][] = [
     ["WHL", "CAN", [17]],
@@ -231,6 +232,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     player.name = c.name;
     player.nation = c.nation;
     player.age = c.age;
+    player.birthDate = c.birthDate;
     player.salary = 0;
     player.years = 0;
     player.number = 0;
@@ -765,22 +767,33 @@ export function openDraft(g: Game, r = new RNG(g.seed)) {
   advanceDraftToUser(g);
 }
 
-function needsScore(team: Team, player: Player) {
-  const count = team.players.filter((p) => p.pos === player.pos).length;
-  const prospectCount = (team.prospects ?? []).filter((p) => p.pos === player.pos).length;
-  return Math.max(0, 8 - count - prospectCount) * 2;
-}
-
+// A team's reports are noisy but reproducible. Need matters more after round one.
 function aiChoice(g: Game, team: Team) {
   const draft = ensureDraft(g);
-  return draft.prospects
-    .filter((p) => !p.draftedBy)
-    .sort(
-      (a, b) =>
-        b.player.potential * 0.65 + b.player.ovr * 0.25 + needsScore(team, b.player) -
-          (a.player.potential * 0.65 + a.player.ovr * 0.25 + needsScore(team, a.player)) ||
-        a.trueRank - b.trueRank,
-    )[0];
+  const rebuilding = team.aiProfile?.strategy === "draft-lottery";
+  const pick = draft.picks[draft.currentPick];
+  const needs = new Map<Position,number>();
+  for (const pos of ["C","LW","RW","D","G"] as const) {
+    const target=pos==="D"?6:pos==="G"?2:4;
+    const lineup=team.players.filter(p=>p.pos===pos);
+    const young=[...team.prospects??[],...team.farm??[]].filter(p=>p.pos===pos && p.age<=23);
+    const short=Math.max(0,target-lineup.filter(p=>p.age<33).length)/target;
+    needs.set(pos,(short+Math.max(-.5,1-young.length/target))*(pick.round===1?1.15:2.55));
+  }
+  const scatter=clamp(6-.55*scoutAccuracy(team),2,7);
+  let best:DraftProspect|undefined, high=-Infinity;
+  for(const p of draft.prospects){
+    if(p.draftedBy)continue;
+    const x=p.player;
+    const key=team.id+"-"+x.id;
+    const report=team.id===g.user?draft.reports[x.id]:undefined;
+    const potential=report?.estimatedPotential??x.potential+(unit(key+":ceiling")-.5)*scatter*2;
+    const ready=report?.estimatedOvr??x.ovr+(unit(key+":floor")-.5)*scatter;
+    const weight=rebuilding?.76:team.aiProfile?.strategy==="stanley-cup"?.57:.68;
+    const score=potential*weight+ready*(1-weight)+needs.get(x.pos)!;
+    if(score>high){best=p;high=score;}
+  }
+  return best!;
 }
 
 function assignPick(g: Game, prospectId: string) {
@@ -799,6 +812,16 @@ function assignPick(g: Game, prospectId: string) {
   const drafted = structuredClone(prospect.player);
   drafted.shoots = prospect.shoots;
   drafted.draftOverall = pick.overall;
+  drafted.draftYear=pick.year;
+  drafted.draftLeague=prospect.league;
+  // The current classes are first-time eligible. Older players have a shorter window.
+  drafted.rightsThrough=pick.year+(drafted.age>=19?3:4);
+  drafted.currentClub=prospect.club;
+  drafted.contractRemainingValue=0;
+  delete drafted.annualContractKey;
+  delete drafted.contractExpiryYear;
+  delete drafted.contractType;
+  delete drafted.firstPaidSeason;
   if (pick.team === g.user) reactToUserPick(g, prospect, drafted, team);
   team.prospects.push(drafted);
   draft.currentPick++;
@@ -813,6 +836,7 @@ function reactToUserPick(g: Game, prospect: DraftProspect, drafted: Player, team
   const { interest, refused, dream } = prospectInterest(g, prospect);
   const club = `${team.city} ${team.name}`;
   if (refused) {
+    drafted.holdoutUntil = (drafted.draftYear??g.year+1)+1;
     drafted.morale = 20;
     drafted.motivation = 20;
     drafted.relationship = 10;

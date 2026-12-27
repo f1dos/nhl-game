@@ -247,6 +247,13 @@ export const englishLegacyPatterns: [RegExp, string][] = [
   ],
   [/^Медицинский отчёт: недоступны (.+?)$/, "Medical report: $1 unavailable"],
   [/^(.+?) контрактов требуют планирования$/, "$1 contracts require planning"],
+  [/^(.+?) · Продление с (\d{4}) · (.+)$/, "$1 · Extension from $2 · $3"],
+  [/^(.+?) · Контракт новичка продлён на год$/, "$1 · Entry-level contract extended one year"],
+  [/^(.+?) · Истекли права на игрока$/, "$1 · Draft rights expired"],
+  [/^Свободный агент усилил состав\.$/, "A free agent filled a gap in the lineup."],
+  [/^Клуб нашёл замену травмированному игроку\.$/, "The club signed cover for an injured player."],
+  [/^(.+?) · Роль в команде соответствует договорённости$/, "$1 · Agreed role delivered"],
+  [/^(.+?) · Игрок недоволен ролью после подписания$/, "$1 · Player unhappy with deployment since signing"],
   [/^(.+?) продлил контракт с (.+?)$/, "$1 extended $2"],
   [
     /^(.+?) года, \$(.+?)M за сезон\. Решение принято с учётом роли и потолка зарплат\.$/,

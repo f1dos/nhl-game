@@ -1,3 +1,4 @@
+import {juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
 import {recordContract} from "./contractLedger";
 import {capCharge} from "./cap";
 /**
@@ -203,7 +204,7 @@ function candidateFrom(p: Player, source: CampSource): CampCandidate {
 }
 
 /** Fringe NHL players plus the best farm / junior invitees. */
-function pickCandidates(team: Team): CampCandidate[] {
+function pickCandidates(team: Team,g:Game): CampCandidate[] {
   const out: CampCandidate[] = [];
   const nhl = (group: CampGroup, keep: number) =>
     team.players
@@ -222,7 +223,7 @@ function pickCandidates(team: Team): CampCandidate[] {
   const farm = team.farm ?? [];
   for (const p of invite(farm, "F", 4)) out.push(candidateFrom(p, "farm"));
   for (const p of invite(farm, "D", 2)) out.push(candidateFrom(p, "farm"));
-  const juniors = (team.prospects ?? []).filter((p) => p.age <= 21);
+  const juniors = (team.prospects ?? []).filter((p) => p.age <= 21 && !(p.holdoutUntil && p.holdoutUntil>g.year));
   for (const p of [...invite(juniors, "F", 2), ...invite(juniors, "D", 1)])
     out.push(candidateFrom(p, "prospect"));
   return out;
@@ -320,7 +321,7 @@ export function seedPreseasonCamp(g: Game) {
   const host = HOSTS[(g.year + hash(g.user)) % HOSTS.length];
   g.preseason = {
     year: g.year,
-    candidates: pickCandidates(userTeam(g)),
+    candidates: pickCandidates(userTeam(g),g),
     decisions: [],
     cup: { host, teams, fixtures },
   };
@@ -653,10 +654,10 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
       const up = findOrgPlayer(team, riser.playerId);
       const down = faller && team.players.find((p) => p.id === faller.playerId);
       const salary =
-        riser.source === "prospect" ? 0.95 : Math.max(up?.salary ?? 0.8, 0.8);
+        riser.source === "prospect" && up ? rookieTerms(up,g.year).salary : Math.max(up?.salary ?? 0, nhlMinimum(g.year));
       if (
         !up ||
-        !down ||
+        !down || juniorRestriction(down,g.year) ||
         salaryTotal(team) - capCharge(down) + capCharge(up,salary) > g.rules.cap + 1e-8
       ) {
         riser.status = riser.source === "prospect" ? "junior" : "farm";
@@ -674,10 +675,12 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
         return;
       }
       moveOut(riser.source === "prospect" ? team.prospects : team.farm, up.id);
-      if (riser.source === "prospect" || up.contractType === "AHL" || !up.years) {
+      if (riser.source === "prospect") {
+        registerRookie(g,team,up,"NHL");
+      } else if (up.contractType === "AHL" || !up.years) {
         up.salary = salary;
-        up.years = Math.max(1, riser.source === "prospect" ? 3 : 2);
-        up.contractType = riser.source === "prospect" ? "ELC" : "NHL";
+        up.years = 2;
+        up.contractType = "NHL";
         up.contractSource = "generated";
         up.contractExpiryYear = g.year + up.years;
         up.contractStatus = up.age < 27 ? "RFA" : "UFA";

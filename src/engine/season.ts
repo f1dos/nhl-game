@@ -1,3 +1,5 @@
+import {nextCap,entrySlides} from "./dealRules";
+import {reviewSigning} from "./freeAgency";
 import {settleLoans,loanDay} from "./loans";
 import {europeanDraft,youthRound,ensureSchools} from "./academy";
 import {recordLicences} from "./registration";
@@ -203,6 +205,7 @@ export function advance(
     if(result!==completed){
       recordLicences(homeTeam,g.year,homeSheet.players);recordLicences(awayTeam,g.year,awaySheet.players);
     }
+    if(!po){reviewSigning(g,homeTeam,homeSheet); reviewSigning(g,awayTeam,awaySheet);}
     recordGate(g,home,away,date,po);
     if(g.netBookings && (home===g.user || away===g.user))
       g.netBookings=g.netBookings.filter(b=>b.club===g.user && b.date>date);
@@ -354,6 +357,8 @@ function rollover(g: Game) {
   settleLoans(g,true);europeanDraft(g);
   const promotedOrder=moveDivisions(g);
   ensureSchools(g);
+  const slides=entrySlides(g);
+  g.rules.cap=nextCap(g);
   g.year++;
   g.clubBids=undefined;
   for(const rivalry of g.rivalries??[]){
@@ -410,7 +415,7 @@ function rollover(g: Game) {
   nextBudget(g);
   if(g.competition)g.internationalScouting=12;
   refreshInternationalMarket(g, r);
-  expireContracts(g, previousPlan);
+  expireContracts(g, previousPlan,slides);
   for (const team of g.teams) team.realWorldForm = undefined;
   if(g.competition)calibrateLeague(g.teams);
   rankTeams(g);

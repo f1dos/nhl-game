@@ -182,3 +182,53 @@ test("profile separates temporary match bonuses from growth and distinguishes pl
   assert.equal(scoutedPotentialFor(g,cold).high,91);
   cleanup();
 });
+
+test("contract desk finds a Czech name without accents and keeps loan and transfer terms separate", async () => {
+  const {default: Desk} = await import("../src/ui/ContractCenter");
+  const {state,edit} = harness(ensureManagementState(newGame("KOM",14491,"en")));
+  const view = () => React.createElement(Desk, {game:state.game,edit,onChooseStrategy:()=>{}});
+  const page = render(view());
+  try {
+    const nav = within(page.container.querySelector("nav.dr-nav") as HTMLElement);
+    fireEvent.click(nav.getByText("Transfers"));
+    fireEvent.change(page.container.querySelector('input[type="search"]')!,{target:{value:"Kostalek"}});
+    assert.match(page.container.querySelector(".dr-list")!.textContent!,/Košťálek/);
+    const confirm=()=>fireEvent.click(page.container.querySelector(".hm-action .hm-submit")!);
+    confirm();confirm();
+    page.rerender(view());
+    assert.ok(state.game.teams.find(t=>t.id===state.game.user)!.players.some(p=>p.name.includes("Košťálek")));
+    fireEvent.click(nav.getByText("Loans"));
+    assert.equal(page.container.querySelectorAll(".dr-loan-pair strong").length,2);
+    fireEvent.click(screen.getByText("Confirm loan"));
+    page.rerender(view());
+    const loan=state.game.teams.find(t=>t.id===state.game.user)!.players.find(p=>p.loan)!;
+    assert.ok(loan.loan);
+    fireEvent.click(nav.getByText("Negotiations"));
+    const options=(screen.getByLabelText("Contract player") as HTMLSelectElement).options;
+    assert.ok(!Array.from(options).some(option=>option.value===loan.id));
+  } finally {cleanup()}
+});
+
+test("draft rights tab signs a pick with a single identity and removes his unsigned row",async()=>{
+  const {default: Desk}=await import("../src/ui/ContractCenter");
+  const {nextSeason}=await import("../src/engine/season");
+  const g=ensureManagementState(newGame("MIN",14491,"en"));
+  g.phase="offseason";nextSeason(g);
+  const {state,edit}=harness(ensureManagementState(g));
+  const view=()=>React.createElement(Desk,{game:state.game,edit,onChooseStrategy:()=>{}});
+  const page=render(view());
+  try{
+    fireEvent.click(screen.getByText("Draft rights"));
+    const before=page.container.querySelectorAll(".dr-list button").length;
+    const selected=page.container.querySelector(".dr-list button[aria-pressed=true]")!.textContent!;
+    const pick=state.game.teams.find(team=>team.id===state.game.user)!.prospects!.find(p=>selected.includes(p.name))!;
+    assert.ok(pick);
+    fireEvent.click(screen.getByText(/AHL · Iowa Wild/));
+    fireEvent.click(screen.getByText("Sign ELC"));
+    page.rerender(view());
+    assert.equal(page.container.querySelectorAll(".dr-list button").length,before-1);
+    const t=state.game.teams.find(team=>team.id===state.game.user)!;
+    assert.equal(t.farm!.filter(p=>p.id===pick.id&&p.contractType==="ELC").length,1);
+    assert.ok(!t.prospects!.some(p=>p.id===pick.id));
+  }finally{cleanup()}
+});

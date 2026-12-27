@@ -11,6 +11,7 @@ import {
   agreeLoan,
   currentLoans,
   loanQuote,
+  loanGames,
   recallAllowed,
   recallLoan,
 } from "../engine/loans";
@@ -23,8 +24,8 @@ import {
 import { closedForSeason } from "../engine/leagueMarket";
 import { tx } from "../engine/text";
 import type { Game, Player, Team } from "../engine/types";
+import { PlayerPortrait } from "./PlayerCard";
 import { Crest } from "./components";
-import "./europeanOffice.css";
 type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
 const tr = (g: Game) => (a: string, b: string) => tx(g, a, b);
 const cash = (n: number) => "$" + n.toFixed(2) + "M";
@@ -266,16 +267,21 @@ export function LoanOffice({ game: g, edit }: Props) {
           </select>
         </label>
       </div>
+      <div className="dr-loan-pair">
+        <div><Crest team={from} size={40}/><span><small>{l("Права на игрока","Parent club")}</small><b>{from.name}</b></span><strong>{cash(q.owner)}</strong></div>
+        <div><Crest team={to} size={40}/><span><small>{l("Арендатор","Loan club")} · {share}%</small><b>{to.name}</b></span><strong>{cash(q.borrower)}</strong></div>
+      </div>
       <div className="eu-feature">
-        <Crest team={from} size={53} />
+        <PlayerPortrait player={p} size={64}/>
         <div>
           <b>
             {p.name} · {p.pos}
           </b>
           <small>
-            {from.id} {cash(q.owner)} → {to.id} {cash(q.borrower)} ·{" "}
+            {p.age} · {p.ovr} OVR · {to.id} · {l("В очереди на позицию","Depth rank")} {p.pos} #{q.depth+1} ·{" "}
             {registrationSummary(g, to, p)}
           </small>
+          <small>{q.due?l("До тура ","Until round ")+q.due:l("До конца сезона","Season end")} · {l("Минимальная доля","Minimum share")} {q.minimum}% {q.cover&&" · "+l("Замена","Cover")+" · "+q.cover.name}</small>
           <small className={q.issue ? "eu-warning" : ""}>
             {q.issue ||
               l(
@@ -313,7 +319,7 @@ export function LoanOffice({ game: g, edit }: Props) {
               {d.parent} → {b.id} · {d.share}%
             </span>
             <span>
-              {x.stats.gp - d.gp} GP ·{" "}
+              {loanGames(x)} GP ·{" "}
               {d.end
                 ? l("до тура ", "through round ") + d.end
                 : l("до конца сезона", "season end")}
@@ -560,7 +566,7 @@ export function YouthHub({ game: g, edit }: Props) {
               <div className="eu-list">
                 {draftWatch(g)
                   .filter((x) => x.score >= 58 || x.t.id === g.user)
-                  .map(({ p: x, t: y }) => (
+                  .map(({ p: x, t: y, playingClub, round, stats }) => (
                     <div
                       key={x.id}
                       className="eu-item"
@@ -568,9 +574,9 @@ export function YouthHub({ game: g, edit }: Props) {
                     >
                       <strong>{x.name}</strong>
                       <span>
-                        {y.id} · {"level" in x ? "U" + x.level : x.pos}
+                        {y.id}{playingClub.id!==y.id?" → "+playingClub.id:""} · {x.pos} · {"level" in x ? "U"+x.level:x.age} · {stats.gp} GP · {x.pos==="G" ? (stats.sa?((1-stats.ga/stats.sa)*100).toFixed(1)+" SV%":"—"):(stats.g+stats.a)+" PTS"}
                       </span>
-                      <b>{x.ovr} OVR</b>
+                      <b>{x.ovr} OVR · {round?l("Раунд","Round")+" "+round:l("Под вопросом","Long shot")}</b>
                     </div>
                   ))}
               </div>

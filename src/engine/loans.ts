@@ -88,7 +88,7 @@ export function loanQuote(
     .filter((x) => x.pos === p.pos && !x.injury)
     .sort((a, b) => b.ovr - a.ovr);
   const slot = p.pos === "G" ? 1 : p.pos === "D" ? 6 : 4;
-  const depth = group.filter((x) => x.ovr > base).length;
+  const depth = group.filter((x) => x.ovr-(x.formAdjustment??0) > base).length;
   const involved =
     from.goalie === p.id ||
     [...from.lines.flat(), ...from.defense.flat()].includes(p.id);
@@ -289,6 +289,12 @@ export function agreeLoan(
   rankTeams(g);
   announce(g, p, from, to, false, date);
 }
+export function loanGames(p:Player){
+  const deal=p.loan;
+  if(!deal)return 0;
+  const regular=p.history.find(x=>x.year===deal.year&&!x.stage);
+  return Math.max(0,(regular?.stats.gp??0)+p.stats.gp-deal.gp);
+}
 export function recallAllowed(g: Game, p: Player) {
   const d = p.loan;
   return (
@@ -297,7 +303,7 @@ export function recallAllowed(g: Game, p: Player) {
     g.round >= d.start + 3 &&
     g.phase === "regular" &&
     !closedForSeason(g) &&
-    p.stats.gp - d.gp < (g.round - d.start) * 0.5
+    loanGames(p) < (g.round - d.start) * 0.5
   );
 }
 function returnOne(g: Game, t: Team, p: Player, final: boolean) {

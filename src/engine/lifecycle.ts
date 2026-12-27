@@ -1,9 +1,8 @@
 import {graduateSchool} from "./academy";
-import {fixedCharge} from "./cap";
+import {signProspect, signingAge, unsignedRights, entryQuote} from "./dealRules";
 import { intakeOverall, seasonShare } from "./domesticBalance";
 import {academyGrowth} from "./clubOperations";
-import {recordContract} from "./contractLedger";
-import { rosterCharge } from "./cap";
+
 import type { Game, Player, Position } from "./types";
 import { RNG, clamp } from "./random";
 import { seasonReviews } from "./seasonReview";
@@ -159,50 +158,30 @@ export function ageWorld(g: Game, r: RNG) {
     g.retired.push(...farmRetiring.map((player) => ({ year: g.year, player })));
     t.farm = t.farm.filter((p) => !farmRetiring.includes(p));
     t.prospects ??= [];
-    t.prospects.forEach((p) => age(p, { kind: "prospect", team: t }));
-    const promoted: Player[] = [];
-    for (const p of [...t.prospects].sort((a, b) => b.ovr - a.ovr)) {
-      const payroll = rosterCharge(t.players) + fixedCharge(t);
-      if (
-        p.ovr >= 74 &&
-        t.players.length < 30 &&
-        payroll + 0.8 <= g.rules.cap
-      ) {
-        p.salary = 0.8;
-        p.years = 4;
-        p.contractSource = "generated";
-        p.contractExpiryYear = g.year + 4;
-        p.contractStatus = p.age < 27 ? "RFA" : "UFA";
-        p.contractRemainingValue = 3.2;
-        t.players.push(p);
-        recordContract(g,t.id,p,"sign");
-        promoted.push(p);
-      } else if (
-        p.age >= 20 &&
-        p.age < 23 &&
-        t.farm.filter((x) => x.years > 1).length < 26
-      ) {
-        p.contractType = "ELC";
-        p.contractSource = "generated";
-        p.salary = 0.8;
-        p.years = 3;
-        p.contractExpiryYear = g.year + 3;
-        p.contractRemainingValue = 2.4;
-        p.contractStatus = "RFA";
-        t.farm.push(p);
-        recordContract(g,t.id,p,"sign");
-        promoted.push(p);
+    for(const p of t.prospects){
+      const rights=unsignedRights(p);
+      if(rights?.year===g.year) {
+        // June picks have not played an extra season between the draft and camp.
+        p.age=p.birthDate?signingAge(p,g.year):Math.max(18,p.age);
+      }else age(p,{kind:"prospect",team:t});
+    }
+    for (const p of [...t.prospects].sort((a,b)=>b.ovr-a.ovr)) {
+      const rights=unsignedRights(p);
+      if((rights && rights.through<=g.year) || (!rights && p.age>=23)){
+        p.salary=p.years=p.contractRemainingValue=0;
+        delete p.rightsThrough;
+        delete p.holdoutUntil;
+        t.prospects=t.prospects.filter(x=>x!==p);
+        g.freeAgents.push(p);
+        if(t.id===g.user)g.news.unshift(p.name+" · "+tx(g,"Истекли права на игрока","Draft rights expired"));
+        continue;
       }
+      if(g.competition || t.id===g.user || !p.draftOverall)continue;
+      const pro=p.ovr>=74 && !entryQuote(g,t,p,"NHL").issue;
+      const develop=p.age>=20 && (p.ovr>=60 || p.potential>=75 || rights?.through===g.year+1)
+        && t.farm.filter(x=>x.years>1).length<26 && !entryQuote(g,t,p,"AHL").issue;
+      if(pro || develop)signProspect(g,t.id,p.id,pro?"NHL":"AHL");
     }
-    t.prospects = t.prospects.filter((p) => !promoted.includes(p));
-    const released = t.prospects.filter((p) => p.age >= 23);
-    for (const p of released) {
-      p.salary = 0;
-      p.years = 0;
-      p.contractRemainingValue = 0;
-      g.freeAgents.push(p);
-    }
-    t.prospects = t.prospects.filter((p) => !released.includes(p));
   }
   priorFreeAgents.forEach((p) => age(p, { kind: "free-agent" }));
   const retiring = g.freeAgents.filter(retired);

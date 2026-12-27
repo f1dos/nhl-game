@@ -5,7 +5,8 @@ import { firstDivisionIds, secondDivisionIds, leagues } from "../engine/worldRul
 import { addMarketTarget, marketClubs, marketRoster, northLeagues, type MarketLeague } from "../engine/marketDirectory";
 import { scoutInternationalPlayer, contactInternationalPlayer, evaluateInternationalOffer, submitInternationalOffer, internationalFee, internationalPoints } from "../engine/international";
 import { formatPotential, scoutedPotential } from "../engine/potential";
-import { salaryTotal } from "../engine/contracts";
+import { wageFloor,signingCap } from "../engine/dealRules";
+import { signingPayroll } from "../engine/contracts";
 import type { Game, InternationalRole, InternationalCandidate as Candidate, Player } from "../engine/types";
 import { portraitUrl } from "./portrait";
 import { PlayerLink } from "./links";
@@ -50,7 +51,7 @@ export default function InternationalMarket({game,edit}:Props){
   },[query,roster,pos,open,sort]);
   const active=filtered.find(c=>c.player.id===selected)??filtered[0];
   const budget=internationalPoints(game);
-  const cap=game.rules.cap-salaryTotal(game.teams.find(t=>t.id===game.user)!);
+  const cap=signingCap(game)-signingPayroll(game,game.teams.find(t=>t.id===game.user)!);
   const club=active&&(list?marketClubs(game,active.league==="Liiga"?"LIIGA":active.league==="Czech"?"ELH":active.league==="Metal Ligaen"?"METAL":active.league==="Eredivisie"?"NED":active.league):clubs).find(c=>c.name===active.club);
   const listed=prospects.some(c=>c.player.id===active?.player.id);
   function reset(){
@@ -138,7 +139,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap}:Props & {
   const fee=internationalFee(c);
   const offer=game.internationalOffers?.find(o=>o.playerId===id&&o.team===game.user);
   const pending=offer?.status==="pending";
-  const [salary,pay]=useState(offer?.salary??c.desiredSalary);
+  const [salary,pay]=useState(offer?.salary??Math.max(wageFloor(game),c.desiredSalary));
   const [years,term]=useState(offer?.years??c.desiredYears);
   const [bonus,sign]=useState(offer?.signingBonus??.25);
   const [transferFee,release]=useState(offer?.transferFee??fee);
@@ -179,7 +180,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap}:Props & {
       <span className="im-grade"><strong>{p.ovr}</strong>OVR</span>
     </div>
     <div className="im-ask">
-      <div><small>{tr("Запрос за год","Asking AAV")}</small><b>{money(c.desiredSalary)}</b></div>
+      <div><small>{tr("Запрос за год","Asking AAV")}</small><b>{money(Math.max(wageFloor(game),c.desiredSalary))}</b></div>
       <div><small>{tr("Срок","Term")}</small><b>{c.desiredYears} {tr("г.","yr")}</b></div>
       <div><small>{tr("Потенциал","Potential")}</small><b>{potential(c)}</b></div>
     </div>
@@ -197,13 +198,13 @@ function Deal({game,edit,c,budget,listed,league,club,cap}:Props & {
       <p>{tr("Бонус","Bonus")} {money(offer.signingBonus)} · {tr("Выкуп","Fee")} {money(offer.transferFee)}</p></div>:
       <div className="im-terms">
         {offer&&<p role="status">{offer.message}</p>}
-        <label>{tr("Зарплата","AAV")} · $M<input value={salary} min={.8} type="number" step={.01} onChange={e=>pay(+e.target.value)}/></label>
+        <label>{tr("Зарплата","AAV")} · $M<input value={salary} min={wageFloor(game)} type="number" step={.01} onChange={e=>pay(+e.target.value)}/></label>
         <label>{tr("Срок","Years")}<span className="im-years">{[1,2,3].map(n=><button key={n} aria-pressed={years===n} onClick={()=>term(n)}>{n}</button>)}</span></label>
         <label>{tr("Бонус","Bonus")} · $M<input type="number" min={0} step={.05} value={bonus} onChange={e=>sign(+e.target.value)}/></label>
         <label>{tr("Выкуп","Release fee")} · $M<input type="number" min={fee} step={.01} disabled={!fee} value={transferFee} onChange={e=>release(+e.target.value)}/></label>
         <label>{tr("Роль","Role")}<Select value={role} onChange={e=>promise(e.target.value as InternationalRole)}>{(Object.keys(roleNames) as InternationalRole[]).map(k=><option key={k} value={k}>{roleNames[k]}</option>)}</Select></label>
         <label className="im-check"><input type="checkbox" checked={developmentPlan} onChange={e=>develop(e.target.checked)}/>{tr("План развития","Development plan")}</label>
-        {problem?<p role="alert">{problem}</p>:<div className="im-balance"><span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}
+        {problem?<p role="alert">{problem}</p>:<div className="im-balance"><span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span><span>{tr("Вся сделка","Total outlay")} <b>{money(salary*years+bonus+transferFee)}</b></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}
       </div>}
     {!pending&&<div className="im-actions">
       {contacted&&!pending&&<p>{tr("Останется на трансферы","Transfer funds left")} · {money(transferAccount(game,game.teams.find(x=>x.id===game.user)!).available-bonus-transferFee)}</p>}

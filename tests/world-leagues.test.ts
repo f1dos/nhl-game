@@ -317,7 +317,7 @@ test("domestic salaries reflect relative strength in the destination league and 
   assert.ok(players.filter(p=>p.salary>.8).length>players.length/4);
   assert.equal(star.salary,askingSalary(star,game));
   assert.ok(askingSalary(star,game)>askingSalary({...star,ovr:54},game));
-  assert.equal(askingSalary({...star,ovr:60},newGame("TOR",234,"en")),.8);
+  assert.equal(askingSalary({...star,ovr:60},newGame("TOR",234,"en")),.85);
 });
 
 test("old equal-strength careers and annual inflation use a single stable correction without erasing player gains",()=>{

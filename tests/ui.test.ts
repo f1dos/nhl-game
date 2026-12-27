@@ -212,6 +212,7 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   fireEvent.change(screen.getByLabelText("Contract player"), {
     target: { value: expiring.id },
   });
+  fireEvent.change(screen.getByLabelText("Contract years"), {target: {value:"2"}});
   const requestedSalary = (
     screen.getByLabelText("Contract salary") as HTMLInputElement
   ).value;
@@ -229,7 +230,7 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
     useGame
       .getState()
       .game!.teams.find((t) => t.id === "TOR")!
-      .players.find((p) => p.id === expiring.id)!.years,
+      .players.find((p) => p.id === expiring.id)!.extension?.years,
     2,
   );
   fireEvent.click(screen.getByText("Настройки"));
