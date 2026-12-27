@@ -95,6 +95,8 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  /** Effort supplied by the runner. Older replay frames only have velocity. */
+  push?:number;
   coverMotion?:ReturnType<typeof import("../engine/coverRush").coverMotion>;
   scrap?:{t:number;index:number;style:number;otherX:number;otherZ:number;dropX:number;dropZ:number;angle:number};
   railTap?:{x:number;y:number;z:number;weight:number};
@@ -1535,17 +1537,21 @@ export class HockeyRig {
       this.approachSpeed=groundSpeed;
     }
     this.spPrev = sp;
-    if (this.stopT > 0) this.stopT = Math.max(0, this.stopT - animDt);
+    // Release a planted stop when the next edge actually begins to drive.
+    // The upper body and feet blend out over the remaining part of the stop.
+    const firstStep = this.role==="skater" && this.state==="play" && inp.push!==undefined
+      ? inp.push*(1-smooth(clamp((groundSpeed-2.6)/3.2,0,1))) : 0;
+    if (this.stopT > 0) this.stopT = Math.max(0, this.stopT - animDt*(1+2.6*firstStep));
     const stop = this.stopT > 0 ? Math.sin((this.stopT / 0.55) * Math.PI) : 0;
     // --- skating cycle
-    const drive = clamp(-decel/5,0,1);
+    const drive = inp.push ?? clamp(-decel/5,0,1);
     const coast = smooth(clamp(decel/3.5,0,1));
-    const wantAmp = skating ? smooth(clamp((sp-.2)/5,0,1)) * (1-.7*coast) : 0;
+    const wantAmp = skating ? Math.max(.56*firstStep,smooth(clamp((sp-.2)/5,0,1))) * (1-.7*coast) : 0;
     // Input velocity is authoritative for the stride: a parked player never
     // keeps striding while the smoothed velocity decays.
     if (Math.hypot(inp.vx, inp.vz) < 0.08) this.amp = 0;
     else this.amp += (wantAmp - this.amp) * (1 - Math.exp(-dt * 7));
-    const cadence = .28 + Math.min(sp,12)*.12 + drive*.25;
+    const cadence = .28 + Math.min(sp,12)*.12 + drive*.25 + firstStep*.76;
     const dir = this.goalie ? Math.sign(vl || vf || 1) : vf >= -0.4 ? 1 : -1;
     this.phase = (this.phase + animDt * cadence * dir + 8) % 1;
     this.bank += (clamp(-yawRate * sp * 0.028, -0.42, 0.42) - this.bank) * (1 - Math.exp(-dt * 6));

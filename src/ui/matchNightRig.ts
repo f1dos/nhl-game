@@ -6733,11 +6733,15 @@ class MatchNightPlayer implements RigLike {
           let reach=-Infinity;
           // Include the outer shell of the shoulder pads in the contact
           // plane before solving the arms. Otherwise the elbows overlap.
+          // Allow the padding to compress on impact before the rebound.
+          // Using the uncompressed shell here left daylight between the
+          // upper arms even at maximum load, especially at the glass.
+          const shoulderRadius=.159-.009*(this.impact>0?Math.min(1,pair.load):0);
           for(const name of ["UpperArm.L","UpperArm.R","Chest"]){
             const joint=this.bones.get(name);
             if(!joint)continue;
             const p=joint.getWorldPosition(new THREE.Vector3());
-            reach=Math.max(reach,(p.x-input.x)*nx+(p.z-input.z)*nz+(name==="Chest"?.197:.159));
+            reach=Math.max(reach,(p.x-input.x)*nx+(p.z-input.z)*nz+(name==="Chest"?.197:shoulderRadius));
           }
           const striking=this.impact>0 && !this.pinned;
           // Both players solve to the same moving contact plane. During
@@ -8421,9 +8425,13 @@ class MatchNightPlayer implements RigLike {
     const retreat=onEdge?this.edges.reverse:0;
     // Filter the load on the edges, independently from the playback phase.
     // Negative load is a braking stride, positive load drives the next push.
-    const loadTarget = this.currentState==="play" && this.role==="skater"
-      ? THREE.MathUtils.clamp(speedChange / 5,-1,1) : 0;
-    this.plantedLoad=THREE.MathUtils.damp(this.plantedLoad,loadTarget,8,animDt);
+    // A check can increase ground speed with both feet planted. Use the
+    // simulated effort for propulsion and retain deceleration for the stop.
+    const loadTarget = onEdge
+      ? input.push !== undefined && (input.push>0 || speedChange>=0)
+        ? input.push : THREE.MathUtils.clamp(speedChange / 5,-1,1)
+      : 0;
+    this.plantedLoad=THREE.MathUtils.damp(this.plantedLoad,loadTarget,loadTarget>0 && source.speed<3?15:8,animDt);
     this.shoulderLoad=THREE.MathUtils.damp(this.shoulderLoad,this.plantedLoad,4.2,animDt);
     const settled = 1-THREE.MathUtils.smoothstep(speedChange, .3, 3.3);
     const straight = 1-THREE.MathUtils.smoothstep(turnRate, .35, 2.15);

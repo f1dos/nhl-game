@@ -1035,7 +1035,7 @@ export default function MatchArena3D({ home, away, event, running, spatial, play
           obstacles.length=0;
           for(const rival of traffic)if(rival.id!==body.id &&
             (rival.x-safe.x)**2+(rival.z-safe.z)**2<=2.85**2)obstacles.push(rival);
-          rig.update(dt, stoppage ? showDt : animDt, { scrap,railTap,x: safe.x, z: safe.z, vx: body.vx, vz: body.vz, puckX: lookAtPuck.x, puckZ: lookAtPuck.z, puckY:frameData.puck.y, hasPuck: carrying, vault, railStep:vault===undefined?0:benchStep*(1-smoothstep(vault*2)), face:vault!==undefined && vault<.89?0:look.face, coverMotion:meet, stickObstacles:body.goalie||stoppage&&!meet?undefined:obstacles, pressure, pressureBearing, closing, creaseDuel, insideFight, padContact, loadCheck, shoulder, goalAge:stoppage?.phase==="celebrate"?stoppage.t:undefined,
+          rig.update(dt, stoppage ? showDt : animDt, { scrap,railTap,push:stoppage||enter?undefined:body.push,x: safe.x, z: safe.z, vx: body.vx, vz: body.vz, puckX: lookAtPuck.x, puckZ: lookAtPuck.z, puckY:frameData.puck.y, hasPuck: carrying, vault, railStep:vault===undefined?0:benchStep*(1-smoothstep(vault*2)), face:vault!==undefined && vault<.89?0:look.face, coverMotion:meet, stickObstacles:body.goalie||stoppage&&!meet?undefined:obstacles, pressure, pressureBearing, closing, creaseDuel, insideFight, padContact, loadCheck, shoulder, goalAge:stoppage?.phase==="celebrate"?stoppage.t:undefined,
             goalGroup:stoppage?.phase==="celebrate" && !body.goalie && stoppage.side===side ?
               traffic.filter(b=>b.id!==body.id && (b.x-safe.x)**2+(b.z-safe.z)**2<6.25):undefined,
             goalVariant:stoppage?.variant, goalReaction:stoppage?.reaction, screened:body.goalie && !stoppage && skaters[1-side].some(b=>{

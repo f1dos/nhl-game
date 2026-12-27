@@ -273,8 +273,11 @@ export class SkatingStroke {
     if(dt<=0)return;
     const run=smooth(speed,.5,3.8);
     const sprint=smooth(speed,3.3,9.3);
-    const rush=smooth(acceleration,.04,.8)*(1-sprint);
     const back=edges.reverse;
+    // Short, wide running steps start before much speed has accumulated.
+    // Ease into a long extension as speed rises. Keep backward C-cuts low.
+    const rush=smooth(acceleration,.085,.8)*(1-sprint)*(1-back);
+    const start=rush*(1-smooth(speed,2.1,4.7))*open;
     this.plant=edges.plant*(1-set);
     this.skid=edges.skid*(1-set);
     const pivot=(1-set)*(1-this.plant);
@@ -303,12 +306,12 @@ export class SkatingStroke {
     this.gather=gather*open*(1-set)*(1-this.plant);
     this.shift=shift*open*(1-set)*(1-this.plant);
     const cruising=smooth(coast,.77,.98)*(1-rush);
-    const effort=(.54+.32*run+.14*sprint)*(1-.31*coast)*(1-.24*Math.min(1,Math.abs(slip)))*
+    const effort=(.54+.32*run+.14*sprint+.22*start*(1-run))*(1-.31*coast)*(1-.24*Math.min(1,Math.abs(slip)))*
       (1-.57*cruising)*(1-.47*ride)*(1-.64*this.gather);
-    const rate=(.67+.47*run+.35*sprint+.66*this.launch)*(1-.23*coast)*
+    const rate=(.67+.47*run+.35*sprint+.66*this.launch+.34*start*(1-run))*(1-.23*coast)*
       (1-.13*back)*(.97+.06*this.bias)*tempo;
-    this.cadence=damp(this.cadence,rate,9,dt);
-    const moving=smooth(speed,.38,1.76);
+    this.cadence=damp(this.cadence,rate,9+8*start,dt);
+    const moving=Math.max(smooth(speed,.38,1.76),start*smooth(speed,.015,.42));
     const target=open*Math.max(moving,set,this.plant);
     this.weight=damp(this.weight,target,target>this.weight?17:14,dt);
     this.drive=damp(this.drive,effort*moving*(1-set)*(1-this.plant),this.plant>.1||set>.3?19:9,dt);
@@ -373,7 +376,7 @@ export class SkatingStroke {
     const stamp=Math.max(0,sign*this.finish);
     const freeLeg=sign<0?this.follow:0;
     const drift=this.drift;
-    const outbound=.27+.069*power,extension=.733+.066*power;
+    const outbound=.27+.069*power+.042*this.launch,extension=.733+.066*power;
     out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.071*tuck-.025*loadEdge+.146*scull*across-arc.inward+.055*trail+.111*freeLeg);
     out.z=sign*.074*this.shift-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather+
       .192*scull*sweep+arc.lead+sign*.146*(this.set-2*Math.min(this.set,Math.max(0,-this.finish,-this.load)))-.338*trail+.061*stamp+.064*freeLeg;

@@ -85,7 +85,8 @@ function wallStop(body:ContactBody,margin:number) {
  * so a checker can ride an opponent along the boards. With a previous frame,
  * solve first contact on the swept path too, even if the skaters cross within
  * a single simulation step. */
-export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?:Dot) {
+export function separateSkaters<T extends ContactBody>(bodies: T[], previous?: Dot[], pinned?:Dot,
+  onImpact?:(a:T,b:T,closing:number,square:number)=>void) {
   for (let pass = 0; pass < 6; pass++) {
     let moved = false;
     for (let i = 0; i < bodies.length; i++) {
@@ -137,6 +138,8 @@ export function separateSkaters(bodies: ContactBody[], previous?: Dot[], pinned?
         // Couple only a fraction of the sliding speed, never reverse it.
         const tangent=(a.vz-b.vz)*nx-(a.vx-b.vx)*nz;
         const square=approach/Math.max(.01,Math.hypot(approach,tangent));
+        // The remaining solver passes only clear residual penetration.
+        if (!pass && approach > 2.2 && onImpact) onImpact(a,b,approach,square);
         const closing=approach*(1+.075*square*Math.min(1,approach/5));
         const friction=Math.sign(tangent)*Math.min(.33*Math.abs(tangent),(.08+.17*square)*approach);
         const jx=nx*closing-nz*friction,jz=nz*closing+nx*friction;

@@ -75,7 +75,11 @@ export function shapeSupport(
       : -25 + (station.x - 10) * 0.175
     : Math.min(blue - 0.85, Math.max(-24, progress + (station.x - 58) * 0.28));
   const mix = special && settled ? 0.78 : 0.65;
-  const x = target.x * dir + (depth - target.x * dir) * mix;
+  // An explicit five-on-five depth call needs a stable destination. A
+  // moving automatic screen used to pull the winger back before his first
+  // three steps. Leave lateral freedom for puck support and contact.
+  const depthWeight = settled && attacking && !special ? .9 : mix;
+  const x = target.x * dir + (depth - target.x * dir) * depthWeight;
   return {
     x: dir * Math.max(-25, Math.min(attacking && progress <= blue ? blue - 0.5 : 25, x)),
     z: target.z + (dir * lateral - target.z) * mix,

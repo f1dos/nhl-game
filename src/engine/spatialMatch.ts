@@ -54,10 +54,13 @@ import { rateMatch } from "./matchRatings";
 import { BENCH, CENTER_DOT, PENALTY_BOX, RINK, boardEdge, insideRink, separateSkaters, type Dot } from "./rink";
 
 import {InsideBattle,type InsideDuel} from "./insideBattle";
+import { SkatingDrive } from "./skatingDrive";
 import {absorbRail,finishShoulder,hitResponse,pinnedAtWall,shoulderMeet,type ShoulderMeet} from "./shoulderContact";
 import { planCover, coverRoute, type CoverRush } from "./coverRush";
 
 export interface SkaterBody {
+  /** Propulsion from the ice only, excluding knockback from other bodies. */
+  push?: number;
   creaseReach?:CreaseReach;
   shooting?:ShootingEdge;
   brace?:LaneBlock;
@@ -395,6 +398,17 @@ export class SpatialMatch {
   private boardContact?: { hitter: string; carrier: string; until: number; outlet?:string; lane?:Dot };
   private lastRelease?: { id: string; until: number };
   private battles=new InsideBattle();
+  private readonly drives=new Map<string,SkatingDrive>();
+  // Ordinary shoulder collisions also consume the next push even when no
+  // check event fires (off-puck traffic and simultaneous puck races).
+  private readonly onImpact=(a:SkaterBody,b:SkaterBody,closing:number,square:number)=>{
+    const force=Math.min(1,(closing-2.2)*.14)*square;
+    if(a.push)a.push*=1-force;
+    if(b.push)b.push*=1-force;
+    const share=(a.massKg??90)/((a.massKg??90)+(b.massKg??90));
+    if(!a.goalie)this.drives.get(a.id)!.brace(this.skatingTime,force*(1-share)*1.58);
+    if(!b.goalie)this.drives.get(b.id)!.brace(this.skatingTime,force*share*1.58);
+  };
   private readonly carry=new BladeCarry();
   private playAnchor?: Dot & {since:number};
   private netBattle?: Dot & {since:number; leads:string[]; helpers:string[] };
@@ -459,6 +473,7 @@ export class SpatialMatch {
     for(const team of this.teams)for(const p of team.players)
       this.creation.set(p.id,creationSkill(p));
     this.players = new Map(this.teams.flatMap(t => t.players.map(p => [p.id, p] as const)));
+    for(const [id,p] of this.players)this.drives.set(id,new SkatingDrive(p));
     this.stickSides = new Map(Array.from(this.players, ([id,p])=>[id,stickSide(p)]));
     this.rng = new RNG(seed);
     this.fightsAt=fightSchedule(seed);
@@ -1935,27 +1950,29 @@ export class SpatialMatch {
     const wantX = distance>radius ? (dx / distance) * speed : 0;
     const wantZ = distance>radius ? (dz / distance) * speed : 0;
     const current = Math.hypot(b.vx, b.vz);
-    // Turning or stopping digs the edges in harder than accelerating.
-    const braking = wantX * b.vx + wantZ * b.vz < current * current * 0.6;
-    // Strong first steps, then a smaller reserve once the skater is at pace.
-    const accel = (b.goalie?(braking?21.8:16.5):braking?17.4:
-      8.6+top*.29+1.6*clamp(1-current/6,0,1))*dt;
-    let ax = wantX - b.vx,
-      az = wantZ - b.vz;
-    let demand = Math.hypot(ax, az) / Math.max(.00001,accel);
-    if (!b.goalie && current>1 && dt>0) {
-      // A loaded edge can brake hard along the travel axis, but cannot apply
-      // the same force sideways at full speed. Carry momentum through the turn.
-      const fx=b.vx/current, fz=b.vz/current;
-      const along=ax*fx+az*fz, across=az*fx-ax*fz;
-      const lateralGrip=13.7-.41*Math.min(current,10);
-      demand=Math.hypot(along/accel,across/(dt*lateralGrip));
+    const fight=this.frame.duel;
+    const startX=b.vx,startZ=b.vz;
+    let ax=wantX-startX,az=wantZ-startZ;
+    if (b.goalie) {
+      // The goalie's shuffle and lateral slide have their own push budget.
+      const braking = wantX*startX + wantZ*startZ < current*current*.6;
+      const scale = Math.min(1,(braking?21.8:16.5)*dt/Math.max(.00001,Math.hypot(ax,az)));
+      ax*=scale; az*=scale;
+    } else {
+      const motor=this.drives.get(b.id)!;
+      if(pin && (b.id===pin.carrier || b.id===pin.hitter) && this.skatingTime<pin.until)
+        motor.brace(this.skatingTime,b.id===pin.carrier?.95:.76);
+      if(fight && (b.id===fight.inside || b.id===fight.outside)){
+        const squeezed=b.id===fight.inside?fight.counter:fight.drive;
+        const pressure=.46*fight.lean+.22*Math.min(1,fight.age/.55)+.35*squeezed;
+        motor.brace(this.skatingTime,pressure*(1-.45*(fight.exitLoad??0)));
+      }
+      motor.steer(b,current,wantX,wantZ,top,dt,this.skatingTime);
+      ax=motor.ax; az=motor.az;
     }
-    if (demand>1) { ax/=demand; az/=demand; }
     // Both skaters already spent part of this step's edge force pushing.
     // A full steering correction here would cancel the pad impulse before
     // either body could move. Keep the outside edge free for a rollout.
-    const fight=this.frame.duel;
     if(fight && (b.id===fight.inside||b.id===fight.outside)){
       const {nx,nz,drive,counter,lean}=fight;
       const pressure=b.id===fight.inside?counter:drive;
@@ -1975,7 +1992,11 @@ export class SpatialMatch {
       const unable=q*q*(3-2*q)*.94;
       b.vx-=ax*unable;b.vz-=az*unable;
     }
-    const intended = { x: b.x + b.vx * dt, z: b.z + b.vz * dt };
+    // Integrate a push across the tick instead of giving the skater the
+    // end speed for the entire step. Preserve existing stopping distances.
+    const building=!b.goalie && b.vx*b.vx+b.vz*b.vz>current*current;
+    const intended = { x: b.x + (building?(startX+b.vx)*.5:b.vx) * dt,
+      z: b.z + (building?(startZ+b.vz)*.5:b.vz) * dt };
     const net = clearSkaterNet(b, intended);
     if (net !== intended) {
       b.vx = (net.x-b.x)/dt;
@@ -1993,6 +2014,8 @@ export class SpatialMatch {
       b.vx -= intoBoards*nx;
       b.vz -= intoBoards*nz;
     }
+    if(!b.goalie)b.push = building && dt>0
+      ? clamp((Math.hypot(b.vx,b.vz)-current)/(dt*6.8),0,1) : 0;
   }
   private blade(b: SkaterBody): Dot {
     if(b.creaseReach && !this.owner && (!this.flight || this.flight.kind==="loose"))
@@ -2206,6 +2229,7 @@ export class SpatialMatch {
     this.retrievers.length=0;
     for(const shape of this.outlets)shape.reset();
     this.slot.reset();
+    for(const motor of this.drives.values())motor.reset();
     this.battles.clear();this.frame.duel=undefined;this.frame.wallRead=undefined;this.frame.contest=undefined;
     this.playAnchor=undefined;
     this.netBattle=undefined;
@@ -2238,6 +2262,7 @@ export class SpatialMatch {
       b.x = spot.x;
       b.z = spot.z;
       b.vx = b.vz = 0;
+      if(!b.goalie)b.push=0;
     });
     const drawRating=(side:number)=>{
       const centre=this.player(this.drawTaker(side)!.id);
@@ -2711,6 +2736,7 @@ export class SpatialMatch {
       ? {...pass,age:pass.age+dt} : undefined;
     const clockStep = dt * this.clockRate;
     this.time = Math.round((this.time + clockStep) * 10) / 10;
+    if(this.boardContact && this.skatingTime>=this.boardContact.until)this.boardContact=undefined;
     for(const skater of this.frame.bodies){
       if(skater.goalie)continue;
       const current=this.deployment.get(skater.id);
@@ -3074,7 +3100,7 @@ export class SpatialMatch {
       }
     }
     separateSkaters(this.frame.bodies, previousSkaters,pair?.zone==="boards"?
-      this.frame.bodies.find(b=>b.id===pair.outside):undefined);
+      this.frame.bodies.find(b=>b.id===pair.outside):undefined,this.onImpact);
     this.frame.bodies.forEach((b, index) => {
       const safe = clearSkaterNet(previousSkaters[index], b);
       if (safe !== b) Object.assign(b, safe);
@@ -3843,7 +3869,12 @@ export class SpatialMatch {
       const load=response?.load??.30;
       const hardHit=response?.hardHit;
       const pin=!!(body && alongBoards && !hardHit);
-      if(body)finishShoulder(pressure,owner,body,pin);
+      if(body){
+        finishShoulder(pressure,owner,body,pin);
+        const squareLoad=load*(.32+.68*body.square);
+        this.drives.get(owner.id)!.brace(this.skatingTime,squareLoad);
+        this.drives.get(pressure.id)!.brace(this.skatingTime,.62*squareLoad);
+      }
       this.cue("check", pressure.id, owner.id, { contact: body ? (pin?"pin":"body") : "stick",impact:{nx,nz,load} });
       if (hardHit) this.emit("hit", pressure, alongBoards ? "Силовой приём у борта" : "Силовой приём");
       if(pin && !this.wrist && !this.pendingPass && load<.86){
