@@ -457,7 +457,12 @@ function refreshPartner(g: Game, team: Team) {
         sub.contractExpiryYear = g.year + 1 + sub.years;
         list[i] = sub;
       } else {
-        q.years = q.years > 1 ? q.years - 1 : r.int(1, 3);
+        if(q.extension && q.extension.start===g.year+1){
+          q.years=q.extension.years;
+          q.salary=q.extension.salary;
+          q.firstPaidSeason=g.year+1;
+          delete q.extension;
+        }else if(q.firstPaidSeason!==g.year+1) q.years = q.years > 1 ? q.years - 1 : r.int(1, 3);
         q.contractExpiryYear = g.year + 1 + q.years;
         q.contractRemainingValue = +(q.salary * q.years).toFixed(2);
       }

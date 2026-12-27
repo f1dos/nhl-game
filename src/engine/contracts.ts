@@ -1,3 +1,7 @@
+import {tx} from "./text";
+import {blockedRegistration,chargeFor} from "./leagueMarket";
+import {domesticLevel} from "./domesticBalance";
+import {fixedCharge} from "./cap";
 import { leagues } from "./worldRules";
 import { retainedByClub } from "../data/annual-contracts";
 import { applyAnnualContract } from "./annualContract";
@@ -11,7 +15,7 @@ export const CONTRACT_RULES = {
   maxYears: 7,
   maxRoster: 30,
 };
-export const salaryTotal = (t: Team) => rosterCharge(t.players) + (t.retainedSalary ?? 0);
+export const salaryTotal = (t: Team) => rosterCharge(t.players) + fixedCharge(t);
 export const maxContractSalary = (cap: number) => Math.floor(cap * 20 + 1e-8) / 100;
 
 // The two largest opening NHL cap hits are $18M and $17M on a $104M cap.
@@ -44,7 +48,13 @@ export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rule
   const minimum = competition ? 0 : nhlStarFloor(rating, cap);
   return Math.min(maxContractSalary(cap), Math.round(Math.max(salary, minimum) * 100) / 100);
 }
+export function committedNextSeason(g:Game,team:Team){
+  const next=g.year+1;
+  return chargeFor(team,next)+team.players.reduce((sum,p)=>sum+(p.extension?.salary??(p.years>1 || p.firstPaidSeason===next?p.salary:0)),0);
+}
+
 export function canRenew(p: Player, g: Game) {
+  if(p.extension||p.firstPaidSeason===g.year+1)return false;
   return p.years === 1 || !!g.playerRequests?.requests.some(r => r.playerId === p.id &&
     r.type === "contract" && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status) && p.salary < r.context.askingAav);
 }
@@ -63,6 +73,10 @@ export function signContract(
     free = g.freeAgents?.find((p) => p.id === playerId),
     p = owned || free;
   if (!p) throw Error("Player unavailable");
+  if(free){
+    const reason=blockedRegistration(g,t,p);
+    if(reason)throw Error(reason);
+  }
   if (
     !Number.isInteger(years) ||
     years < 1 ||
@@ -76,23 +90,33 @@ export function signContract(
     throw Error("Only expiring contracts can be renewed");
   if (!owned && t.players.length >= CONTRACT_RULES.maxRoster)
     throw Error("Roster is full");
-  if (
+  const deferred=g.competition && owned?.years===1;
+  if(deferred && committedNextSeason(g,t)+salary>g.rules.cap+1e-8)
+    throw Error(tx(g,"Превышен бюджет следующего сезона","Next season payroll exceeded"));
+  if (!deferred &&
     salaryTotal(t) - (owned ? capCharge(owned) : 0) + capCharge(p, salary) >
     g.rules.cap + 1e-8
   )
     throw Error("Salary cap exceeded");
   const ask = Math.max(askingSalary(p, g, teamId), owned ? g.playerRequests?.requests.find(r => r.playerId === p.id && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status))?.context.askingAav ?? 0 : 0);
   if (salary < ask) throw Error(`Counteroffer: $${ask.toFixed(2)}M`);
-  // Renewals take effect immediately in this foundation model.
+  if(deferred){
+    p.extension={start:g.year+1,salary:Math.round(salary*100)/100,years};
+    recordContract(g,t.id,{...p,salary:p.extension.salary,years},"extend");
+    g.news.unshift(teamId+" · "+p.name+" · "+tx(g,"Продление с ","Extension from ")+(g.year+1)+" · "+years+" × $"+p.extension.salary+"M");
+    return;
+  }
   p.salary = Math.round(salary * 100) / 100;
   p.years = years;
   p.contractSource = "generated";
-  p.contractExpiryYear = g.year + years;
+  p.firstPaidSeason = g.year+Number(g.phase==="offseason");
+  p.contractExpiryYear = p.firstPaidSeason + years;
   // The card shows the status at expiry. Keep non-NHL league rules separate.
-  const ageAtExpiry = p.age + (g.competition ? 0 : years);
-  p.contractStatus = ageAtExpiry < 27 ? "RFA" : "UFA";
+  const ageAtExpiry = p.age + years + Number(g.phase==="offseason");
+  p.contractStatus = !g.competition && ageAtExpiry < 27 ? "RFA" : "UFA";
   p.contractRemainingValue = Math.round(p.salary * years * 100) / 100;
   if (free) {
+    p.currentClub=t.id;
     p.contractType = g.competition ? "international" : "NHL";
     if(g.competition)p.league=t.players[0]?.league??p.league;
     g.freeAgents = g.freeAgents!.filter((x) => x.id !== p.id);
@@ -107,12 +131,14 @@ export function rosterFit(team: Team, p: Player, plan = team.aiProfile?.strategy
   const peers = team.players.filter(x => x.id !== p.id && x.pos === p.pos)
     .map(x => x.ovr - (x.formAdjustment ?? 0)).sort((a,b)=>b-a);
   const slots = p.pos === "G" ? 2 : p.pos === "D" ? 6 : 4;
-  const baseline = peers[Math.min(peers.length,slots)-1] ?? 65;
+  const level=team.competition?domesticLevel(team):75;
+  const baseline = peers[Math.min(peers.length,slots)-1] ?? (team.competition?level-4:65);
   const need = Math.min(5,Math.max(0,slots-peers.length)*2) + (rating-baseline)*0.45;
-  const rebuilding = plan === "draft-lottery" || (team.record.gp >= 20 && team.record.pts < team.record.gp*0.85);
+  const rebuilding = plan === "draft-lottery" || (team.record.gp >= (team.competition?8:20) &&
+    team.record.pts < team.record.gp*.425*(team.competition?leagues[team.competition].points:2));
   const upside = p.age < 26 ? Math.min(10,Math.max(0,p.potential-rating)) : 0;
   if (rebuilding) return need + upside*0.8 + (p.age < 26 ? 4 : -Math.max(0,p.age-28));
-  return need + upside*0.25 + (rating-75)*(plan === "stanley-cup" ? 0.55 : 0.25);
+  return need + upside*0.25 + (rating-level)*(plan === "stanley-cup" ? 0.55 : 0.25);
 }
 
 export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
@@ -120,9 +146,18 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
 
   g.freeAgents ??= [];
   for (const t of g.teams) {
+    t.buyoutCharge=chargeFor(t,g.year);
     if (g.realTradeSnapshot) t.retainedSalary = (retainedByClub[t.id]?.[g.year] ?? 0) / 1e6;
     t.farm ??= [];
     for (const p of [...t.players, ...t.farm]) {
+      if(p.firstPaidSeason===g.year)continue;
+      if(p.extension && p.extension.start<=g.year){
+        const {salary,years}=p.extension;
+        p.firstPaidSeason=g.year;p.years=years;p.salary=salary;p.contractExpiryYear=g.year+years;
+        p.contractSource="generated";p.contractStatus="UFA";p.contractRemainingValue=+(salary*years).toFixed(2);
+        delete p.extension;
+        continue;
+      }
       if (p.contractSource === "capwages" && p.annualContractKey && applyAnnualContract(p, p.annualContractKey, g.year)) continue;
       p.years = Math.max(0, p.years - 1);
       p.contractRemainingValue = Math.round(p.salary * p.years * 100) / 100;
@@ -137,7 +172,7 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
       const depth = t.farm.filter((p) => group(p) === unit);
       const signed = depth.filter((p) => p.years > 0).length;
       for (const p of depth
-        .filter((p) => !p.years && p.ovr < 75)
+        .filter((p) => !p.years && p.ovr < (g.competition?domesticLevel(t)+2:75))
         .sort(rank)
         .slice(0, Math.max(0, (g.competition ? reserve[unit] : affiliate[unit]) - signed))) {
         affiliateContract(p, g);
@@ -147,6 +182,16 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
     g.freeAgents.push(...t.farm.filter((p) => !p.years));
     t.farm = t.farm.filter((p) => p.years > 0);
     registerRoster(t, g.rules.cap);
+  }
+  if(g.competition){
+    // Local transfer decisions follow squad needs, not the NHL renewal quota.
+    // The manager explicitly renews their own expiring players.
+    const renewalPool=[...owners].filter(([p,t])=>t.id!==g.user && !p.tradeRequest &&
+      (p.ovr>=domesticLevel(t) || p.age<25 || p.id===t.captainId));
+    const eligible=new Set(renewalPool.map(([p])=>p));
+    recruit(g,owners,renewalPool.length,previousPlan,eligible);
+    for(const t of g.teams)autoLines(t);
+    return;
   }
   // Estimate actual demand using the same cap and roster rules as live bidding.
   // A player still on the market is neither an extension nor a club change.
@@ -173,7 +218,7 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy) {
   for (const t of g.teams) autoLines(t);
 }
 
-function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Game["franchiseStrategy"]) {
+function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Game["franchiseStrategy"], eligible?:Set<Player>) {
   g.freeAgents ??= [];
   const fit = (t:Team,p:Player) => rosterFit(t,p,t.id === g.user ? previousPlan : t.aiProfile?.strategy);
   // Fill indispensable positions first, reserving enough room for the remaining vacancies.
@@ -187,7 +232,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
   }
   // Reserve the projected share of NHL contracts for extensions before opening bidding.
   const retained = new Map<Team,number>();
-  const candidates = [...owners].map(([p,t]) => ({p,t,score:fit(t,p)
+  const candidates = [...owners].filter(([p])=>!eligible||eligible.has(p)).map(([p,t]) => ({p,t,score:fit(t,p)
     + (p.id === t.captainId ? 6 : 0) - (p.tradeRequest ? 18 : 0)}));
 
   let renewed = 0;
@@ -234,7 +279,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
           const free = g.freeAgents
             .filter(
               (p) =>
-                owners.get(p) !== t && group(p) === unit && askingSalary(p, g, t.id) <= room + 1e-8,
+                owners.get(p) !== t && !blockedRegistration(g,t,p) && group(p) === unit && askingSalary(p, g, t.id) <= room + 1e-8,
             )
             .map(p=>({p,score:p.ovr+fit(t,p)})).sort((a,b)=>b.score-a.score)[0]?.p;
           if (signed && (!free || signed.ovr >= free.ovr)) {
@@ -255,7 +300,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
     let best:
       { t: Team; replace?: Player; score: number; offer: number } | undefined;
     for (const t of g.teams) {
-      if (owners.get(p) === t) continue;
+      if (owners.get(p) === t || blockedRegistration(g,t,p) || (g.competition && t.id===g.user)) continue;
       const depth = t.players.filter((x) => group(x) === u).sort(rank);
       const replace = depth.at(-1)!;
       const extra = depth.length < rotation[u] && t.players.length < 23;
@@ -283,7 +328,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
         (g.competition?reserve[u]:minimum[u]) - t.farm!.filter((p) => group(p) === u).length,
       );
       for (const p of g.freeAgents
-        .filter((p) => owners.get(p) !== t && group(p) === u && p.ovr < 75)
+        .filter((p) => owners.get(p) !== t && !blockedRegistration(g,t,p) && group(p) === u && p.ovr < (g.competition?domesticLevel(t)+2:75))
         .sort(rank)
         .slice(0, slots)) {
         g.freeAgents.splice(g.freeAgents.indexOf(p), 1);
@@ -310,6 +355,7 @@ function affiliateContract(p: Player, g: Game) {
   p.contractSource = "generated";
   p.contractRemainingValue = p.salary * p.years;
   p.contractType = g.competition ? "international" : p.ovr >= 70 ? "NHL" : "AHL";
+  if(g.competition)p.contractStatus="UFA";
 }
 // Choose a legal active roster from signed players without rewriting contracts.
 export function registerRoster(t: Team, cap: number) {

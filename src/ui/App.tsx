@@ -1,3 +1,4 @@
+import {fixedCharge} from "../engine/cap";
 import { familyName } from "../engine/familyName";
 import { LaunchMenu, ClubChooser } from "./StartScreens";
 import ClubBriefing,{badgeFor} from "./ClubBriefing";
@@ -378,7 +379,7 @@ export default function App() {
   const [atTitle,setAtTitle] = useState(!g);
   useEffect(() => { localStorage.setItem("nhlm27-calendar-mode",continueMode); }, [continueMode]);
   const [dismissedDeadline, setDismissedDeadline] = useState("");
-  const deadlineKey = g?.phase === "regular" && g.calendar?.date === tradeDeadlineDate(g.year) ? g.id + ":" + g.year : "";
+  const deadlineKey = g?.phase === "regular" && g.calendar?.date === tradeDeadlineDate(g.year,g.competition) ? g.id + ":" + g.year : "";
   const previousStage = useRef<{id:string; year:number; phase:Game["phase"]} | undefined>(undefined);
   const showSeasonResults = useRef(false);
   useEffect(() => {
@@ -545,7 +546,7 @@ export default function App() {
     const copy = structuredClone(g);
     try {
       const advancing = () => target === "end" ? copy.phase !== "offseason" :
-        copy.phase === "regular" && (target === "playoffs" || gameDate(copy) < tradeDeadlineDate(copy.year));
+        copy.phase === "regular" && (target === "playoffs" || gameDate(copy) < tradeDeadlineDate(copy.year,copy.competition));
       while (advancing()) {
         for (let i = 0; i < 4 && advancing(); i++) advanceDay(copy);
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -660,12 +661,13 @@ export default function App() {
   const nav = g.competition ? baseNav.flatMap<{key:string;ru:string;en:string;Icon:typeof Trophy;groupRu:string;groupEn:string}>(n=>{
     if(n.key==="league" && g.europe)return [n,{...n,key:"europe",ru:"Еврокубки",en:"European cups"}];
     if(n.key==="clubs")return [{...n,ru:"Клубы · "+leagueName,en:leagueName+" clubs"}];
+    if(n.key==="trades")return [{...n,ru:"Трансферы и обмены",en:"Transfers & swaps"}];
     if(n.key==="leagues")return [{...n,ru:"Международный рынок",en:"International market"}];
     if(n.key==="draft")return [{...n,ru:"Молодёжь и резерв",en:"Youth & reserves"}];
     return [n];
   }) : baseNav;
   const title = nav.find((n) => n.key === page)!;
-  const salary = rosterCharge(team.players)+(team.retainedSalary??0);
+  const salary = rosterCharge(team.players)+fixedCharge(team);
   const roster = team.players.filter(
     (p) =>
       (filter === "all" || p.pos === filter) &&
@@ -1753,7 +1755,7 @@ export default function App() {
               {tr("Код карьеры (необязательно)", "Career seed (optional)")} {g.seed} · {g.year}/{String(g.year + 1).slice(2)}
             </span>
             {g.phase === "regular" && <>
-              {gameDate(g) < tradeDeadlineDate(g.year) && <button disabled={busy} onClick={()=>finish("deadline")}>{tr("До дедлайна обменов","Sim to trade deadline")}</button>}
+              {gameDate(g) < tradeDeadlineDate(g.year,g.competition) && <button disabled={busy} onClick={()=>finish("deadline")}>{tr("До дедлайна обменов","Sim to trade deadline")}</button>}
               <button disabled={busy} onClick={()=>finish("playoffs")}>{tr("До плей-офф","Sim to playoffs")}</button>
             </>}
             {g.phase !== "offseason" && (

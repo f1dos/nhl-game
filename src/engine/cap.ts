@@ -1,5 +1,6 @@
 import { retainedOnPlayer } from "../data/annual-contracts";
-import type { Player } from "./types";
+import type { Player, Team } from "./types";
+export const fixedCharge=(team:Team)=>(team.retainedSalary??0)+(team.buyoutCharge??0);
 // The game grants replacement room only to an injured player explicitly designated LTIR.
 export function capCharge(p: Player, salary = p.salary) {
   if (p.injury > 0 && p.injuryStatus === "LTIR") return 0;

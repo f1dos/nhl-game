@@ -1,6 +1,7 @@
 import {expiredNotice} from "./agenda";
 import { pledgedDraftPick } from "./pledgedDraftPick";
-import { capCharge } from "./cap";
+import { capCharge, fixedCharge } from "./cap";
+import { chargeFor } from "./leagueMarket";
 import type { Game, ManagementEvent, Player, Result, Team } from "./types";
 import { addDays, pushEvent } from "./management";
 import { callUpFromFarm, sendToFarm } from "./roster";
@@ -333,16 +334,21 @@ export function projectedPayroll(
   aav: number,
   years = 2,
   activate?:string,
+  season?:number,
 ) {
   const list = t.players.filter((p) => p.id !== remove);
   if (add && !list.some((p) => p.id === add.id)) list.push(add);
   return {
-    today: list.reduce((sum, p) => sum + (p.id===activate?(p.id===extend?aav:p.salary):capCharge(p,p.id === extend ? aav : p.salary)), 0),
+    today: list.reduce((sum, p) => {
+      const wage=p.id===extend && !t.competition ? aav : p.salary;
+      return sum+(p.id===activate?wage:capCharge(p,wage));
+    }, season===undefined ? 0 : fixedCharge(t)),
     summer: list.reduce(
       (n, p) =>
         n +
-        (p.id === extend ? (years > 1 ? aav : 0) : p.years > 1 ? p.salary : 0),
-      0,
+        (p.id === extend ? (t.competition || years > 1 ? aav : 0) :
+          p.extension?.salary ?? (p.years > 1 || (season!==undefined && p.firstPaidSeason===season+1) ? p.salary : 0)),
+      season===undefined ? 0 : chargeFor(t,season+1),
     ),
   };
 }

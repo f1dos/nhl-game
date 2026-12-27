@@ -1,0 +1,257 @@
+.hm-market {
+  --hm-accent: #d9c7f5;
+  --hm-line: #fff2;
+  --hm-text: #eeeaf3;
+  --hm-muted: #c6bdd5;
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--hm-text);
+  font-size: 14px;
+  line-height: 1.45;
+  border: 1px solid var(--hm-line);
+  border-radius: 16px;
+  background: linear-gradient(115deg, #312c3b, #212029 85%);
+  margin: 0 0 16px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.hm-market * {
+  box-sizing: border-box;
+}
+.hm-market .hm-mast,
+.hm-market .hm-action,
+.hm-market .hm-ledger {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 21px;
+}
+.hm-market .hm-mast > svg,
+.hm-market summary svg {
+  color: var(--hm-accent);
+  vertical-align: middle;
+}
+.hm-market .hm-mast h2 {
+  flex: 1;
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.3;
+  font-size: 18px;
+  min-width: min(200px, 100%);
+  color: var(--hm-text);
+  letter-spacing: -0.3px;
+}
+.hm-market small,
+.hm-market .hm-mast span,
+.hm-market .hm-action span,
+.hm-market p {
+  font-size: 13px;
+  color: var(--hm-muted);
+}
+.hm-market .hm-mast span {
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.hm-market .hm-fund {
+  display: grid;
+  grid-template-columns: 1.35fr 1.15fr 0.85fr 1.15fr 1fr;
+  gap: 14px;
+  background: #100f164d;
+  border-block: 1px solid #fff1;
+  padding: 15px 21px;
+}
+.hm-market .hm-fund > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  position: relative;
+}
+.hm-market .hm-fund svg {
+  position: absolute;
+  width: 18px;
+  top: 21px;
+  color: var(--hm-accent);
+}
+.hm-market .hm-fund > div:first-child b {
+  padding-left: 26px;
+  color: var(--hm-accent);
+}
+.hm-market .hm-fund span,
+.hm-market label {
+  font-size: 12px;
+  color: var(--hm-muted);
+}
+.hm-market b {
+  display: block;
+  color: var(--hm-text);
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+.hm-market .hm-credit {
+  color: #92e0c3;
+}
+.hm-market .hm-warn {
+  color: #ffbd9d;
+}
+.hm-market p {
+  padding: 10px 21px 16px;
+  margin: 0;
+  line-height: 1.6;
+}
+.hm-market details + details {
+  border-top: 1px solid var(--hm-line);
+}
+.hm-market summary {
+  cursor: pointer;
+  padding: 15px 21px;
+  font-weight: 600;
+  list-style: none;
+  color: var(--hm-text);
+}
+.hm-market summary svg {
+  margin-right: 10px;
+  width: 19px;
+}
+.hm-market summary::after {
+  content: "＋";
+  float: right;
+  color: var(--hm-accent);
+}
+.hm-market details[open] summary::after {
+  content: "−";
+}
+.hm-market .hm-person,
+.hm-market .hm-filters,
+.hm-market .hm-terms {
+  display: grid;
+  gap: 18px;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) repeat(2, minmax(115px, auto));
+  margin: 12px 21px;
+}
+.hm-market .hm-filters {
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
+  margin: 18px 21px;
+}
+.hm-market .hm-terms {
+  grid-template-columns: 80px minmax(100px, 0.7fr) 1.45fr 1fr;
+}
+.hm-market strong {
+  display: block;
+  font-size: 17px;
+  color: var(--hm-text);
+}
+.hm-market select,
+.hm-market input {
+  display: block;
+  padding: 9px 10px;
+  margin-top: 5px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  background: #1b1922;
+  border: 1px solid #645b72;
+  color: #faf8ff;
+  border-radius: 8px;
+  min-height: 40px;
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+}
+.hm-market .hm-years {
+  margin: 0 21px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 7px;
+}
+.hm-market .hm-years div {
+  background: #ffffff08;
+  padding: 10px 14px;
+  border: 1px solid #fff1;
+  border-radius: 9px;
+}
+.hm-market .hm-years span {
+  font-size: 12px;
+  color: var(--hm-muted);
+}
+.hm-market .hm-ledger,
+.hm-market .hm-action {
+  border-top: 1px solid var(--hm-line);
+  justify-content: space-between;
+}
+.hm-market .hm-action span {
+  flex: 1;
+  min-width: min(180px, 100%);
+}
+.hm-market .hm-action button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--hm-line);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 11px 16px;
+}
+.hm-market button.hm-submit {
+  background: var(--hm-accent);
+  color: #1b1721;
+}
+.hm-market button.hm-confirm {
+  background: #ffbb9b;
+  color: #291511;
+}
+.hm-market .hm-action button:hover {
+  filter: brightness(1.09);
+}
+.hm-market .hm-action button:disabled {
+  opacity: 0.45;
+}
+.hm-market .hm-bid {
+  background: #7dd9a409;
+  border-bottom: 1px solid var(--hm-line);
+}
+@container (max-width:750px) {
+  .hm-market .hm-fund {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hm-market .hm-terms,
+  .hm-market .hm-person {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .hm-market .hm-filters {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .hm-market .hm-filters label:last-child {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width:440px) {
+  .hm-market .hm-fund {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hm-market .hm-mast span,
+  .hm-market .hm-fund > div:first-child {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .hm-market .hm-terms {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .hm-market .hm-person {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hm-market .hm-person label {
+    grid-column: 1/-1;
+  }
+  .hm-market .hm-person > div:nth-child(2) {
+    grid-column: 1/-1;
+  }
+  .hm-market .hm-action button {
+    width: 100%;
+  }
+}

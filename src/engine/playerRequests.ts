@@ -1,3 +1,5 @@
+import { leagues,clubGames } from "./worldRules";
+import { domesticLevel } from "./domesticBalance";
 import { askingSalary } from "./contracts";
 /**
  * Player requests — Football-Manager-style letters from your own players.
@@ -1289,7 +1291,9 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
   if (regular && date >= `${g.year}-12-01` && g.calendar!.day % 7 === 4) {
     // Extension talks after a good first half.
     for (const player of team.players) {
-      if (player.stats.gp < 20 || player.age >= 36) continue;
+      if (player.extension || player.firstPaidSeason===g.year+1 || player.age >= 36) continue;
+      const minimumGames=g.competition?Math.max(4,Math.min(20,Math.round(clubGames(g.competition,team)*.32))):20;
+      if(player.stats.gp < minimumGames)continue;
       const base = player.ovr - (player.formAdjustment ?? 0);
       const growth = base - Math.min(player.seasonOpeningOverall ?? base, player.developmentLog?.[0]?.ovrBefore ?? base);
       const ask = askingSalary(player,g,team.id);
@@ -1309,8 +1313,10 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
 
   if (regular && g.calendar!.day % 7 === 2) {
     // Trade requests.
-    const pct = team.record.gp ? team.record.pts / (team.record.gp * 2) : 0.5;
-    const rebuilding = g.franchiseStrategy === "draft-lottery" || (team.record.gp >= 25 && pct < 0.45);
+    const value=g.competition?leagues[g.competition].points:2;
+    const pct = team.record.gp ? team.record.pts / (team.record.gp * value) : 0.5;
+    const sample=g.competition?Math.max(4,Math.round(clubGames(g.competition,team)*.30)):25;
+    const rebuilding = g.franchiseStrategy === "draft-lottery" || (team.record.gp >= sample && pct < 0.45);
     for (const player of orgPlayers(team)) {
       if (isListedByRequest(g, player.id)) continue;
       const group = groupOf(player);
@@ -1318,7 +1324,7 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
         out.push({ type: "trade", player, context: { group, reason: "unhappy" }, weight: 7 });
         continue;
       }
-      if (rebuilding && player.age >= 30 && player.ovr >= 80 && player.years <= 2 && team.record.gp >= 15)
+      if (rebuilding && !player.extension && player.age >= 30 && player.ovr >= (g.competition?domesticLevel(team)+4:80) && player.years <= 2 && team.record.gp >= Math.min(15,sample))
         out.push({ type: "trade", player, context: { group, reason: "contender" }, weight: 4 });
       // Blocked: an earlier role complaint went nowhere.
       const grievance = s.requests.find(
@@ -1575,7 +1581,8 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
         kept = !onFarm && due;
         break;
       case "contract":
-        kept = promise.target > 0 ? player.salary >= promise.target : player.years > Math.max(1, promise.baseline.years);
+        kept = promise.target > 0 ? Math.round((player.extension?.salary ?? player.salary)*100) >= Math.round(promise.target*100) :
+          !!player.extension || player.years > Math.max(1, promise.baseline.years);
         break;
       case "trade":
         break;

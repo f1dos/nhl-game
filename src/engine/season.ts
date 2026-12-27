@@ -1,3 +1,4 @@
+import {addSplits,orderTeams} from "./tableOrder";
 import {recordGate,nextBudget} from "./clubOperations";
 import {moveDivisions,preparePromotion} from "./promotion";
 import {advanceEurope,europeSeason} from "./europe";
@@ -111,17 +112,7 @@ export function archiveMatch(res: Result, own: boolean, date?: string): Result {
     ratedHomeIds: own ? res.ratedHomeIds : undefined,
   };
 }
-export function standings(teams: Team[]) {
-  return [...teams].sort(
-    (a, b) =>
-      b.record.pts - a.record.pts ||
-      b.record.rw - a.record.rw ||
-      b.record.w - a.record.w ||
-      b.record.gf - b.record.ga - (a.record.gf - a.record.ga) ||
-      b.record.gf - a.record.gf ||
-      a.id.localeCompare(b.id),
-  );
-}
+export function standings(teams:Team[]){return orderTeams(teams)}
 import { rememberOpponent } from "./coaching";
 function recordResult(g: Game, res: Result) {
   [res.home, res.away].forEach((id, i) => {
@@ -136,7 +127,9 @@ function recordResult(g: Game, res: Result) {
     s.l += +(!won && !res.ot);
     s.otl += +(!won && res.ot);
     const points=g.competition ? leagues[g.competition].points : 2;
-    s.pts += won ? (res.ot ? 2 : points) : res.ot ? 1 : 0;
+    const earned=won ? (res.ot ? 2 : points) : res.ot ? 1 : 0;
+    s.pts+=earned;
+    addSplits(club,res,i,earned,won);
     s.rw += +(won && !res.ot);
     s.pp += res.pp[i];
     s.ppo += res.ppo[i];
@@ -229,7 +222,7 @@ export function advance(
     processRoundTrades(g, dateForRound(g).toISOString().slice(0, 10));
     g.round++;
     advanceOpeningAgeing(g);
-    resolveInternationalOffers(g);
+    resolveInternationalOffers(g,dateForRound(g,g.round-1).toISOString().slice(0,10));
     if(!g.competition)progressScouting(g);
     else if(g.round%5===0)g.internationalScouting=Math.min(20,(g.internationalScouting??12)+4);
     if (g.round === g.schedule.at(-1)!.round + 1) {
@@ -352,6 +345,7 @@ function rollover(g: Game) {
   if(!g.competition)autoCompleteDraft(g);
   const promotedOrder=moveDivisions(g);
   g.year++;
+  g.clubBids=undefined;
   for(const rivalry of g.rivalries??[]){
     const {teamA,teamB}=rivalry;
     rivalry.seasonWins={[teamA]:0,[teamB]:0};

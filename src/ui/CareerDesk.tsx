@@ -468,8 +468,8 @@ export function CapStudio({ game: g }: { game: Game }) {
       ? (t.farm ?? [])
       : (g.teams.find((x) => x.id === source)?.players ?? []);
   const add = pool.find((x) => x.id === inId),
-    next = projectedPayroll(t, add, out, ext, aav, years,returnId),
-    base = projectedPayroll(t, undefined, "", "", 0);
+    next = projectedPayroll(t, add, out, ext, aav, years,returnId,g.year),
+    base = projectedPayroll(t, undefined, "", "", 0,2,undefined,g.year);
   const [bookmark, save] = useState<typeof next>();
   const options = (ps: Player[]) =>
     ps.map((p) => (
@@ -555,7 +555,7 @@ export function CapStudio({ game: g }: { game: Game }) {
           {ru ? "Продление истекающего контракта" : "Extend expiring contract"}
           <select value={ext} onChange={(e) => setExt(e.target.value)}>
             <option value="">—</option>
-            {options(t.players.filter((p) => p.years <= 1 && p.id !== out))}
+            {options(t.players.filter((p) => p.years <= 1 && !p.extension && p.firstPaidSeason!==g.year+1 && p.id !== out))}
           </select>
         </label>
         {ext && (

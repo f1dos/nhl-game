@@ -200,6 +200,6 @@ export function readiness(team: Team) {
       active.reduce((sum, player) => sum + 100 - player.fatigue, 0) /
         Math.max(1, active.length),
     ),
-    expiring: team.players.filter((player) => player.years === 1),
+    expiring: team.players.filter((player) => player.years === 1 && !player.extension),
   };
 }

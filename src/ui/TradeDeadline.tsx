@@ -22,8 +22,8 @@ export default function TradeDeadline({ game, edit, close }: {
   return <dialog ref={dialog} className="deadline-room" aria-labelledby="deadline-title"
     onCancel={event => { event.preventDefault(); if (closed) close(); }}>
     <header className="deadline-mast">
-      <div><small>{closed ? (ru ? "РЫНОК ЗАКРЫТ" : "MARKET CLOSED") : (ru ? "РЫНОК ОТКРЫТ" : "MARKET OPEN")} · {ru ? "5 МАРТА" : "MARCH 5"}, {game.year + 1}</small>
-        <h1 id="deadline-title">{ru ? "Дедлайн обменов" : "Trade deadline"}</h1>
+      <div><small>{closed ? (ru ? "РЫНОК ЗАКРЫТ" : "MARKET CLOSED") : (ru ? "РЫНОК ОТКРЫТ" : "MARKET OPEN")} · {game.calendar?.date}</small>
+        <h1 id="deadline-title">{game.competition ? (ru ? "Дедлайн переходов" : "Transfer deadline") : (ru ? "Дедлайн обменов" : "Trade deadline")}</h1>
         <p>{ru ? "Приём предложений до 15:00. В конце дня открытые предложения истекают." : "Offers close at 15:00. Outstanding proposals expire at the deadline."}</p></div>
       <div className="deadline-clock"><time aria-live="polite">{hour}:00</time>
         {closed ? <button onClick={close}>{ru ? "Вернуться в клуб" : "Back to club"}</button> : <>
@@ -37,10 +37,10 @@ export default function TradeDeadline({ game, edit, close }: {
     <section className="deadline-incoming"><h2>{ru ? "Входящие предложения" : "Incoming offers"}</h2>
       {!state?.offers.length && <p>{ru ? "Пока предложений нет." : "No offers yet."}</p>}
       {state?.offers.slice().reverse().map(o => <article key={o.hour}>
-        <strong>{o.hour}:00 · {o.team}</strong>
+        <strong>{o.hour}:00 · {game.teams.find(t=>t.id===o.team)?.name ?? o.team}</strong>
         <span>{ru ? "Предлагают" : "Offering"} <b>{o.incoming}</b> {ru ? "за" : "for"} <b>{o.outgoing}</b></span>
         {o.status === "pending" ? <div>
-          <button onClick={() => edit(g => answerDeadlineOffer(g,o.hour,true))}>{ru ? "Принять" : "Accept"}</button>
+          <button onClick={() => edit(g => answerDeadlineOffer(g,o.hour,true))}>{o.fee!==undefined ? (ru ? "Продать" : "Sell") : (ru ? "Принять" : "Accept")}</button>
           <button onClick={() => edit(g => answerDeadlineOffer(g,o.hour,false))}>{ru ? "Отклонить" : "Decline"}</button>
         </div> : <small>{ru ? {accepted:"Сделка оформлена",declined:"Отклонено",expired:"Предложение истекло"}[o.status] : o.status}</small>}
       </article>)}

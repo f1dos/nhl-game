@@ -1,3 +1,5 @@
+import {ContractOffice} from "./MarketOffice";
+import {blockedRegistration} from "../engine/leagueMarket";
 import { intlLocale } from "../i18n/locales";
 import { ArrowUpRight, Clock3, FilePenLine } from "lucide-react";
 import { PlayerPortrait } from "./PlayerCard";
@@ -57,6 +59,7 @@ export default function ContractCenter({
   },[initialAgent]);
   const roster = [...team.players, ...(team.farm ?? [])];
   const renewing = !!player && team.players.some(p=>p.id===player.id);
+  const blocked=player&&!renewing?blockedRegistration(game,team,player):"";
   const offers = [...(game.freeAgentOffers ?? [])].filter(o=>o.teamId===game.user).reverse();
   const latest = offers.find(o => o.playerId===selected && ["pending","countered"].includes(o.status));
   const activeCount = offers.filter(o => o.status==="pending").length;
@@ -123,6 +126,7 @@ export default function ContractCenter({
           <b>${(game.rules.cap - salaryTotal(team)).toFixed(2)}M</b>
         </div>
       </div>
+      <ContractOffice game={game} edit={edit}/>
       <PlayerDirectory game={game} onNegotiate={p=>{
         choose(p);
         negotiation.current?.scrollIntoView({block:"start"});
@@ -184,8 +188,10 @@ export default function ContractCenter({
             }}>{ru ? "Использовать условия агента" : "Use agent's terms"}</button>
           </div>}
         </div>}
+        {blocked&&<p role="status">{blocked}</p>}
+        {game.competition&&renewing&&player.years===1&&<p>{ru?"Новая зарплата начнёт действовать со следующего сезона":"New salary starts next season"} · {game.year+1}</p>}
         <div className="neg-actions">
-          {!pending && <button className="neg-primary" disabled={!renewing && !hasMetFreeAgent(game,player.id)}
+          {!pending && <button className="neg-primary" disabled={!!blocked || !renewing && !hasMetFreeAgent(game,player.id)}
             onClick={()=>{
               if(!player) return;
               try{
@@ -278,7 +284,7 @@ export default function ContractCenter({
                     </td>
                     <td>
                       {p.contractExpiryYear ?? game.year + p.years}{" "}
-                      {p.contractStatus ?? "—"}
+                      {p.extension ? "→ "+p.extension.years+" × $"+p.extension.salary.toFixed(2)+"M" : game.competition?"":p.contractStatus ?? "—"}
                     </td>
                     <td>
                       <span

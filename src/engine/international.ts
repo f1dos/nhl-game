@@ -1,3 +1,4 @@
+import { closedForSeason,recordTransfer,transferAccount } from "./leagueMarket";
 import {recordContract} from "./contractLedger";
 import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
@@ -96,6 +97,9 @@ export function evaluateInternationalOffer(
   );
   const team = g.teams.find((x) => x.id === g.user)!;
   if (!candidate) throw Error("International player unavailable");
+  if(g.competition && closedForSeason(g))throw Error(tx(g,"Окно закрыто","Window closed"));
+  if(terms.signingBonus+terms.transferFee>transferAccount(g,team).available+1e-8)
+    throw Error(tx(g,"Бонус и компенсация превышают трансферный бюджет","Bonus and fee exceed available transfer funds"));
   if(candidate.transferStatus==="rights-restricted")
     throw Error(tx(g,"Права на игрока закреплены за другим клубом","Another club holds this player’s rights"));
   if (candidate.contactedBy !== g.user)
@@ -210,14 +214,24 @@ export function submitInternationalOffer(
   return offer;
 }
 
-export function resolveInternationalOffers(g: Game) {
+export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close=false) {
   for (const offer of g.internationalOffers ?? []) {
-    if (offer.status !== "pending" || offer.decisionRound > g.round) continue;
+    if (offer.status !== "pending" || (!close && offer.decisionRound > g.round)) continue;
     const candidate = g.internationalMarket?.find(
       (x) => x.player.id === offer.playerId,
     );
     const team = g.teams.find((x) => x.id === offer.team);
-    if (!candidate || !team) continue;
+    if (!candidate || !team || (g.competition&&closedForSeason(g,date))) {
+      offer.status="rejected";
+      offer.message=tx(g,"Регистрация недоступна","Registration unavailable");
+      continue;
+    }
+    if(offer.signingBonus+offer.transferFee>transferAccount(g,team).available+1e-8){
+      offer.status="rejected";
+      offer.message=tx(g,"Недостаточно денег на переход","Insufficient transfer funds");
+      g.news.unshift(candidate.player.name+" · "+offer.message);
+      continue;
+    }
     if (salaryTotal(team) + offer.salary > g.rules.cap + 1e-8) {
       offer.status="rejected";
       offer.message=tx(g,"Бюджет клуба изменился, контракт не зарегистрирован.","No room left in the club budget to register this deal.");
@@ -241,12 +255,14 @@ export function resolveInternationalOffers(g: Game) {
       player.years = offer.years;
       player.contractRemainingValue =
         Math.round(offer.salary * offer.years * 100) / 100;
-      player.contractExpiryYear = g.year + offer.years;
-      player.contractStatus = player.age < 27 ? "RFA" : "UFA";
+      player.firstPaidSeason=g.year+Number(g.phase==="offseason");
+      player.contractExpiryYear = player.firstPaidSeason + offer.years;
+      player.contractStatus = !g.competition && player.age < 27 ? "RFA" : "UFA";
       player.contractSource = "generated";
       player.contractType = g.competition?"international":player.age<=24?"ELC":"NHL";
       player.league = g.competition?playingLeague(g.competition):"NHL";
       player.currentClub = team.id;
+      recordTransfer(g,player,"@"+candidate.club,team.id,offer.transferFee,offer.signingBonus,date);
       recordContract(g,team.id,player,"sign");
       if (
         team.players.length < 30 &&

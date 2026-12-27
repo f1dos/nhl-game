@@ -1,3 +1,6 @@
+import {DomesticMarket} from "./MarketOffice";
+import {domesticLevel} from "../engine/domesticBalance";
+import {salaryTotal} from "../engine/contracts";
 import { pledgedDraftPick } from "../engine/pledgedDraftPick";
 import { portraitUrl } from "./portrait";
 import { counterOffer, marketBrief } from "../engine/careerDesk";
@@ -9,7 +12,6 @@ import type { Game, Player, Team } from "../engine/types";
 import {
   evaluateTrade,
   executeTrade,
-  payroll,
   tradeValue,
 } from "../engine/trades";
 import { rivalryBetween } from "../engine/franchiseWorld";
@@ -98,7 +100,7 @@ export default function TradeCenter({
               <ClubLink team={team} />
             </b>
             <small>
-              ${payroll(team.players).toFixed(1)}M / $
+              ${salaryTotal(team).toFixed(1)}M / $
               {game.rules.cap.toFixed(1)}M
             </small>
           </div>
@@ -184,17 +186,21 @@ export default function TradeCenter({
   const seasonTrades = (game.transactions ?? []).filter(t=>t.year===game.year && t.kind==="trade" && !t.historical).reverse();
   const ratings = seasonTrades.map(t=>t.moves?.length ? Math.max(...t.moves.map(p=>p.ovr)) : null);
   const countRange = (low:number,high:number) => ratings.filter(r=>r!==null && r>=low && r<=high).length;
-  const stars = countRange(86,99);
+  const high=game.competition?domesticLevel(user)+7:86;
+  const top=game.competition?high-4:80;
+  const rotation=game.competition?high-9:70;
+  const stars = countRange(high,99);
   const outgoing = selectedAssets(user, give, givePicks);
   const incoming = selectedAssets(partner, take, takePicks);
   return (
     <div className="trade-workbench">
+      {game.competition&&<DomesticMarket game={game} edit={edit}/>}
       <details className="agent-meeting">
         <summary>{tr("Обмены в лиге за сезон","League trades this season")} · {seasonTrades.length}　★ {tr("Блокбастеры","Blockbusters")} · {stars}</summary>
-        <p>{tr("Максимальный OVR в сделке","Highest OVR in trade")}　★ 86+ · {stars}　|　80–85 · {countRange(80,85)}　|　70–79 · {countRange(70,79)}　|　≤69 · {countRange(0,69)}
+        <p>{tr("Максимальный OVR в сделке","Highest OVR in trade")}　★ {high}+ · {stars}　|　{top}–{high-1} · {countRange(top,high-1)}　|　{rotation}–{top-1} · {countRange(rotation,top-1)}　|　≤{rotation-1} · {countRange(0,rotation-1)}
           {ratings.includes(null) && `　|　${tr("Без рейтинга","Unrated")} · ${ratings.filter(r=>r===null).length}`}</p>
         <div style={{maxHeight:280,overflowY:"auto"}}>
-          {seasonTrades.map((t,i)=><p key={i}><time>{t.date ?? t.year}</time> {t.moves?.some(p=>p.ovr>=86) ? "★" : "·"} {t.message}</p>)}
+          {seasonTrades.map((t,i)=><p key={i}><time>{t.date ?? t.year}</time> {t.moves?.some(p=>p.ovr>=high) ? "★" : "·"} {t.message}</p>)}
         </div>
       </details>
       <div className="page-intro">

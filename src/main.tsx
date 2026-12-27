@@ -76,3 +76,5 @@ import "./ui/resourceSettings.css";
 import "./ui/clubKit.css";
 import "./ui/locker.css";
 import "./ui/league-archive.css";
+
+import "./ui/marketOffice.css";

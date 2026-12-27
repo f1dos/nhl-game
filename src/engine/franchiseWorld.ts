@@ -1,3 +1,4 @@
+import {fixedCharge} from "./cap";
 import { rosterCharge } from "./cap";
 import { clamp } from "./random";
 import type {
@@ -127,7 +128,7 @@ function unitAverage(team: Team, position: Position) {
 
 export function calculateTeamNeeds(game: Game, team: Team): TeamNeed[] {
   const positions: Position[] = ["C", "LW", "RW", "D", "G"];
-  const payroll = rosterCharge(team.players) + (team.retainedSalary ?? 0);
+  const payroll = rosterCharge(team.players) + fixedCharge(team);
   const capSpace = Math.max(0, game.rules.cap - payroll);
   const average = team.competition ? leagues[team.competition].level : 74;
   const budgetScale = team.competition ? game.rules.cap / 104 : 1;

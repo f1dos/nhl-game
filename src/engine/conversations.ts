@@ -312,7 +312,7 @@ export function conversationContext(
   }
   const agreement = game?.iceAgreements?.find(a => a.player === player.id && a.status === "open");
   if (agreement) usage = {ru:`обещанные ${agreement.target} мин за матч`, en:`the agreed ${agreement.target} minutes a night`};
-  const years = player.years;
+  const years = player.years + (player.extension?.years ?? 0);
   const contract: L =
     years <= 1
       ? { ru: "последний год контракта", en: "one year left on the deal" }
@@ -481,7 +481,7 @@ export function playerConcerns(player: Player, language: string = "ru") {
   const concerns: L[] = [];
   if (player.morale < 55) concerns.push(CONCERNS.morale);
   if ((player.performanceForm ?? 0) < -15) concerns.push(CONCERNS.form);
-  if (player.years <= 1) concerns.push(CONCERNS.contract);
+  if (!player.extension && player.years <= 1) concerns.push(CONCERNS.contract);
   if (player.injury > 0) concerns.push(CONCERNS.injury);
   if (player.fatigue >= 25) concerns.push(CONCERNS.fatigue);
   if ((player.relationship ?? 50) < 40) concerns.push(CONCERNS.relationship);
@@ -493,7 +493,7 @@ export function playerConcerns(player: Player, language: string = "ru") {
 /** Suggested opening topic for the player's current situation. */
 export function suggestedTopic(player: Player): ConversationTopic {
   if (player.injury > 0) return "injury";
-  if (player.years <= 1) return "contract";
+  if (!player.extension && player.years <= 1) return "contract";
   if (player.morale < 45) return "morale";
   if ((player.performanceForm ?? 0) < 0) return "form";
   return "role";
@@ -542,7 +542,7 @@ export function externalContactEligibility(game: Game, playerId: string) {
       allowed: false,
       reason: tx(game, "Клуб запретил контакт с ключевым игроком", "The club has forbidden contact with a key player"),
     };
-  if (player.years > 1 && player.morale >= 60)
+  if (player.extension || (player.years > 1 && player.morale >= 60))
     return {
       allowed: false,
       reason: tx(game, "У игрока долгосрочный контракт и нет интереса к переходу", "The player has a long-term contract and no interest in a move"),
@@ -578,7 +578,7 @@ function openingFit(
   if (tone === "challenge") fit = resilience >= 78 ? 16 : -12;
   if (tone === "promise") fit = relationship >= 65 ? 14 : -15;
   if (topic === "form") fit += form < 0 ? 8 : -2;
-  if (topic === "contract") fit += player.years <= 1 ? 9 : -5;
+  if (topic === "contract") fit += !player.extension && player.years <= 1 ? 9 : -5;
   if (topic === "development") fit += player.age <= 25 ? 8 : -2;
   if (topic === "injury") fit += player.injury > 0 ? 10 : -4;
   if (topic === "morale") fit += player.morale < 60 ? 8 : -3;

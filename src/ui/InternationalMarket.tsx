@@ -1,3 +1,4 @@
+import {transferAccount} from "../engine/leagueMarket";
 import { useMemo, useRef, useState } from "react";
 import { ArrowRight, BadgeCheck, Binoculars, BookMarked, Check, ChevronRight, Globe2, LockKeyhole, MessageSquare, Search, Send, Wallet } from "lucide-react";
 import { firstDivisionIds, secondDivisionIds, leagues } from "../engine/worldRules";
@@ -205,6 +206,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap}:Props & {
         {problem?<p role="alert">{problem}</p>:<div className="im-balance"><span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}
       </div>}
     {!pending&&<div className="im-actions">
+      {contacted&&!pending&&<p>{tr("Останется на трансферы","Transfer funds left")} · {money(transferAccount(game,game.teams.find(x=>x.id===game.user)!).available-bonus-transferFee)}</p>}
       <button className="primary" disabled={!!problem||(!ready&&budget<4)} onClick={()=>act(g=>contacted?submitInternationalOffer(g,id,terms):ready?contactInternationalPlayer(g,id):scoutInternationalPlayer(g,id))}>
         {contacted?<Send/>:ready?<MessageSquare/>:<Binoculars/>}{actionText}<ArrowRight/>
       </button>

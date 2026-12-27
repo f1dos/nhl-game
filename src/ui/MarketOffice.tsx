@@ -1,0 +1,509 @@
+import { useState } from "react";
+import {
+  ArrowRight,
+  BriefcaseBusiness,
+  CalendarDays,
+  FileMinus2,
+  Wallet,
+} from "lucide-react";
+import { PlayerPortrait } from "./PlayerCard";
+import { Crest } from "./components";
+import type { Game, Team, Player } from "../engine/types";
+import { committedNextSeason, salaryTotal } from "../engine/contracts";
+import { buyOut, quoteBuyout } from "../engine/buyouts";
+import {
+  tradeDeadlineDate,
+  closedForSeason,
+  transferAccount,
+} from "../engine/leagueMarket";
+import {
+  domesticQuote,
+  transferTerms,
+  completeTransfer,
+  settleDomesticBid,
+} from "../engine/domesticTransfers";
+import { leagues } from "../engine/worldRules";
+
+type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
+const cash = (n: number) =>
+  (n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2) + "M";
+const season = (y: number) => y + "/" + String(y + 1).slice(-2);
+const tr = (g: Game) => (ru: string, en: string) =>
+  g.language === "ru" ? ru : en;
+const own = (g: Game) => g.teams.find((t) => t.id === g.user)!;
+
+function Account({ game: g }: { game: Game }) {
+  const t = own(g),
+    s = transferAccount(g, t),
+    l = tr(g);
+  return (
+    <div className="hm-fund">
+      <div>
+        <Wallet />
+        <span>{l("Трансферный бюджет", "Transfer funds")}</span>
+        <b>{cash(s.available)}</b>
+      </div>
+      <div>
+        <span>{l("Бюджет на старте", "Opening budget")}</span>
+        <b>{cash(s.opening)}</b>
+      </div>
+      <div>
+        <span>{l("Продажи", "Sales")}</span>
+        <b className="hm-credit">+{cash(s.income)}</b>
+      </div>
+      <div>
+        <span>{l("Переходы и бонусы", "Fees and bonuses")}</span>
+        <b>{cash(s.fees + s.bonus)}</b>
+      </div>
+      <div>
+        <span>{l("Расторжения", "Settlements")}</span>
+        <b>{cash(s.exits)}</b>
+      </div>
+    </div>
+  );
+}
+
+export function ContractOffice({ game: g, edit }: Props) {
+  const t = own(g),
+    l = tr(g);
+  const roster = [...t.players, ...(t.farm ?? [])].sort(
+    (a, b) => b.salary - a.salary,
+  );
+  const [id, pick] = useState(""),
+    [confirm, ask] = useState(false),
+    [notice, say] = useState("");
+  const p = roster.find((x) => x.id === id) ?? roster[0];
+  const q = quoteBuyout(g, t, p);
+  const model = q.settlement.model;
+  const debt = (t.terminations ?? [])
+    .flatMap((b) =>
+      b.payments
+        .filter((x) => x.year >= g.year)
+        .map((x) => ({ ...x, name: b.name })),
+    )
+    .sort((a, b) => a.year - b.year);
+  const future = roster.filter((x) => x.extension);
+  return (
+    <section className="hm-market">
+      <div className="hm-mast">
+        <BriefcaseBusiness />
+        <h2>{l("Обязательства клуба", "Club commitments")}</h2>
+        <span>
+          {l("Подписано на", "Committed for")} {season(g.year + 1)} ·{" "}
+          {cash(committedNextSeason(g, t))}
+        </span>
+      </div>
+      <Account game={g} />
+      {!!future.length && (
+        <details>
+          <summary>
+            {l("Продления со следующего сезона", "Extensions from next season")}{" "}
+            · {future.length}
+          </summary>
+          {future.map((x) => (
+            <div className="hm-ledger" key={x.id}>
+              <strong>{x.name}</strong>
+              <span>
+                {cash(x.salary)} → {cash(x.extension!.salary)} ×{" "}
+                {x.extension!.years}
+              </span>
+            </div>
+          ))}
+        </details>
+      )}
+      {!!debt.length && (
+        <details>
+          <summary>
+            {l("Оставшиеся выплаты", "Outstanding payments")} ·{" "}
+            {cash(debt.reduce((sum, x) => sum + x.cash, 0))}
+          </summary>
+          {debt.map((x, i) => (
+            <div className="hm-ledger" key={i}>
+              <strong>
+                {season(x.year)} · {x.name}
+              </strong>
+              <span>
+                {cash(x.cash)} · {l("Под потолком", "Cap hit")} {cash(x.cap)}
+              </span>
+            </div>
+          ))}
+        </details>
+      )}
+      <details className="hm-exit">
+        <summary>
+          <FileMinus2 />
+          {l("Выкуп контракта", "Contract buyout")}
+        </summary>
+        <div className="hm-person">
+          <PlayerPortrait player={p} size={64} />
+          <label>
+            {l("Выберите игрока", "Select a player")}
+            <select
+              value={p.id}
+              onChange={(e) => {
+                pick(e.target.value);
+                ask(false);
+                say("");
+              }}
+            >
+              {roster.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · {x.pos} · {x.ovr} OVR · {cash(x.salary)} ×{" "}
+                  {x.years}
+                  {t.farm?.includes(x) ? " · " + l("Резерв", "Reserve") : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <small>{l("Компенсация", "Settlement")}</small>
+            <b>{cash(q.total)}</b>
+          </div>
+          <div>
+            <small>{l("Экономия сейчас", "Immediate cap relief")}</small>
+            <b>{cash(q.room)}</b>
+          </div>
+        </div>
+        <p>
+          {model === "nhl"
+            ? l(
+                "Межсезонье НХЛ. До 26 лет — треть остатка, с 26 лет — две трети. Выплаты растянуты на двойной срок.",
+                "NHL offseason. One third under 26, two thirds at 26 and over, paid over twice the remaining term.",
+              )
+            : model === "khl"
+              ? l(
+                  "КХЛ. Выплата зависит от даты расторжения и остатка текущего оклада. За следующие сезоны — по 20%.",
+                  "KHL. Severance depends on timing and unpaid salary, plus 20% for later seasons.",
+                )
+              : l(
+                  "По соглашению сторон. Размер выплаты зависит от роли, возраста и желания уйти.",
+                  "Mutual settlement. The amount reflects age, role and requests to leave.",
+                )}
+        </p>
+        {q.settlement.payments.length > 0 && (
+          <div className="hm-years">
+            {q.settlement.payments.map((x) => (
+              <div key={x.year}>
+                <small>{season(x.year)}</small>
+                <b>{cash(x.cash)}</b>
+                {model === "nhl" && (
+                  <span>
+                    {l("Под потолком", "Cap hit")} {cash(x.cap)}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {q.replacement && (
+          <p>
+            {l("Из резерва выйдет", "Reserve call-up")} · {q.replacement.name}
+          </p>
+        )}
+        {q.reason ? (
+          <p className="hm-warn">{q.reason}</p>
+        ) : (
+          <div className="hm-action">
+            <span>
+              {l(
+                "Игрок станет свободным агентом. Вернуть можно с",
+                "Player becomes a free agent. Eligible to return in",
+              )}{" "}
+              {season(q.settlement.noReturnThrough + 1)}.
+            </span>
+            {confirm ? (
+              <>
+                <button onClick={() => ask(false)}>
+                  {l("Отмена", "Cancel")}
+                </button>
+                <button
+                  className="hm-confirm"
+                  onClick={() => {
+                    edit((d) => buyOut(d, p.id));
+                    say(
+                      p.name +
+                        " · " +
+                        l("Контракт выкуплен", "Contract bought out"),
+                    );
+                    ask(false);
+                    pick("");
+                  }}
+                >
+                  {l("Подтверждаю выкуп", "Confirm buyout")} · {cash(q.total)}
+                </button>
+              </>
+            ) : (
+              <button className="hm-submit" onClick={() => ask(true)}>
+                {l("Выкупить контракт", "Buy out contract")}
+              </button>
+            )}
+          </div>
+        )}
+        {notice && (
+          <p className="hm-credit" role="status">
+            {notice}
+          </p>
+        )}
+      </details>
+    </section>
+  );
+}
+
+function FeeTerms({
+  game: g,
+  edit,
+  from,
+  p,
+}: { from: Team; p: Player } & Props) {
+  const l = tr(g),
+    t = own(g),
+    q = domesticQuote(g, from, t, p);
+  const [years, term] = useState(q.years),
+    [salary, wage] = useState(q.salary);
+  const [confirm, ask] = useState(false);
+  const check = transferTerms(g, from, t, p, q.fee, years, salary);
+  return (
+    <>
+      <div className="hm-person">
+        <PlayerPortrait player={p} size={68} />
+        <div>
+          <strong>{p.name}</strong>
+          <small>
+            {p.pos} · {p.age} · {p.ovr} OVR ·{" "}
+            {q.leaving
+              ? l("Хочет уйти", "Wants out")
+              : q.buried
+                ? l("Вне ротации", "Outside rotation")
+                : q.expiry
+                  ? l("Последний год", "Final year")
+                  : l("На контракте", "Under contract")}
+          </small>
+        </div>
+        <div>
+          <small>{l("Компенсация клубу", "Club release fee")}</small>
+          <b>{cash(q.fee)}</b>
+        </div>
+        <div>
+          <small>{l("Запрос агента", "Agent asks")}</small>
+          <b>
+            {cash(check.ask)} × {years}
+          </b>
+        </div>
+      </div>
+      {q.issue ? (
+        <p className="hm-warn">{q.issue}</p>
+      ) : (
+        <>
+          <div className="hm-terms">
+            <label>
+              {l("Срок", "Term")}
+              <select
+                value={years}
+                onChange={(e) => {
+                  const y = +e.target.value;
+                  term(y);
+                  wage(transferTerms(g, from, t, p, q.fee, y, salary).ask);
+                  ask(false);
+                }}
+              >
+                {Array.from({ length: Math.max(q.years, 4) }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {l("За сезон, $М", "AAV, $M")}
+              <input
+                type="number"
+                step=".01"
+                min=".8"
+                value={salary || ""}
+                onChange={(e) => {
+                  wage(+e.target.value);
+                  ask(false);
+                }}
+              />
+            </label>
+            <div>
+              <small>
+                {l(
+                  "Место под потолком после сделки",
+                  "Cap space after signing",
+                )}
+              </small>
+              <b>{cash(g.rules.cap - salaryTotal(t) - salary)}</b>
+            </div>
+            <div>
+              <small>
+                {l("Останется на трансферы", "Transfer funds left")}
+              </small>
+              <b>{cash(transferAccount(g, t).available - q.fee)}</b>
+            </div>
+          </div>
+          <div className="hm-action">
+            <span className={check.issue ? "hm-warn" : ""}>
+              {check.issue ||
+                l(
+                  "Клуб согласен отпустить игрока. Сумма контракта",
+                  "Club has agreed to release. Total contract value",
+                ) +
+                  " · " +
+                  cash(salary * years)}
+            </span>
+            {confirm ? (
+              <>
+                <button onClick={() => ask(false)}>
+                  {l("Отмена", "Cancel")}
+                </button>
+                <button
+                  className="hm-submit"
+                  disabled={!!check.issue}
+                  onClick={() =>
+                    edit((d) => {
+                      const seller = d.teams.find((x) => x.id === from.id)!;
+                      completeTransfer(
+                        d,
+                        seller,
+                        own(d),
+                        seller.players.find((x) => x.id === p.id)!,
+                        q.fee,
+                        d.calendar?.date,
+                        { salary, years },
+                      );
+                    })
+                  }
+                >
+                  {l("Подтвердить переход", "Confirm transfer")}
+                </button>
+              </>
+            ) : (
+              <button
+                className="hm-submit"
+                disabled={!!check.issue}
+                onClick={() => ask(true)}
+              >
+                {l("Оформить переход", "Arrange transfer")}{" "}
+                <ArrowRight size={15} />
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+export function DomesticMarket({ game: g, edit }: Props) {
+  const t = own(g),
+    l = tr(g);
+  const [club, choose] = useState(""),
+    [id, pick] = useState("");
+  const clubs = g.teams.filter((x) => x.id !== t.id);
+  const seller = clubs.find((x) => x.id === club) ?? clubs[0];
+  const list = seller.players
+    .map((p) => ({ p, q: domesticQuote(g, seller, t, p) }))
+    .sort(
+      (a, b) => Number(!!a.q.issue) - Number(!!b.q.issue) || b.p.ovr - a.p.ovr,
+    );
+  const p = list.find((x) => x.p.id === id)?.p ?? list[0].p;
+  const rule = leagues[g.competition!];
+  const closed = closedForSeason(g);
+  return (
+    <section className="hm-market">
+      <div className="hm-mast">
+        <CalendarDays />
+        <h2>
+          {l("Трансферы", "Transfers")} ·{" "}
+          {g.language === "ru" ? rule.name : rule.en}
+        </h2>
+        <span>
+          {closed
+            ? l("Регистрация закрыта", "Registration closed")
+            : g.phase === "offseason"
+              ? l("Межсезонье", "Offseason")
+              : l("Заявки до", "Register by") +
+                " " +
+                tradeDeadlineDate(g.year, g.competition)}
+        </span>
+      </div>
+      <Account game={g} />
+      {!closed &&
+        (g.clubBids ?? []).map((b) => {
+          const buyer = g.teams.find((x) => x.id === b.buyer),
+            target = t.players.find((x) => x.id === b.playerId);
+          if (!buyer || !target || b.year !== g.year || b.round + 2 < g.round)
+            return null;
+          const quote = domesticQuote(g, t, buyer, target);
+          return (
+            <div className="hm-action hm-bid" key={b.playerId}>
+              <Crest team={buyer} size={36} />
+              <span>
+                <strong>
+                  {buyer.name} · {cash(b.fee)} → {target.name}
+                </strong>
+                <small>
+                  {quote.issue ||
+                    l("До тура", "Through round") + " " + (b.round + 3)}
+                </small>
+              </span>
+              <button
+                onClick={() => edit((d) => settleDomesticBid(d, b, false))}
+              >
+                {l("Отклонить", "Decline")}
+              </button>
+              <button
+                className="hm-submit"
+                disabled={!!quote.issue || quote.fee > b.fee}
+                onClick={() => edit((d) => settleDomesticBid(d, b, true))}
+              >
+                {l("Продать", "Sell")}
+              </button>
+            </div>
+          );
+        })}
+      {closed ? (
+        <p>
+          {l(
+            "Можно продлевать контракты своих игроков. Новые переходы откроются летом.",
+            "You can still extend your own players. Transfers reopen in the offseason.",
+          )}
+        </p>
+      ) : (
+        <>
+          <div className="hm-filters">
+            <Crest team={seller} size={42} />
+            <label>
+              {l("Клуб", "Club")}
+              <select
+                value={seller.id}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  pick("");
+                }}
+              >
+                {clubs.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {l("Игрок", "Player")}
+              <select value={p.id} onChange={(e) => pick(e.target.value)}>
+                {list.map(({ p, q }) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.pos} · {p.ovr} OVR · {q.issue || cash(q.fee)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <FeeTerms game={g} edit={edit} from={seller} p={p} key={p.id} />
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,3 +1,4 @@
+import { blockedRegistration,tradeDeadlineDate } from "./leagueMarket";
 import { domesticRole, domesticLevel, marketRank } from "./domesticBalance";
 import { autoLines } from "./database";
 import { askingSalary, salaryTotal, signContract, CONTRACT_RULES, maxContractSalary } from "./contracts";
@@ -112,6 +113,8 @@ export function proposeFreeAgentContract(g: Game, playerId: string, years: numbe
   const p = g.freeAgents?.find(player => player.id === playerId);
   const team = g.teams.find(club => club.id === g.user);
   if (!p || !team) throw Error("Free agent unavailable");
+  const issue=blockedRegistration(g,team,p);
+  if(issue)throw Error(issue);
   if (!hasMetFreeAgent(g, playerId)) throw Error(g.language === "ru" ? "Сначала обсудите интерес игрока к клубу" : "Discuss the player's interest first");
   assertOfferTerms(g,team,p,years,salary,role);
   g.freeAgentOffers ??= [];
@@ -131,6 +134,8 @@ export function proposeFreeAgentContract(g: Game, playerId: string, years: numbe
     decisionDate:datePlus(current,2+(hash(playerId+":"+attempts) % 3)),
     status:"pending",agentResponse:"reviewing",attempts,
   };
+  if(g.competition && g.phase==="regular" && offer.decisionDate>tradeDeadlineDate(g.year,g.competition))
+    offer.decisionDate=tradeDeadlineDate(g.year,g.competition);
   if (prior?.status==="countered") {
     prior.status="withdrawn";
     prior.agentResponse="withdrawn";
@@ -159,6 +164,9 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     const team = g.teams.find(club=>club.id===offer.teamId);
     if (!p || !team) {
       offer.status="signed-elsewhere";offer.agentResponse="unavailable";done.push(offer);continue;
+    }
+    if(blockedRegistration(g,team,p)){
+      offer.status="expired";offer.agentResponse="expired";done.push(offer);continue;
     }
     if (salaryTotal(team)+offer.salary>g.rules.cap || team.players.length>=CONTRACT_RULES.maxRoster) {
       offer.status="rejected";offer.agentResponse="cap";done.push(offer);continue;

@@ -119,7 +119,7 @@ export default function ClubCenter({
   const avgAge =
     team.players.reduce((n, p) => n + p.age, 0) /
     Math.max(1, team.players.length);
-  const expiring = team.players.filter((p) => p.years <= 1);
+  const expiring = team.players.filter((p) => p.years <= 1 && !p.extension);
   const topContracts = [...team.players]
     .sort((a, b) => b.salary - a.salary)
     .slice(0, 4);

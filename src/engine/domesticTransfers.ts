@@ -1,0 +1,356 @@
+import type { Game, Player, Team } from "./types";
+import { autoLines, rankTeams } from "./database";
+import { capCharge } from "./cap";
+import { askingSalary, rosterFit, salaryTotal } from "./contracts";
+import { recordContract } from "./contractLedger";
+import { detachPlayer, coverFor } from "./buyouts";
+import { domesticLevel } from "./domesticBalance";
+import { leagues } from "./worldRules";
+import { tx } from "./text";
+import {
+  blockedRegistration,
+  cents,
+  closedForSeason,
+  recordTransfer,
+  transferAccount,
+  type ClubBid,
+} from "./leagueMarket";
+
+const rating = (p: Player) => p.ovr - (p.formAdjustment ?? 0);
+const core = (t: Team, p: Player) =>
+  p.id === t.captainId || t.alternateCaptainIds?.includes(p.id);
+const spots = (p: Player) => (p.pos === "G" ? 1 : p.pos === "D" ? 6 : 4);
+function ahead(t: Team, p: Player) {
+  return t.players.filter(
+    (x) => x.pos === p.pos && x.id !== p.id && rating(x) > rating(p),
+  ).length;
+}
+
+// Clubs must agree to a release and the player must accept the offered role.
+// A buyer cannot force a sale simply by meeting the wage demand.
+export function domesticQuote(
+  g: Game,
+  from: Team,
+  to: Team,
+  p: Player,
+  date = g.calendar?.date,
+) {
+  const level = domesticLevel(from),
+    relative = rating(p) - level;
+  const leaving =
+    !!p.tradeRequest ||
+    !!g.playerRequests?.listed.some((x) => x.playerId === p.id);
+  const buried = ahead(from, p) >= spots(p),
+    crowded = ahead(to, p) >= spots(p);
+  const expiry = p.years === 1;
+  const { required, replacement } = coverFor(from, p);
+  const upgrade = rosterFit(to, p) - rosterFit(from, p);
+  const competing =
+    from.record.gp >= 6 &&
+    from.record.pts / Math.max(1, from.record.gp) >=
+      (g.competition ? leagues[g.competition].points : 2) * 0.55;
+  const price =
+    (0.24 +
+      Math.max(0, relative + 3) * 0.1 +
+      Math.max(0, relative - 3) ** 2 * 0.045 +
+      Math.max(0, p.potential - rating(p)) * (p.age < 25 ? 0.055 : 0)) *
+    (expiry ? 0.78 : 1 + 0.16 * Math.min(4, p.years - 1)) *
+    (leaving ? 0.65 : buried ? 0.8 : competing ? 1.26 : 1);
+  const fee = cents(price);
+  const years = expiry ? (p.age >= 33 ? 1 : 2) : p.years;
+  const salary = cents(
+    Math.max(p.salary, askingSalary(p, g, to.id)) * (crowded ? 1.13 : 1),
+  );
+  let issue = "";
+  if (
+    !g.competition ||
+    from === to ||
+    !from.players.includes(p) ||
+    p.injury > 0 ||
+    !p.years
+  )
+    issue = tx(g, "Игрок недоступен", "Player unavailable");
+  else if (closedForSeason(g, date))
+    issue = tx(g, "Окно закрыто", "Window closed");
+  else if (blockedRegistration(g, to, p)) issue = blockedRegistration(g, to, p);
+  else if (
+    p.extension ||
+    core(from, p) ||
+    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year)
+  )
+    issue = tx(g, "Клуб не рассматривает продажу", "Club will not sell");
+  else if (
+    !leaving &&
+    !buried &&
+    from.id !== g.user &&
+    ((relative >= 6 && (!expiry || competing)) || (!expiry && relative >= 3))
+  )
+    issue = tx(g, "Ключевой игрок клуба", "Core player");
+  else if (!leaving && !buried && crowded && (relative >= 1 || p.age < 25))
+    issue = tx(
+      g,
+      "Агент требует больше игрового времени",
+      "Agent wants more ice time",
+    );
+  else if (required && !replacement)
+    issue = tx(g, "В клубе нет замены", "No replacement available");
+  else if (to.players.length >= 30)
+    issue = tx(g, "Основной состав заполнен", "Active roster is full");
+  else if (
+    salary > g.rules.cap * 0.2 + 1e-8 ||
+    salaryTotal(to) + salary > g.rules.cap + 1e-8 ||
+    (replacement &&
+      salaryTotal(from) - capCharge(p) + capCharge(replacement) >
+        g.rules.cap + 1e-8)
+  )
+    issue = tx(g, "Превышен бюджет зарплат", "Payroll limit exceeded");
+  else if (transferAccount(g, to).available < fee)
+    issue = tx(
+      g,
+      "Недостаточно денег на переход",
+      "Insufficient transfer funds",
+    );
+  return {
+    salary,
+    years,
+    fee,
+    issue,
+    replacement,
+    upgrade,
+    buried,
+    expiry,
+    leaving,
+    crowded,
+  };
+}
+
+export function transferTerms(
+  g: Game,
+  from: Team,
+  to: Team,
+  p: Player,
+  fee: number,
+  years: number,
+  salary: number,
+  date = g.calendar?.date,
+) {
+  const q = domesticQuote(g, from, to, p, date);
+  const premium =
+    years === q.years
+      ? 0
+      : (p.age >= 31 && years < q.years) || (p.age < 25 && years > q.years)
+        ? 0.12
+        : 0.05;
+  const ask = cents(q.salary * (1 + premium));
+  let issue = q.issue;
+  if (
+    !issue &&
+    (!Number.isFinite(fee) ||
+      fee < q.fee ||
+      fee > transferAccount(g, to).available)
+  )
+    issue = tx(g, "Проверьте сумму компенсации", "Check the transfer fee");
+  if (
+    !issue &&
+    (!Number.isInteger(years) ||
+      years < 1 ||
+      years > Math.max(4, q.years) ||
+      !Number.isFinite(salary) ||
+      salary < ask ||
+      salary > g.rules.cap * 0.2 + 1e-8 ||
+      salaryTotal(to) + salary > g.rules.cap + 1e-8)
+  )
+    issue = tx(g, "Проверьте срок и зарплату", "Check the term and salary");
+  return { issue, ask };
+}
+
+export function completeTransfer(
+  g: Game,
+  from: Team,
+  to: Team,
+  p: Player,
+  fee: number,
+  date = g.calendar?.date,
+  terms?: { salary: number; years: number },
+) {
+  const q = domesticQuote(g, from, to, p, date);
+  const { salary, years } = terms ?? q;
+  const check = transferTerms(g, from, to, p, fee, years, salary, date);
+  if (check.issue) throw Error(check.issue);
+  detachPlayer(g, from, p, q.replacement);
+  p.currentClub = to.id;
+  p.firstPaidSeason = g.year + Number(g.phase === "offseason");
+  p.salary = cents(salary);
+  p.years = years;
+  p.contractExpiryYear = p.firstPaidSeason + years;
+  p.contractRemainingValue = cents(p.salary * years);
+  p.contractSource = "generated";
+  p.contractType = "international";
+  p.contractStatus = "UFA";
+  const used = new Set(
+    [...to.players, ...(to.farm ?? [])].map((x) => x.number),
+  );
+  if (used.has(p.number))
+    p.number =
+      Array.from({ length: 99 }, (_, i) => i + 1).find((n) => !used.has(n)) ??
+      p.number;
+  to.players.push(p);
+  if (to.id !== g.user) autoLines(to);
+  rankTeams(g);
+  recordTransfer(g, p, from.id, to.id, fee, 0, date);
+  recordContract(g, to.id, p, "sign");
+  const message =
+    from.id +
+    " → " +
+    to.id +
+    " · " +
+    p.name +
+    " · $" +
+    cents(fee).toFixed(2) +
+    "M";
+  (g.transactions ??= []).push({
+    year: g.year,
+    round: g.round,
+    date,
+    kind: "trade",
+    mechanism: "fee",
+    playerIds: [p.id],
+    moves: [{ id: p.id, from: from.id, to: to.id, ovr: rating(p) }],
+    message,
+  });
+  g.news.unshift(message);
+  return message;
+}
+
+export function settleDomesticBid(g: Game, bid: ClubBid, accept: boolean) {
+  const current = g.clubBids?.find(
+    (x) =>
+      x.playerId === bid.playerId &&
+      x.year === bid.year &&
+      x.round === bid.round &&
+      x.buyer === bid.buyer,
+  );
+  const from = g.teams.find((t) => t.id === g.user)!,
+    to = g.teams.find((t) => t.id === bid.buyer);
+  const player = from.players.find((p) => p.id === bid.playerId);
+  if (
+    !current ||
+    !to ||
+    !player ||
+    g.year !== current.year ||
+    g.round > current.round + 2
+  )
+    throw Error(tx(g, "Предложение истекло", "Offer expired"));
+  if (accept) completeTransfer(g, from, to, player, current.fee);
+  else g.clubBids = g.clubBids!.filter((x) => x !== current);
+}
+
+export function solicitClubBid(g: Game, date: string) {
+  const from = g.teams.find((t) => t.id === g.user)!;
+  g.clubBids = (g.clubBids ?? []).filter(
+    (b) =>
+      b.year === g.year &&
+      b.round + 2 >= g.round &&
+      from.players.some((p) => p.id === b.playerId),
+  );
+  if (g.clubBids.length || closedForSeason(g, date) || g.round % 5 !== 2)
+    return;
+  // Shortlist a different club each time. Youth, performance and a vacant
+  // position matter more than a random choice from the full team sheet.
+  const rivals = g.teams.filter((t) => t.id !== g.user);
+  const buyer = rivals[(Math.floor(g.round / 5) + g.year) % rivals.length];
+  if (!buyer) return;
+  const bid = bestClubBid(g, from, buyer, date);
+  if (!bid) return;
+  const { best, fee } = bid;
+  g.clubBids.push({
+    year: g.year,
+    round: g.round,
+    buyer: buyer.id,
+    playerId: best.p.id,
+    fee,
+  });
+  const message =
+    buyer.name + " · " + best.p.name + " · $" + fee.toFixed(2) + "M";
+  g.news.unshift(message);
+  return message;
+}
+
+// The same agent and club requirements apply to ordinary and deadline bids.
+function bestClubBid(
+  g: Game,
+  from: Team,
+  buyer: Team,
+  date: string,
+  eligible: (p: Player) => boolean = () => true,
+  premium = 1.1,
+) {
+  const targets = from.players
+    .filter((p) => !core(from, p) && p.injury <= 0 && eligible(p))
+    .map((p) => {
+      const q = domesticQuote(g, from, buyer, p, date);
+      const score =
+        q.upgrade +
+        Math.max(0, 25 - p.age) * 0.25 +
+        (q.leaving ? 5 : 0) +
+        (q.buried ? 2 : 0) -
+        (q.crowded ? 6 : 0);
+      return { p, q, score };
+    })
+    .filter((x) => !x.q.issue && x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const best = targets[0];
+  if (!best) return;
+  const fee = Math.min(
+    transferAccount(g, buyer).available,
+    cents(best.q.fee * premium),
+  );
+  return { best, fee };
+}
+
+export function approachOnDeadline(
+  g: Game,
+  buyer: Team,
+  hour: number,
+  eligible: (p: Player) => boolean,
+) {
+  const state = g.deadlineMarket!,
+    seller = g.teams.find((t) => t.id === g.user)!;
+  const bid = bestClubBid(
+    g,
+    seller,
+    buyer,
+    g.calendar!.date,
+    (p) =>
+      eligible(p) &&
+      !state.offers.some((o) => o.give === p.id) &&
+      !g.clubBids?.some((b) => b.playerId === p.id),
+    1.1 + 0.025 * (hour - 9),
+  );
+  if (!bid) return false;
+  const { best, fee } = bid;
+  state.offers.push({
+    hour,
+    team: buyer.id,
+    give: best.p.id,
+    fee,
+    incoming: "$" + fee.toFixed(2) + "M",
+    outgoing: best.p.name,
+    status: "pending",
+  });
+  return true;
+}
+
+export function checkDeadlineSale(
+  g: Game,
+  offer: import("./types").DeadlineOffer,
+) {
+  const from = g.teams.find((t) => t.id === g.user)!;
+  const to = g.teams.find((t) => t.id === offer.team);
+  const p = from.players.find((x) => x.id === offer.give);
+  const fee = offer.fee;
+  if (!g.competition || !to || !p || fee === undefined) return;
+  const q = domesticQuote(g, from, to, p);
+  if (!transferTerms(g, from, to, p, fee, q.years, q.salary).issue)
+    return { from, to, p, fee };
+}

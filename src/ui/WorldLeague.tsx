@@ -1,3 +1,5 @@
+import {tradeDeadlineDate} from "../engine/leagueMarket";
+import {pathway,eligible} from "../engine/promotion";
 import { useState } from "react";
 import { clubTitle,domesticName } from "../engine/worldRules";
 import type { Game, Team, Series } from "../engine/types";
@@ -67,6 +69,29 @@ export function WorldBracket({game:g}:{game:Game}){
   </section>;
 }
 
+function RuleBook({game:g,team}:{game:Game;team:Team}) {
+  const id=g.competition!,league=leagues[id],ru=g.language==="ru";
+  const l=(r:string,en:string)=>ru?r:en;
+  const path=pathway(id);
+  const rounds=id==="NL"?5:id==="NED2"||id==="MESTIS"?2:league.direct===league.seeds&&league.seeds===8?3:4;
+  const criterion=id==="EIHL"?l("Победы в основное время, все победы, личные встречи","Regulation wins, wins, head-to-head"):
+    ["DEL","DEL2","SHL","HA"].includes(id)?l("Разница шайб, забитые голы","Goal difference, goals scored"):l("Победы в основное время, все победы","Regulation wins, wins");
+  return <details className="wr-rulebook"><summary>{l("Регламент лиги","League rules")} · {domesticName(g,ru)}</summary>
+    <dl>
+      <dt>{l("Дедлайн переходов","Transfer deadline")}</dt><dd>{tradeDeadlineDate(g.year,id)}</dd>
+      <dt>{l("Очки за победу / в ОТ / поражение в ОТ","Points for win / OT win / OT loss")}</dt><dd>{league.points} / 2 / 1</dd>
+      <dt>{l("При равенстве очков","Tiebreakers")}</dt><dd>{criterion}</dd>
+      <dt>{l("Выход в плей-офф","Postseason")}</dt><dd>{id==="KHL"?l("8 из каждой конференции","8 per conference"):id==="NED2"?l("2 из каждой группы","2 per pool"):
+        league.seeds===league.direct?league.seeds:league.direct+" + "+(league.seeds-league.direct)+" "+l("в квалификации","in play-in")}</dd>
+      {Array.from({length:rounds},(_,i)=>{
+        const mode=seriesFormat(id,i);
+        return <div key={i}><dt>{stageLabel(id,i,ru)}</dt><dd>{mode==="aggregate"?l("Сумма голов за два матча","Two-leg aggregate"):mode==="points"?l("Две игры и решающий ОТ при равенстве","Two games, deciding OT if tied"):mode===1?l("Один матч","Single game"):l("Побед для прохода","Wins needed")+" · "+mode}</dd></div>
+      })}
+      <dt>{l("Смена дивизиона","Division movement")}</dt><dd>{!path?l("Нет перехода между дивизионами","No automatic movement"):path.upper===id?l("Возможен вылет","Relegation possible"):eligible(g,team.id)?l("Допущен к повышению","Eligible for promotion"):l("Нет допуска к повышению","Not eligible for promotion")}</dd>
+    </dl>
+  </details>
+}
+
 export function WorldRace({game:g,team}:{game:Game;team:Team}){
   const id=g.competition!,ru=g.language==="ru";
   const {rank,markers,remaining,ceiling,eliminated,opponent}=raceSnapshot(g,team);
@@ -79,6 +104,7 @@ export function WorldRace({game:g,team}:{game:Game;team:Team}){
     const path=g.bracket.flatMap((round,i)=>round.filter(s=>s.a===team.id||s.b===team.id).map(s=>({i,s})));
     const winner=g.bracket.at(-1)?.length===1?g.bracket.at(-1)![0].winner:undefined;
     return <section className="world-race">
+      <RuleBook game={g} team={team}/>
       {winner&&<header><small>Champion</small>{club(winner)}</header>}
       {!path.length&&<p>{q==="out"?"The club missed the playoffs.":"Playoffs"}</p>}
       {path.map(({i,s})=>{
@@ -100,6 +126,7 @@ export function WorldRace({game:g,team}:{game:Game;team:Team}){
       </section>
       {team.record.gp>0&&<strong>#{rank}</strong>}
     </header>
+    <RuleBook game={g} team={team}/>
     <section className="wr-meter">
       <small><span>Games</span> · {team.record.gp} / {clubGames(id,team)}</small>
       <b>{team.record.pts} <span>PTS</span></b>

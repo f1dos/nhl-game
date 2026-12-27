@@ -1,3 +1,4 @@
+import {tradeWindowOpen} from "./trades";
 import {expiredNotice} from "./agenda";
 /**
  * Generated inbox messages for the user's club — the "assistant manager"
@@ -282,7 +283,7 @@ function contractTalks(
   const core = new Set(ranked.slice(0, 6).map((player) => player.id));
   const player = ranked.find(
     (candidate) =>
-      candidate.years <= 1 &&
+      candidate.years <= 1 && !candidate.extension && candidate.firstPaidSeason!==g.year+1 &&
       (core.has(candidate.id) || candidate.ovr >= 80) &&
       ready(state, `contract:${candidate.id}`, 60, date),
   );
@@ -374,7 +375,7 @@ function tradeInquiry(
   if (g.phase !== "regular") return;
   if (
     date < addDays(g.calendar!.seasonStart, 10) ||
-    date > `${g.year + 1}-03-05`
+    !tradeWindowOpen(g,date)
   )
     return;
   if (g.calendar!.day % 5 !== 2) return;

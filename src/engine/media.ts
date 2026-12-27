@@ -226,7 +226,7 @@ function edition(g: Game, date: string, games: Result[]): MediaStory[] {
     const clubs = [t.id],
       need = g.teamNeeds?.[t.id]?.[0];
     const expiring = t.players
-      .filter((p) => p.years === 1)
+      .filter((p) => p.years === 1 && !p.extension && p.firstPaidSeason!==g.year+1)
       .sort((a, b) => b.ovr - a.ovr)[0];
     if (expiring)
       add({

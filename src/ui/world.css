@@ -59,3 +59,10 @@
 .world-cup article>div{padding:4px 10px}
 .world-cup article>div+div{border-top:1px solid #fff1}
 .world-cup .won{color:#ffe09f;background:#d7ad5712;font-weight:700}
+
+.wr-rulebook{margin:12px 0;padding:10px 12px;border:1px solid #fff2;background:#18161e55;border-radius:9px}
+.wr-rulebook summary{cursor:pointer;color:#e0d1f6;font-weight:600;font-size:13px}
+.wr-rulebook dl{display:grid;grid-template-columns:1fr 1.2fr;gap:8px 18px;font-size:13px;margin:12px 0 2px}
+.wr-rulebook dl div{display:contents}
+.wr-rulebook dt{color:#c6bed5}
+.wr-rulebook dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}

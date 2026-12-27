@@ -1,21 +1,23 @@
+import {fixedCharge} from "./cap";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { rosterCharge as payroll } from "./cap";
+import { domesticLevel } from "./domesticBalance";
 import { tx } from "./text";
 import type { Game, Player, Team } from "./types";
-import { autoLines } from "./database";
+import { autoLines,rankTeams } from "./database";
 import { rivalryBetween } from "./franchiseWorld";
 export interface TradeAssets {
   givePicks?: string[];
   takePicks?: string[];
 }
 export { rosterCharge as payroll } from "./cap";
-export const tradeDeadlineDate = (year: number) => `${year + 1}-03-05`;
+export { tradeDeadlineDate } from "./leagueMarket";
+import { blockedRegistration,closedForSeason } from "./leagueMarket";
 
 export function tradeWindowOpen(g: Game, date = g.calendar?.date) {
-  if (date === tradeDeadlineDate(g.year) && g.deadlineMarket?.year === g.year && g.deadlineMarket.hour >= 15) return false;
+  if(closedForSeason(g,date))return false;
   if (g.phase === "offseason") return true;
-  if (g.phase === "playoffs" || (date && date > tradeDeadlineDate(g.year)))
-    return false;
+  if(g.competition)return true;
   return !date || date < g.year + "-12-19" || date > g.year + "-12-27";
 }
 export const tradeRating = (p: Player) => p.ovr - (p.formAdjustment ?? 0);
@@ -105,6 +107,10 @@ export function evaluateTrade(
     incoming = [...b.players, ...(b.farm ?? [])].filter((p) =>
       take.includes(p.id),
     );
+  if(incoming.some(p=>blockedRegistration(g,a,p))||outgoing.some(p=>blockedRegistration(g,b,p)))
+    return reject(tx(g,"Возврат после выкупа пока запрещён","Buyout return restriction still active"));
+  if(g.competition && [...incoming,...outgoing].some(p=>p.extension||g.transferBook?.some(x=>x.year===g.year && x.playerId===p.id)))
+    return reject(tx(g,"Игрок уже согласовал контракт","The player has already agreed a deal"));
   const incomingNhl = b.players.filter((p) => take.includes(p.id));
   const outgoingNhl = a.players.filter((p) => give.includes(p.id));
   const nextA = [
@@ -116,10 +122,11 @@ export function evaluateTrade(
     return reject(
       tx(g, "Недостаточно игроков по позициям", "Invalid roster balance"),
     );
-  if (payroll(nextA) + (a.retainedSalary ?? 0) > g.rules.cap || payroll(nextB) + (b.retainedSalary ?? 0) > g.rules.cap)
+  if (payroll(nextA) + fixedCharge(a) > g.rules.cap || payroll(nextB) + fixedCharge(b) > g.rules.cap)
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
   // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
-  const stars = incoming.map(tradeRating).filter(r => r >= premiumTradeRating).sort((x,y)=>y-x);
+  const cutoff = g.competition ? domesticLevel(b)+7 : premiumTradeRating;
+  const stars = incoming.map(tradeRating).filter(r => r >= cutoff).sort((x,y)=>y-x);
   const centers = outgoingNhl.map(tradeRating).sort((x,y)=>y-x);
   let firsts = givePicks.filter(p=>p.round === 1).length - takePicks.filter(p=>p.round === 1).length;
   for (const rating of stars) {
@@ -226,8 +233,12 @@ export function executeTrade(
       if (slot) slot.team = asset.currentTeam;
     }
   }
+  for(const p of incoming)p.currentClub=a.id;
+  for(const p of outgoing)p.currentClub=b.id;
+  if(g.clubBids)g.clubBids=g.clubBids.filter(o=>!give.includes(o.playerId));
   autoLines(a);
   autoLines(b);
+  rankTeams(g);
   const describe = (players: Player[], picks: typeof givePicks) =>
     [
       ...players.map((player) => player.name),

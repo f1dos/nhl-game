@@ -1,3 +1,4 @@
+import {fixedCharge} from "./cap";
 import { intakeOverall, seasonShare } from "./domesticBalance";
 import {academyGrowth} from "./clubOperations";
 import {recordContract} from "./contractLedger";
@@ -160,7 +161,7 @@ export function ageWorld(g: Game, r: RNG) {
     t.prospects.forEach((p) => age(p, { kind: "prospect", team: t }));
     const promoted: Player[] = [];
     for (const p of [...t.prospects].sort((a, b) => b.ovr - a.ovr)) {
-      const payroll = rosterCharge(t.players) + (t.retainedSalary ?? 0);
+      const payroll = rosterCharge(t.players) + fixedCharge(t);
       if (
         p.ovr >= 74 &&
         t.players.length < 30 &&

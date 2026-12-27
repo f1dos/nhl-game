@@ -319,6 +319,7 @@ function validLeagueCalendar(g:Game){
       return f?.home===home&&f.away===away&&f.round===round;
     });
 }
+import {validateMarket} from "./leagueMarket";
 export function validateSave(value: unknown): Game {
   const g = value as Game;
   const language = storedLocale(g?.language);
@@ -902,6 +903,7 @@ export function validateSave(value: unknown): Game {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));
   }
+  validateMarket(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
   if(g.competition){
     // Migrate old equal-strength careers once, preserving individual development.

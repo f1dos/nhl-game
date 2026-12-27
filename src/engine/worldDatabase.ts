@@ -145,6 +145,7 @@ function makeClub(c:ClubRow):Team {
     p.contractExpiryYear=2026+p.years;
     p.salary=askingSalary(p,undefined,undefined,league.cap,c.league);
     p.contractRemainingValue=+(p.salary*p.years).toFixed(2);
+    p.contractStatus="UFA";
     p.contractType="international";
     return p;
   });

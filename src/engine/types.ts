@@ -26,6 +26,8 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  firstPaidSeason?: number;
+  extension?: { start:number; salary:number; years:number };
   heightCm?: number;
   weightKg?: number;
   estimatedAge?: boolean;
@@ -193,6 +195,7 @@ export interface TrainingSchedule {
   days: TrainingDayPlan[];
 }
 export interface RecordStats {
+  splits?: import("./tableOrder").SeasonSplits;
   gp: number;
   w: number;
   l: number;
@@ -225,6 +228,8 @@ export interface Team {
   farm?: Player[];
   logoUrl?: string;
   retainedSalary?: number;
+  buyoutCharge?: number;
+  terminations?: import("./leagueMarket").Settlement[];
   /** Shared European season baseline, fixed until the next roster rollover. */
   leagueRatingOffset?: number;
   strengthRating?: number;
@@ -693,15 +698,18 @@ export interface LeadershipLogEntry {
 }
 export interface DeadlineOffer {
   hour: number;
+  fee?: number;
   team: string;
   takePicks?: string[];
   give: string;
-  take: string;
+  take?: string;
   outgoing: string;
   incoming: string;
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  transferBook?: import("./leagueMarket").TransferEntry[];
+  clubBids?: import("./leagueMarket").ClubBid[];
   operations?: import("./clubOperations").Operations;
   pyramid?: import("./promotion").Pyramid;
   europe?: import("./europe").EuropeanSeason;
@@ -761,7 +769,7 @@ export interface Game {
     salary: number;
   }[];
   realTradeSnapshot?: boolean;
-  transactions?: { pickIds?: string[]; moves?: {id:string; from:string; to:string; ovr:number}[]; historical?: boolean; year: number; date?: string; kind?: "trade"; playerIds?: string[]; round: number; message: string }[];
+  transactions?: { pickIds?: string[]; moves?: {id:string; from:string; to:string; ovr:number}[]; historical?: boolean; year: number; date?: string; kind?: "trade"; mechanism?:"buyout"|"fee"; playerIds?: string[]; round: number; message: string }[];
   draft?: DraftState;
   draftHistory?: DraftHistory[];
   /** Specialists available for hire this season. */
