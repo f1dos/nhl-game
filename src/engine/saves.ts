@@ -1,3 +1,4 @@
+import {scoutTiers, scoutServices} from "./scouting";
 import {identify} from "./registration";
 import {rebuildLoans} from "./loans";
 import {validateSchools} from "./academy";
@@ -344,6 +345,19 @@ export function validateSave(value: unknown): Game {
   g.language = language;
   const ids = new Set(g.teams.map((t) => t.id));
   validateCoaching(g,ids);
+  if (g.internationalReports !== undefined) {
+    const files = g.internationalReports;
+    if (!files || typeof files !== "object" || Array.isArray(files)) throw Error("Invalid scouting reports");
+    for (const [key, file] of Object.entries(files)) {
+      if (!file || !scoutTiers.includes(file.service) || !Number.isInteger(file.year)
+        || file.year > g.year || typeof file.club !== "string" || !file.club
+        || typeof file.playerId!=="string" || !file.playerId || typeof file.league!=="string"
+        || key !== file.year + ":" + file.club + ":" + file.playerId
+        || !Number.isInteger(file.precision) || file.precision < 0 || file.precision > 2
+        || !Number.isFinite(file.spent) || file.spent < scoutServices[file.service].price || file.spent > .12)
+        throw Error("Invalid scouting report");
+    }
+  }
   if (
     ids.size !== g.teams.length ||
     !ids.has(g.user) ||

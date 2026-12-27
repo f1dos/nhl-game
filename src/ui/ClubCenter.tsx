@@ -1,3 +1,4 @@
+import { isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { venueCapacity } from "../engine/clubOperations";
 import { ClubRoom } from "./ClubRoom";
 import { ClubKit } from "./ClubKit";
@@ -74,6 +75,9 @@ export default function ClubCenter({
   const stadium=worldClub(team.id);
   const leagueName=domesticName(game,ru);
   const players = tab === "nhl" ? team.players : (team.farm ?? []);
+  const grade=(p:Player)=>isOutsideLeague(game,p)?scoutingGrade(game,p):undefined;
+  const gradeValue=(p:Player)=>grade(p)?.mid??baseOverall(p);
+  const ceiling=(p:Player)=>{const r=grade(p);return r?r.pot??r.mid:potentialSortValue(game,p)};
   const needs = game.teamNeeds?.[team.id] ?? [];
   const league = standings(game.teams);
   const conference = standings(
@@ -124,7 +128,7 @@ export default function ClubCenter({
     .sort((a, b) => b.salary - a.salary)
     .slice(0, 4);
   const farmProspects = [...(team.farm ?? [])]
-    .sort((a, b) => potentialSortValue(game, b) - potentialSortValue(game, a))
+    .sort((a, b) => ceiling(b)-ceiling(a)||a.name.localeCompare(b.name))
     .slice(0, 4);
   const captain = team.captainId ? byId.get(team.captainId) : undefined;
   const record = team.record;
@@ -400,7 +404,7 @@ export default function ClubCenter({
                 </thead>
                 <tbody>
                   {[...players]
-                    .sort((a, b) => baseOverall(b) - baseOverall(a))
+                    .sort((a, b) => gradeValue(b)-gradeValue(a)||a.name.localeCompare(b.name))
                     .map((player) => (
                       <tr key={player.id}>
                         <td className="muted">{player.number}</td>
@@ -418,10 +422,10 @@ export default function ClubCenter({
                         </td>
                         <td>{player.age}</td>
                         <td>
-                          <AbilityRating player={player} ru={ru} />
+                          {grade(player)?.ovr??<AbilityRating player={player} ru={ru} />}
                         </td>
                         <td>
-                          <PotentialCell player={player} game={game} compact />
+                          {grade(player)?.potential??<PotentialCell player={player} game={game} compact />}
                         </td>
                         <td>{player.stats.gp}</td>
                         <td>{player.stats.g + player.stats.a}</td>
@@ -429,8 +433,7 @@ export default function ClubCenter({
                           <RatingBadge value={averageRating(player.stats)} />
                         </td>
                         <td className="cc-contract">
-                          ${player.salary.toFixed(2)}M · {player.years}
-                          {tr("г", "y")}
+                          {grade(player)&&!grade(player)?.exact?"—":<>${player.salary.toFixed(2)}M · {player.years}{tr("г", "y")}</>}
                         </td>
                         <td>
                           <span
@@ -634,8 +637,8 @@ export default function ClubCenter({
                 <li key={p.id}>
                   <PlayerLink player={p} />
                   <span>
-                    {p.pos} · {p.age} · {baseOverall(p)} ·{" "}
-                    <PotentialCell player={p} game={game} />
+                    {p.pos} · {p.age} · {grade(p)?.ovr??baseOverall(p)} ·{" "}
+                    {grade(p)?.potential??<PotentialCell player={p} game={game} />}
                   </span>
                 </li>
               ))}

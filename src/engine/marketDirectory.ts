@@ -1,7 +1,7 @@
 import type { Game, Player, InternationalCandidate as Candidate } from "./types";
 import { createPlayer, newGame, setPlayerOverall } from "./database";
 import { foreignClubList, approachForeignClub, knownPlayers, directoryClubs } from "./worldDatabase";
-import { leagueIds, type LeagueId } from "./worldRules";
+import { leagueIds, playingLeague, type LeagueId } from "./worldRules";
 import { normalizeExternalRating } from "./franchiseWorld";
 import { SCOUT_LEAGUE_PLAYERS } from "../data/scouting-leagues-2026-27";
 import { askingSalary } from "./contracts";
@@ -81,7 +81,7 @@ function fromNorth(g:Game,league:North,club:Club,p:Player):Candidate{
     desiredSalary:Math.round(salary*100)/100,desiredYears:1+seed%3,
     desiredRole:p.ovr>=(g.competition?69:80)?"top-six":p.ovr>=(g.competition?62:72)?"rotation":"depth",
     adaptationRisk:20+seed%55,agentLeverage:30+stableHash(p.name)%60,
-    competingOffers:seed%5,scouted:local?100:15};
+    competingOffers:seed%5,scouted:local&&(league==='NHL'||club.id==='AHL-'+g.user)?100:15};
 }
 
 export function marketRoster(g:Game,league:MarketLeague,clubId=""):Candidate[]{
@@ -118,4 +118,23 @@ export function addMarketTarget(g:Game,league:MarketLeague,clubId:string,id:stri
     candidate.player.contractRemainingValue=+(candidate.player.salary*candidate.player.years).toFixed(2);
     (g.internationalMarket??=[]).unshift(candidate);
   }
+}
+
+export function marketLeague(league:Candidate["league"]):MarketLeague {
+  return leagueIds.find(id=>playingLeague(id)===league)??league as North;
+}
+
+// Resolve paid files against the live market. Rights-held players can have a
+// report without ever becoming negotiable or being duplicated in the save.
+export function reportedPlayers(g:Game) {
+  const files=Object.values(g.internationalReports??{}).filter(f=>f.year===g.year && f.club===g.user);
+  const roster=new Map<string,Candidate>();
+  for (const c of g.internationalMarket??[])if(files.some(f=>f.playerId===c.player.id))roster.set(c.player.id,c);
+  const missing=files.filter(f=>!roster.has(f.playerId));
+  const wanted=new Set(missing.map(f=>f.playerId));
+  for (const league of new Set(missing.map(f=>marketLeague(f.league)))) {
+    if(!northLeagues.includes(league as North)&&!leagueIds.includes(league as LeagueId))continue;
+    for(const c of marketRoster(g,league)) if(wanted.has(c.player.id))roster.set(c.player.id,c);
+  }
+  return [...roster.values()];
 }

@@ -91,6 +91,9 @@ export function transferAccount(g: Game, t: Team, year = g.year) {
   const opening = cents(
     g.rules.cap * (0.105 + Math.min(0.055, (t.arenaCapacity ?? 7000) / 350000)),
   );
+  let scouting = 0;
+  for (const file of Object.values(g.internationalReports ?? {}))
+    if (file.year === year && file.club === t.id) scouting += file.spent;
   let income = 0,
     fees = 0,
     bonus = 0,
@@ -112,7 +115,8 @@ export function transferAccount(g: Game, t: Team, year = g.year) {
     fees: cents(fees),
     bonus: cents(bonus),
     exits: cents(exits),
-    available: cents(opening + income - fees - bonus - exits),
+    scouting: cents(scouting),
+    available: cents(opening + income - fees - bonus - exits - scouting),
   };
 }
 export function recordTransfer(

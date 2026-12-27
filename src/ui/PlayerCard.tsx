@@ -1,3 +1,9 @@
+import { ScoutIntel, ScoutOrders } from "./ScoutDossier";
+import { draftEstimate, isOutsideLeague, scoutReport } from "../engine/scouting";
+import { internationalPoints, scoutInternationalPlayer } from "../engine/international";
+import { transferAccount } from "../engine/leagueMarket";
+import { ATTRIBUTE_NAMES } from "./attributeNames";
+export { ATTRIBUTE_NAMES } from "./attributeNames";
 import { clubTitle } from "../engine/worldRules";
 import {penaltyMinutes} from "../engine/discipline";
 import { honours } from "../engine/awards";
@@ -39,6 +45,7 @@ import {
   baseOverall,
   developmentAge,
   formatPotential,
+  scoutedPotential,
   scoutedPotentialFor,
 } from "../engine/potential";
 
@@ -134,39 +141,6 @@ export function attributeTone(value: number) {
           ? "weak"
           : "poor";
 }
-
-export const ATTRIBUTE_NAMES: Record<string, [string, string]> = {
-  shooting: ["Бросок", "Shooting"],
-  accuracy: ["Точность", "Accuracy"],
-  passing: ["Пас", "Passing"],
-  puckControl: ["Владение шайбой", "Puck control"],
-  offensivePosition: ["Позиция в атаке", "Offensive positioning"],
-  offPuck: ["Игра без шайбы", "Off the puck"],
-  faceoffs: ["Вбрасывания", "Faceoffs"],
-  defensivePosition: ["Позиция в защите", "Defensive positioning"],
-  checking: ["Силовые приёмы", "Checking"],
-  blocking: ["Блок бросков", "Shot blocking"],
-  firstPass: ["Первый пас", "First pass"],
-  penaltyKill: ["Игра в меньшинстве", "Penalty kill"],
-  speed: ["Скорость", "Speed"],
-  acceleration: ["Ускорение", "Acceleration"],
-  skating: ["Катание", "Skating"],
-  strength: ["Сила", "Strength"],
-  stamina: ["Выносливость", "Stamina"],
-  durability: ["Крепость", "Durability"],
-  composure: ["Хладнокровие", "Composure"],
-  discipline: ["Дисциплина", "Discipline"],
-  leadership: ["Лидерство", "Leadership"],
-  decisions: ["Решения", "Decisions"],
-  consistency: ["Стабильность", "Consistency"],
-  teamwork: ["Командная игра", "Teamwork"],
-  resilience: ["Стойкость", "Resilience"],
-  reflexes: ["Реакция", "Reflexes"],
-  goaliePosition: ["Позиционная игра", "Positioning"],
-  glove: ["Ловушка", "Glove"],
-  reboundControl: ["Контроль отскоков", "Rebound control"],
-  stickhandling: ["Игра клюшкой", "Stickhandling"],
-};
 
 const SKATER_GROUPS: [string, string, string[]][] = [
   [
@@ -317,7 +291,9 @@ export default function PlayerCard({
   tr,
   onClose,
   onConversation,
+  edit,
 }: {
+  edit?: (fn: (g:Game)=>void)=>void;
   player: Player;
   game: Game;
   tr: Tr;
@@ -347,7 +323,10 @@ export default function PlayerCard({
   const form = p.performanceForm ?? 0;
   const awards = (game.awards ?? []).filter((award) => award.playerId === p.id);
   const lastGames = recentForm(game, p);
-  const pot = scoutedPotentialFor(game,p);
+  const draft=draftEstimate(game,p);
+  const target=game.internationalMarket?.find(c=>c.player.id===p.id);
+  const report=!draft&&isOutsideLeague(game,p)?scoutReport(game,target?.player??p,target):undefined;
+  const pot = report?.exact ? scoutedPotential(p,100) : scoutedPotentialFor(game,p);
   const devAge = developmentAge(p.age, p.pos);
   const headroom = Math.max(0, pot.mid - ability);
   const growthNote =
@@ -405,6 +384,23 @@ export default function PlayerCard({
     return () => window.removeEventListener("keydown", close);
   }, [onClose]);
 
+  const limited=draft??report;
+  if (limited&&!limited.exact) {
+    return <div className="modal-backdrop player-profile-backdrop" onClick={onClose}>
+      <section ref={cardRef} className="player-card sc-profile" tabIndex={-1} role="dialog" aria-modal="true" aria-label={p.name} onClick={e=>e.stopPropagation()}>
+        <button className="modal-close icon-button" aria-label={tr("Закрыть","Close")} onClick={onClose}><X size={22}/></button>
+        <div className="sc-id"><PlayerPortrait player={p} size={80}/><div>
+          <small>{p.league} · {target?.club??p.currentClub??club?.name} · {p.pos} · {p.age}</small>
+          <h2>{p.name}</h2><b>{limited.ovr} OVR</b>
+        </div></div>
+        {draft&&<div className="sc-intel"><b>{tr("Отчёт перед драфтом","Draft report")} · {draft.level}%</b><p>POT · {draft.potential}</p><p>{tr("Продолжить изучение можно в центре драфта.","Continue scouting in the draft center.")}</p></div>}
+        {report&&<ScoutIntel ru={ru} report={report} restricted={!target||target.transferStatus==="rights-restricted"}/>}
+        {edit&&report&&<ScoutOrders ru={ru} restricted={!target||target.transferStatus==="rights-restricted"} points={internationalPoints(game)} level={report.level}
+          funds={transferAccount(game,game.teams.find(t=>t.id===game.user)!).available}
+          buy={service=>edit(g=>scoutInternationalPlayer(g,p.id,service,p))}/>}
+      </section>
+    </div>;
+  }
   return (
     <div className="modal-backdrop player-profile-backdrop" onClick={onClose}>
       <section

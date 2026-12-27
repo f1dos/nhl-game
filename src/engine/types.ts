@@ -291,6 +291,7 @@ export interface InternationalCandidate {
   agentLeverage: number;
   competingOffers: number;
   scouted: number;
+  scoutedBy?: string;
   contactedBy?: string;
 }
 export interface InternationalOffer {
@@ -775,6 +776,7 @@ export interface Game {
   draftAssets?: DraftAsset[];
   juniorPlayers?: Player[];
   internationalScouting?: number;
+  internationalReports?: Record<string, import('./scouting').ScoutFile>;
   internationalMarket?: InternationalCandidate[];
   internationalOffers?: InternationalOffer[];
   retired?: { year: number; player: Player }[];

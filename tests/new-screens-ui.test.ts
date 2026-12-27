@@ -232,3 +232,45 @@ test("draft rights tab signs a pick with a single identity and removes his unsig
     assert.ok(!t.prospects!.some(p=>p.id===pick.id));
   }finally{cleanup()}
 });
+
+test("foreign scouting hides the price from the offer form and the skills from the profile until verified", async () => {
+  const {default: Market}=await import("../src/ui/InternationalMarket");
+  const {default: Profile}=await import("../src/ui/PlayerCard");
+  const g=ensureManagementState(newGame("KOM",14491,"en"));
+  const c=g.internationalMarket!.find(x=>x.transferStatus==="release-required")!;
+  g.internationalMarket=[c];
+  const {state,edit}=harness(g);
+  const view=()=>React.createElement(Market,{game:state.game,edit});
+  const market=render(view());
+  const press=(sel:string)=>{
+    const el=market.container.querySelector(sel);
+    assert.ok(el,sel);
+    fireEvent.click(el);
+    market.rerender(view());
+  };
+  press(".im-tabs button:nth-child(2)");
+  assert.match(market.container.querySelector(".im-grade strong")!.textContent!,/–/);
+  assert.equal(market.container.querySelector(".sc-facts, .sc-skills, .im-terms"),null);
+  const profile=render(React.createElement(Profile,{
+    player:c.player, game:g, tr:(_ru:string,en:string)=>en,onConversation:()=>{},onClose:()=>{},
+  }));
+  assert.ok(profile.container.querySelector(".sc-profile"));
+  assert.equal(profile.container.querySelector(".pc-hero,.sc-facts,.sc-skills"),null);
+  profile.unmount();
+  press(".sc-local");
+  assert.equal(market.container.querySelectorAll(".sc-skills>div>div").length,3);
+  press(".im-actions .primary");
+  const fee=()=>market.container.querySelectorAll<HTMLInputElement>('.im-terms input[type="number"]')[2];
+  assert.equal(fee().value,"0");
+  assert.equal(fee().min,"0");
+  assert.doesNotMatch(market.container.textContent!,/Minimum release fee|Appeal/);
+  press(".sc-expert");
+  assert.equal(market.container.querySelector(".im-grade strong")!.textContent,String(c.player.ovr));
+  assert.equal(market.container.querySelector<HTMLInputElement>('.im-terms input[type="number"]')!.value,String(c.desiredSalary));
+  const {internationalFee}=await import("../src/engine/international");
+  assert.equal(+fee().value,internationalFee(c));
+  press(".im-tabs button:last-child");
+  assert.equal(market.container.querySelectorAll(".im-row").length,1);
+  assert.equal(market.container.querySelector(".im-row .im-ovr")!.textContent,String(c.player.ovr));
+  cleanup();
+});

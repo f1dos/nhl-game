@@ -71,6 +71,7 @@ import "./ui/worldAcademy.css";
 import "./ui/division-race.css";
 import "./ui/operations.css";
 import "./ui/market.css";
+import "./ui/scoutDossier.css";
 import "./ui/interviews.css";
 import "./ui/resourceSettings.css";
 import "./ui/clubKit.css";

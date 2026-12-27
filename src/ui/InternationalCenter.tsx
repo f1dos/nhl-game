@@ -15,7 +15,8 @@ import {
   type TournamentStage,
 } from "../engine/tournaments";
 import { Panel } from "./components";
-import { PlayerLink } from "./links";
+import { PlayerLink, findPlayer } from "./links";
+import { draftEstimate, isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import Select from "./Select";
 
 const fmtDate = (date: string, language: Game["language"]) =>
@@ -290,6 +291,8 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
                     <tbody>
                       {selected.roster.map((e) => {
                         const line = t.stats[e.id];
+                        const p = !e.generated && findPlayer(game,e.id);
+                        const grade = p ? draftEstimate(game,p) ?? (isOutsideLeague(game,p)?scoutingGrade(game,p):undefined) : undefined;
                         return (
                           <tr key={e.id} className={ownIds.has(e.id) ? "own-row" : ""}>
                             <td>
@@ -302,7 +305,7 @@ function TournamentView({ game, t }: { game: Game; t: InternationalTournament })
                               )}
                             </td>
                             <td>{e.pos}</td>
-                            <td>{e.ovr}</td>
+                            <td>{grade?.ovr??e.ovr}</td>
                             <td>{e.club}</td>
                             <td>{line?.gp ?? 0}</td>
                             <td>{line?.g ?? 0}</td>

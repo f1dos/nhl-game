@@ -1,3 +1,4 @@
+import { draftEstimate, isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
 import { agreementReply } from "../engine/careerDesk";
@@ -135,6 +136,7 @@ export default function PlayerConversation({
   const international = game.internationalMarket?.some(
     (item) => item.player.id === player.id,
   );
+  const intel=draftEstimate(game,player)??(isOutsideLeague(game,player)?scoutingGrade(game,player):undefined);
   const junior = game.juniorPlayers?.some((item) => item.id === player.id);
   const unattached = !owner;
   const external = unattached || owner.id !== game.user;
@@ -276,16 +278,16 @@ export default function PlayerConversation({
                       : ru
                         ? "Организация не установлена"
                         : "Organization not established"}{" "}
-              · {player.pos} · {player.ovr} OVR
+              · {player.pos} · {intel?.ovr??player.ovr} OVR
             </p>
             <div className="conversation-vitals">
               <div>
                 <span>{ru ? "Контракт" : "Contract"}</span>
-                <b>{player.years}Y</b>
+                <b>{intel&&!intel.exact?"—":player.years+"Y"}</b>
               </div>
               <div>
                 <span>{ru ? "Мораль" : "Morale"}</span>
-                <b>{player.morale}%</b>
+                <b>{intel&&!intel.exact?"—":player.morale+"%"}</b>
               </div>
             </div>
           </aside>
@@ -566,7 +568,7 @@ export default function PlayerConversation({
           </div>
           <h1>{player.name}</h1>
           <p>
-            {player.pos} · {player.age} {ru ? "лет" : "years"} · {player.ovr}{" "}
+            {player.pos} · {player.age} {ru ? "лет" : "years"} · {intel?.ovr??player.ovr}{" "}
             OVR
           </p>
           {mood && (

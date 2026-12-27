@@ -57,6 +57,7 @@ function Account({ game: g }: { game: Game }) {
       <div>
         <span>{l("Переходы и бонусы", "Fees and bonuses")}</span>
         <b>{cash(s.fees + s.bonus)}</b>
+        {s.scouting>0 && <small>{l("Скаутинг","Scouting")} · {cash(s.scouting)}</small>}
       </div>
       <div>
         <span>{l("Расторжения", "Settlements")}</span>

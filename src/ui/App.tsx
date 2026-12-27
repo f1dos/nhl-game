@@ -1856,6 +1856,7 @@ export default function App() {
       )}
       {profile && (
         <PlayerCard
+          edit={edit}
           player={
             g.teams
               .flatMap((t) => [

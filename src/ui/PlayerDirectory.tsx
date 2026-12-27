@@ -1,3 +1,4 @@
+import { draftEstimate, isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { PlayerPortrait } from "./PlayerCard";
 import Select from "./Select";
 import { useMemo, useState } from "react";
@@ -8,7 +9,7 @@ import { AbilityRating } from "./components";
 import { baseOverall, formatPotential, scoutedPotentialFor } from "../engine/potential";
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-type Entry = { player: Player; club: string; level: string };
+type Entry = { player: Player; club: string; level: string; grade?:ReturnType<typeof scoutingGrade> };
 
 export default function PlayerDirectory({ game, onNegotiate }: {
   game: Game;
@@ -26,11 +27,11 @@ export default function PlayerDirectory({ game, onNegotiate }: {
   const rows = useMemo(() => {
     const entries = new Map<string,Entry>();
     function add(players: Player[] | undefined, club: string, level: string) {
-      for (const player of players ?? []) if (!entries.has(player.id)) entries.set(player.id,{player,club,level});
+      for (const player of players ?? []) if (!entries.has(player.id)) entries.set(player.id,{player,club,level,grade:level==="DRAFT"?draftEstimate(game,player):!market&&isOutsideLeague(game,player)?scoutingGrade(game,player):undefined});
     }
     if (!market) for (const team of game.teams) {
-      add(team.players,`${team.id} · ${team.name}`,"NHL");
-      add(team.farm,team.name,"AHL");
+      add(team.players,`${team.id} · ${team.name}`,game.competition??"NHL");
+      add(team.farm,team.name,game.competition?"RES":"AHL");
       add(team.prospects,team.name,"RES");
     }
     add(game.freeAgents,"","UFA");
@@ -49,8 +50,10 @@ export default function PlayerDirectory({ game, onNegotiate }: {
     (!market || !chosenAgent || p.id === chosenAgent) && (!level || league === level) && (!position || p.pos === position) &&
     normalize([p.name,club,league,p.nation].join(" ")).includes(needle));
   const cost = (p:Player) => market ? askingSalary(p,game,game.user) : p.salary;
+  const sortCost=(e:Entry)=>e.grade&&!e.grade.exact?Infinity:cost(e.player);
+  const gradeValue=(e:Entry)=>e.grade?.mid??baseOverall(e.player);
   filtered.sort((a,b) => (order === "age" ? a.player.age-b.player.age :
-    order === "salary" ? cost(a.player)-cost(b.player) : baseOverall(b.player)-baseOverall(a.player)) || a.player.name.localeCompare(b.player.name));
+    order === "salary" ? sortCost(a)-sortCost(b) : gradeValue(b)-gradeValue(a)) || a.player.name.localeCompare(b.player.name));
   function change(set:(v:string)=>void,v:string) {set(v);setLimit(25)}
   return <section className="player-directory">
     {market ? <h2>{tr("Рынок свободных агентов","Free agent market")}</h2> : <h1>{tr("Поиск игроков","Player search")}</h1>}
@@ -71,7 +74,7 @@ export default function PlayerDirectory({ game, onNegotiate }: {
       <footer><span><small>{tr("Запрос за сезон","Asking AAV")}</small><b>${cost(p).toFixed(2)}M</b></span><button onClick={()=>onNegotiate?.(p)}>{tr("Переговоры","Negotiate")} ↗</button></footer>
     </article>)}</div>}
     {!market && !!filtered.length && <div className="table-scroll"><table><thead><tr><th>{tr("Хоккеист","Player")}</th><th>{tr("Возраст","Age")}</th><th>OVR</th><th>{tr("Потенциал","Potential")}</th><th>{tr("Клуб / статус","Club / status")}</th></tr></thead><tbody>
-      {filtered.slice(0,limit).map(({player:p,club,level})=><tr key={p.id}><td><small>{p.pos}</small> <PlayerLink player={p}/></td><td>{p.age}</td><td><AbilityRating player={p} ru={ru}/></td><td>{formatPotential(scoutedPotentialFor(game,p))}</td><td>{[club,level==="RET"?tr("Завершил карьеру","Retired"):level].filter(Boolean).join(" · ")}</td></tr>)}
+      {filtered.slice(0,limit).map(({player:p,club,level,grade})=><tr key={p.id}><td><small>{p.pos}</small> <PlayerLink player={p}/></td><td>{p.age}</td><td>{grade?.ovr??<AbilityRating player={p} ru={ru}/>}</td><td>{grade?.potential??formatPotential(scoutedPotentialFor(game,p))}</td><td>{[club,level==="RET"?tr("Завершил карьеру","Retired"):level].filter(Boolean).join(" · ")}</td></tr>)}
     </tbody></table></div>}
     {filtered.length>limit && <button onClick={()=>setLimit(limit+25)}>{tr("Показать ещё","Show more")}</button>}
   </section>;

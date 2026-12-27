@@ -4,7 +4,8 @@ import { recordTransfer,transferAccount } from "./leagueMarket";
 import {recordContract} from "./contractLedger";
 import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
-import { europeanPlayerMean } from "./worldRules";
+import { coverage, fileKey, internationalFee, isOutsideLeague, scoutServices, scoutTiers, type ScoutService } from "./scouting";
+export { internationalFee } from "./scouting";
 import { playingLeague } from "./worldDatabase";
 import { promiseRole } from "./freeAgency";
 import { wageFloor,signingCap } from "./dealRules";
@@ -12,7 +13,7 @@ import { askingSalary, signingPayroll } from "./contracts";
 import { clamp } from "./random";
 import type { Game, InternationalOffer, InternationalRole } from "./types";
 import { tx } from "./text";
-import { scoutPersuasion } from "./staff";
+import { scoutAccuracy, scoutPersuasion } from "./staff";
 
 export interface InternationalTerms {
   salary: number;
@@ -21,13 +22,6 @@ export interface InternationalTerms {
   role: InternationalRole;
   developmentPlan: boolean;
   transferFee: number;
-}
-
-export function internationalFee(candidate: import("./types").InternationalCandidate){
-  if(candidate.transferStatus!=="release-required")return 0;
-  // The releasing club values its own depth, even across a division gap.
-  const level=europeanPlayerMean(candidate.league)??70;
-  return Math.round(50+Math.max(0,candidate.player.ovr-level)*12)/100;
 }
 
 const roleValue: Record<InternationalRole, number> = {
@@ -40,24 +34,40 @@ export function internationalPoints(g: Game) {
   return g.competition ? (g.internationalScouting ?? 12) : (g.draft?.scoutingPoints ?? 0);
 }
 
-export function scoutInternationalPlayer(g: Game, playerId: string) {
-  const candidate = g.internationalMarket?.find(
-    (x) => x.player.id === playerId,
-  );
-  if (!candidate) throw Error("International player unavailable");
-  if(candidate.scouted>=100)return;
+export function scoutInternationalPlayer(
+  g: Game,
+  playerId: string,
+  service?: ScoutService,
+  directoryPlayer?: import("./types").Player,
+) {
+  const listed = g.internationalMarket?.find(c => c.player.id === playerId);
+  const player=listed?.player??directoryPlayer;
+  if (!player || player.id!==playerId || (!listed&&!isOutsideLeague(g,player))) throw Error("International player unavailable");
+  const current = coverage(g,playerId,listed);
+  // Sequential requests from older clients buy the next useful grade.
+  const tier = service ?? scoutTiers.find(t => scoutServices[t].coverage > current);
+  if (!tier || !scoutTiers.includes(tier) || scoutServices[tier].coverage <= current)
+    throw Error(tx(g,"Этот уровень отчёта уже есть","You already have this report or better"));
   const points = internationalPoints(g);
-  if (points < 4) throw Error(tx(g, "Нужно 4 очка международного скаутинга", "You need 4 international scouting points"));
+  if (points < 4) throw Error(tx(g,"Нужно 4 очка международного скаутинга","You need 4 international scouting points"));
+  const team = g.teams.find(t=>t.id===g.user)!;
+  const {price,coverage:level}=scoutServices[tier];
+  if (transferAccount(g,team).available < price)
+    throw Error(tx(g,"Недостаточно денег на скаутинг","Insufficient funds for scouting"));
+
+  const key=fileKey(g,playerId);
+  const spent=(g.internationalReports?.[key]?.spent??0)+price;
+  const precision=clamp(Math.round((scoutAccuracy(team)+(g.operations?.levels.scouts??0))/4),0,2);
   if(g.competition)g.internationalScouting=points-4;
   else g.draft!.scoutingPoints -= 4;
-  candidate.scouted = clamp(candidate.scouted + 25 + (g.operations?.levels.scouts??0)*5, 0, 100);
-  g.news.unshift(
-    tx(
-      g,
-      `Международный отчёт обновлён: ${candidate.player.name}, уверенность ${candidate.scouted}%.`,
-      `International report updated: ${candidate.player.name}, confidence ${candidate.scouted}%.`,
-    ),
-  );
+  (g.internationalReports??={})[key]={
+    playerId,league:listed?.league??player.league!,service:tier,year:g.year,club:g.user,precision,spent:Math.round(spent*100)/100
+  };
+  if(listed){
+    listed.scouted=level;
+    listed.scoutedBy=g.user;
+  }
+  g.news.unshift(tx(g,"Отчёт скаута","Scouting report")+" · "+player.name+" · "+level+"% · −$"+price.toFixed(2)+"M");
 }
 
 export function contactInternationalPlayer(g: Game, playerId: string) {
@@ -73,7 +83,8 @@ export function contactInternationalPlayer(g: Game, playerId: string) {
         "Another organization holds his NHL rights — direct negotiations are not allowed",
       ),
     );
-  if (candidate.scouted < 40)
+  const level=coverage(g,playerId,candidate);
+  if (level < 40)
     throw Error(
       tx(
         g,
@@ -81,6 +92,8 @@ export function contactInternationalPlayer(g: Game, playerId: string) {
         "Raise international scouting to at least 40% first",
       ),
     );
+  candidate.scouted=level;
+  candidate.scoutedBy=g.user;
   candidate.contactedBy = g.user;
   g.news.unshift(
     tx(
@@ -181,8 +194,12 @@ export function submitInternationalOffer(
   terms: InternationalTerms,
 ) {
   const evaluation = evaluateInternationalOffer(g, playerId, terms);
-  if(evaluation.requiredFee > terms.transferFee)
-    throw Error(tx(g, "Клуб требует компенсацию от ", "The club requires a transfer fee of at least ")+"$"+evaluation.requiredFee.toFixed(2)+"M");
+  // An unverified bid gets a real response at decision time, not a live price oracle.
+  if(evaluation.requiredFee > terms.transferFee) {
+    if(coverage(g,playerId)===100)
+      throw Error(tx(g, "Клуб требует компенсацию от ", "The club requires a transfer fee of at least ")+"$"+evaluation.requiredFee.toFixed(2)+"M");
+    if(!terms.transferFee) throw Error(tx(g,"Укажите сумму выкупа","Include a release fee"));
+  }
   const candidate = g.internationalMarket!.find(
     (x) => x.player.id === playerId,
   )!;
@@ -233,6 +250,12 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
     }
     const invalid=movementBlock(g,team,candidate.player,[],date)||licenceBlock(g,team,candidate.player);
     if(invalid){offer.status="rejected";offer.message=invalid;g.news.unshift(candidate.player.name+" · "+invalid);continue;}
+    if (offer.transferFee < internationalFee(candidate)) {
+      offer.status="rejected";
+      offer.message=tx(g,"Клуб отклонил сумму выкупа.","The club declined your release fee.");
+      g.news.unshift(candidate.player.name+" · "+offer.message);
+      continue;
+    }
     if(offer.signingBonus+offer.transferFee>transferAccount(g,team).available+1e-8){
       offer.status="rejected";
       offer.message=tx(g,"Недостаточно денег на переход","Insufficient transfer funds");

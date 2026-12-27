@@ -1,3 +1,4 @@
+import { isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import {LoanOffice} from "./EuropeanOffice";
 import {DomesticMarket} from "./MarketOffice";
 import {domesticLevel} from "../engine/domesticBalance";
@@ -144,7 +145,9 @@ export default function TradeCenter({
                   )}
                 </button>
               ))
-            : players.map((player) => (
+            : players.map((player) => {
+                const grade=isOutsideLeague(game,player)?scoutingGrade(game,player):undefined;
+                return (
                 <button
                   key={player.id}
                   className={`trade-player-card pos-${player.pos} ${selected.includes(player.id) ? "selected" : ""}`}
@@ -166,20 +169,19 @@ export default function TradeCenter({
                       </PlayerLink>
                     </b>
                     <small>
-                      {player.pos} · {player.age} {tr("лет", "yrs")} · $
-                      {player.salary}M
+                      {player.pos} · {player.age} {tr("лет", "yrs")}{(!grade||grade.exact)&&<> · ${player.salary}M</>}
                       <RequestBadge game={game} playerId={player.id} />
                     </small>
                   </span>
-                  <Rating value={player.ovr} />
-                  <em>{tradeValue(player).toFixed(0)}</em>
+                  {grade&&!grade.exact?<span className="sc-rating">{grade.ovr}</span>:<Rating value={player.ovr} />}
+                  <em>{grade&&!grade.exact?"—":tradeValue(player).toFixed(0)}</em>
                   {selected.includes(player.id) ? (
                     <Check size={15} />
                   ) : (
                     <Plus size={15} />
                   )}
                 </button>
-              ))}
+              )})}
         </div>
       </section>
     );

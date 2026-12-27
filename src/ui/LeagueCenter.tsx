@@ -1,10 +1,9 @@
 import { intlLocale } from "../i18n/locales";
 import { useMemo, useState } from "react";
 import type { Game, Player } from "../engine/types";
-import { Panel, Rating } from "./components";
+import { Panel } from "./components";
 import { normalizeExternalRating } from "../engine/franchiseWorld";
-import { formatPotential, scoutedPotential } from "../engine/potential";
-import { PotentialLegend, PotentialView } from "./Potential";
+import { scoutingGrade } from "../engine/scouting";
 import { flagOf, normalizeNation } from "../engine/names";
 import {
   SCOUT_LEAGUE_PLAYERS,
@@ -31,12 +30,6 @@ const leagueMeta: Record<ScoutLeague, { flag: string; ru: string; en: string; na
   Liiga: { flag: "🇫🇮", ru: "Финская Liiga", en: "Finnish Liiga", nation: "FIN" },
 };
 type ViewPlayer = ScoutEntry & { gamePlayer?: Player };
-/** Outside players are only lightly scouted: wide ranges for teenagers. */
-const scouted = (p: ViewPlayer) =>
-  scoutedPotential(
-    (p.gamePlayer ?? { ...p, attributes: {} }) as Player,
-    35,
-  );
 const normalize = (v: string) =>
   v
     .toLocaleLowerCase()
@@ -119,6 +112,8 @@ export default function LeagueCenter({
       ),
     [game.juniorPlayers, league, european],
   );
+  const grades=useMemo(()=>new Map(entries.map(p=>[p.id,scoutingGrade(game,p)])),[entries,game]);
+  const grade=(p:ViewPlayer)=>grades.get(p.id)??scoutingGrade(game,p);
   const clubs = [...new Set(entries.map((p) => p.club))].sort();
   const filtered = entries
     .filter(
@@ -130,9 +125,9 @@ export default function LeagueCenter({
     )
     .sort((a, b) =>
       sort === "ovr"
-        ? b.ovr - a.ovr
+        ? grade(b).mid-grade(a).mid||a.name.localeCompare(b.name)
         : sort === "potential"
-          ? scouted(b).mid - scouted(a).mid || b.ovr - a.ovr
+          ? (grade(b).pot??0)-(grade(a).pot??0)||grade(b).mid-grade(a).mid||a.name.localeCompare(b.name)
           : sort === "age"
             ? a.age - b.age
             : a.name.localeCompare(b.name),
@@ -330,10 +325,10 @@ export default function LeagueCenter({
                       )}
                     </td>
                     <td>
-                      <Rating value={p.ovr} />
+                      <b className="sc-rating">{grade(p).ovr}</b>
                     </td>
                     <td>
-                      <PotentialView value={scouted(p)} compact />
+                      {grade(p).potential}
                     </td>
                     <td>
                       <small>
@@ -369,7 +364,7 @@ export default function LeagueCenter({
             </p>
           </div>
         )}
-        <PotentialLegend ru={ru} />
+        <p className="note">{ru?"Закажи отчёт на международном рынке, чтобы уточнить рейтинг и открыть потенциал.":"Scout on the international market to refine the rating and reveal potential."}</p>
         <p className="note">
           {ru
             ? "* OVR и потенциал рассчитаны для игры и не являются официальными оценками. При отсутствии индивидуальной статистики используется предварительная оценка с учётом уровня лиги, возраста и позиции."
@@ -407,11 +402,11 @@ export default function LeagueCenter({
             <div className="scout-profile-ratings">
               <div>
                 <small>OVR*</small>
-                <b>{selected.ovr}</b>
+                <b>{grade(selected).ovr}</b>
               </div>
               <div>
                 <small>POT*</small>
-                <b>{formatPotential(scouted(selected))}</b>
+                <b>{grade(selected).potential}</b>
               </div>
             </div>
             {selected.games !== undefined && (

@@ -1,3 +1,4 @@
+import { isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { clubTitle } from "../engine/worldRules";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, X, type LucideIcon } from "lucide-react";
@@ -63,7 +64,7 @@ export default function OfficeSearch({game,nav,go,viewPlayer,viewClub}:{
         }
         for(const player of [...team.players,...team.farm??[]]){
           if(!matches(player.name))continue;
-          rows.push({id:player.id,name:player.name,detail:team.id+" · "+player.pos+" · "+player.ovr+" OVR",icon,select:()=>viewPlayer(player)});
+          rows.push({id:player.id,name:player.name,detail:team.id+" · "+player.pos+" · "+(isOutsideLeague(game,player)?scoutingGrade(game,player).ovr:player.ovr)+" OVR",icon,select:()=>viewPlayer(player)});
         }
       }
     }
