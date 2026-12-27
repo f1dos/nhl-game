@@ -1,4 +1,5 @@
 import { displayText } from "../i18n/runtime";
+import { picture } from "./contentLibrary";
 import {installHomeInterior} from "./homeInterior";
 import {homeRink} from "./homeRinks";
 import { localMarks, clubTexture } from "../engine/worldMarks";
@@ -527,11 +528,27 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     drawContained(c, img, W / 2, H / 2, r * 2, r * 2);
     icePaint.tex.needsUpdate = true;
   };
+  // Composite once at the native resolution of each quality level. No extra
+  // texture lookup in the live ice shader or its reflected pass.
+  let grooves:HTMLImageElement|null=null;
+  const finishSheet=()=>{
+    const c=icePaint.ctx;
+    if(!c||!grooves||disposed)return;
+    c.save();
+    c.globalCompositeOperation="multiply";c.globalAlpha=.72;
+    c.drawImage(grooves,0,0,icePaint.canvas.width,icePaint.canvas.height);
+    c.restore();icePaint.tex.needsUpdate=true;
+  };
+  const surfaces=Promise.all([
+    picture("Rinks",home.id+"-ice.jpg").then(image=>{grooves=image;finishSheet()}),
+    interior.ready
+  ]);
   void logo.then(paintCrest);
 
   let clock = 0;
   return {
     group,
+    surfaces,
     ice,
     setIceScale(scale:number){
       if(scale===textureScale)return;
@@ -539,6 +556,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       venue.setCrowdDetail(scale>1.45);
       const previous=icePaint.tex;
       icePaint=iceTexture(home,scale);ice.material.map=icePaint.tex;
+      finishSheet();
       previous.dispose();
       void logo.then(paintCrest);
     },
@@ -571,6 +589,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
     },
     dispose() {
       disposed = true;
+      grooves=null;
       icePaint.tex.dispose();
       disposables.forEach((d) => d.dispose());
       scene.remove(group);

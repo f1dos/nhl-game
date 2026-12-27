@@ -1,5 +1,44 @@
 import * as THREE from "three";
 
+// Grip, puck and leg solvers frequently convert several points in the same
+// model frame. Share the inverse, but always let Three update the hierarchy.
+// The matrix comparison also covers reparenting and reflected left-hand rigs.
+export function cacheModelQueries(root:THREE.Object3D,model:THREE.Object3D){
+  const inverse=new THREE.Matrix4(),saved=new THREE.Matrix4();
+  model.worldToLocal=function(point){
+    this.updateWorldMatrix(true,false);
+    if(!saved.equals(this.matrixWorld)){
+      saved.copy(this.matrixWorld);
+      inverse.copy(saved).invert();
+    }
+    return point.applyMatrix4(inverse);
+  };
+  // The actual arena root is fixed. A read inside the IK solver can reuse
+  // the last root transform until translation, yaw or scale changes. Keep
+  // updateMatrixWorld() unmodified: rendering must still visit attachments.
+  const update=root.updateWorldMatrix;
+  const last=new THREE.Matrix4(),stage=new THREE.Matrix4();
+  const offset=new THREE.Vector3(),turn=new THREE.Quaternion(),scale=new THREE.Vector3();
+  let valid=false;
+  root.updateWorldMatrix=function(parents,children,force){
+    const world=this.parent;
+    if(force||children||!parents||!this.matrixAutoUpdate||!this.matrixWorldAutoUpdate||
+       this.pivot||!world||world.parent||world.matrixWorldAutoUpdate||world.matrixAutoUpdate){
+      valid=false;
+      return update.call(this,parents,children,force);
+    }
+    if(valid&&!this.matrixWorldNeedsUpdate&&offset.equals(this.position)&&turn.equals(this.quaternion)&&
+       scale.equals(this.scale)&&last.equals(this.matrixWorld)&&stage.equals(world.matrixWorld))return;
+    update.call(this,parents,children,force);
+    offset.copy(this.position);
+    turn.copy(this.quaternion);
+    scale.copy(this.scale);
+    last.copy(this.matrixWorld);
+    stage.copy(world.matrixWorld);
+    valid=true;
+  };
+}
+
 // The IK solvers repeatedly request world space up the same chain, changing
 // just one or two joints in between. Three calls updateMatrix even for a
 // clean ancestor. Keep its dirty-flag and traversal semantics, but avoid
@@ -14,14 +53,25 @@ export function cachePoseTransforms(root:THREE.Object3D,joints:Iterable<THREE.Ob
       chain.add(node);
     }
   }
+  // Children in a solved chain only need a parent revision. Retain the
+  // full matrix comparison at the boundary, where an arena or imported
+  // transform can change without running a cached joint's update.
+  const versions=new Map<THREE.Object3D,{value:number}>();
+  for(const node of chain)if(node.matrixAutoUpdate &&
+    node.updateMatrix===THREE.Object3D.prototype.updateMatrix)versions.set(node,{value:0});
   for(const node of chain){
     if(!node.matrixAutoUpdate || node.updateMatrix!==THREE.Object3D.prototype.updateMatrix)continue;
     const pos=new THREE.Vector3(),rot=new THREE.Quaternion(),scale=new THREE.Vector3();
     const parentWorld=new THREE.Matrix4();
+    const version=versions.get(node)!;
+    const upstream=node.parent;
+    const tick=upstream&&versions.get(upstream);
+    let at=-1;
     let valid=false;
     node.updateMatrix=function(){
       if(this.pivot || !this.matrixAutoUpdate || !this.matrixWorldAutoUpdate){
         valid=false;
+        version.value++;
         THREE.Object3D.prototype.updateMatrix.call(this);
         return;
       }
@@ -34,10 +84,15 @@ export function cachePoseTransforms(root:THREE.Object3D,joints:Iterable<THREE.Ob
         this.matrixWorldNeedsUpdate=true;
       }
       // A parent may have moved during a query on another branch.
-      if(parent && (!valid || !parentWorld.equals(parent))){
+      if(tick && this.parent===upstream && upstream!.matrixAutoUpdate && upstream!.matrixWorldAutoUpdate){
+        if(!valid || at!==tick.value)this.matrixWorldNeedsUpdate=true;
+        at=tick.value;
+      }else if(parent && (!valid || at!==-1 || !parentWorld.equals(parent))){
+        at=-1;
         parentWorld.copy(parent);
         this.matrixWorldNeedsUpdate=true;
       }
+      if(this.matrixWorldNeedsUpdate)version.value++;
       valid=!!parent;
     };
   }
@@ -114,8 +169,51 @@ export function runnerCentre(points:readonly THREE.Vector3[],matrix:THREE.Matrix
   return true;
 }
 
+// Body pads and skates are exported in triangle order. Spatial tiles
+// give much tighter rejection bounds than consecutive source vertices.
+// Keep runnerCentre on the original sequence for bit-identical accumulation.
+type Footprint={xyz:Float64Array;boxes:Block[];last:number};
+const soles=new WeakMap<readonly THREE.Vector3[],Footprint>();
+function footprint(points:readonly THREE.Vector3[]){
+  const xyz=new Float64Array(points.length*3);
+  const a=points.slice(),boxes:Block[]=[];
+  const split=(start:number,end:number)=>{
+    const lo=a[start].clone(),hi=lo.clone();
+    for(let i=start+1;i<end;i++){lo.min(a[i]);hi.max(a[i])}
+    if(end-start<=28){
+      boxes.push({start:start*3,end:end*3,lo,hi});
+      for(let i=start;i<end;i++)a[i].toArray(xyz,3*i);
+      return;
+    }
+    const dx=hi.x-lo.x,dy=hi.y-lo.y,dz=hi.z-lo.z;
+    const axis=dy>dx&&dy>dz?'y':dx>dz?'x':'z';
+    const sorted=a.slice(start,end).sort((l,r)=>l[axis]-r[axis]);
+    for(let i=0;i<sorted.length;i++)a[start+i]=sorted[i];
+    const mid=(start+end)>>>1;
+    split(start,mid);split(mid,end);
+  };
+  split(0,a.length);
+  const data={xyz,boxes,last:0};
+  soles.set(points,data);
+  return data;
+}
+
 export function lowestContact(points:readonly THREE.Vector3[],matrix:THREE.Matrix4){
   const e=matrix.elements,x=e[1],y=e[5],z=e[9],offset=e[13];
+  if(points.length>=112){
+    const support=soles.get(points)??footprint(points);
+    const a=support.xyz,previous=support.last;
+    let lowest=x*a[previous]+y*a[previous+1]+z*a[previous+2]+offset;
+    for(const b of support.boxes){
+      const low=x*(x<0?b.hi.x:b.lo.x)+y*(y<0?b.hi.y:b.lo.y)+z*(z<0?b.hi.z:b.lo.z)+offset;
+      if(low>=lowest)continue;
+      for(let i=b.start;i<b.end;i+=3){
+        const h=x*a[i]+y*a[i+1]+z*a[i+2]+offset;
+        if(h<lowest){lowest=h;support.last=i}
+      }
+    }
+    return lowest;
+  }
   let lowest=Infinity;
   for(const b of boxes.get(points)??contactBoxes(points)){
     const low=x*(x<0?b.hi.x:b.lo.x)+y*(y<0?b.hi.y:b.lo.y)+z*(z<0?b.hi.z:b.lo.z)+offset;
@@ -151,3 +249,79 @@ export function deferBoneEuler(joints:Iterable<THREE.Object3D>){
   }
 }
 function ignoreJointEuler(){}
+
+// A GLTF skater has many material primitives attached at the same model
+// origin. Three normally recomposes, multiplies and inverts the same affine
+// transform for every primitive. Share only identical identity-local leaves.
+export function shareSkinFrame(root:THREE.Object3D){
+  const local=new THREE.Matrix4(),world=new THREE.Matrix4(),inverse=new THREE.Matrix4();
+  const standard=THREE.SkinnedMesh.prototype.updateMatrixWorld;
+  root.traverse(obj=>{
+    if(!(obj instanceof THREE.SkinnedMesh) || obj.updateMatrixWorld!==standard)return;
+    obj.updateMatrixWorld=function(force){
+      const p=this.parent, t=this.position, q=this.quaternion, s=this.scale;
+      if(!p || this.children.length || this.pivot || this.bindMode!==THREE.AttachedBindMode ||
+         !this.matrixWorldAutoUpdate || !this.matrixAutoUpdate ||
+         t.x || t.y || t.z || q.x || q.y || q.z || q.w!==1 ||
+         s.x!==1 || s.y!==1 || s.z!==1)return standard.call(this,force);
+      if(!world.equals(p.matrixWorld)){
+        world.copy(p.matrixWorld);
+        inverse.copy(world).invert();
+      }
+      if(!this.matrix.equals(local))this.matrix.identity();
+      this.matrixWorld.copy(world);
+      this.matrixWorldNeedsUpdate=false;
+      this.bindMatrixInverse.copy(inverse);
+    };
+  });
+}
+
+// A frame has one final pose, but the palette batch, mirror, shadow and
+// camera can each ask the same Skeleton for bone matrices. Only share the
+// result between begin() and end(), after all IK and contact corrections.
+export function shareFramePalettes(roots: THREE.Object3D[]) {
+  const originals=new Map<THREE.Skeleton, THREE.Skeleton["update"]>();
+  let ticket=0, drawing=false;
+  for(const root of roots)root.traverse(part=>{
+    if(!(part instanceof THREE.SkinnedMesh))return;
+    const skin=part.skeleton;
+    if(originals.has(skin))return;
+    const update=skin.update;
+    originals.set(skin,update);
+    let submitted=-1;
+    let buffer=skin.boneMatrices;
+    skin.update=function(){
+      // Three can allocate a padded texture buffer after the first update.
+      if(drawing && submitted===ticket && buffer===this.boneMatrices)return;
+      update.call(this);
+      buffer=this.boneMatrices;
+      submitted=drawing?ticket:-1;
+    };
+  });
+  return {
+    begin(){ ticket++;drawing=true },
+    end(){drawing=false},
+    dispose(){
+      drawing=false;
+      for(const [skin,update] of originals)skin.update=update;
+      originals.clear();
+    }
+  };
+}
+
+/** Only entire hidden actors are dormant. A visible actor may have hidden
+ * bone chains, so never use traverseVisible here. The next visible frame
+ * must incorporate parent motion during a line change or a camera cut. */
+export function updateArenaTransforms(scene:THREE.Scene,actors:ReadonlySet<THREE.Object3D>){
+  if(scene.matrixAutoUpdate || scene.matrixWorldAutoUpdate || scene.matrixWorldNeedsUpdate){
+    scene.updateMatrixWorld();
+    return;
+  }
+  for(const node of scene.children){
+    if(!node.visible && actors.has(node)){
+      node.matrixWorldNeedsUpdate=true;
+      continue;
+    }
+    node.updateMatrixWorld();
+  }
+}

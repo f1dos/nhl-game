@@ -74,6 +74,7 @@ static class Launcher {
         } catch(Exception e) { return Fail(e); }
     }
     static int Run() {
+        ContentPacks.Mount();
         using (var game = new GameWindow()) {
             Application.Run(game);
             return game.ExitCode;
@@ -82,7 +83,7 @@ static class Launcher {
     internal static int Fail(Exception e) {
         Directory.CreateDirectory(Home);
         File.WriteAllText(Path.Combine(Home,Verify?"verify.log":"startup.log"), e.ToString());
-        if (!Verify) MessageBox.Show("Could not start Hockey Manager 27.\nPlease check Microsoft Edge WebView2 Runtime.\n\n"+e.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
+        if (!Verify) MessageBox.Show("Could not start Hockey Manager 27.\n\n"+e.Message+"\n\nExtract the EXE and Content folder together. Microsoft Edge WebView2 Runtime is required.",Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
         return 1;
     }
 }
@@ -95,6 +96,24 @@ sealed class GameWindow : Form {
     Rectangle windowBounds;
     bool fullscreen;
     public int ExitCode;
+    CancellationTokenSource activeCheck;
+    async void VerifyPacks(CoreWebView2 core){
+        if(activeCheck!=null)activeCheck.Cancel();
+        using(var controller=new CancellationTokenSource()){
+            activeCheck=controller;
+            var token=controller.Token;
+            IProgress<string> progress=new Progress<string>(json=>{
+                if(!token.IsCancellationRequested&&!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(json);
+            });
+            try{
+                await System.Threading.Tasks.Task.Run(()=>ContentPacks.Check(token,progress.Report));
+            }catch(Exception){
+                progress.Report("{\"kind\":\"packs\",\"percent\":100,\"unavailable\":true}");
+            }finally{
+                if(activeCheck==controller)activeCheck=null;
+            }
+        }
+    }
 
     public GameWindow() {
         Text = Launcher.Title;
@@ -117,6 +136,7 @@ sealed class GameWindow : Form {
         Controls.Add(message);
         message.BringToFront();
         Shown+=Initialize;
+        FormClosing+=(s,e)=>{if(activeCheck!=null)activeCheck.Cancel();};
         view.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.F11){e.Handled=true;ToggleFullScreen();}};
     }
     void ToggleFullScreen() {
@@ -145,6 +165,8 @@ sealed class GameWindow : Form {
             case ".webp":return "image/webp";
             case ".glb":return "model/gltf-binary";
             case ".wav":return "audio/wav";
+            case ".json":return "application/json";
+            case ".ogg":return "audio/ogg";
             case ".woff2":return "font/woff2";
             default:return "application/octet-stream";
         }
@@ -156,10 +178,14 @@ sealed class GameWindow : Form {
         if(file=="")file="index.html";
         // Only packaged, named resources are visible to the renderer.
         // No local web server, navigation to the filesystem or open port.
-        Stream data=Launcher.Resource("game/"+file);
+        bool local=e.Request.Uri.StartsWith(Origin,StringComparison.Ordinal);
+        string mediaType=null;
+        Stream data=local && file=="index.html" ? Launcher.Resource("game/index.html") :
+            ContentPacks.Read(local ? file : uri.AbsoluteUri,out mediaType);
+        if(!local && data==null)return;
         bool found=data!=null;
         e.Response=core.Environment.CreateWebResourceResponse(data,found?200:404,found?"OK":"Not Found",
-            "Content-Type: "+Mime(file)+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            "Content-Type: "+(mediaType??Mime(file))+"\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff");
     }
     async void Initialize(object sender,EventArgs args){
         try {
@@ -176,6 +202,8 @@ sealed class GameWindow : Form {
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
             core.AddWebResourceRequestedFilter(Origin+"*",CoreWebView2WebResourceContext.All);
+            foreach(var host in ContentPacks.ImageHosts)
+                core.AddWebResourceRequestedFilter(host+"/*",CoreWebView2WebResourceContext.Image);
             core.WebResourceRequested+=Serve;
             core.NavigationStarting+=(s,e)=>{e.Cancel=!e.Uri.StartsWith(Origin,StringComparison.Ordinal);};
             core.NewWindowRequested+=(s,e)=>{e.Handled=true;};
@@ -184,9 +212,11 @@ sealed class GameWindow : Form {
                 if(!e.Source.StartsWith(Origin,StringComparison.Ordinal))return;
                 if(e.WebMessageAsJson=="\"fullscreen\"")BeginInvoke(new Action(ToggleFullScreen));
                 if(e.WebMessageAsJson=="\"exit\"")BeginInvoke(new Action(Close));
+                if(e.WebMessageAsJson=="\"check-packs\"")VerifyPacks(core);
+                if(e.WebMessageAsJson=="\"stop-check\""&&activeCheck!=null)activeCheck.Cancel();
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if(window===window.top && location.origin+'/'==='"+Origin+"'){Object.defineProperty(window,'nhlDesktop',{value:true});}");
+                "if(window===window.top && location.origin+'/'==='"+Origin+"'){Object.defineProperty(window,'nhlDesktop',{value:true});Object.defineProperty(window,'hmPackSizes',{value:Object.freeze({"+String.Join(",",ContentPacks.Sizes)+"})});Object.defineProperty(window,'hmPacks',{value:Object.freeze(['"+String.Join("','",ContentPacks.Mounted)+"'])});Object.defineProperty(window,'hmPackIssues',{value:Object.freeze("+new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(ContentPacks.Issues)+")});}" );
             core.NavigationCompleted+=(s,e)=>{
                 if(!e.IsSuccess){
                     ExitCode=Launcher.Fail(new InvalidOperationException(e.WebErrorStatus.ToString()));Close();return;
@@ -212,13 +242,33 @@ sealed class GameWindow : Form {
     async System.Threading.Tasks.Task Verify(CoreWebView2 core){
         // Isolated profile: don't read or mutate the player's saved careers.
         string menu=await WaitFor(core,"document.querySelector('.menu-options') && window.nhlDesktop && document.querySelector('.desktop-actions')?.innerText",35);
+        var assets=await core.ExecuteScriptAsync("window.hmPackSizes");
+        await WaitFor(core,"document.querySelector('.menu-option[aria-controls=lobby-settings]') && (document.querySelector('.menu-option[aria-controls=lobby-settings]').click(),true)",8);
+        await WaitFor(core,"document.querySelector('.pack-expander') && (document.querySelector('.pack-expander').click(),true)",8);
+        await core.ExecuteScriptAsync("chrome.webview.addEventListener('message',e=>{if(e.data.kind==='packs')window.scan=e.data})");
+        await WaitFor(core,"document.querySelector('.pack-check button') && (document.querySelector('.pack-check button').click(),true)",8);
+        string scan=await WaitFor(core,"window.scan?.percent===100 && window.scan",100);
+        if(await core.ExecuteScriptAsync("window.scan.errors?.length===0 && window.hmPackIssues.length===0")!="true")
+            throw new InvalidDataException(scan);
+        await WaitFor(core,"document.querySelector('.pack-check span[role=status]:not(.damaged)')?.innerText.length>0",6);
+        long start=ContentPacks.ImagesServed;
+        if(ContentPacks.PortraitProbe!=null) {
+            string url=Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(ContentPacks.PortraitProbe));
+            await core.ExecuteScriptAsync("window.probe=new Image();probe.src=atob('"+url+"')");
+            await WaitFor(core,"window.probe?.naturalWidth > 20",20);
+            if(ContentPacks.ImagesServed<=start)throw new IOException("Local portrait not served");
+        }
+        if(ContentPacks.Mounted.Contains("History")){
+            await core.ExecuteScriptAsync("fetch('./history/seasons.json').then(r=>r.json()).then(rows=>window.countSeasons=rows.length)");
+            await WaitFor(core,"window.countSeasons>100",15);
+        }
         await core.ExecuteScriptAsync("localStorage.setItem('nhl.arena.quality','high')");
         core.Navigate(Origin+"?demo=broadcast&home=TOR&away=MTL&lang=en");
         await WaitFor(core,"document.querySelector('.kg-choice') && (document.querySelector('.kg-choice').click(),true)",35);
         await WaitFor(core,"document.querySelectorAll('.kg-options button')[3] && (document.querySelectorAll('.kg-options button')[3].click(),true)",8);
         await WaitFor(core,"document.querySelector('footer .kg-primary') && (document.querySelector('footer .kg-primary').click(),true)",8);
         string arena=await WaitFor(core,"window.__arena3d?.renders>10 && window.__arena3d.dressedOnIce===12 && window.__arena3d",80);
-        File.WriteAllText(Path.Combine(Launcher.Home,"verify.log"),menu+"\n"+arena);
+        File.WriteAllText(Path.Combine(Launcher.Home,"verify.log"),menu+"\n"+arena+"\n"+assets+"\nLocal images: "+ContentPacks.ImagesServed);
         Close();
     }
 }

@@ -1,3 +1,5 @@
+import {validClosingPlan} from "./closingPlan";
+import {validOperations} from "./clubOperations";
 import { validTransition } from "./transition";
 import { calibrateLeague, migrateWorldRatings, syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
@@ -232,8 +234,9 @@ function validateCoaching(g:Game,ids:Set<string>){
       typeof g.matchPreparation.opponent!=="string"))throw Error("Invalid game plan");
   if(g.last?.planReview!==undefined && (!Array.isArray(g.last.planReview) || g.last.planReview.length!==2 ||
       g.last.planReview.some(invalidReview)))throw Error("Invalid plan review");
+  const historicClub=(id:string)=>ids.has(id)||!!g.pyramid&&(g.pyramid.other.some(t=>t.id===id)||g.pyramid.outside.includes(id));
   const invalidMedia=(p:NonNullable<import("./types").ClubMatch["mediaPledge"]>)=>
-    !p || !ids.has(p.club) || !ids.has(p.opponent) || p.club===p.opponent ||
+    !p || !historicClub(p.club) || !historicClub(p.opponent) || p.club===p.opponent ||
     !["power","volume","contain"].includes(p.target) ||
     (p.status!==undefined && (!["void","met","missed"].includes(p.status) ||
       !Number.isInteger(p.actual) || p.actual!<0)) ||
@@ -281,11 +284,11 @@ function validateCoaching(g:Game,ids:Set<string>){
     !b || !gameDate(b.date) || !ids.has(b.club) || !ids.has(b.opponent) || typeof b.starter!=="string")))
     throw Error("Invalid goalie schedule");
   if(g.roleTrials!==undefined && (!Array.isArray(g.roleTrials) || g.roleTrials.some(a=>
-    !a || !ids.has(a.club) || typeof a.playerId!=="string" || !gameDate(a.made) ||
+    !a || !historicClub(a.club) || typeof a.playerId!=="string" || !gameDate(a.made) ||
     !Number.isInteger(a.year) || typeof a.name!=="string" || (a.checked!==undefined && !gameDate(a.checked)) ||
     !["start","power","kill"].includes(a.role) || !["active","broken","void","kept"].includes(a.status) ||
     !Number.isInteger(a.games) || a.games<0 || a.games>3 || !Array.isArray(a.log) || a.log.length!==a.games ||
-    a.log.some(m=>!m || !ids.has(m.opponent) || !Number.isFinite(m.seconds) || m.seconds<0 ||
+    a.log.some(m=>!m || !historicClub(m.opponent) || !Number.isFinite(m.seconds) || m.seconds<0 ||
       typeof m.played!=="boolean" || !gameDate(m.date)) || a.used!==a.log.filter(m=>m.played).length)))
     throw Error("Invalid player role agreement");
   if(g.pressHistory!==undefined && (!Array.isArray(g.pressHistory)||g.pressHistory.some(a=>a?.pledge!==undefined &&
@@ -303,9 +306,12 @@ function validateCoaching(g:Game,ids:Set<string>){
 
 import {leagueIds, leagueCalendar, leagues} from "./worldRules";
 import {worldClub} from "./worldDatabase";
+import {preparePromotion,validDivisions} from "./promotion";
 function validLeagueCalendar(g:Game){
+  if(g.pyramid&&!g.competition)return false;
   if(!g.competition)return [1312,1344].includes(g.schedule.length)&&g.round<=g.schedule.length/16;
-  if(g.teams.some(t=>t.competition!==g.competition||worldClub(t.id)?.league!==g.competition))return false;
+  if(!validDivisions(g))return false;
+  if(g.competition==="NED2"&&g.teams.some(t=>t.division!==worldClub(t.id)?.division||t.conference!==t.division))return false;
   const expected=leagueCalendar(g.competition,g.teams,g.year);
   return g.schedule.length===expected.length && g.round<=expected.at(-1)!.round+1 &&
     expected.every(({home,away,round},i)=>{
@@ -321,7 +327,7 @@ export function validateSave(value: unknown): Game {
     g.version !== 1 ||
     !Array.isArray(g.teams) ||
     (g.competition!==undefined&&!leagueIds.includes(g.competition)) ||
-    g.teams.length !== (g.competition?leagues[g.competition].clubs:32) ||
+    (!g.pyramid && g.teams.length !== (g.competition?leagues[g.competition].clubs:32)) ||
     !Number.isInteger(g.seed) ||
     !Number.isInteger(g.year) ||
     !Number.isInteger(g.round) ||
@@ -339,6 +345,7 @@ export function validateSave(value: unknown): Game {
     !ids.has(g.user) ||
     !Array.isArray(g.schedule) ||
     !validLeagueCalendar(g) ||
+    !validOperations(g) ||
     !Array.isArray(g.history) ||
     !Array.isArray(g.news)
   )
@@ -376,6 +383,7 @@ export function validateSave(value: unknown): Game {
       )
         throw Error("Invalid tactical instruction");
     }
+    if(t.tactics.closing!==undefined&&!validClosingPlan(t.tactics.closing))throw Error("Invalid closing plan");
     if(t.tactics.emptyNetSeconds!==undefined && ![0,90,150,210].includes(t.tactics.emptyNetSeconds))
       throw Error("Invalid goalie pull window");
     if (t.tactics.transition !== undefined && !validTransition(t.tactics.transition))
@@ -612,6 +620,10 @@ export function validateSave(value: unknown): Game {
     (!Array.isArray(g.pressHistory) ||
       g.pressHistory.some(
         (appearance) =>
+          !appearance ||
+          (appearance.privatePact!==undefined&&(!["open","kept","broken"].includes(appearance.privatePact)||!Number.isInteger(appearance.pactYear)||typeof appearance.playerId!=="string")) ||
+          (appearance.relationshipDelta!==undefined&&(!Number.isInteger(appearance.relationshipDelta)||appearance.relationshipDelta < -6||appearance.relationshipDelta>3)) ||
+          (appearance.skipped!==undefined&&typeof appearance.skipped!=="boolean") ||
           !["pre-match", "post-match"].includes(appearance.type) ||
           !["protective", "balanced", "ambitious"].includes(appearance.tone),
       ))
@@ -897,6 +909,7 @@ export function validateSave(value: unknown): Game {
     if(offset===undefined||!Number.isInteger(offset)||Math.abs(offset)>50||
         g.teams.some(t=>t.leagueRatingOffset!==offset))calibrateLeague(g.teams);
     rankTeams(g);
+    if(g.phase==="offseason"&&!g.pyramid?.current)preparePromotion(g);
   }
   return g;
 }

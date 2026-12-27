@@ -33,7 +33,7 @@ export interface Player {
   goalieUse?: import("./creaseRotation").GoalieUse[];
   shoots?: "L" | "R";
   league?:
-    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen" | "Eredivisie";
+    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen" | "Eredivisie" | typeof import("./worldRules").secondDivisionIds[number];
   currentClub?: string;
   leagueSource?: "hockeytech" | "generated";
   contractType?: "NHL" | "AHL" | "ELC" | "international";
@@ -81,7 +81,9 @@ export interface Player {
   /** Set when the player has asked to be traded. */
   tradeRequest?: { year: number; reason: "captaincy" | "meeting" | "salary" };
   lastConversationRound?: number;
+  lastMeetingGame?:string;
   conversationHistory?: {
+    lockerScene?:string;
     year: number;
     round: number;
     topic: string;
@@ -130,6 +132,7 @@ export interface Player {
   international?: import("./tournaments").InternationalCareerLine[];
 }
 export interface Tactics {
+  closing?: import("./closingPlan").ClosingPlan;
   transition?: import("./transition").TransitionPlan;
   /** Optional automatic sixth skater at a late attacking draw. */
   emptyNetSeconds?: 0|90|150|210;
@@ -205,6 +208,7 @@ export interface RecordStats {
   form: string[];
 }
 export interface Team {
+  domesticGames?: number;
   competition?: import("./worldRules").LeagueId;
   accent?: string;
   /** Match-only workload, keyed by goalkeeper for mid-game changes. */
@@ -212,6 +216,7 @@ export interface Team {
   scoutGames?: import("./coaching").ScoutGame[];
   aiProfile?: AiGeneralManagerProfile;
   ahlAffiliate?: string;
+  arenaCapacity?: number;
   ahlLogoUrl?: string;
   training?: import("./training").TrainingPlan;
   trainingTicks?: number;
@@ -423,6 +428,16 @@ export interface PreseasonFixture {
   neutral?: boolean;
 }
 export interface PressAppearance {
+  club?:string;
+  opponentId?:string;
+  playerName?:string;
+  reporterId?:string;
+  answerId?:string;
+  discussed?:boolean;
+  privatePact?:"open"|"kept"|"broken";
+  pactYear?:number;
+  relationshipDelta?:number;
+  skipped?:boolean;
   pledge?: import("./mediaPledge").MediaPledge;
   date: string;
   type: "pre-match" | "post-match";
@@ -590,6 +605,7 @@ export type ClubMatch = Pick<Result, "home" | "away" | "goals" | "ot" | "so"> &
     assignment?:import("./coaching").LineMatchup;
   };
 export interface Result {
+  startingGoalies?:string[];
   shootout?: import("./shootout").Shootout;
   entryReport?: import("./entryReport").EntryReport[];
   timeouts?: {team:string;time:number;line:number;zone:"attack"|"neutral"|"defence"}[];
@@ -686,6 +702,8 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  operations?: import("./clubOperations").Operations;
+  pyramid?: import("./promotion").Pyramid;
   europe?: import("./europe").EuropeanSeason;
   competition?: import("./worldRules").LeagueId;
   seasonSummit?: {year: number; stage: "league" | "awards" | "club" | "board" | "done"; plan?: FranchiseStrategy};

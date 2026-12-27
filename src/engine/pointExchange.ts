@@ -76,10 +76,30 @@ export function routeExchange(play:PointExchange,spots:Map<string,Dot>,d:number,
   if(!cover||!wing||!spots.has(play.cutter)||cover.x*d>18.6)return false;
   const side=Math.sign(wing.z);
   spots.set(play.cover,{x:d*(RINK.blueLine+2.55),z:clamp(wing.z*.15,-1.7,1.7)});
+  if(play.called){
+    // Leave the return lane to the cutter. Send the nearest low forward
+    // across the goalie's sightline and offer the other stick at the far
+    // post. Do not recall a player from a contested puck to the blue line.
+    const low=players.filter(p=>p.side===play.side && !p.goalie && p!==wing && p!==cover &&
+      p.id!==play.cutter && spots.has(p.id) && p.x*d>RINK.blueLine);
+    if(low.length===2){
+      const net=low[0].x*d>low[1].x*d?0:1;
+      spots.set(low[net].id,{x:d*24.05,z:-side*.8});
+      spots.set(low[1-net].id,{x:d*22.2,z:-side*5.45});
+    }
+  }
   if(play.returning)return !holder;
   // Until the partner has rotated inside, stay above the hash marks.
   const safe=cover.x*d<=15.6 && Math.abs(cover.z)<6.8;
-  spots.set(play.cutter,safe?play.pocket:{x:d*Math.min(16.7,play.depth+2.4),z:play.pocket.z*.7});
+  // A checker can steer the current spot during this tick. Never let a
+  // one-tick bump overwrite the agreed receiving pocket. When cutting at
+  // speed, edge back early enough to arrive with a balanced shooting base.
+  const runner=players.find(b=>b.id===play.cutter);
+  if(!runner)return false;
+  const brake=play.called?clamp(.42-.039*Math.hypot(play.pocket.x-runner.x,play.pocket.z-runner.z),.09,.38):0;
+  spots.set(play.cutter,safe?
+    {x:play.pocket.x-brake*.52*runner.vx,z:play.pocket.z-brake*runner.vz}:
+    {x:d*Math.min(16.7,play.depth+2.4),z:play.pocket.z*.7});
   if(holder===play.wall && Math.abs(wing.z)>4) {
     // Read the closest pressure at the next stride, not the first opponent
     // in the roster. A pinching defender leaves the up-ice shoulder free.

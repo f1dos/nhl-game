@@ -378,3 +378,26 @@ test("retaining the captain in a new season opens the meeting without approving 
   assert.equal(opened,true);
   cleanup();
 });
+
+test("asking an unsigned player about interest unlocks an offer for the same player", () => {
+  const game = newGame("TOR", 9903);
+  game.language = "en";
+  const player = { ...game.teams[0].players[1], id: "agent-test-free" };
+  game.freeAgents = [player];
+  let selected = "";
+  render(React.createElement(PlayerConversation, {
+    player, game,
+    edit: (change) => change(game),
+    onOffer: (id) => { selected = id; },
+    onClose: () => undefined,
+  }));
+  try {
+    assert.equal(screen.queryByText("Move toward an offer"), null);
+    fireEvent.click(screen.getByText("Ask about player interest"));
+    assert.deepEqual(game.freeAgentMeetings?.[player.id], { team: "TOR", year: game.year });
+    fireEvent.click(screen.getByText("Move toward an offer"));
+    assert.equal(selected, player.id);
+  } finally {
+    cleanup();
+  }
+});

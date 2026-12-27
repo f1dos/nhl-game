@@ -1,13 +1,15 @@
 import { setPlayerOverall } from "./ratings";
 import type { Game, Player, Team } from "./types";
-import { AWARDS } from "./awards";
+import { honours } from "./awards";
+import { domesticLevel, seasonShare } from "./domesticBalance";
 import { textFor } from "./text";
 
 // Compare established scoring forwards against the output expected of their role.
-export function belowScoringRole(p: Player, stats: Pick<Player["stats"],"gp"|"g"|"a"|"rated"|"ratingSum">) {
+export function belowScoringRole(p: Player, stats: Pick<Player["stats"],"gp"|"g"|"a"|"rated"|"ratingSum">, team?: Team, completedGames?:number) {
+  const share=seasonShare(team,completedGames);
   const base = Math.min(p.seasonOpeningOverall ?? p.ovr, p.ovr - (p.formAdjustment ?? 0));
-  return base >= 84 && p.pos !== "G" && p.pos !== "D" && stats.gp >= 40 &&
-    (stats.g + stats.a) / stats.gp < 0.50 && (stats.rated ?? 0) >= 25 &&
+  return base >= (team?.competition?domesticLevel(team)+5:84) && p.pos !== "G" && p.pos !== "D" && stats.gp >= Math.ceil(40*share) &&
+    (stats.g + stats.a) / stats.gp < 0.50 && (stats.rated ?? 0) >= Math.ceil(25*share) &&
     (stats.ratingSum ?? 0) / stats.rated! < 7.05;
 }
 
@@ -32,13 +34,15 @@ export function seasonReviews(g: Game, year = g.year - 1) {
   const champion = g.history.find((h) => h.year === year)?.champion;
   const awards = (g.awards ?? []).filter((a) => a.year === year);
   const played = Math.max(...g.teams.map((team) => team.record.gp));
+  const names=honours(g);
+  const fraction=(team?:Team)=>seasonShare(team,team?.record.gp);
   const leaders = new Set<string>();
   for (const team of g.teams) {
     const entries = team.players.map((p) => ({ p, stats: totals(p, year) }));
     for (const defense of [true, false]) {
       const candidates = entries.filter(
         ({ p, stats }) =>
-          p.pos !== "G" && (p.pos === "D") === defense && stats.gp >= 35,
+          p.pos !== "G" && (p.pos === "D") === defense && stats.gp >= Math.ceil(35*fraction(team)),
       );
       candidates.sort(
         (a, b) =>
@@ -50,45 +54,50 @@ export function seasonReviews(g: Game, year = g.year - 1) {
   }
   return (p: Player, team: Team | undefined, active: boolean) => {
     const s = totals(p, year);
+    const share=fraction(team);
+    const gate=(n:number)=>Math.ceil(n*share);
     const goalie = p.pos === "G";
     const workload = s.minutes / Math.max(1, s.gp);
     const avg = s.ratings / Math.max(1, s.rated);
     const scoring = s.points / Math.max(1, s.gp);
     const saves = 1 - s.allowed / Math.max(1, s.shots);
-    const sample = goalie ? s.gp >= 22 && s.shots >= 450 : s.gp >= 30;
+    const sample = goalie ? s.gp >= gate(22) && s.shots >= gate(450) : s.gp >= gate(30);
     const honors = awards.filter((a) => a.playerId === p.id);
+    const cupWins = g.competition && team
+      ? Math.max(1,Math.ceil(team.players.reduce((n,q)=>n+(q.pos==="G"?q.stats.wins:0),0)*.5))
+      : 8;
     const cupStarter =
-      goalie && team?.id === champion && !!champion && p.stats.wins >= 8;
+      goalie && team?.id === champion && !!champion && p.stats.wins >= cupWins;
     const strong =
       sample &&
       (goalie
         ? saves >= 0.916
         : scoring >= (p.pos === "D" ? 0.58 : 0.78) ||
-          (s.rated >= 30 && avg >= 7.35));
+          (s.rated >= gate(30) && avg >= 7.35));
     const star =
       sample &&
       (goalie
-        ? saves >= 0.922 && s.gp >= 40
-        : leaders.has(p.id) && (strong || s.stars >= 10));
+        ? saves >= 0.922 && s.gp >= gate(40)
+        : leaders.has(p.id) && (strong || s.stars >= gate(10)));
     const regular = goalie
-      ? s.gp >= 25 && s.minutes >= 1200
-      : s.gp >= 35 && workload >= (p.pos === "D" ? 14 : 11);
-    const belowRole = belowScoringRole(p, p.history.find(h => h.year === year && !h.stage)?.stats ?? p.stats);
+      ? s.gp >= gate(25) && s.minutes >= gate(1200)
+      : s.gp >= gate(35) && workload >= (p.pos === "D" ? 14 : 11);
+    const belowRole = belowScoringRole(p, p.history.find(h => h.year === year && !h.stage)?.stats ?? p.stats,team,team?.record.gp);
     const poor = belowRole ||
       sample &&
       (goalie
         ? saves < 0.89
-        : s.rated >= 25 &&
+        : s.rated >= gate(25) &&
           avg < 6.4 &&
           scoring < (p.pos === "D" ? 0.16 : 0.22));
     const limited =
-      played >= 60 &&
+      (team?.competition ? team.record.gp>=Math.ceil(60*seasonShare(team)) : played >= 60) &&
       active &&
-      (goalie ? s.minutes < 600 : s.gp < 18 || workload < 7);
+      (goalie ? s.minutes < gate(600) : s.gp < gate(18) || workload < 7);
     const injured = (p.injuryBurden ?? 0) >= 20 || p.injury >= 15;
     const protectedSeason = !!honors.length || cupStarter || strong || star;
     const reason = [
-      ...honors.map((a) => AWARDS[a.key][g.language === "ru" ? "ru" : "en"]),
+      ...honors.map((a) => names[a.key][g.language === "ru" ? "ru" : "en"]),
       cupStarter &&
         t("основной вратарь обладателя Кубка", "Cup-winning starting goalie"),
       star
@@ -114,7 +123,7 @@ export function seasonReviews(g: Game, year = g.year - 1) {
     return {
       protectedSeason,
       belowRole,
-      cupSkater: !!champion && team?.id === champion && p.stats.gp >= 8,
+      cupSkater: !!champion && team?.id === champion && p.stats.gp >= cupWins,
       elite: !!honors.length || cupStarter || star,
       regular,
       poor,

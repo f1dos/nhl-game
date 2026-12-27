@@ -25,6 +25,11 @@
 .summit-gallery article>small,.award-person{display:flex;align-items:center;gap:9px}
 .award-person{margin:24px 0 12px}.award-person h2{margin:0;line-height:1.12;font-size:clamp(18px,2vw,29px)}
 .summit-gallery article p,.award-person span,.summit-run small{color:#d4cdd8}.award-photo{position:absolute;right:-9%;bottom:0;height:82%;z-index:-1;opacity:.16}
+.summit-gallery .award-photo[src^="data:image/svg+xml"]{top:10px;right:14px;bottom:auto;width:38px;height:38px;opacity:1;border:1px solid #c1b4d856;border-radius:50%;z-index:0}
+.summit-gallery article:has(.award-photo[src^="data:image/svg+xml"])>small{padding-right:44px}
+.summit-gallery .award-person>div{min-width:0}
+.summit-gallery .award-person h2{overflow-wrap:anywhere}
+.player-portrait img[src^="data:image/svg+xml"],.profile-number.has-photo img[src^="data:image/svg+xml"],.im-photo img[src^="data:image/svg+xml"],.conversation-photo img[src^="data:image/svg+xml"]{object-fit:contain;object-position:center}
 .summit-awards strong,.board-total b{font-size:clamp(20px,3vw,34px);font-variant-numeric:tabular-nums}
 .summit-run{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.summit-run article{display:grid;gap:7px;align-content:start;padding:16px;border-left:2px solid #9685ab;background:#2d2932}.summit-run b{font-size:24px}
 .board-verdict{justify-content:space-between}.board-verdict.warning{border-left:4px solid #d7af79}.board-verdict.dismissed{border-left:4px solid #da8a8f}.board-total{flex-shrink:0}

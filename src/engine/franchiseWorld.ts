@@ -15,7 +15,7 @@ import type {
 import { textFor, tx, type Tx } from "./text";
 import { computePotential } from "./potential";
 
-import { leagues } from "./worldRules";
+import { isSecondDivision, leagues } from "./worldRules";
 
 const worldRivalries:[string,string,string,number][]=[
   ["CSK","SKA","Army derby",96],["AKB","SYU","Green derby",98],["SPM","DYN","Moscow derby",95],
@@ -27,6 +27,14 @@ const worldRivalries:[string,string,string,number][]=[
   ["KAC","VSV","Kärntner Derby",98],["HCB","HCP","Südtirol",96],
   ["SBA","KOS","Slovenské derby",95],["BBY","ZVO","Pohronské derby",94],
   ["SHE","NOT","Steelers · Panthers",99],["FIF","DUN","Scottish derby",92],
+  ["DSP","VMF","Санкт-Петербург",96],["BRS","NFT","Татарстан",90],["MAG","CHL","Южный Урал",94],
+  ["MOR","LIF","Dalarna",99],["KHC","NYB","Småland",96],
+  ["IPK","JKP","Iisalmi · Joensuu",88],["ZLN","VSE","Zlín · Vsetín",98],
+  ["SIE","VIS","Valais",96],["CHU","ARO","Graubünden",93],
+  ["DRE","LFX","Sachsen",96],["EVL","SBR","Bayern",91],
+  ["MER","RIT","Südtirol",92],["DUB","POV","Považie",89],
+  ["LEK","SHS","Yorkshire",95],["MKL","PET","Milton Keynes · Peterborough",94],
+  ["AA2","FR2","Nordjylland",90],["FRI","UGS","Heerenveen",90],["TT2","FLY","Noord-Brabant",92],
 ];
 const rivalrySeeds: [string, string, string, number][] = [
   ["MTL", "BOS", "Original Six: Montréal — Boston", 96],
@@ -62,17 +70,28 @@ const popularity: Record<string, number> = {
 };
 
 export function likelyStrategy(team: Team): FranchiseStrategy {
-  const rank = team.competition ? (team.strengthRank??1)*32/leagues[team.competition].clubs : team.strengthRank ?? 16;
+  const size=team.competition==="LIIGA"&&team.domesticGames===52?14:team.competition==="MESTIS"&&team.domesticGames===54?10:team.competition?leagues[team.competition].clubs:32;
+  const rank = team.competition ? (team.strengthRank??1)*32/size : team.strengthRank ?? 16;
   if (rank <= 6) return "stanley-cup";
   if (rank <= 13) return "playoff-breakthrough";
   if (rank <= 23) return "wild-card-hunt";
   return "draft-lottery";
 }
 
+// Scale the supporter base and matchday gains together. A small local
+// team should not start with the following of a major NHL franchise.
+export function supporterScale(team:Team){
+  if(!team.competition)return 1;
+  const seats=team.arenaCapacity;
+  if(!isSecondDivision(team.competition))
+    return clamp((seats && Number.isFinite(seats)?seats:6500)/85_000,.01,.5);
+  return clamp((seats && Number.isFinite(seats)?seats:3000)/100_000,.005,.20);
+}
+
 function createFans(team: Team, t: Tx): FanState {
   const brand =
     popularity[team.id] ?? 68 + Math.max(0, 18 - (team.strengthRank ?? 18));
-  const supporters = Math.round(180_000 + brand * 23_000);
+  const supporters = Math.round((180_000 + brand * 23_000) * supporterScale(team));
   return {
     supporters,
     engagement: clamp(45 + Math.round(brand / 2), 40, 95),
@@ -110,19 +129,21 @@ export function calculateTeamNeeds(game: Game, team: Team): TeamNeed[] {
   const positions: Position[] = ["C", "LW", "RW", "D", "G"];
   const payroll = rosterCharge(team.players) + (team.retainedSalary ?? 0);
   const capSpace = Math.max(0, game.rules.cap - payroll);
+  const average = team.competition ? leagues[team.competition].level : 74;
+  const budgetScale = team.competition ? game.rules.cap / 104 : 1;
   return positions
     .map((position) => ({ position, rating: unitAverage(team, position) }))
     .sort((a, b) => a.rating - b.rating)
     .slice(0, 2)
     .map(({ position, rating }, index) => ({
       position,
-      priority: rating < 72 ? "critical" : index === 0 ? "high" : "medium",
+      priority: rating < average-2 ? "critical" : index === 0 ? "high" : "medium",
       reason: tx(
         game,
         `${position}: средняя сила ротации ${rating.toFixed(1)} OVR`,
         `${position}: average rotation strength ${rating.toFixed(1)} OVR`,
       ),
-      budget: Number(Math.min(capSpace, rating < 74 ? 6.5 : 3.5).toFixed(2)),
+      budget: Number(Math.min(capSpace, (rating < average ? 6.5 : 3.5)*budgetScale).toFixed(2)),
     }));
 }
 
@@ -152,6 +173,7 @@ export function effectiveOverall(player: Player) {
 
 function changeFans(
   fans: FanState,
+  marketScale: number,
   won: boolean,
   rivalry: boolean,
   t: Tx,
@@ -164,8 +186,8 @@ function changeFans(
     100,
   );
   fans.supporters = Math.max(
-    50_000,
-    fans.supporters + (won ? 900 : -350) * scale,
+    Math.round(50_000 * marketScale),
+    fans.supporters + Math.round((won ? 900 : -350) * scale * marketScale),
   );
   fans.attendance = clamp(
     fans.attendance + (won ? 0.3 : -0.2) * scale,
@@ -185,7 +207,9 @@ function changeFans(
 }
 
 export function applyWorldMatchReaction(game: Game, result: Result) {
-  ensureFranchiseWorld(game);
+  // Initialization migrates every roster. Once the world exists, a single
+  // result should only touch the two dressed rosters involved.
+  if (!game.fans || !game.rivalries || !game.teamNeeds) ensureFranchiseWorld(game);
   const winner = result.goals[0] > result.goals[1] ? result.home : result.away;
   const loser = winner === result.home ? result.away : result.home;
   const rivalry = game.rivalries!.find(
@@ -194,13 +218,12 @@ export function applyWorldMatchReaction(game: Game, result: Result) {
       [item.teamA, item.teamB].includes(result.away),
   );
   const t = textFor(game);
-  changeFans(game.fans![winner], true, !!rivalry, t);
-  changeFans(game.fans![loser], false, !!rivalry, t);
   for (const id of [winner, loser]) {
     const won = id === winner;
     const team = game.teams.find((club) => club.id === id)!;
+    changeFans(game.fans![id], supporterScale(team), won, !!rivalry, t);
     for (const player of team.players) {
-      player.morale = clamp(player.morale + (won ? 1 : -1), 0, 100);
+      player.morale = clamp((Number.isFinite(player.morale)?player.morale:50) + (won ? 1 : -1), 0, 100);
       syncMoraleBonus(player);
     }
   }
@@ -252,7 +275,7 @@ export function applyWeeklyMood(game: Game) {
 }
 
 export function rivalryBetween(game: Game, a: string, b: string) {
-  ensureFranchiseWorld(game);
+  if(!game.rivalries)ensureFranchiseWorld(game);
   return game.rivalries!.find(
     (item) =>
       [item.teamA, item.teamB].includes(a) &&

@@ -5,7 +5,10 @@ import OfficeSearch from "./OfficeSearch";
 import {expiredNotice} from "../engine/agenda";
 import { portraitUrl } from "./portrait";
 import { resolveIceTime, normalizeShares } from "../engine/iceTime";
+import ClubOperations from "./ClubOperations";
 import ClubResults from "./ClubResults";
+import { ResourceSettings } from "./ResourceSettings";
+import { LeagueArchive } from "./LeagueArchive";
 import { rosterCharge } from "../engine/cap";
 import {CapStudio,DevelopmentDesk} from "./CareerDesk";
 import LeagueStandings from "./LeagueStandings";
@@ -127,7 +130,7 @@ import Select from "./Select";
 import {pendingCupMatch} from "../engine/europe";
 import Europe, {EuroNext} from "./Europe";
 import { WorldAcademy } from "./WorldLeague";
-import { clubTitle, leagues, trophy } from "../engine/worldRules";
+import { clubTitle, domesticName, trophy } from "../engine/worldRules";
 const baseNav = [
   {
     key: "overview",
@@ -204,6 +207,10 @@ const baseNav = [
     Icon: Search,
     groupRu: "СКАУТИНГ",
     groupEn: "SCOUTING",
+  },
+  {
+    key: "development-fund", ru:"Развитие клуба", en:"Club development", Icon: Building2,
+    groupRu: "УПРАВЛЕНИЕ", groupEn:"MANAGEMENT",
   },
   {
     key: "strategy",
@@ -344,6 +351,7 @@ export default function App() {
     [search, setSearch] = useState(""),
     [profile, setProfile] = useState<Player | null>(null),
     [conversation, setConversation] = useState<Player | null>(null),
+    [agentContact,setAgentContact]=useState<string>(),
     [talkTopic, setTalkTopic] = useState<ConversationTopic>(),
     [saved, setSaved] = useState<Game[]>([]),
     [ready, setReady] = useState(false),
@@ -429,6 +437,7 @@ export default function App() {
     if(document.scrollingElement) document.scrollingElement.scrollTop=0;
   },[page,atTitle]);
   const go = (p: string) => {
+    setAgentContact(undefined);
     setResultDate(undefined);
     setResultOpponent(undefined);
     setPage(p==="decisions"?"inbox":p);
@@ -606,7 +615,7 @@ export default function App() {
     const resume = g ?? saved[0];
     return <LaunchMenu
       ru={ru} year={resume?.year ?? OPENING_YEAR} mark={<GameMark size={512}/>}
-      resume={resume} saved={saved} preferences={preferences} notice={notice}
+      resume={resume} saved={saved} preferences={<>{preferences}<ResourceSettings compact language={activeLanguage}/></>} notice={notice}
       onResume={() => {
         if (!g && resume) setGame(loadCareer(resume));
         setCreating(false);
@@ -640,15 +649,16 @@ export default function App() {
   ensureManagementState(g);
   ensureFranchiseWorld(g);
   const team = g.teams.find((t) => t.id === g.user)!;
-  const sorted = standings(g.teams);
   const importantUnread = unreadImportantCount(g);
   const conference = standings(
     g.teams.filter((t) => t.conference === team.conference),
   );
-  const leagueName = g.competition ? (ru?leagues[g.competition].name:leagues[g.competition].en) : "NHL";
-  const singleTable=g.competition && g.competition!=="KHL";
+  const leagueName = domesticName(g,ru);
+  const groupTable=g.competition==="NED2";
+  const singleTable=g.competition && g.competition!=="KHL" && !groupTable;
+  const sorted=groupTable?conference:standings(g.teams);
   const nav = g.competition ? baseNav.flatMap<{key:string;ru:string;en:string;Icon:typeof Trophy;groupRu:string;groupEn:string}>(n=>{
-    if(n.key==="league")return [n,{...n,key:"europe",ru:"Еврокубки",en:"European cups"}];
+    if(n.key==="league" && g.europe)return [n,{...n,key:"europe",ru:"Еврокубки",en:"European cups"}];
     if(n.key==="clubs")return [{...n,ru:"Клубы · "+leagueName,en:leagueName+" clubs"}];
     if(n.key==="leagues")return [{...n,ru:"Международный рынок",en:"International market"}];
     if(n.key==="draft")return [{...n,ru:"Молодёжь и резерв",en:"Youth & reserves"}];
@@ -762,7 +772,7 @@ export default function App() {
     content = <InjuryCenter game={g} onPlayer={setProfile} />;
   else if (page === "player-search") content = <PlayerDirectory game={g}/>;
   else if (page === "contracts")
-    content = <ContractCenter game={g} edit={edit} onChooseStrategy={()=>go("strategy")} />;
+    content = <ContractCenter game={g} edit={edit} initialAgent={agentContact} onChooseStrategy={()=>go("strategy")} />;
   else if (page === "trades") content = <TradeCenter game={g} edit={edit} />;
   else if (page === "staff") content = <StaffCenter game={g} edit={edit} />;
   else if (page === "clubs")
@@ -772,13 +782,14 @@ export default function App() {
         initialClub={selectedClub}
         onSelectClub={setSelectedClub}
         onPlayer={setProfile}
+        onTalk={p=>{setTalkTopic(undefined);setConversation(p)}}
         onTrade={() => go("trades")}
       />
     );
   else if (page === "news") content = <LeagueNews game={g}/>;
-  else if (page === "press") content = <PressCenter game={g} edit={edit} />;
+  else if (page === "press") content = <PressCenter game={g} edit={edit} onSpeak={p=>{setTalkTopic("morale");setConversation(p)}} />;
   else if (page === "draft")
-    content = g.competition ? <WorldAcademy game={g} edit={edit} onPlayer={setProfile}/> : (
+    content = g.competition ? <WorldAcademy key={g.id+g.year} game={g} edit={edit} onPlayer={setProfile} onClub={()=>go("finances")}/> : (
       <DraftCenter game={g} edit={edit} tr={tr} onStaff={() => go("staff")} />
     );
   else if (page === "overview")
@@ -787,11 +798,11 @@ export default function App() {
         <ClubBriefing game={g} team={team} go={go} openResult={(date,opponent)=>{go("history");setResultDate(date);setResultOpponent(opponent)}}/>
         <div className="metrics">
           <Metric
-            label={singleTable?tr("МЕСТО В ЛИГЕ","LEAGUE POSITION"):tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
+            label={groupTable?tr("ДИВИЗИОН","DIVISION"):singleTable?tr("МЕСТО В ЛИГЕ","LEAGUE POSITION"):tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
             value={`${conference.findIndex((t) => t.id === g.user) + 1}`}
             suffix={"/ "+conference.length}
             detail={
-              singleTable ? leagueName : team.conference === "East"
+              groupTable ? team.division : singleTable ? leagueName : team.conference === "East"
                 ? tr("Восточная конференция", "Eastern conference")
                 : tr("Западная конференция", "Western conference")
             }
@@ -966,11 +977,13 @@ export default function App() {
       />
     );
   else if (page === "schedule") content = <>{g.competition && <EuroNext game={g} open={()=>go("europe")}/>}<DailyCalendar game={g} /></>;
-  else if (page==="europe" && g.competition) content=<Europe key={g.id+g.year} game={g} edit={edit} go={go}/>;
+  else if (page==="europe" && g.europe) content=<Europe key={g.id+g.year} game={g} edit={edit} go={go}/>;
   else if (page === "preseason")
     content = <PreseasonCenter game={g} edit={edit} />;
   else if (page === "international")
     content = <InternationalCenter game={g} />;
+  else if (page === "development-fund")
+    content = <ClubOperations game={g} edit={edit} />;
   else if (page === "strategy")
     content = <StrategyCenter game={g} edit={edit} />;
   else if (page === "leadership")
@@ -1321,6 +1334,7 @@ export default function App() {
           title={tr("Ваша история", "Your legacy")}
           sub={`${clubTitle(team)}`}
         />
+        <LeagueArchive club={team.id} language={activeLanguage} live={team.competition?undefined:{year:g.year,record:team.record}} />
         {!!g.clubMatchHistory?.length && (
           <Panel title={tr("Матчи клуба", "Club results")}>
             <ClubResults game={g} ru={ru} initialDate={resultDate} initialOpponent={resultOpponent}/>
@@ -1472,6 +1486,7 @@ export default function App() {
             )}
           </div>
         </Panel>
+        <ResourceSettings language={activeLanguage} />
         <Panel title={tr("Конфиденциальность и данные","Privacy and data")}>
           <div className="about-text"><p>{tr("Карьеры автоматически сохраняются в IndexedDB этого браузера. Настройки звука, шаг календаря и последняя открытая карьера хранятся локально. Очистка данных сайта удаляет сохранения.","Careers are saved automatically in this browser’s IndexedDB. Audio preferences, calendar settings and the last career are stored locally. Clearing site data removes saves.")}</p>
           <p>{tr("Экспорт JSON сохраняет копию вашей карьеры на устройстве. Чтобы восстановить её, выберите «Загрузить карьеру» в главном меню. При загрузке внешних шрифтов, портретов и эмблем браузер обращается к поставщикам этих ресурсов.","JSON export creates a local backup. Choose Load career in the main menu to restore it. External fonts, portraits and crests are requested from their respective providers.")}</p></div>
@@ -1480,8 +1495,8 @@ export default function App() {
           <div className="about-text">
             <p>
               {tr(
-                "Hockey Manager 27 — хоккейный менеджер с карьерой за один из 185 клубов двенадцати лиг, матчами в 3D, драфтом и рынком обменов.",
-                "Hockey Manager 27 is a hockey management game with 185 clubs across twelve leagues, 3D matches, the draft and a trade market.",
+                "Hockey Manager 27 — хоккейный менеджер с карьерой за один из 337 клубов в 23 лигах, матчами в 3D, драфтом и рынком обменов.",
+                "Hockey Manager 27 is a hockey management game with 337 clubs across 23 leagues, 3D matches, the draft and a trade market.",
               )}
             </p>
             <p>
@@ -1871,6 +1886,7 @@ export default function App() {
           game={g}
           edit={edit}
           initialTopic={talkTopic}
+          onOffer={id=>{setConversation(null);setTalkTopic(undefined);go("contracts");setAgentContact(id)}}
           onClose={() => {
             setConversation(null);
             setTalkTopic(undefined);

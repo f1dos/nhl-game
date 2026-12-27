@@ -1,10 +1,12 @@
+import {mounted} from "./contentLibrary";
+import {homeRink} from "./homeRinks";
 import ShootoutRecap from "./Shootout";
 import EntryReport from "./EntryReport";
 import MatchupForm from "./MatchupForm";
 import GameReport from "./GameReport";
 import {HighlightChoice} from "./HighlightChoice";
 import {badgeFor} from "./ClubBriefing";
-import MatchPreparation from "./MatchPreparation";
+import MatchPreparation, {DressingRoom} from "./MatchPreparation";
 import OpeningBoard, {PlanDebrief} from "./OpeningBoard";
 import { MatchupReport, OpponentBrief } from "./CoachBench";
 import TacticalCenter from "./TacticalCenter";
@@ -22,14 +24,13 @@ import {
 } from "lucide-react";
 import type { Game, Player, SpecialTeamsSituation } from "../engine/types";
 import {
-  buildPressConference,
+  buildPressConference,skipMedia,pressAppearances,
   pressConferenceComplete,
 } from "../engine/press";
 import PressConference from "./PressConference";
 import { nextClubFixture, clubMatchTeams } from "../engine/careerMatch";
 import { advanceDay, openingGameNeedsCaptain } from "../engine/management";
 import { MatchRatingsPanel } from "./MatchRatings";
-import { clamp } from "../engine/random";
 import { swapLineupPlayer } from "../engine/roster";
 import {
   ensureSpecialTeams,
@@ -59,9 +60,10 @@ export default function MatchdayHub({
 }) {
   const [stage, setStage] = useState<"pre" | "live" | "post" | "result">("pre");
   const [tab, setTab] = useState<MatchdayTab>("briefing");
-  const [prePressSkipped, setPrePressSkipped] = useState(false);
   const ru = game.language === "ru";
-  const [matchDate] = useState(game.calendar?.date ?? "");
+  const [scheduled] = useState(game.calendar?.date ?? "");
+  const matchDate=stage==="post"||stage==="result"?game.last?.date??scheduled:scheduled;
+  const prePressSkipped=pressAppearances(game,matchDate,"pre-match").some(e=>e.skipped);
   const team = game.teams.find((club) => club.id === game.user)!;
   const captainRequired = openingGameNeedsCaptain(game);
   ensureSpecialTeams(team);
@@ -70,7 +72,7 @@ export default function MatchdayHub({
   const tonight=fixture && !preseason ? rotationPlan(game,team,[fixture])[0] : undefined;
   const opponentId = fixture?.home === game.user ? fixture.away : fixture?.home;
   const opponent = game.teams.find((club) => club.id === opponentId);
-  const preDone = pressConferenceComplete(
+  const preDone = !prePressSkipped && pressConferenceComplete(
     game,
     buildPressConference(game, "pre-match", matchDate),
   );
@@ -83,25 +85,8 @@ export default function MatchdayHub({
   const specialCount =
     Object.keys(team.specialTeams ?? {}).length ||
     Object.keys(SPECIAL_TEAM_LABELS).length;
-  const recordSkippedPress = (current: Game) => {
-      const fans = current.fans?.[current.user];
-      if (fans) {
-        fans.happiness = clamp(fans.happiness - 1, 0, 100);
-        fans.lastChange = ru
-          ? "GM пропустил предматчевые медиа-обязательства"
-          : "The GM skipped the pre-game media obligations";
-      }
-      if (current.managerEmployment)
-        current.managerEmployment.confidence = clamp(
-          current.managerEmployment.confidence - 1,
-          0,
-          100,
-        );
-  };
-  const skipPrePress = () => {
-    edit(recordSkippedPress);
-    setPrePressSkipped(true);
-  };
+  const recordSkippedPress = (current:Game) => skipMedia(current,matchDate);
+  const skipPrePress = () => edit(recordSkippedPress);
   const playerSelect = (
     value: string,
     candidates: Player[],
@@ -177,10 +162,6 @@ export default function MatchdayHub({
         {game.last && <MatchRatingsPanel game={game} result={game.last} />}
         {stage === "post" && (
         <div className="matchday-press-stage">
-          <span className="eyebrow">
-            {ru ? "ПОСЛЕМАТЧЕВАЯ ПРЕСС-КОНФЕРЕНЦИЯ" : "POST-MATCH PRESS CONFERENCE"}
-          </span>
-          <h1>{ru ? "Последнее слово после игры" : "The last word after the game"}</h1>
           <PressConference
             game={game}
             edit={edit}
@@ -196,6 +177,8 @@ export default function MatchdayHub({
         )}
       </div>
     );
+  const dressingTeam = preseason && fixture && tab==="briefing"
+    ? clubMatchTeams(game,fixture)[fixture.home===team.id?0:1] : team;
   return (
     <div className="matchday-window">
       <header className="matchday-top">
@@ -279,14 +262,17 @@ export default function MatchdayHub({
             <div className="pregame-cover" style={{"--rival":opponent?.color,"--team-ink":team.color} as React.CSSProperties}>
               <div><img src={badgeFor(team.id)} alt=""/><div><small>{team.city}</small><h1>{team.name}</h1><b>{team.record.w}–{team.record.l}–{team.record.otl}</b></div></div>
               <div><small>{preseason?(ru?"Предсезонка":"Preseason"):fixture?.home===team.id?(ru?"Домашний матч":"Home ice"):(ru?"Гостевой матч":"Away game")}</small>
-              <strong>VS</strong><span>{matchDate}</span></div>
+              <strong>VS</strong><span>{matchDate}</span>{fixture&&mounted("Rinks")&&<small className="match-venue">{homeRink(fixture.home).name}</small>}</div>
               {opponent&&<div><img src={badgeFor(opponent.id)} alt=""/><div><small>{opponent.city}</small><h1>{opponent.name}</h1><b>{opponent.record.w}–{opponent.record.l}–{opponent.record.otl}</b></div></div>}
             </div>
+            {opponent && fixture && <DressingRoom key={matchDate+opponent.id} team={dressingTeam} ru={ru}
+              prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
+              save={p=>edit(current=>{current.matchPreparation=p})}/>}
             <HighlightChoice ru={ru}/>
             {opponent && fixture?.kind==="regular" && <MatchupForm game={game} opponent={opponent.id} ru={ru}
               open={tab=>{setTab(tab);document.querySelector(".matchday-window")?.scrollTo?.(0,0)}}/>}
             {opponent && fixture && <OpeningBoard
-              club={preseason?clubMatchTeams(game,fixture)[fixture.home===team.id?0:1]:team}
+              club={dressingTeam}
               history={game.clubMatchHistory} camp={preseason} opponent={opponent} home={fixture.home===team.id} ru={ru}
               prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
               save={p=>edit(current=>{current.matchPreparation=p})}/>}
@@ -429,14 +415,6 @@ export default function MatchdayHub({
         )}
         {tab === "press" && (
           <section className="matchday-press">
-            <span className="eyebrow">
-              {ru ? "ПРЕДМАТЧЕВАЯ ПРЕСС-КОНФЕРЕНЦИЯ" : "PRE-MATCH PRESS CONFERENCE"}
-            </span>
-            <h2>
-              {ru
-                ? "Установите ожидания перед игрой"
-                : "Set expectations before the game"}
-            </h2>
             {prePressSkipped && !preDone ? (
               <div className="press-consequence">
                 <CheckCircle2 />

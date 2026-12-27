@@ -1,3 +1,5 @@
+import { intakeOverall, seasonShare } from "./domesticBalance";
+import {academyGrowth} from "./clubOperations";
 import {recordContract} from "./contractLedger";
 import { rosterCharge } from "./cap";
 import type { Game, Player, Position } from "./types";
@@ -32,7 +34,7 @@ function iceTimeFactor(p: Player, context: DevelopmentContext, season: number) {
     // develop as quickly as established NHL regulars.
     return 0.30 + 0.65 * hashUnit(`development-opportunity:${p.id}`);
   }
-  const gp = annualGamesPlayed(p, season);
+  const gp = annualGamesPlayed(p, season)/seasonShare(context.team,context.team?.record.gp);
   return gp >= 60 ? 1.15 : gp >= 30 ? 1 : gp >= 10 ? 0.9 : 0.8;
 }
 
@@ -102,8 +104,10 @@ export function ageWorld(g: Game, r: RNG) {
       growth = Math.max(growth, Math.min(1, p.potential - baseline));
     }
     const archived = p.history.find(h => h.year === g.year - 1);
+    const academy=context.kind==="farm"&&!review.injured?academyGrowth(g,p,context.team):0;
     let target = baseline + growth;
     if (growth >= 0) target = Math.max(p.ovr, target);
+    if(academy&&target<p.potential)target=Math.min(p.potential,target+academy);
     if (review.protectedSeason) target = Math.max(target, before, archived?.ovr ?? 0);
     else if (review.poor || review.limited || review.injured) target = Math.min(target, before - 1);
     if (review.belowRole && !review.protectedSeason) {
@@ -228,6 +232,8 @@ export function ageWorld(g: Game, r: RNG) {
       p.name=nationalName(p.nation,p.id+team.id,entrantSurnames);
       p.league=playingLeague(g.competition);
       p.age=r.int(17,21);
+      setPlayerOverall(p,intakeOverall(source.level,2*hashUnit(p.id+team.id+"-ability")-1,i%3!==2));
+      p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
       p.identitySource="generated";
       assignPotential(p);
       if(i%3!==2){

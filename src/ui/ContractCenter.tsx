@@ -2,7 +2,7 @@ import { intlLocale } from "../i18n/locales";
 import { ArrowUpRight, Clock3, FilePenLine } from "lucide-react";
 import { PlayerPortrait } from "./PlayerCard";
 import PlayerDirectory from "./PlayerDirectory";
-import { useRef, useState } from "react";
+import { useEffect,useRef, useState } from "react";
 import type { Game, Player } from "../engine/types";
 import { askingSalary, canRenew, salaryTotal, signContract } from "../engine/contracts";
 import { advanceDay, ensureManagementState, openingGameNeedsCaptain } from "../engine/management";
@@ -19,8 +19,9 @@ import Select from "./Select";
 export default function ContractCenter({
   game,
   edit,
-  onChooseStrategy,
+  onChooseStrategy,initialAgent,
 }: {
+  initialAgent?:string;
   game: Game;
   edit: (fn: (g: Game) => void) => void;
   onChooseStrategy: () => void;
@@ -43,9 +44,17 @@ export default function ContractCenter({
     setSelected(p.id);
     setSalary(askingSalary(p, game, game.user));
     setYears(team.players.some(member => member.id === p.id) ? Math.max(2,p.years) : desiredFreeAgentYears(p));
-    setRole(desiredFreeAgentRole(p));
+    setRole(desiredFreeAgentRole(p,team));
     setMessage("");
   };
+  useEffect(()=>{
+    if(!initialAgent)return;
+    const player=game.freeAgents?.find(p=>p.id===initialAgent);
+    if(!player)return;
+    choose(player);
+    const id=window.setTimeout(()=>negotiation.current?.scrollIntoView?.({block:"start"}),80);
+    return ()=>window.clearTimeout(id);
+  },[initialAgent]);
   const roster = [...team.players, ...(team.farm ?? [])];
   const renewing = !!player && team.players.some(p=>p.id===player.id);
   const offers = [...(game.freeAgentOffers ?? [])].filter(o=>o.teamId===game.user).reverse();
@@ -145,7 +154,7 @@ export default function ContractCenter({
             <div className="neg-identity"><PlayerPortrait player={player} size={82}/><div><small>{player.pos} · {player.ovr} OVR</small><h3>{player.name}</h3></div></div>
             <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(askingSalary(player,game,game.user))}</dd></div>
               <div><dt>{ru?"Желаемый срок":"Desired term"}</dt><dd>{desiredFreeAgentYears(player)} {ru?"г.":"yr"}</dd></div>
-              {!renewing && <div><dt>{ru?"Желаемая роль":"Desired role"}</dt><dd>{roleName(desiredFreeAgentRole(player))}</dd></div>}
+              {!renewing && <div><dt>{ru?"Желаемая роль":"Desired role"}</dt><dd>{roleName(desiredFreeAgentRole(player,team))}</dd></div>}
             </dl>
             {!renewing && (hasMetFreeAgent(game,player.id) ? <>
               <label className="neg-interest">{ru?"Интерес к клубу":"Club interest"} <b>{freeAgentInterest(game,player,team)}/100</b>
@@ -228,7 +237,7 @@ export default function ContractCenter({
                   choose(p);
                   setYears(offer.counterYears??p.years);
                   setSalary(offer.counterSalary??askingSalary(p,game,game.user));
-                  setRole(offer.counterRole??desiredFreeAgentRole(p));
+                  setRole(offer.counterRole??desiredFreeAgentRole(p,team));
                 }}>{ru?"Ответить":"Respond"}</button>}
             </div>
           </div>)

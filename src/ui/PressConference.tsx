@@ -1,4 +1,14 @@
-import { CheckCircle2, Mic2 } from "lucide-react";
+import { ClubStudio } from "./ClubStudio";
+import { useState, useRef, useEffect } from "react";
+import {
+  CheckCircle2,
+  Mic2,
+  MessageCircle,
+  Eye,
+  EyeOff,
+  CornerDownRight,
+  ArrowUpRight,
+} from "lucide-react";
 import {
   answerPressQuestion,
   buildPressConference,
@@ -10,240 +20,470 @@ import {
   type PressType,
 } from "../engine/press";
 import { dialogueLang, quote } from "../engine/dialogueText";
-import type { Game } from "../engine/types";
-
-type Edit = (fn: (game: Game) => void) => void;
-
-import { PledgeCard } from "./PledgeCard";
 import { mediaPledgeFor } from "../engine/mediaPledge";
+import {
+  metThisRound,
+  recentRemark,
+  mediaPact,
+  pactDelta,
+} from "../engine/mediaMemory";
+import { intlLocale } from "../i18n/locales";
+import { extraQuestion } from "../engine/pressOvertime";
+import { PledgeCard } from "./PledgeCard";
+import { Crest } from "./components";
+import { portraitUrl } from "./portrait";
+import type { Game, PressAppearance, Player } from "../engine/types";
 
-const topics: Record<string, [string,string]> = {
-  "extra-attacker":["Шестой полевой","Extra attacker"],retrieval:["Вход в зону","Entries"],
-  pledge:["Публичная цель","On the record"],accountability:["Проверка обещания","On the record"],
-  opponent:["Соперник","Opponent"], rivalry:["Дерби","Rivalry"], streak:["Серия команды","Team form"],
-  injury:["Лазарет","Injuries"], "star-form":["Форма лидеров","Player form"], goalie:["Вратарская бригада","Goaltending"],
-  standings:["Турнирное положение","Standings"], series:["Серия плей-офф","Playoff series"], preseason:["Предсезонка","Training camp"],
-  message:["Обращение к команде","Team message"], result:["Итог игры","Game result"], hero:["Игрок матча","Player of the game"]
+const topics: Record<string, [string, string]> = {
+  "follow-up": ["Уточнение", "Follow-up"],
+  "extra-attacker": ["Шестой полевой", "Extra attacker"],
+  retrieval: ["Вход в зону", "Entries"],
+  pledge: ["Публичная цель", "On the record"],
+  accountability: ["Проверка обещания", "On the record"],
+  opponent: ["Соперник", "Opponent"],
+  rivalry: ["Дерби", "Rivalry"],
+  streak: ["Серия команды", "Team form"],
+  injury: ["Лазарет", "Injuries"],
+  "star-form": ["Форма лидеров", "Player form"],
+  goalie: ["Вратарская бригада", "Goaltending"],
+  standings: ["Турнирное положение", "Standings"],
+  series: ["Серия плей-офф", "Playoff series"],
+  preseason: ["Предсезонка", "Training camp"],
+  message: ["Обращение к команде", "Team message"],
+  result: ["Итог игры", "Game result"],
+  hero: ["Игрок матча", "Player of the game"],
+  rest: ["Два матча за два дня", "Back-to-back games"],
+  rematch: ["Повторная встреча", "Rematch"],
+  shootout: ["Буллиты", "Shootout"],
+  "clean-sheet": ["Игра на ноль", "Shutout"],
+  finishing: ["Завершение атак", "Finishing chances"],
+  discipline: ["Дисциплина", "Discipline"],
+  spotlight: ["Уточняющий вопрос", "Follow-up"],
+  struggler: ["Текущая форма", "Current form"],
+  "special-teams": ["Спецбригады", "Special teams"],
 };
-const signed = (value: number) => `${value > 0 ? "+" : ""}${value}`;
-const initials = (name: string) =>
-  name
+const signed = (value: number) => (value > 0 ? "+" + value : String(value));
+function initials(name: string) {
+  return name
     .split(" ")
-    .map((part) => part[0])
+    .map((p) => p[0])
     .join("")
     .slice(0, 2);
-
-function Chip({ label, value }: { label: string; value: number }) {
-  if (!value) return null;
-  return (
-    <span className={`press-chip ${value > 0 ? "up" : "down"}`}>
-      {label} {signed(value)}
-    </span>
+}
+export function shortDate(game: Game, day: string) {
+  if (!day || !Number.isFinite(Date.parse(day))) return day;
+  return new Date(day + "T12:00:00Z").toLocaleDateString(
+    intlLocale(game.language),
+    { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
   );
 }
-
 export function PressEffects({
   answer,
   ru,
 }: {
-  answer: Pick<PressAnswer, "fan" | "board" | "morale" | "playerName" | "playerMorale">;
+  answer: Pick<
+    PressAnswer,
+    "fan" | "board" | "morale" | "playerName" | "playerMorale"
+  >;
   ru: boolean;
 }) {
-  const none = !answer.fan && !answer.board && !answer.morale && !answer.playerMorale;
+  const values: [string, number][] = [
+    [ru ? "Фанаты" : "Fans", answer.fan],
+    [ru ? "Руководство" : "Board", answer.board],
+    [ru ? "Раздевалка" : "Room", answer.morale],
+  ];
+  if (answer.playerName)
+    values.push([answer.playerName, answer.playerMorale ?? 0]);
   return (
-    <span className="press-chips">
-      <Chip label={ru ? "Фанаты" : "Fans"} value={answer.fan} />
-      <Chip label={ru ? "Руководство" : "Board"} value={answer.board} />
-      <Chip label={ru ? "Раздевалка" : "Room"} value={answer.morale} />
-      {answer.playerName && (
-        <Chip label={answer.playerName} value={answer.playerMorale ?? 0} />
+    <span className="mic-effects">
+      {values
+        .filter(([, v]) => v)
+        .map(([k, v]) => (
+          <span key={k} className={v > 0 ? "gain" : "loss"}>
+            {k} <strong>{signed(v)}</strong>
+          </span>
+        ))}
+      {values.every(([, v]) => !v) && (
+        <span>{ru ? "Без изменений" : "No change"}</span>
       )}
-      {none && <span className="press-chip">{ru ? "без эффекта" : "no effect"}</span>}
     </span>
   );
 }
-
-/**
- * Multi-question press conference. Each question comes from a named
- * (fictional) reporter; every answer's consequences are shown up front and
- * applied once through {@link answerPressQuestion}.
- */
+export function RecordLine({
+  game,
+  entry: e,
+}: {
+  game: Game;
+  entry: PressAppearance;
+}) {
+  const ru = game.language === "ru",
+    x = pressAppearanceText(e, game.language);
+  const name =
+    e.playerName ??
+    (e.playerId &&
+      game.teams
+        .find((t) => t.id === game.user)
+        ?.players.find((p) => p.id === e.playerId)?.name);
+  return (
+    <article className="mic-record">
+      {x.question && (
+        <>
+          <small translate="no">
+            {x.journalist} · {x.outlet}
+          </small>
+          <strong>{x.question}</strong>
+        </>
+      )}
+      <p>{e.skipped ? x.headline : quote(x.headline, game.language)}</p>
+      {x.reaction && <p className="mic-muted">{x.reaction}</p>}
+      {e.privatePact && (
+        <p className="mic-pact">
+          {"Keep criticism private"} ·{" "}
+          {e.privatePact === "kept"
+            ? "Delivered"
+            : e.privatePact === "broken"
+              ? "Missed"
+              : e.pactYear === game.year
+                ? "Active"
+                : "Expired"}
+        </p>
+      )}
+      {e.relationshipDelta !== undefined && (
+        <p className="mic-pact">
+          {name} · {"Relationship"} {signed(e.relationshipDelta)}
+        </p>
+      )}
+      {e.pledge ? (
+        <PledgeCard promise={e.pledge} ru={ru} />
+      ) : (
+        <PressEffects
+          answer={{
+            fan: e.fanDelta,
+            board: e.boardDelta,
+            morale: e.moraleDelta,
+            playerName: name,
+            playerMorale: e.playerMoraleDelta,
+          }}
+          ru={ru}
+        />
+      )}
+    </article>
+  );
+}
 export default function PressConference({
   game,
   edit,
   type,
   date,
+  onSpeak,
 }: {
   game: Game;
-  edit: Edit;
+  edit: (fn: (draft: Game) => void) => void;
   type: PressType;
   date: string;
+  onSpeak?: (p: Player) => void;
 }) {
-  const ru = game.language === "ru";
-  const lang = dialogueLang(game.language);
-  const conference = buildPressConference(game, type, date);
-  const pledge=conference.opponentId&&mediaPledgeFor(game,date,conference.opponentId)?.pledge;
+  const ru = game.language === "ru",
+    lang = dialogueLang(game.language);
+  const c = buildPressConference(game, type, date);
   const entries = pressAppearances(game, date, type);
-  const legacy = entries.find((entry) => !entry.questionId);
-  const complete = pressConferenceComplete(game, conference);
-  const answered = conference.questions.filter((question) =>
-    entries.some((entry) => entry.questionId === question.id),
-  );
-  const current = complete
+  const [extended,setExtended]=useState("");
+  const slot=[game.user,date,type].join("/");
+  const extra=extraQuestion(game,c,entries);
+  if(extra&&extended===slot)c.questions.push(extra);
+  const done = pressConferenceComplete(game, c);
+  const current = done
     ? undefined
-    : conference.questions.find(
-        (question) => !entries.some((entry) => entry.questionId === question.id),
-      );
-  const totals = pressConferenceTotals(game, conference);
-  const answer = (questionId: string, answerId: string) =>
-    edit((draft) =>
-      answerPressQuestion(
-        draft,
-        buildPressConference(draft, type, date),
-        questionId,
-        answerId,
-      ),
-    );
-  if (legacy)
-    return (
-      <div className="presser">
-        <div className="press-consequence">
-          <CheckCircle2 size={26} />
-          <div>
-            <b>{ru ? "Ответ опубликован" : "Statement published"}</b>
-            <p>{quote(pressAppearanceText(legacy, game.language).headline, lang)}</p>
-          </div>
-        </div>
-      </div>
-    );
+    : c.questions.find((q) => !entries.some((e) => e.questionId === q.id));
+  const totals = pressConferenceTotals(game, c);
+  const team = game.teams.find((t) => t.id === game.user)!;
+  const opp = game.teams.find((t) => t.id === c.opponentId);
+  const pledge = opp && mediaPledgeFor(game, date, opp.id)?.pledge;
+  const match = type === "post-match" ? game.last : undefined;
+  const side = match?.home === team.id ? 0 : 1;
+  const [hints, setHints] = useState(true);
+  const focus = useRef<HTMLDivElement>(null),
+    sent = useRef(false);
+  useEffect(() => {
+    if (!sent.current) return;
+    sent.current = false;
+    const node = focus.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    const box = node.getBoundingClientRect();
+    if (box.top < 60 || box.bottom > window.innerHeight - 82)
+      node.scrollIntoView?.({ block: "start", behavior: "instant" });
+  }, [current?.id, date, type]);
+  const answer = (id: string) => {
+    if (!current || sent.current) return;
+    sent.current = true;
+    edit((draft) => {
+      const session=buildPressConference(draft,type,date);
+      if(current===extra){
+        const next=extraQuestion(draft,session,pressAppearances(draft,date,type));
+        if(!next)return;
+        session.questions.push(next);
+      }
+      answerPressQuestion(draft,session,current.id,id);
+    });
+  };
+  const people = team.players.filter(
+    (p) =>
+      entries.some((e) => e.playerId === p.id && e.playerMoraleDelta) &&
+      !metThisRound(game, p) &&
+      recentRemark(game, p),
+  );
+  const previous = entries[0] && pressAppearanceText(entries[0], game.language);
+  const pact = current?.answers.find(
+    (a) => a.playerId && a.playerMorale && mediaPact(game, a.playerId),
+  );
+  const latest = entries.find((x) => x.relationshipDelta !== undefined);
+  const pactMessage = latest ? (
+    <div className="mic-pact" role="status">
+      {latest.playerName} · {"Relationship"}{" "}
+      {signed(latest.relationshipDelta ?? 0)}
+    </div>
+  ) : null;
+  const skipped = entries.some((e) => e.skipped);
   return (
-    <div className="presser press-studio">
-      <header className="press-mast"><div><small>{game.user} · {ru ? "Пресс-служба клуба" : "Club media"}</small>
-      <h3>{type === "pre-match" ? (ru ? "Перед стартовым вбрасыванием" : "Before puck drop") : (ru ? "После финальной сирены" : "After the final horn")}</h3></div><time>{date}</time></header>
-      {pledge&&<PledgeCard ru={ru} promise={pledge}/>}
-      <div className="presser-progress">
-        <span>
-          <Mic2 size={14} /> {complete ? (ru ? "Архив" : "Archive") : (ru ? "В эфире" : "Live")}
-        </span>
-        {conference.questions.map((question, index) => (
-          <i
-            key={question.id}
-            className={
-              answered.includes(question)
-                ? "done"
-                : question === current
-                  ? "current"
-                  : ""
-            }
-            title={`${index + 1}`}
-          />
-        ))}
-        <small>
-          {complete
-            ? ru
-              ? "Пресс-конференция завершена"
-              : "Press conference over"
-            : ru
-              ? `Вопрос ${answered.length + 1} из ${conference.questions.length}`
-              : `Question ${answered.length + 1} of ${conference.questions.length}`}
-        </small>
-      </div>
-      {!complete && answered.length > 0 && <p className="press-last-reaction" aria-live="polite">{pressAppearanceText(entries.find(e=>e.questionId === answered.at(-1)!.id)!,game.language).reaction}</p>}
-      {answered.length > 0 && <details className="press-record" open={complete}><summary>{ru ? "Стенограмма встречи" : "Conference transcript"} · {answered.length}</summary>
-      {answered.map((question) => {
-        const entry = entries.find((item) => item.questionId === question.id)!;
-        const text = pressAppearanceText(entry, game.language);
-        return (
-          <div className="presser-exchange done" key={question.id}>
-            <div className="presser-question">
-              <span className="press-avatar">{initials(question.journalist.name.en)}</span>
-              <div>
-                <small>
-                  {question.journalist.name[lang]} · {question.journalist.outlet[lang]}
-                </small>
-                <p>{question.text[lang]}</p>
-              </div>
-            </div>
-            <div className="presser-answer">
-              <small>
-                {ru ? "ВЫ" : "YOU"} · {text.style.toUpperCase()}
-              </small>
-              <p>{quote(text.headline, lang)}</p>
-            </div>
-            <div className="presser-reaction">
-              <span>{text.reaction}</span>
-              {entry.pledge?<span className="press-chip">{ru?"По итогам игры":"After the game"}</span>:<PressEffects
-                ru={ru}
-                answer={{
-                  fan: entry.fanDelta,
-                  board: entry.boardDelta,
-                  morale: entry.moraleDelta,
-                  playerName: entry.playerId
-                    ? game.teams
-                        .flatMap((team) => team.players)
-                        .find((player) => player.id === entry.playerId)?.name
-                    : undefined,
-                  playerMorale: entry.playerMoraleDelta,
-                }}
-              />}
-            </div>
+    <div className="mic-stage">
+      <ClubStudio press team={team} />
+      <header className="mic-header">
+        <div className="mic-match">
+          <Crest team={team} size={48} />
+          <div>
+            <strong translate="no">{team.id}</strong>
           </div>
-        );
-      })}
-      </details>}
+          <b>
+            {match ? match.goals[side] + " – " + match.goals[1 - side] : "VS"}
+          </b>
+          {opp && (
+            <>
+              <strong translate="no">{opp.id}</strong>
+              <Crest team={opp} size={48} />
+            </>
+          )}
+        </div>
+        <div className="mic-caption">
+          <strong>
+            {type === "pre-match"
+              ? ru
+                ? "Перед матчем"
+                : "Pre-match"
+              : ru
+                ? "После матча"
+                : "Post-match"}
+          </strong>
+          <time>{shortDate(game, date)}</time>
+        </div>
+        <div className="mic-stats">
+          {match ? (
+            <>
+              <span>
+                {ru ? "Броски" : "Shots"}
+                <b>
+                  {match.shots[side]} – {match.shots[1 - side]}
+                </b>
+              </span>
+              <span>
+                {ru ? "Большинство" : "Power play"}
+                <b>
+                  {match.pp[side]}/{match.ppo[side]} · {match.pp[1 - side]}/
+                  {match.ppo[1 - side]}
+                </b>
+              </span>
+            </>
+          ) : (
+            <>
+              {game.fans?.[team.id] && (
+                <span>
+                  {ru ? "Поддержка болельщиков" : "Fan satisfaction"}
+                  <b>{game.fans[team.id].happiness}%</b>
+                </span>
+              )}
+              {game.managerEmployment && (
+                <span>
+                  {ru ? "Доверие руководства" : "Board confidence"}
+                  <b>{game.managerEmployment.confidence}%</b>
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+      {pledge && (!done || match) && <PledgeCard ru={ru} promise={pledge} />}
       {current && (
-        <div className="presser-exchange current">
-          <div className="presser-question">
-            <span className="press-avatar">{initials(current.journalist.name.en)}</span>
-            <div>
-              <small>
-                {current.journalist.name[lang]} · {current.journalist.outlet[lang]}
-              </small>
-              {topics[current.topic] && <b className="press-topic">{topics[current.topic][ru ? 0 : 1]}</b>}
-              <p className="press-prompt">{current.text[lang]}</p>
-            </div>
-          </div>
-          <div className="matchday-answer-grid presser-answers">
-            {current.answers.map((item) => (
-              <button key={item.id} onClick={() => answer(current.id, item.id)}>
-                <b>{item.style[lang]}</b>
-                <span>{quote(item.line[lang], lang)}</span>
-                {item.target?<span className="pledge-risk">
-                  {ru?"После игры · Фанаты ±2 · Совет ±1":"After the game · Fans ±2 · Board ±1"}
-                  {item.target==="power"&&(ru?" · Без большинства не учитывается":" · Waived without a power play")}
-                </span>:<PressEffects answer={item} ru={ru} />}
-              </button>
+        <div className="mic-live">
+          <span>
+            <Mic2 size={15} />
+            {ru ? "В эфире" : "Live"}
+          </span>
+          <b>
+            {entries.filter((e) =>
+              c.questions.some((q) => q.id === e.questionId),
+            ).length + 1}{" "}
+            / {c.questions.length}
+          </b>
+          <div>
+            {c.questions.map((q) => (
+              <i
+                key={q.id}
+                data-status={
+                  q === current
+                    ? "now"
+                    : entries.some((e) => e.questionId === q.id)
+                      ? "done"
+                      : "next"
+                }
+              />
             ))}
           </div>
+          <button
+            type="button"
+            className="mic-hints"
+            aria-pressed={hints}
+            onClick={() => setHints(!hints)}
+          >
+            {hints ? <Eye size={16} /> : <EyeOff size={16} />}
+            {"Impact preview"}
+          </button>
         </div>
       )}
-      {complete && (
-        <div className="press-consequence presser-summary">
-          <CheckCircle2 size={26} />
-          <div>
-            <b>
-              {ru
-                ? "Медиа-обязательства выполнены"
-                : "Media obligations complete"}
-            </b>
-            <p>
-              {ru
-                ? `Ответов: ${entries.length}. Итог для клуба:`
-                : `${entries.length} answers given. Net effect on the club:`}
-            </p>
-            <PressEffects
-              ru={ru}
-              answer={{ fan: totals.fan, board: totals.board, morale: totals.morale }}
-            />
-            {totals.players.length > 0 && (
-              <p className="presser-players">
-                {totals.players
-                  .map((item) => `${item.name} ${signed(item.delta)}`)
-                  .join(" · ")}
-              </p>
+      <div className="mic-focus" ref={focus} tabIndex={-1}>
+        {current ? (
+          <section key={current.id} className="mic-turn">
+            {previous?.reaction && (
+              <div role="status" className="mic-reaction">
+                <CornerDownRight size={17} />
+                <span>{previous.reaction}</span>
+              </div>
             )}
+            <div className="mic-ask">
+              <div className="mic-byline">
+                <span className="press-avatar">
+                  {initials(current.journalist.name[lang])}
+                </span>
+                <div>
+                  <strong translate="no">{current.journalist.name[lang]}</strong>
+                  <small translate="no">{current.journalist.outlet[lang]}</small>
+                </div>
+                <em>{topics[current.topic]?.[ru ? 0 : 1]}</em>
+              </div>
+              <h2>{current.text[lang]}</h2>
+            </div>
+            {pact && (
+              <div className="mic-pact">
+                {pact.playerName} · {"Keep criticism private"}
+              </div>
+            )}
+            {pactMessage}
+            <div className="presser-answers mic-answers">
+              {current.answers.map((item, i) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => answer(item.id)}
+                  data-tone={item.tone}
+                >
+                  <span className="mic-label">
+                    <i>0{i + 1}</i>
+                    <strong>{item.style[lang]}</strong>
+                    <ArrowUpRight size={16} />
+                  </span>
+                  <span className="mic-quote">{item.line[lang]}</span>
+                  {item.target ? (
+                    <small>
+                      {ru
+                        ? "После игры · Фанаты ±2 · Совет ±1"
+                        : "After the game · Fans ±2 · Board ±1"}
+                      {item.target === "power" &&
+                        (ru
+                          ? " · Без большинства не учитывается"
+                          : " · Waived without a power play")}
+                    </small>
+                  ) : (
+                    hints && <PressEffects answer={item} ru={ru} />
+                  )}
+                  {hints &&
+                    pact &&
+                    item.playerMorale !== undefined &&
+                    !!item.playerMorale &&
+                    item.playerId === pact.playerId && (
+                      <small>
+                        {"Relationship"}{" "}
+                        {signed(
+                          pactDelta(game, item.playerId, item.playerMorale),
+                        )}
+                      </small>
+                    )}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div className="mic-finish" role="status">
+            <CheckCircle2 size={25} />
+            <div>
+              <b>
+                {skipped
+                  ? ru
+                    ? "Пресс-конференция пропущена"
+                    : "Press conference skipped"
+                  : ru
+                    ? "Медиа-обязательства выполнены"
+                    : "Media obligations complete"}
+              </b>
+              {previous?.reaction && <p>{previous.reaction}</p>}
+              {pactMessage}
+              <PressEffects answer={totals} ru={ru} />
+              {totals.players.some((p) => p.delta !== 0) && (
+                <p>
+                  {totals.players
+                    .filter((p) => p.delta !== 0)
+                    .map((p) => p.name + " " + signed(p.delta))
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+      </div>
+      {done&&extra&&<button type="button" className="mic-visit" onClick={()=>{sent.current=true;setExtended(slot)}}>
+        <Mic2 size={18}/><b translate="no">{extra.journalist.name[lang]}</b>
+        {ru?"Ещё один вопрос":"Take one more question"}<ArrowUpRight size={16}/>
+      </button>}
+      {onSpeak &&
+        people.length > 0 &&
+        done &&
+        people.map((player) => (
+          <button
+            key={player.id}
+            className="mic-visit"
+            onClick={() => onSpeak(player)}
+          >
+            <img alt="" src={portraitUrl(player)} />
+            <b translate="no">{player.name}</b>
+            <MessageCircle size={16} />
+            {"Talk in private"}
+          </button>
+        ))}
+      {entries.length > 0 && (
+        <details
+          className="mic-transcript"
+          key={String(done)}
+          open={entries.length === 1 && done}
+        >
+          <summary>
+            {ru ? "Стенограмма встречи" : "Conference transcript"} ·{" "}
+            {entries.length}
+          </summary>
+          {entries
+            .slice()
+            .reverse()
+            .map((entry, i) => (
+              <RecordLine key={i} entry={entry} game={game} />
+            ))}
+        </details>
       )}
     </div>
   );

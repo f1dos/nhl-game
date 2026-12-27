@@ -6,7 +6,7 @@ import {validateSave} from "../src/engine/saves";
 import {advance,standings,nextSeason} from "../src/engine/season";
 import {worldClub,worldClubs} from "../src/engine/worldDatabase";
 import {advanceEurope,cupFor,cupTeams,europeanTable,europeSeason,playEuropeanFixture,slots,winnerOf} from "../src/engine/europe";
-import {leagueIds} from "../src/engine/worldRules";
+import {firstDivisionIds as leagueIds,isSecondDivision} from "../src/engine/worldRules";
 import {SpatialMatch} from "../src/engine/spatialMatch";
 
 test("European draws give all clubs six distinct foreign opponents and three home games",()=>{
@@ -15,7 +15,7 @@ test("European draws give all clubs six distinct foreign opponents and three hom
     if(season)g.year++;
     europeSeason(g);
     const e=g.europe!;
-    assert.equal(new Set([...e.chl.field,...e.ihl.field]).size,worldClubs.length);
+    assert.equal(new Set([...e.chl.field,...e.ihl.field]).size,worldClubs.filter(c=>!isSecondDivision(c.league)).length);
     for(const l of leagueIds)assert.equal(e.chl.field.filter(k=>worldClub(k)!.league===l).length,slots[l]);
     for(const c of [e.chl,e.ihl]){
       for(const id of c.field){

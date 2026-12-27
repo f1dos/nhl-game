@@ -9,6 +9,10 @@
 .matchday-content>.matchday-brief>*{min-width:0;margin:0}
 .pregame-cover{display:grid;grid-template-columns:1fr .46fr 1fr;border:1px solid #ffffff1a;border-radius:16px;padding:22px clamp(20px,4vw,70px);gap:14px;align-items:center;background:radial-gradient(circle at center,transparent 58px,#ffffff0d 59px 60px,transparent 61px),linear-gradient(112deg,color-mix(in srgb,var(--team-ink) 44%,#232530),#23232e 47%,#24232d 54%,color-mix(in srgb,var(--rival) 42%,#232530))}
 .pregame-cover>div{display:flex;align-items:center;gap:16px}
+
+.pregame-cover .match-venue{color:#f5f2fd;line-height:1.2;font-size:12px}
+@media(max-width:820px){.pregame-cover{grid-template-columns:1fr minmax(87px,.7fr) 1fr;padding:12px;gap:6px;min-height:160px}}
+@media(max-width:560px){.pregame-cover>div:first-child,.pregame-cover>div:last-child{flex-direction:column;text-align:center;gap:6px;min-width:0}.matchday-brief .pregame-cover h1{font-size:17px;overflow-wrap:anywhere}}
 .pregame-cover>div:last-child{flex-direction:row-reverse;text-align:right}
 .pregame-cover>div:nth-child(2){flex-direction:column;gap:4px;text-align:center}
 .pregame-cover img{width:clamp(64px,6.6vw,108px);height:clamp(64px,6.6vw,108px);object-fit:contain;filter:drop-shadow(0 6px 6px #0005)}
@@ -91,4 +95,58 @@
   .matchday-window>.matchday-footer button{font-size:11px}
   .matchday-window>.matchday-top{padding:0 10px}
   .matchday-window>.matchday-content{padding-bottom:185px}
+}
+
+/* The team talk is available from the top of the brief, including on the road. */
+.matchday-brief .talk-room { grid-column:1/-1 }
+.talk-room .talk-enter {
+  background:linear-gradient(115deg,#16161f,color-mix(in srgb,var(--bench) 65%,#21212c));
+  position:relative;isolation:isolate;overflow:hidden;color:#faf8ff;
+}
+.talk-room .talk-enter {
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  text-align:left;gap:14px;min-height:110px;border:1px solid #ffffff24;
+  border-radius:14px;padding:22px clamp(18px,3vw,40px);white-space:normal;
+}
+.talk-enter>.room-backdrop {
+  position:absolute;z-index:-2;inset:0;pointer-events:none;
+}
+.talk-enter>.room-backdrop>.studio-panorama { top:40%;transform:translate(-50%,-40%) }
+.talk-enter::before { content:"";position:absolute;inset:0;z-index:-1 }
+.talk-enter::before { background:linear-gradient(92deg,#101018fa,#11111bc9 25%,#13121e3a 59%,#0d0e17cd) }
+.talk-room .talk-enter:hover { border-color:#c8b6de }
+.talk-enter>span { display:grid;gap:5px;max-width:62% }
+.talk-enter small { font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:650;color:#ede5fa }
+.talk-enter strong { font-size:clamp(21px,2vw,29px);line-height:1.13;letter-spacing:-.03em }
+.talk-enter b { color:#191825;background:#e6dcf3;padding:11px 15px;border-radius:8px;font-size:13px;font-weight:670 }
+.talk-enter:hover b { background:#fff }
+.room-dialog.talk-modal {
+  margin:auto;width:min(760px,94vw);max-width:94vw;max-height:92dvh;
+  padding:0;background:#1f1f29;border-color:#514c5f;box-shadow:0 12px 64px #08080cb5;
+}
+.room-dialog.talk-modal::backdrop { background:#090911c7;backdrop-filter:blur(5px) }
+.talk-modal footer { display:flex;align-items:center;gap:12px }
+.talk-script { padding:14px 26px 22px }
+.talk-script h4 { margin:0 0 10px;font-size:16px }
+.talk-script>button { text-align:left;justify-content:start;padding:11px 14px;line-height:1.35;white-space:normal;margin:3px 0;width:100%;font-size:14px }
+.talk-script>button[aria-pressed=true] { border-color:#cabae3;background:#3c354c;color:#f9f4ff;box-shadow:inset 3px 0 #d9c4fc }
+.talk-reply { display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:center;margin:14px 0;padding-left:9px;font-size:14px }
+.talk-reply .player-portrait { grid-row:1/3;border-radius:50%;overflow:hidden }
+.talk-reply strong { color:#d5c1ef;font-size:13px }
+.talk-modal footer p { margin:0 auto 0 0;line-height:1.45 }
+.talk-modal footer button { margin:0;flex-shrink:0;white-space:normal }
+.talk-modal .talk-finish:enabled { color:#181521;background:#ded1f1 }
+@media(max-width:650px){
+  .talk-room .talk-enter { align-items:start;flex-direction:column }
+  .talk-enter>span { max-width:100% }
+  .talk-script { padding:14px 16px }
+  .talk-modal footer { flex-wrap:wrap }
+  .talk-modal footer p { width:100% }
+}
+
+.talk-captain { display:inline-block;padding:1px 5px;border-radius:4px;background:#d9c4fc;color:#201d27;font-size:11px;margin-right:6px }
+@media(min-width:651px) and (max-height:850px) {
+  .talk-script { padding-bottom:14px }
+  .talk-script>button { padding:8px 12px }
+  .talk-reply { margin:10px 0 }
 }

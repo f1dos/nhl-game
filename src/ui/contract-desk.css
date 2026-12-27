@@ -76,6 +76,7 @@
 .neg-response {padding:12px 14px;background:#d3e2db;border-radius:6px;color:#363340;}
 .neg-response strong {display:flex;align-items:center;gap:7px;}
 .neg-response p {color:#365348;margin:4px 0 0;}
+.neg-response .free-agent-counter {color:#20382e;font-weight:600;}
 .neg-actions {justify-content:flex-end;flex-wrap:wrap;margin-top:12px;}
 .neg-actions button,.neg-player>button {border:1px solid #a2b7af;border-radius:6px;background:transparent;color:inherit;padding:9px 14px;font-size:13px;}
 .neg-actions .neg-primary {background:#312e39;color:#fff;border-color:#383542;}

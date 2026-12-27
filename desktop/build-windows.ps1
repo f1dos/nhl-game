@@ -1,10 +1,19 @@
 param(
   [string]$OutputDirectory,
   [string]$BuildCache=(Join-Path $env:LOCALAPPDATA 'Hockey Manager 27\Build'),
-  [switch]$UseExistingBuild
+  [switch]$UseExistingBuild,
+  [string]$ContentLibrary=$env:HM27_CONTENT_ROOT
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+if(!$ContentLibrary) {
+  $sibling=Join-Path (Split-Path -Parent $root) 'ClubPacks'
+  if(Test-Path -LiteralPath (Join-Path $sibling 'library.ready')){$ContentLibrary=$sibling}
+}
+if($ContentLibrary -and !(Test-Path -LiteralPath $ContentLibrary -PathType Container)){
+  throw "Missing content library: $ContentLibrary"
+}
+if(!$ContentLibrary){Write-Warning 'Building the compact edition without optional data. Pass -ContentLibrary for the full game.'}
 if (!$OutputDirectory) {$OutputDirectory=Join-Path $root 'dist\downloads'}
 $dest=[IO.Path]::GetFullPath($OutputDirectory)
 $cache=[IO.Path]::GetFullPath($BuildCache)
@@ -50,7 +59,8 @@ try {
   $game=Join-Path $dest 'Hockey-Manager-27.exe'
   $dist=Join-Path $root 'dist'
   $options=@('/nologo','/target:winexe','/platform:x64','/optimize+',"/win32icon:$iconPath","/out:$game",
-    '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.Core.dll',
+    '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.Core.dll','/reference:System.Web.Extensions.dll',
+    "/resource:$dest\Content\manifest.json,game/manifest.json",
     "/resource:$sdk\runtimes\win-x64\native\WebView2Loader.dll,WebView2Loader.dll",
     "/resource:$sdk\LICENSE.txt,LICENSE.txt","/resource:$sdk\NOTICE.txt,NOTICE.txt",
     "/resource:$dist\index.html,game/index.html")
@@ -58,16 +68,11 @@ try {
     $options+="/reference:$sdk\lib\net462\$dll"
     $options+="/resource:$sdk\lib\net462\$dll,$dll"
   }
-  # Portrait pages are separate assets. Keep the command line below the
-  # Windows limit even with long workspace paths and spaces.
-  $resources=foreach($file in Get-ChildItem -LiteralPath "$dist\assets" -File){
-    '/resource:"{0}","game/assets/{1}"' -f $file.FullName,$file.Name
-  }
-  $response=Join-Path $cache ("assets-"+[Guid]::NewGuid().ToString("N")+".rsp")
-  try {
-    [IO.File]::WriteAllLines($response,[string[]]$resources,[Text.UTF8Encoding]::new($true))
-    & $compiler @options "@$response" (Join-Path $PSScriptRoot 'GameWindow.cs')
-    if($LASTEXITCODE){throw 'Windows compilation failed'}
-  } finally { Remove-Item -LiteralPath $response -ErrorAction SilentlyContinue }
+  $packer=@((Join-Path $PSScriptRoot 'pack.py'),$dist,$dest)
+  if($ContentLibrary){$packer+=@('--library',$ContentLibrary)}
+  & python @packer
+  if($LASTEXITCODE){throw 'Packing failed'}
+  & $compiler @options (Join-Path $PSScriptRoot 'GameWindow.cs') (Join-Path $PSScriptRoot 'ContentPacks.cs')
+  if($LASTEXITCODE){throw 'Windows compilation failed'}
   Get-Item -LiteralPath $game|Select-Object FullName,Length
 } finally {Pop-Location}

@@ -11,6 +11,8 @@
  * (tests, old browsers) and starts only after a user gesture.
  */
 
+import {RinkFoley} from "./rinkFoley";
+
 type Prefs = { music: boolean; sound: boolean; volume: number };
 const PREFS_KEY = "nhlm27-audio";
 
@@ -65,8 +67,10 @@ class GameAudio {
   private unlocked = false;
 
   /** Resume on the first click/tap (browsers block autoplay). */
+  private armed=false;
   installUnlock() {
-    if (typeof window === "undefined" || this.unlocked) return;
+    if (typeof window === "undefined" || this.unlocked || this.armed) return;
+    this.armed=true;
     const unlock = () => {
       this.unlocked = true;
       this.ensure();
@@ -157,7 +161,42 @@ class GameAudio {
   }
 
   /** The arena view is open: crowd on, menu music off. */
-  enterArena() {
+  private venue="";
+  private foley?:RinkFoley;
+  private pa?:MediaElementAudioSourceNode;
+  private lastBounce=-1;
+  private lastBench=-10;
+  private goalTimer?:number;
+  announce(mic:HTMLAudioElement,src:string){
+    if(!this.prefs.sound)return;
+    const ctx=this.ctx;
+    if(ctx&&this.master&&this.reverb&&this.pa?.mediaElement!==mic){
+      try{
+        const channel=ctx.createMediaElementSource(mic);
+        const cut=ctx.createBiquadFilter(),speakers=ctx.createBiquadFilter();
+        cut.type="highpass";cut.frequency.value=245;
+        speakers.type="lowpass";speakers.frequency.value=6100;
+        channel.connect(cut).connect(speakers).connect(this.master);
+        const send=ctx.createGain();send.gain.value=.45;
+        speakers.connect(send).connect(this.reverb);
+        this.pa?.disconnect();this.pa=channel;
+      }catch{ /* Direct element audio remains available without the PA chain. */ }
+    }
+    mic.src=src;
+    mic.volume=this.pa?.mediaElement===mic?1:this.prefs.volume;
+    void mic.play().catch(()=>{});
+  }
+  puckWall(x:number,glass:boolean){
+    if(!this.foley||!this.ctx||!this.prefs.sound||this.ctx.currentTime-this.lastBounce<.17)return;
+    this.lastBounce=this.ctx.currentTime;
+    this.foley.play(glass?"glass":"wall",glass?.31:.28,x/43,.94+.08*Math.abs(x)/30);
+  }
+  get soundReady(){return this.foley?.ready}
+  edge(load:number,speed:number,x:number){
+    if(this.prefs.sound)this.foley?.blades(load,speed,x/40);
+  }
+  enterArena(club="") {
+    this.venue=club;
     this.arenaCount++;
     this.refresh();
     return () => {
@@ -365,6 +404,7 @@ class GameAudio {
     });
     band.connect(swell).connect(base).connect(this.crowdBus!);
     this.crowd = { base, band, swell, sources };
+    if(this.venue)this.foley=new RinkFoley(ctx,this.crowdBus!,this.venue);
     this.crowdBus!.gain.setTargetAtTime(1, ctx.currentTime, 0.8);
     this.applyCrowdLevel();
     // Claps and chants now and then during play.
@@ -379,7 +419,13 @@ class GameAudio {
     const { sources, base } = this.crowd;
     base.gain.setTargetAtTime(0, this.ctx.currentTime, 0.4);
     window.clearInterval(this.crowdTimer);
+    window.clearTimeout(this.goalTimer);
+    this.goalTimer=undefined;
+    this.lastBench=-10;
+    this.excitement=.35;
     this.crowdTimer = undefined;
+    this.foley?.dispose();this.foley=undefined;
+    this.pa?.disconnect();this.pa=undefined;
     const old = this.crowd;
     this.crowd = undefined;
     window.setTimeout(() => {
@@ -396,6 +442,7 @@ class GameAudio {
 
   private applyCrowdLevel() {
     if (!this.crowd || !this.ctx) return;
+    this.foley?.running(this.running);
     const level = (this.running ? 0.55 : 0.32) + this.excitement * 0.25;
     this.crowd.base.gain.setTargetAtTime(level, this.ctx.currentTime, 0.9);
   }
@@ -559,27 +606,29 @@ class GameAudio {
    * React to something on the ice. `homeSide` tells whether the home team
    * (the arena's own crowd) is the one acting.
    */
-  react(kind: string, opts: { home?: boolean; danger?: number; rebound?:boolean } = {}) {
+  react(kind: string, opts: { home?: boolean; danger?: number; rebound?:boolean; x?:number } = {}) {
     if (!this.ctx || !this.crowd || !this.prefs.sound) return;
     const home = opts.home ?? true;
+    const pan=(opts.x??0)/43;
     switch (kind) {
       case "shot":
-        this.stick(0.3);
+        if(!this.foley?.play("shot",.42,pan,.9+.2*(opts.danger??.5)))this.stick(0.3);
         if (home) this.swell(0.45 + (opts.danger ?? 0.3), 0.25, 0.25, 1.1, 350);
         break;
       case "save":
-        this.thud(opts.rebound ? .23 : .14);
+        if(!this.foley?.play(opts.rebound?"pad":"mitt",opts.rebound?.35:.27,pan))this.thud(opts.rebound ? .23 : .14);
+        if(!home&&!opts.rebound)this.foley?.play("gasp",.38);
         this.swell(home ? 0.25 : 0.55, 0.15, 0.3, 1.3, 200);
         break;
       case "receive":
-        this.stick(.065);
+        if(!this.foley?.play("trap",.158,pan,1.08))this.stick(.065);
         break;
       case "pass":
-        this.stick(0.12);
+        if(!this.foley?.play("pass",.23,pan))this.stick(0.12);
         break;
       case "check":
       case "hit":
-        this.thud(0.45);
+        this.thud(this.foley?.play("hit",.41,pan)?.18:.45);
         this.swell(0.35, 0.12, 0.2, 0.9, 250);
         break;
       case "block":
@@ -594,14 +643,24 @@ class GameAudio {
         this.swell(home ? -0.25 : 0.4, 0.3, 0.8, 1.6, home ? -150 : 200);
         break;
       case "faceoff":
-        this.stick(0.2);
+        if(!this.foley?.play("draw",.29,pan))this.stick(0.2);
+        break;
+      case "net":
+        this.foley?.play("net",.44,pan);
+        break;
+      case "bench":
+        if(this.ctx.currentTime-this.lastBench>8 && this.foley?.play("bench",.24,pan))this.lastBench=this.ctx.currentTime;
         break;
       case "goal":
         this.excitement = Math.min(1, this.excitement + 0.25);
         if (home) {
-          this.horn();
+          if(!this.foley?.play("horn",.47))this.horn();
+          this.foley?.play("roar",.70);
           this.swell(2.4, 0.25, 4.5, 3.5, 900);
-          window.setTimeout(() => this.organ("goal"), 3800);
+          window.clearTimeout(this.goalTimer);
+          this.goalTimer=window.setTimeout(() => {
+            if(this.running && this.crowd && this.prefs.sound)this.organ("goal");
+          },3800);
         } else this.swell(-0.45, 0.4, 2.5, 3, -250);
         this.applyCrowdLevel();
         break;

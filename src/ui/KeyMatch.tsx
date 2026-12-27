@@ -29,6 +29,7 @@ class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{
 }
 const labels:Record<Action,string>={fight:"Драка · по 5 минут",penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
 function eventTitle(row:Sample){
+  if(row.event==="battle" && row.frame.duel?.zone==="boards")return "Борьба у борта";
   if(row.event==="penalty")return row.frame.stoppage?.infraction==="holding"?"2 мин · задержка":"2 мин · грубость";
   if(row.event==="save")return row.frame.cues.find(c=>c.kind==="save")?.saveOutcome==="rebound"?"Сейв · отскок":"Сейв · фиксация";
   return labels[row.event!];
@@ -197,6 +198,11 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
       const wing=roster.get(sample.wallReplay.wing)?.player;
       const shooter=roster.get(sample.actor??"")?.player;
       if(wing && shooter)return familyName(shooter.name)+" → "+familyName(wing.name)+" → "+familyName(shooter.name);
+    }
+    const duel=sample.frame.duel;
+    if(sample.event==="battle" && duel){
+      const a=roster.get(duel.inside)?.player,b=roster.get(duel.outside)?.player;
+      if(a && b)return familyName(a.name)+" · "+familyName(b.name);
     }
     const fight=sample.frame.stoppage?.fight;
     if(sample.event==="fight" && fight)

@@ -1,8 +1,9 @@
 import { useState, type ReactNode, type CSSProperties } from "react";
 import { GitBranch, ListOrdered, Trophy } from "lucide-react";
 import { Crest } from "./components";
+import { DivisionRules,dangerZone } from "./DivisionRace";
 import { WorldBracket } from "./WorldLeague";
-import { clubTitle, leagues, qualification } from "../engine/worldRules";
+import { clubTitle, leagues, qualification, domesticName, seasonGames } from "../engine/worldRules";
 import { seedConference, standings } from "../engine/season";
 import type { Game, Series, Team } from "../engine/types";
 import { ClubLink } from "./links";
@@ -69,8 +70,10 @@ export default function LeagueStandings({
   const seeds = playoffSeeds(g);
   const complete = !!g.bracket[0]?.length;
   const started = complete || g.teams.some((team) => team.record.gp > 0);
-  const labels = (club: Team) => {
+  const labels = (club: Team, rank:number) => {
     if (!started) return "—";
+    const zone=dangerZone(g,rank);
+    if(zone)return zone==="down"?"Relegation zone":"Relegation playoff";
     const code = seeds.get(club.id);
     if (!code)
       return complete
@@ -85,8 +88,9 @@ export default function LeagueStandings({
   const conference = standings(
     g.teams.filter((team) => team.conference === conf),
   );
-  const groups =
-    scope === "division"
+  const groups = g.competition==="NED2"
+    ? ["Noord","Zuid"].map(title=>({title,clubs:standings(g.teams.filter(c=>c.division===title))}))
+    : scope === "division"
       ? [...new Set(conference.map((c) => c.division))]
           .sort()
           .map((d) => ({
@@ -111,7 +115,7 @@ export default function LeagueStandings({
         >
           <img className="league-watermark" src={clubMarks[own.id]??own.logoUrl} alt="" />
           <div>
-            <small>{g.competition?leagues[g.competition].en:"NHL"} · {year}</small>
+            <small>{domesticName(g,false)} · {year}</small>
             <h1>{t("Лига и плей-офф", "League & playoffs")}</h1>
           </div>
           <div className="league-own">
@@ -131,7 +135,7 @@ export default function LeagueStandings({
                     " · " +
                     confName(own.conference, t) +
                     " · " +
-                    labels(own)
+                    labels(own,conference.indexOf(own)+1)
                   : confName(own.conference, t)}
               </span>
             </div>
@@ -157,7 +161,7 @@ export default function LeagueStandings({
       </div>
       {view === "standings" ? (
         <>
-          {g.competition&&g.competition!=="KHL"? <div className="league-tools"><span>{leagues[g.competition].games} {t("игр на клуб","games per club")} · {leagues[g.competition].points} {t("очка за победу","points per win")} · {leagues[g.competition].seeds} {t("мест в плей-офф","postseason spots")}</span></div> : <div className="league-tools">
+          {g.competition&&g.competition!=="KHL"? <div className="league-tools"><span>{g.competition==="NED2"?"10–12":seasonGames(g)} {t("игр на клуб","games per club")} · {leagues[g.competition].points} {t("очка за победу","points per win")} · {leagues[g.competition].seeds} {t("мест в плей-офф","postseason spots")}</span></div> : <div className="league-tools">
             <div className="league-switch">
               {[
                 ["conference", t("Конференции", "Conferences")],
@@ -187,6 +191,7 @@ export default function LeagueStandings({
               </div>
             )}
           </div>}
+          <DivisionRules game={g}/>
           {groups.map(({ title, clubs }) => (
             <section className="league-section" key={title}>
               <header>
@@ -228,7 +233,7 @@ export default function LeagueStandings({
                       return (
                         <tr
                           key={club.id}
-                          className={club.id === g.user ? "league-mine" : ""}
+                          className={[(club.id===g.user?"league-mine":""),started?"dv-"+dangerZone(g,i+1):""].join(" ")}
                         >
                           <td>{i + 1}</td>
                           <td>
@@ -269,7 +274,7 @@ export default function LeagueStandings({
                                     : "in"
                               }
                             >
-                              {labels(club)}
+                              {labels(club,i+1)}
                             </span>
                           </td>
                         </tr>

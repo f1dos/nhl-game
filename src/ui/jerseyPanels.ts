@@ -130,7 +130,22 @@ const panelStrain=`
   tiltJ+=vec3(-.25,1.,.13)*(40.2*beltWeight*clothBelt.w*beltFold*beltPleat);
   drapeJ+=.023*bunchHem*wrinkleJ;
   tiltJ+=vec3(.31*signJ,1.,-.1)*bunchHem*wrinkleJ*seamBias*27.;
-  seamRelief=vec3(seamBias,returnJ,bunchHem);
+  // The bias of a loaded panel rotates with the difference in shear
+  // between the waist and the free edge. A short pleat forms on its
+  // compressed side. Both normal and silhouette follow the same fold.
+  float cutShear=clothEdge.z-clothBelt.z;
+  float slackBand=smoothstep(.845,.95,levelJ)*(1.-smoothstep(1.13,1.31,levelJ));
+  float cutEase=slackBand*torsoJ*(.28+.72*ribJ)*(.44+.56*clothBelt.w);
+  float jamJ=clamp((clothEdge.y-clothBelt.y)*23.+.39*abs(cutShear)*26.,0.,1.);
+  float fallLineJ=levelJ-1.071+.39*abs(sideJ)-.15*clothPrint.y-.73*clothBelt.y-.44*clothEdge.y
+      +signJ*cutShear-.038*trailJ;
+  float rollUpJ=fallLineJ-.049;
+  float clothReturn=exp(-1060.*rollUpJ*rollUpJ);
+  float clothValley=exp(-1520.*fallLineJ*fallLineJ);
+  float clothPeak=cutEase*(.59+.69*jamJ);
+  drapeJ+=clothPeak*(.024*clothReturn-.014*clothValley)+.008*canopyJ*(1.-pressJ);
+  tiltJ+=vec3(.39*signJ,1.,-.15)*clothPeak*(51.*rollUpJ*clothReturn-42.6*fallLineJ*clothValley);
+  seamRelief=vec3(fallLineJ,returnJ,clamp(bunchHem+.58*clothPeak,0.,1.));
   gussetUV=vec4(reachArmJ,rollEdge,tuckLine,gussetLine);
   jerseyPinch=vec4(draped,skirt*easeJ,gussetGather,0.);
 `;
@@ -218,7 +233,16 @@ const foldDetail=`
     float biasLine=seamRelief.y+.019*sin(21.*patternPoint.x);
     float gathersJ=exp(-4300.*diagonalSeam*diagonalSeam)+.69*exp(-3910.*biasLine*biasLine);
     relief+=seamRelief.z*(.011*gathersJ-.009*exp(-2240.*(biasLine+.045)*(biasLine+.045)));
-    diffuseColor.rgb*=1.-.18*gathersJ*seamRelief.z;
+    float underside=exp(-abs(diagonalSeam+.014)*124.);
+    float returnEdge=exp(-abs(diagonalSeam-.045)*94.);
+    diffuseColor.rgb*=1.-(.18*gathersJ+.19*underside-.112*returnEdge)*seamRelief.z;
+    // Narrow drags follow the fabric trapped between the elbow pad
+    // and the opponent rather than a static print in the albedo.
+    float crushLine=creases.w+.34*patternPoint.z+.09*patternPoint.x;
+    float crushBand=jerseyPinch.w*(1.-smoothstep(.004,.023,fwidth(crushLine)));
+    float crunch=sin(93.*crushLine+1.24*sin(19.*patternPoint.x));
+    relief+=crushBand*.0026*crunch;
+    diffuseColor.rgb*=1.+crushBand*(.112*crunch-.018);
     vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition);
     vec3 tx=cross(sy,normal),ty=cross(normal,sx);
     float det=dot(sx,tx);

@@ -322,3 +322,17 @@
   .conversation-window .dialogue-thread .speech{max-width:95%}
 }
 @media(prefers-reduced-motion:reduce){.conversation-window .dialogue-thread .speech{animation:none}}
+
+/* Keep calendar and advance controls reachable when the translated title grows. */
+.app>main>.topbar .breadcrumb{min-width:0}
+.app>main>.topbar .breadcrumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app>main>.topbar .top-actions{min-width:0;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+@media(max-width:1050px){
+  .app>main>.topbar{padding-inline:10px;gap:6px}
+  .app>main>.topbar .breadcrumb{display:none}
+  .app>main>.topbar .top-actions{margin-left:auto;gap:6px}
+}
+@media(max-width:720px){
+  .app>main>.topbar .standings-quick span{display:none}
+  .app>main>.topbar .top-actions>.primary{max-width:100%;white-space:normal}
+}

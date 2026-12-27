@@ -1,3 +1,5 @@
+import {recordGate,nextBudget} from "./clubOperations";
+import {moveDivisions,preparePromotion} from "./promotion";
 import {advanceEurope,europeSeason} from "./europe";
 import { firstHome, leagueCalendar, leagueFirstRound, leagueNextRound, leagues, registerSeriesResult, trophy } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
@@ -182,7 +184,7 @@ export function advance(
   const previousResult = g.last;
   const r = new RNG(g.seed);
   g.teams.forEach((t) => {
-    trainTeam(t,g.phase === "playoffs" ? g.year : undefined);
+    trainTeam(t,g.phase === "playoffs" ? g.year : undefined,t.id===g.user?g.operations?.levels.medical:0);
     if (salaryTotal(t) > g.rules.cap) {
       registerRoster(t, g.rules.cap);
       autoLines(t);
@@ -202,6 +204,7 @@ export function advance(
           po,
           date,
         );
+    recordGate(g,home,away,date,po);
     if(g.netBookings && (home===g.user || away===g.user))
       g.netBookings=g.netBookings.filter(b=>b.club===g.user && b.date>date);
     for (const team of [homeTeam, awayTeam])
@@ -247,7 +250,7 @@ export function advance(
       decideRegularSeasonAwards(g);
       g.teams.forEach((t) =>
         t.players.forEach((p) => {
-          if (belowScoringRole(p,p.stats) && !g.awards?.some(a => a.year === g.year && a.playerId === p.id)) {
+          if (belowScoringRole(p,p.stats,t) && !g.awards?.some(a => a.year === g.year && a.playerId === p.id)) {
             const opening = p.seasonOpeningOverall ?? baseOverall(p);
             if (baseOverall(p) > opening)
               setPlayerOverall(p, opening + (p.formAdjustment ?? 0));
@@ -268,6 +271,7 @@ export function advance(
       const own = [s.a, s.b].includes(g.user);
       onMatch?.(res);
       s.games.push(archiveMatch(res, own, date));
+      applyWorldMatchReaction(g,res);
       if (own) g.last = res;
       registerSeriesResult(g,s,winner,()=>r.next());
     }
@@ -297,6 +301,7 @@ export function advance(
           series[0].winner === series[0].a ? series[0].b : series[0].a,
         );
         reconcileFinishedSeason(g);
+        preparePromotion(g);
         if (!g.competition) {
         prepareLottery(g, r);
         pushEvent(g,{
@@ -345,12 +350,18 @@ function rollover(g: Game) {
   finishInternationalSeason(g);
   const r = new RNG(g.seed);
   if(!g.competition)autoCompleteDraft(g);
+  const promotedOrder=moveDivisions(g);
   g.year++;
+  for(const rivalry of g.rivalries??[]){
+    const {teamA,teamB}=rivalry;
+    rivalry.seasonWins={[teamA]:0,[teamB]:0};
+    rivalry.seasonLosses={[teamA]:0,[teamB]:0};
+  }
   if(g.competition){
     const winner=g.history.at(-1)?.champion;
     const order=standings(g.teams).map(t=>t.id);
     // Reserve the first berth for the domestic champion, then use the table.
-    europeSeason(g,winner && order.includes(winner)?[winner,...order.filter(id=>id!==winner)]:order);
+    europeSeason(g,promotedOrder??(winner && order.includes(winner)?[winner,...order.filter(id=>id!==winner)]:order));
   }
   const previousPlan = g.franchiseStrategy;
   g.franchiseStrategy = undefined;
@@ -392,6 +403,7 @@ function rollover(g: Game) {
       }
   }
   ageWorld(g, r);
+  nextBudget(g);
   if(g.competition)g.internationalScouting=12;
   refreshInternationalMarket(g, r);
   expireContracts(g, previousPlan);

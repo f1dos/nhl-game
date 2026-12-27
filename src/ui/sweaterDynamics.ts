@@ -303,6 +303,17 @@ export class SweaterDynamics {
       tiltJ-=vec3(-.156*signJ,.26,.061)*armpitJ*cos(ridgeJ)
         +vec3(-.206*signJ,.31,-.053)*tuckJ*cos(fanJ);
 
+      // The clavicle, deltoid and shaft of the upper arm are three
+      // different slopes. Carry the neckline into the cap with a graded
+      // saddle and leave enough slack for the underarm to fold on contact.
+      float clavicle=torsoWeight*smoothstep(1.34,1.485,levelJ)*
+        (1.-smoothstep(1.52,1.595,levelJ))*smoothstep(.097,.154,abs(sideJ))*
+        (1.-smoothstep(.16,.244,abs(sideJ)));
+      float torsoSide=torsoJ*smoothstep(.146,.246,abs(sideJ))*
+        smoothstep(.91,1.16,levelJ)*(1.-.55*sleeveGather.w);
+      float sideFold=fanJ*.65+1.4*crossJ+.62*flexJ;
+      drapeJ+=torsoSide*(.004*cos(sideFold)-.007*flexJ);
+      tiltJ+=vec3(.16*signJ,-.24,.037)*torsoSide*sin(sideFold);
       // The short side of the sleeve buckles as the elbow closes. Motion
       // is keyed to the joint angle and the slant of the forearm, so it
       // settles when the skater holds a pose, even with the clock running.
@@ -345,19 +356,38 @@ export class SweaterDynamics {
       float canopyJ=wingJ*torsoJ*(1.-hemJ)*(.76+.24*backJ);
       float ribSlack=canopyJ*(.49*pressJ+.27*raiseJ+.21*loadJ+.14*abs(trailJ));
       float ribPhase=39.*levelJ+sideJ*signJ*19.+1.9*trailJ-2.6*pressJ;
-      drapeJ+=.013*canopyJ+.011*freePanel+.008*capJ*(1.-pressJ)
-        +ribSlack*.014*cos(ribPhase)+.009*sleeveJ*(1.-.61*flexJ);
+      drapeJ+=.015*canopyJ+.014*freePanel+.012*capJ*(1.-pressJ)
+        +ribSlack*.016*cos(ribPhase)+.006*sleeveJ*(1.-.61*flexJ);
+      float pocketEase=sleeveJ*(1.-pressJ)*smoothstep(.105,.207,sleeveCut.w)*
+        (1.-smoothstep(.31,.43,sleeveCut.w));
+      float sleeveFold=44.*sleeveCut.w+3.1*crossJ-2.7*flexJ+1.6*trailJ;
+      drapeJ+=pocketEase*(.008*cos(sleeveFold)-.003);
+      tiltJ+=vec3(-.25*signJ,.34,.12)*pocketEase*sin(sleeveFold);
       tiltJ+=vec3(.21*signJ,.53,.06)*ribSlack*sin(ribPhase);
+      // Two diagonal folds from the rear of the armpit. One flank takes
+      // tension while the other compresses as a skater reaches for a feed.
+      // Keep the crest flat. Displacement and slopes share the same chart.
+      float biasLoad=clamp(.36+.51*flexJ+.4*pressJ-.34*raiseJ+.21*pullJ,0.,1.);
+      float axilla=seamJ*smoothstep(.11,.19,abs(sideJ))*smoothstep(.97,1.14,levelJ)
+         *(1.-smoothstep(1.23,1.36,levelJ))*(.7+.3*backJ);
+      float fanLine=levelJ-1.161-.59*(abs(sideJ)-.19)-.056*raiseJ+.04*pressJ+.027*trailJ+.017*pullJ;
+      float fanHigh=exp(-1860.*fanLine*fanLine);
+      float fanLow=exp(-1190.*(fanLine+.045)*(fanLine+.045));
+      float rippleDepth=axilla*biasLoad*(.018+.004*sleeveGather.w);
+      drapeJ+=rippleDepth*(fanHigh-.56*fanLow);
+      tiltJ+=vec3(-.59*signJ,1.,0.)*rippleDepth*
+        (3720.*fanLine*fanHigh-1332.*(fanLine+.045)*fanLow);
       // panel strain
       drapeJ*=inversesqrt(1.+drapeJ*drapeJ*454.);
       tiltJ-=objectNormal*dot(tiltJ,objectNormal);
       objectNormal=normalize(objectNormal+tiltJ*inversesqrt(1.+dot(tiltJ,tiltJ)*1.5));
-      valley=clamp(.65*slackJ*pocketJ-.41*tuckJ*sin(fanJ)
+      valley=clamp(.36*axilla*biasLoad*fanLow+.65*slackJ*pocketJ-.41*tuckJ*sin(fanJ)
         -.38*crushJ*ridgeRoll-.37*pinchJ*sin(curlJ)-.24*flyJ*tailJ-.57*fallJ*pleatJ,0.,1.);
     `)
     .replace('#include <morphtarget_vertex>',`
       #include <morphtarget_vertex>
       transformed+=normal*drapeJ;
+      transformed.y-=pocketEase*(.008-.006*raiseJ);
       transformed.xz+=hemSlipJ;
       transformed.y+=slackHem*clothEdge.y+beltWeight*clothBelt.y;
       transformed.y+=torsoJ*(.044*skirtPull-.012)*ribJ*(1.-smoothstep(.95,1.31,levelJ));
@@ -393,6 +423,8 @@ export class SweaterDynamics {
       vec3 travel=mix(yokeTravel[1],yokeTravel[0],sideMix);
       float coverJ=(capJ+.61*gussetJ)*smoothstep(.064,.168,abs(sideJ));
       transformed+=travel*coverJ*mix(.44,1.,torsoWeight)*(1.-.52*pressJ);
+      transformed+=padUp*clavicle*(.005+.004*pullUp-.003*pressJ);
+      transformed.x-=signJ*torsoSide*(.013+.006*pressJ);
       transformed.y+=capJ*(.014*pullUp-.017*pressJ)+gussetJ*(.019*pullUp-.008*pressJ);
       transformed.x+=signJ*(.014*gussetJ*raiseJ-.006*capJ*pullUp);
       transformed.z+=capJ*.007*raiseJ;
@@ -427,7 +459,8 @@ export class SweaterDynamics {
         // upper arm. The shell moves with the joint, not the chest normal.
         float yokeJ=smoothstep(.084,.18,abs(sideJ))*(1.-smoothstep(.225,.335,abs(sideJ)));
         float shoulderJ=yokeJ*(1.-smoothstep(.04,.44,u))*(1.-.7*pressJ);
-        float padding=.124+.008*sleeveGather.w-.023*smoothstep(.13,.74,u)+.004*cos(ridgeJ)-.013*pressJ;
+        float bicep=smoothstep(.09,.6,u)*(1.-smoothstep(.78,1.,u));
+        float padding=.122+.011*sleeveGather.w-.028*smoothstep(.13,.74,u)+.003*cos(ridgeJ)-.013*pressJ;
         float capSlope=clamp(dot(outward,padUp),0.,1.);
         transformed+=padUp*(.018*shoulderJ*capSlope);
         transformed+=outward*shoulderJ*(.009+.009*capSlope)*smoothstep(.038,.106,r);
@@ -441,7 +474,20 @@ export class SweaterDynamics {
         float fill=lift*r/max(.081,padding);
         float outer=reachJ*(1.-smoothstep(.18,.7,torsoWeight))*
           smoothstep(.015,.31,u)*(1.-smoothstep(.13,.236,r));
-        transformed+=outward*(.52*fill*support-.47*max(0.,r-padding-.012)*outer);
+        float looseArm=max(0.,r-padding-.009);
+        float surrender=looseArm*looseArm/(looseArm+.012);
+        transformed+=outward*(.52*fill*support-(.57+.26*bicep)*surrender*outer);
+        // A loose lower seam sags under its own weight as the elbow
+        // rises, but the taut outside of the pad keeps its round shape.
+        float slackSide=bicep*outer*(1.-capSlope)*(1.-pressJ);
+        float freeSleeve=.012+.005*sleeveGather.w;
+        transformed-=padUp*(slackSide*freeSleeve);
+        // The pad floats inside the fabric. The outer shelf stays broad in
+        // a low stance, rolls in on contact, and glides under the raised arm.
+        float shelf=shoulderJ*(1.-.73*raiseJ)*(1.-.62*pressJ);
+        float crownFill=shelf*smoothstep(.044,.109,r);
+        transformed+=outward*(crownFill*(.009+.004*sleeveGather.w)+.004*slackSide);
+        transformed+=padUp*(.006*crownFill*capSlope-.003*slackSide*flexJ);
         #ifndef FLAT_SHADED
           vec3 supported=normalize(normalMatrix*outward+vec3(0.,1e-6,0.));
           vNormal=normalize(mix(vNormal,supported,.61*support));
@@ -479,7 +525,10 @@ export class SweaterDynamics {
         float opening=.061+.011*keeper+.032*smoothstep(.128+insetJ,.228+insetJ,distanceJ);
         // Leave depth for the turned cuff, even inside a glove roll.
         float roll=opening-.016*_relief.z-r;
-        float pad=.093+.009*keeper+.003*ridgeRoll;
+        // The elbow cup has a broad back, but the part that rolls
+        // toward the wrist tapers. Do not inflate both hinge segments.
+        float taperArm=smoothstep(.04,.77,db);
+        float pad=.083+.018*keeper+.004*ridgeRoll-.013*taperArm+.007*da;
         float lock=smoothstep(.12,.38,da)*smoothstep(.12,.38,db);
         // The elbow's inner fold sits in the shadow of both sleeve
         // segments. Only the side facing the adjacent pad darkens,
@@ -487,7 +536,7 @@ export class SweaterDynamics {
         float foldCover=smoothstep(.011,.19,min(da,db))*
           (1.-smoothstep(.105,.18,max(length(rA),length(rB))));
         armShade=lowerJ*(.33+.18*flexJ)*foldCover;
-        float cap=clamp(pad-r,-.039,.023)*(.64+.12*flexJ)*(1.-lock*.8);
+        float cap=clamp(pad-r,-.053,.021)*(.66+.12*flexJ)*(1.-lock*.8);
         float smoothPad=smoothstep(.011,.045,r);
         // Give folds their height in the posed frame, so the two
         // sides of a hard piping crease cannot ripple in opposite directions.
@@ -503,10 +552,17 @@ export class SweaterDynamics {
         float foldArm=exp(-1060.*runArm*runArm);
         float valleyArm=exp(-1480.*(runArm+.045)*(runArm+.045));
         float backing=1.-.83*lock;
-        float clothDepth=freeCloth*backing*(.008+.004*keeper+.014*bunchArm);
+        float clothDepth=freeCloth*backing*(.006+.004*keeper+.009*bunchArm);
         float relief=.0055*crushJ*ridgeRoll+clothDepth*(.26+foldArm-.62*valleyArm);
         armShade+=lowerJ*freeCloth*valleyArm*(.112+.134*bunchArm);
         float resistance=(cap+relief)*r/max(.079,r);
+        // A soft maximum in the posed frame also handles the outer
+        // bend where the two flexion morphs used to stack. Maintain a
+        // positive derivative so adjacent triangles cannot flip.
+        float freeSpace=pad+.008+.006*keeper+.006*foldArm+.004*slideArm;
+        float extra=max(0.,r+resistance-freeSpace);
+        float yieldCloth=extra*(extra/(.018+extra));
+        resistance-=yieldCloth*(.96-.38*lock)*(1.-smoothstep(.46,.86,da));
         transformed+=radial*(mix(resistance,roll*smoothPad,cuffJ)*lowerJ/max(.012,r));
         #ifndef FLAT_SHADED
           // At full flexion the interpolated normals of the two bones can

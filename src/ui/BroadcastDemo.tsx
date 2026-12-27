@@ -3,6 +3,7 @@ import { setDocumentLocale } from "../i18n/runtime";
 import { useEffect, useMemo, useState } from "react";
 import { newGame } from "../engine/database";
 import type { Game } from "../engine/types";
+import {gameAudio} from "./audio";
 import SpatialMatchCenter from "./SpatialMatchCenter";
 
 /**
@@ -12,6 +13,7 @@ import SpatialMatchCenter from "./SpatialMatchCenter";
  */
 export default function BroadcastDemo() {
   const params = new URLSearchParams(location.search);
+  useEffect(()=>gameAudio.installUnlock(),[]);
   const [round, setRound] = useState(0);
   const game = useMemo<Game>(() => {
     const home = params.get("home")?.toUpperCase() ?? "TOR";

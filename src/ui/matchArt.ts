@@ -394,6 +394,7 @@ export function buildMatchNight(
       const list=new Uint16Array(cells.length);
       let count=0,lastCount=0,dirty=false;
       return {
+        hide(){mesh.visible=false},
         add(index:number){
           if(list[count]!==index)dirty=true;
           list[count++]=index;
@@ -417,10 +418,19 @@ export function buildMatchNight(
         }
       };
     };
-    const near=detail?pass(detail,""):undefined,far=pass(geometry,detail?" | compact":"");
+    // The reflected bowl and the camera alternate every frame. Sharing one
+    // instance buffer between them dirties both even on a stationary shot.
+    // Allocate the mirror only when the game actually uses reflections.
+    const makeEye=()=>({near:detail?pass(detail,""):undefined,far:pass(geometry,detail?" | compact":"")});
+    const main=makeEye();
+    let reflected:ReturnType<typeof makeEye>|undefined;
     const sphere=new THREE.Sphere(), eyePosition=new THREE.Vector3();
     const previous=[0,0];
     views.push((eye,clip,mirror)=>{
+      const {near,far}=mirror ? reflected??=makeEye() : main;
+      const hidden=mirror?main:reflected;
+      hidden?.near?.hide();
+      hidden?.far.hide();
       eyePosition.setFromMatrixPosition(eye.matrixWorld);
       const zoom=(eye as THREE.PerspectiveCamera).zoom||1;
       const pass=mirror?1:0;
@@ -429,7 +439,7 @@ export function buildMatchNight(
         const bit=1<<i,chunk=chunks[i];
         sphere.copy(chunk.bounds).applyMatrix4(bowl.matrixWorld);
         const limit=zoom*21*(previous[pass]&bit?1:.86);
-        if(!clip.intersectsSphere(sphere))continue;
+        if(!clip.intersectsSphere(sphere) || mirror && !cone.intersects(sphere))continue;
         const full=near && detailed && sphere.center.distanceToSquared(eyePosition)<limit*limit;
         if(full)close|=bit;
         const draw=full?near:far;
@@ -515,10 +525,7 @@ export function buildMatchNight(
   backs.computeVertexNormals();
   const backMat=own(new THREE.MeshStandardMaterial({color:new THREE.Color(house.seats).multiplyScalar(.71),
     roughness:.58,side:THREE.DoubleSide}));
-  const filledSeats=own(new THREE.InstancedMesh(backs,backMat,data.seat.length/4));
-  filledSeats.name="Home seats • "+house.name;
-  filledSeats.layers.set(1);
-  let numSeats=0;
+  const filledSeats:THREE.Matrix4[]=[];
   for (let i = 0; i < data.seat.length; i += 4) {
     const x = data.seat[i],
       y = data.seat[i + 1],
@@ -530,11 +537,9 @@ export function buildMatchNight(
     dummy.position.set(...housePoint(house,x/100,y/100,bowlDepth(x,z)));
     dummy.rotation.y = data.seat[i + 3] / 1000;
     dummy.updateMatrix();
-    if(filled)filledSeats.setMatrixAt(numSeats++,dummy.matrix);
-    else emptySeats.push(dummy.matrix.clone());
+    (filled?filledSeats:emptySeats).push(dummy.matrix.clone());
   }
-  filledSeats.count=numSeats;
-  bowl.add(filledSeats);
+  seatSections(backs,backMat,filledSeats,"Home seats • "+house.name);
   seatSections(chair,chairMaterial,emptySeats.concat(railSeats),"Match Night | seats");
   // Replace the three continuous bench-side strips with fixed panels and
   // hinged leaves. Keep the bench floors and the corner panels from Blender.

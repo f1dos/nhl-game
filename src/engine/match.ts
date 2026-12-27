@@ -2,6 +2,7 @@ import { syncGoalieRoles, teamOverall } from "./ratings";
 import { finishGoalieShift, gameGoalieLoad, logGoalieUse } from "./creaseRotation";
 import { creationSkill } from "./playmaking";
 import { resolveShootout } from "./shootout";
+import {gameStatePressure} from "./closingPlan";
 import { transitionMatchup } from "./transition";
 import { RULES } from "./rules";
 import { fightSchedule } from "./afterWhistle";
@@ -55,6 +56,7 @@ export function simulateMatch(
       throw Error(`Недостаточно здоровых игроков: ${t.id}`);
   }
   const res: Result = {
+    ...(date?{date}:{}),
     home: home.id,
     away: away.id,
     goals: [0, 0],
@@ -85,6 +87,7 @@ export function simulateMatch(
       active[i].find((p) => p.pos === "G" && p.injury === 0) ||
       t.players.find((p) => p.pos === "G" && p.injury === 0)!,
   );
+  res.startingGoalies = goalies.map(p=>p?.id??"");
   const appeared = new Set<string>();
   // Weight involvement within the current unit; chances and ice time still come from play.
   const involvement = (player: Player, skill: string) => {
@@ -341,6 +344,7 @@ export function simulateMatch(
       });
       return;
     }
+    const late=five && time>=2400?teams.map((team,i)=>gameStatePressure(team.tactics,time,res.goals[i]-res.goals[1-i])):undefined;
     const control = teams.map(
       (t, i) =>
         avg(ice[i], "passing") +
@@ -353,7 +357,7 @@ export function simulateMatch(
             : 0) +
         ((t.strengthRating ?? 75) - 75) * 0.35 +
         (counts[i] > counts[1 - i] ? 15 : 0) +
-        specialStyles[i].control + (five?transition[i].control:0),
+        specialStyles[i].control + (five?transition[i].control:0) + (late?.[i]??0)*2.5,
     );
     const side =
       r.next() < clamp(0.515 + (control[0] - control[1]) * 0.004, 0.3, 0.7)
@@ -400,7 +404,7 @@ export function simulateMatch(
     }
     if (
       roll >
-      RULES.baseShotThreshold + (five?transition[side].volume:0) +
+      RULES.baseShotThreshold + (five?transition[side].volume:0) + (late?.[side]??0)*.042 +
         (t.tactics.shooting - 50) * 0.001 +
         (t.tactics.pace - 50) * 0.0005
     )
@@ -414,7 +418,7 @@ export function simulateMatch(
     const options = ice[side].filter(a=>a.id!==p.id);
     const setup=options.reduce((best,a)=>Math.max(best,weights.get(a)!.play),0);
     const xg = clamp(
-      RULES.baseExpectedGoal + (five?transition[side].danger:0) +
+      RULES.baseExpectedGoal + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
         (chemistry - 75) * 0.0004 + setup*.008 +

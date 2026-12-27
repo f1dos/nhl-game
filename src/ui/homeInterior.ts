@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mounted, picture } from "./contentLibrary";
 import { clubTitle } from "../engine/worldRules";
 import {housePoint,type HomeRink} from "./homeRinks";
 import type {Team} from "../engine/types";
@@ -68,12 +69,18 @@ function rail(t:number,z:number,y:number,v:HomeRink){
 
 function gallery(v:HomeRink,home:Team,own:Own,group:THREE.Group){
   const canvas=document.createElement("canvas");
-  canvas.width=2048;canvas.height=96;
+  const pixelScale=mounted("Rinks")?2:1;
+  canvas.width=2048*pixelScale;canvas.height=96*pixelScale;
   const c=canvas.getContext("2d");
+  c?.scale(pixelScale,pixelScale);
+  let marquee:HTMLImageElement|null=null;
   const map=own(new THREE.CanvasTexture(canvas));
   map.colorSpace=THREE.SRGBColorSpace;map.wrapS=THREE.RepeatWrapping;map.anisotropy=8;
   const paint=(goal:boolean)=>{
     if(!c)return;
+    if(marquee&&!goal){
+      c.drawImage(marquee,0,0,2048,96);map.needsUpdate=true;return;
+    }
     const bg=c.createLinearGradient(0,0,2048,0);
     const color=goal?v.trim:home.color;
     bg.addColorStop(0,"#080f1c");bg.addColorStop(.24,color);bg.addColorStop(.48,"#0a1422");
@@ -136,9 +143,12 @@ function gallery(v:HomeRink,home:Team,own:Own,group:THREE.Group){
   }
   deck.bake(own,"Club boxes • "+v.name,group);
   let celebration=false;
-  return (goal:boolean)=>{
+  const ready=picture("Rinks",home.id+"-led.png").then(img=>{
+    marquee=img;if(img&&!celebration)paint(false)
+  });
+  return {ready,update:(goal:boolean)=>{
     if(goal!==celebration){celebration=goal;paint(goal)}
-  };
+  }};
 }
 
 function rafters(v:HomeRink,steel:Structure){
@@ -365,6 +375,44 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
   const paint=gallery(v,home,own,galleryGroup);
   const front=new Structure();
   landmark(v,decks,front);rafters(v,steel);
+  // Suspended acoustic fins, lights and club pennants are in the existing
+  // overhead draw batch. They clear the live screens and both camera bridges.
+  if(mounted("Rinks")){
+    const height=Math.min(23.8,v.roof-3.1);
+    const count=Math.floor(v.bays/3);
+    const sweep=v.grid==="dome"||v.grid==="arch";
+    for(const side of [-1,1]){
+      for(let j=0;j<count;j++){
+        const x=(j-(count-1)*.5)*53/count;
+        const fall=sweep?1.65*(x/27)**2:0;
+        const edge=(u:number,z:number,dy:number)=>point(x+u,height+dy-fall,side*z);
+        const hw=19.3/count;
+        const rise=(j%3)*.10;
+        steel.face(edge(-hw,22,0),edge(hw,22,0),edge(hw,32,rise+.9),edge(-hw,32,rise+.9),j%2?"#212b38":"#333f4e");
+        steel.bar(edge(-hw,22,0),edge(hw,22,0),.21,.28,"#485464");
+        steel.face(edge(-hw,22,-.1),edge(-hw,22,.04),edge(hw,22,.04),edge(hw,22,-.1),j%2?v.trim:"#ecf6ff",1.56);
+        steel.face(edge(-hw,22,-.15),edge(-hw,32,rise+.75),edge(-hw+.16,32,rise+.75),edge(-hw+.16,22,-.15),"#afcfe2");
+        if(j%2===0){
+          const x0=37.6+.34*rise;
+          const z0=(j-(count-1)*.5)*2.12;
+          const flag=(k:number,t:number,p=.013)=>point(side*(x0+.2*t-p),height+1.24-t,z0+k);
+          const hem=3.1+rise;
+          const upper=home.color, stripe=v.trim;
+          steel.bar(flag(-1,0),flag(1,0),.1,.1,"#e3eaed");
+          steel.face(flag(-.93,0,0),flag(.93,0,0),flag(.93,hem,0),flag(-.93,hem,0),upper);
+          for(const row of [.22,hem-.34]){
+            steel.face(flag(-.94,row),flag(.94,row),flag(.94,row+.145),flag(-.94,row+.145),stripe,1.24);
+          }
+          for(const p of [-1,1]){
+            // A V pointing down, independent of the flag's viewing side.
+            const tip=flag(0,hem+.62);
+            steel.face(flag(.93*p,hem),flag(0,hem),tip,tip,upper);
+            steel.face(flag(.93*p,1.16),flag(0,1.88),flag(0,2.1),flag(.93*p,1.38),"#f9ffff");
+          }
+        }
+      }
+    }
+  }
   const bridge=new THREE.Group();
   if(v.rig==="bridge"||v.rig==="gondola"){
     front.bake(own,"Near catwalk",bridge);overhead.add(bridge);
@@ -505,13 +553,22 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
       at(1.39,top+.8,front-.22),at(-1.39,top+.8,front-.22),"#172336");
     decks.bar(at(-1.39,top+.39,.77),at(1.39,top+.39,.77),2.48,.78,"#1b2431");
     decks.bar(at(-1.27,top-.05,.14),at(1.27,top-.05,.14),.12,.09,"#ffe7c2",2);
-    decks.face(at(-1.36,9.12,1),at(1.36,9.12,1),at(1.36,top,1),at(-1.36,top,1),"#070b13");
+    // Recesses with illuminated steps, side kick plates and a backlit exit.
+    decks.face(at(-1.36,9.12,1.32),at(1.36,9.12,1.32),at(1.36,top,1.32),at(-1.36,top,1.32),"#070b13");
+    for(let n=0;n<5;n++){
+      const depth=front+n*.342,height=9.11+n*.102;
+      decks.face(at(-1.23,height,depth),at(1.23,height,depth),at(1.23,height+.102,depth),at(-1.23,height+.102,depth),"#202835");
+      decks.face(at(-1.23,height+.102,depth),at(1.23,height+.102,depth),at(1.23,height+.102,depth+.344),at(-1.23,height+.102,depth+.344),"#667380",1-.15*n);
+      for(const s of [-1,1])decks.face(at(.82*s,height+.045,depth-.01),at(1.21*s,height+.045,depth-.01),at(1.21*s,height+.089,depth-.01),at(.82*s,height+.089,depth-.01),"#ffda8b",1.4);
+    }
+    decks.face(at(-.29,11.02,1.29),at(.29,11.02,1.29),at(.29,11.22,1.29),at(-.29,11.22,1.29),"#40e4a6");
     for(const s of [-1,1]){
       const wall=(h:number,q:number)=>at(1.26*s,h,q);
       decks.face(wall(9.12,front),wall(9.12,1.3),wall(top,1.3),wall(top,front),"#324458");
       decks.bar(wall(9.12,front),wall(top+.72,front),.13,.14,"#46515b");
       decks.bar(wall(9.16,front-.09),wall(top-.08,front-.09),.06,.07,v.trim);
-      decks.bar(at(1.14*s,9.91,front),at(1.14*s,9.91,1.3),.084,.07,"#99a5b1");
+      decks.bar(at(1.14*s,9.91,front),at(1.14*s,10.43,1.3),.084,.07,"#99a5b1");
+      decks.bar(at(1.14*s,9.17,front),at(1.14*s,9.91,front),.078,.078,"#778c9c");
     }
   }
   const tex=own(new THREE.CanvasTexture(sign));tex.colorSpace=THREE.SRGBColorSpace;
@@ -524,5 +581,5 @@ export function installHomeInterior(v:HomeRink,home:Team,own:Own,galleryGroup:TH
   markers.name="Sections • "+home.id;galleryGroup.add(markers);
   steel.bake(own,"Suspension • "+v.name,overhead);
   decks.bake(own,"Home gallery • "+home.id,galleryGroup);
-  return {paint,bridge};
+  return {paint:paint.update,ready:paint.ready,bridge};
 }

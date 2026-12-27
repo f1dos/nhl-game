@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import {complexion} from "./equipmentFinish";
+import {FacialRelief} from "./facialRelief";
 import {contours,sculpt,fairSkin} from "./facialContours";
 import {RinkExpression,type FaceAction} from "./rinkExpression";
 import {formJaw,jawLayout,moveJaw} from "./jawSurface";
@@ -24,11 +26,15 @@ function acquire(page:number){
     resident.set(page,slot);
   }
   slot.refs++;
-  return slot.loaded;
+  return slot;
 }
 function release(page:number){
   const slot=resident.get(page);
-  if(slot && --slot.refs===0){slot.texture.dispose();resident.delete(page)}
+  // The ice and bench swap slots in one JS task. Keep the decoded page
+  // until both sides of that change have claimed their new player.
+  if(slot && --slot.refs===0)queueMicrotask(()=>{
+    if(!slot.refs && resident.get(page)===slot){slot.texture.dispose();resident.delete(page)}
+  });
 }
 import {surfaceLayout,refineHead,animateEdges,skinDetail} from './headDetail';
 
@@ -62,6 +68,24 @@ const apertureRim=[
   [312,317,.236],[311,402,.474],[310,318,.684],[415,324,.875],
 ] as const;
 
+const lipCorners=[[78,61,191],[308,291,415]] as const;
+const apertureSamples=apertureRim.map(([a,b,t])=>({
+  a,b,k:Math.abs(t),commissure:t<0?78:308,
+  edge:THREE.MathUtils.smoothstep(Math.abs(t),.16,1),
+  radius:Math.pow(1-t*t,1.26),
+}));
+
+// A line change reassigns ice slots, but each dressed player already had
+// their surface fitted for the bench. Share only the immutable neutral fit.
+// The atlas belongs to a single match. No resident career-wide geometry.
+type RestFace={
+  positions:Float32Array; normals:Float32Array; uv:Float32Array; gloss:Float32Array; feature:Float32Array;
+  lip:THREE.Vector3; eyes:THREE.Vector4; orbit:THREE.Vector4; uvEye:THREE.Vector4; brow:THREE.Vector4;
+  eyeWidth:number; eyeHeight:number; sphere:THREE.Sphere; edges:Float32Array;
+  lids:{vertex:number;open:THREE.Vector3;travel:THREE.Vector3}[]; expression:Float64Array;
+};
+const fitted=new WeakMap<HeadSurfaces,Map<string,RestFace>>();
+
 export class PlayerHead {
   private readonly jawLayout:ReturnType<typeof jawLayout>;
   private readonly jawTone=new THREE.Color();
@@ -81,7 +105,7 @@ export class PlayerHead {
   private readonly tension=new THREE.Vector4();
   private lastBrace=0;
   private winceAge=1;
-  private lids:{vertex:number;open:THREE.Vector3;travel:THREE.Vector3}[]=[];
+  private lids:RestFace['lids']=[];
   private expression=new Float64Array(0);
   private expressionSize=0;
   private readonly reaction=new RinkExpression();
@@ -117,8 +141,9 @@ export class PlayerHead {
 
   private page=-1;
   private tile=-1;
+  private readonly relief=new FacialRelief();
   private readonly uvDetail=new THREE.Vector4(1,1,0,0);
-  constructor(private readonly data: HeadSurfaces, private readonly atlas: THREE.Texture, equipment: THREE.Object3D, joint: number,private readonly staff=false) {
+  constructor(private readonly data: HeadSurfaces, private readonly atlas: THREE.Texture, equipment: THREE.Object3D, joint: number,private readonly staff=false, pores?:THREE.Texture) {
     const geometry = new THREE.BufferGeometry();
     const layout=surfaceLayout(data.triangles,data.count);
     const details=contours(data.triangles,data.count);
@@ -160,11 +185,15 @@ export class PlayerHead {
       shader.uniforms.orbitSize={value:this.orbit};
       shader.uniforms.eyeSamples={value:this.eyeUV};
       shader.uniforms.eyeOffset={value:.014/faceData.columns};
+      if(pores)complexion(shader,pores);
       skinDetail(shader,this.eyes,this.glance,this.traits,this.lipLine,this.strain,this.browLine,this.tension);
+      this.relief.install(shader);
     };
     this.mesh = new THREE.Mesh(geometry,material);
     this.mesh.receiveShadow=true;
     this.mesh.name = "Player likeness";
+    this.mesh.renderOrder=-.71; // Keep opaque face programs contiguous across both teams.
+    this.mesh.onBeforeRender=()=>{if(!this.deferSurface)this.relief.project(1000)};
     this.mesh.visible = false;
     this.mesh.matrixAutoUpdate = false;
     if(staff){
@@ -185,17 +214,21 @@ export class PlayerHead {
     const col = tile % faceData.columns, row = Math.floor(tile / faceData.columns);
     if(this.tile!==tile){
       this.tile=tile;
+      this.relief.assign(tile);
       const old=this.page;
       this.page=Math.floor(tile/4);
       this.mesh.material.map=this.atlas;
       this.uvDetail.set(1,1,0,0);
-      acquire(this.page).then(tex=>{
-        if(this.tile!==tile)return;
+      const page=acquire(this.page);
+      const attach=(tex:THREE.Texture)=>{
+        if(this.tile!==tile || resident.get(this.page)!==page)return;
         const k=128*255/(127*512);
         this.uvDetail.set(k*faceData.columns,k*faceData.rows,
           (tile%2)*.5+.5/512-k*(col+.5/128),Math.floor((tile%4)/2)*.5+.5/512-k*(row+.5/128));
         this.mesh.material.map=tex;
-      }).catch(()=>{/* WebP decode failure retains the compatible atlas. */});
+      };
+      if(page.texture.image)attach(page.texture);
+      else page.loaded.then(attach).catch(()=>{/* Keep the atlas if decoding fails. */});
       release(old);
     }
     this.blink=this.lastBrace=0;this.winceAge=1;
@@ -221,6 +254,21 @@ export class PlayerHead {
     this.glanceTimer=.33+.2*tint;this.glanceBias=this.jawSet=0;
     this.blinkIn=.5+this.blinkPhase;
     this.strain.set(0,0);
+    this.cheer=0;
+    const mesh=this.mesh;
+    this.denseVersion=this.edgeVersion=-1;
+    this.positions.clearUpdateRanges();
+    mesh.matrix.copy(this.bindToHead);
+    if(mirrored)mesh.matrix.multiply(this.mirror);
+    mesh.matrixWorldNeedsUpdate=true;
+    let fits=fitted.get(this.data);
+    if(!fits)fitted.set(this.data,fits=new Map());
+    const key=tile+"/"+(variation??"original")+"/"+Number(this.staff);
+    const fit=fits.get(key);
+    if(fit){
+      this.useFit(fit);
+      return;
+    }
     for(let i=0, j=tile*count*5; i<count; i++,j+=5) {
       const x = -.145 + vertices[j] * .216/255;
       const y = 1.55 + vertices[j+1] * .26/255;
@@ -236,29 +284,32 @@ export class PlayerHead {
       const hollow=Math.exp(-(((y-1.641)/.019)**2))*temple;
       // Keep width at the mandibular angles. The chin travels on an
       // arc under the lower lip instead of stretching the tip downwards.
-      const bone=chin*(-.049+THREE.MathUtils.clamp((.119-mandibularSpan)*.65,-.018,.018))-.046*chinTip;
+      const bone=chin*(-.014+THREE.MathUtils.clamp((mandibularSpan-.123)*.91,-.022,.032))-.031*chinTip;
       // Preserve the photographed cheekbone width but release the masseter
       // and the raised cheek pad of a broad media-day smile.
       const relaxed=grin*THREE.MathUtils.smoothstep(Math.abs(x+.037),.018,.067)
         *Math.exp(-(((y-1.651)/.041)**2));
       const whiskers=hair*(1-THREE.MathUtils.smoothstep(y,1.598,1.636));
       const socket=Math.exp(-(((Math.abs(x+.037)-.033)/.021)**2+((y-1.703)/.011)**2));
-      this.positions.setXYZ(i,x+(x+.037)*(breadth+jaw*chin+.014*cheek-bone-.026*hollow-.012*temple-.077*relaxed-.009*whiskers),
-        y+(y-1.705)*length+.0049*chinTip+.0025*chin-.0026*relaxed-.0005*whiskers,
-        z+nose*bridge-.036*underHelmet+.0026*cheek+.0029*brow+.0012*chinTip-.0004*socket-.0022*hollow-.003*relaxed+.0014*whiskers);
+      const orbitalRim=Math.exp(-(((Math.abs(x+.037)-.041)/.022)**2+((y-1.696)/.007)**2));
+      const alar=Math.exp(-(((Math.abs(x+.037)-.013)/.006)**2+((y-1.661)/.007)**2));
+      const jawAngle=temple*Math.exp(-(((y-1.621)/.018)**2));
+      // Fit the jaw independently of helmet width, narrowing towards
+      // the chin. Preserve the zygomatic arch and the sides of the nose.
+      const taper=THREE.MathUtils.smoothstep(Math.abs(x+.037),.013,.064)*
+        (1-THREE.MathUtils.smoothstep(y,1.595,1.677));
+      const philtrum=Math.exp(-(((x+.037)/.009)**2+((y-1.648)/.009)**2));
+      const fold=Math.exp(-(((Math.abs(x+.037)-.018-(1.659-y)*.57)/.006)**2+((y-1.649)/.017)**2));
+      this.positions.setXYZ(i,x+(x+.037)*(breadth+jaw*chin+.018*cheek+.023*jawAngle-bone-.033*hollow-.017*temple-.093*relaxed-.032*taper-.009*whiskers),
+        y+(y-1.705)*length+.0024*chinTip+.0007*chin-.0042*relaxed-.0005*whiskers,
+        z+nose*bridge-.036*underHelmet+.0044*cheek+.0046*brow+.0038*chinTip-.0032*socket-.0038*hollow+.0019*alar+.0016*orbitalRim-.0034*relaxed-.0014*fold-.001*philtrum+.0014*whiskers);
       // Half-texel inset keeps the outermost points inside their own tile.
       this.uv.setXY(i,(col+(.5+127*vertices[j+3]/255)/128)/faceData.columns,
         (row+(.5+127*vertices[j+4]/255)/128)/faceData.rows);
     }
-    const mesh = this.mesh;
-    this.denseVersion=this.edgeVersion=-1;
-    this.positions.clearUpdateRanges();
     fairSkin(this.positions,this.data.triangles,count);
     sculpt(this.positions,count);
     this.relaxPortrait();
-    mesh.matrix.copy(this.bindToHead);
-    if(mirrored) mesh.matrix.multiply(this.mirror);
-    mesh.matrixWorldNeedsUpdate = true;
     this.positions.needsUpdate = this.uv.needsUpdate = true;
     const dense=mesh.geometry.index;
     mesh.geometry.setIndex(new THREE.BufferAttribute(this.data.triangles,1));
@@ -327,6 +378,34 @@ export class PlayerHead {
     this.finish.needsUpdate=true;
     mesh.geometry.computeBoundingSphere();
     mesh.visible = true;
+    if(fits.size<64 && !this.staff){
+      fits.set(key,{
+        positions:new Float32Array(this.rest.array),normals:new Float32Array(normals.array),
+        uv:new Float32Array(this.uv.array),gloss:new Float32Array(this.finish.array),
+        feature:new Float32Array(this.feature.array),sphere:mesh.geometry.boundingSphere!.clone(),
+        eyes:this.eyes.clone(),orbit:this.orbit.clone(),uvEye:this.eyeUV.clone(),lip:this.lipLine.clone(),
+        brow:this.browLine.clone(),eyeWidth:this.eyeWidth,eyeHeight:this.eyeHeight,
+        expression:this.expression.slice(0,this.expressionSize),lids:this.lids,edges:this.edges
+      });
+    }
+  }
+
+  private useFit(f:RestFace){
+    const g=this.mesh.geometry;
+    if(!g.hasAttribute('normal'))g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(f.normals.length),3));
+    const normal=g.getAttribute('normal') as THREE.BufferAttribute;
+    normal.copyArray(f.normals);normal.needsUpdate=true;
+    this.positions.copyArray(f.positions);this.rest.copyArray(f.positions);
+    this.finish.copyArray(f.gloss);this.feature.copyArray(f.feature);this.uv.copyArray(f.uv);
+    this.positions.needsUpdate=this.rest.needsUpdate=this.finish.needsUpdate=this.feature.needsUpdate=this.uv.needsUpdate=true;
+    this.lipLine.copy(f.lip);this.eyes.copy(f.eyes);this.orbit.copy(f.orbit);
+    this.eyeUV.copy(f.uvEye);this.browLine.copy(f.brow);
+    this.eyeWidth=f.eyeWidth;this.eyeHeight=f.eyeHeight;
+    this.lids=f.lids;this.edges=f.edges;
+    if(this.expression.length<f.expression.length)this.expression=new Float64Array(this.data.count*16);
+    this.expression.set(f.expression);this.expressionSize=f.expression.length;
+    (g.boundingSphere??=new THREE.Sphere()).copy(f.sphere);
+    this.mesh.visible=true;
   }
 
   private relaxPortrait() {
@@ -335,7 +414,7 @@ export class PlayerHead {
     // The apex of the cornea belongs just behind the plane of the eyelids.
     for(const [j,[top,base]] of eyelids.entries()){
       const a=point(top),b=point(base),d=a.y-b.y;
-      const target=[.003,.0056,.0077,.0086,.0081,.0062,.0033][j%7];
+      const target=[.0035,.0066,.0087,.0098,.0092,.0071,.0039][j%7];
       const adjust=THREE.MathUtils.clamp((target-d)*.51,-.0015,.0021);
       this.positions.setY(top,a.y+.71*adjust);
       this.positions.setY(base,b.y-.29*adjust);
@@ -369,7 +448,7 @@ export class PlayerHead {
       const tuck=Math.sign(lateral)*Math.min(.0065,widthExcess)*horizontal*lowerFace;
       const closure=Math.max(-.5,Math.min(.5,height/Math.max(.0001,gap)))*gap*
         Math.exp(-Math.pow(lateral/.75,4)-Math.pow(height/.012,2));
-      this.positions.setXY(i,x-tuck,y-Math.min(.018,rise+.0014)*horizontal*cheek-closure);
+      this.positions.setXY(i,x-tuck,y-Math.min(.02,rise+.0026)*horizontal*cheek-closure);
     }
     // No exposed strip of teeth between the two inner lip edges at rest.
     const upperLip=[191,80,81,82,13,312,311,310,415];
@@ -390,7 +469,7 @@ export class PlayerHead {
         : [[146,91,181,84,17,314,405,321,375],[77,90,180,85,16,315,404,320,307],[96,89,179,86,15,316,403,319,325]];
       for(let j=0;j<rim.length;j++){
         const d=(j-4)*.25;
-        const target=midY-.00175*d*d-.00025*Math.sin(5.3*Math.abs(d));
+        const target=midY-.00275*d*d-.00032*Math.sin(5.3*Math.abs(d));
         const lift=THREE.MathUtils.clamp(target-.5*(point(upperLip[j]).y+point(lowerLip[j]).y),-.004,.003);
         for(let k=0;k<rows.length;k++){
           const idx=rows[k][j];
@@ -401,7 +480,7 @@ export class PlayerHead {
     for(let i=0;i<upperLip.length;i++){
       const a=upperLip[i],b=lowerLip[i],seam=point(a).lerp(point(b),.5);
       const d=(i-4)*.25;
-      seam.y=THREE.MathUtils.lerp(seam.y,midY-.00175*d*d-.00025*Math.sin(5.3*Math.abs(d)),.78);
+      seam.y=THREE.MathUtils.lerp(seam.y,midY-.00275*d*d-.00032*Math.sin(5.3*Math.abs(d)),.78);
       this.positions.setXYZ(a,seam.x,seam.y+.00008,seam.z);
       this.positions.setXYZ(b,seam.x,seam.y-.00008,seam.z);
     }
@@ -424,7 +503,6 @@ export class PlayerHead {
       }
     }
     this.expressionSize=0;
-    this.cheer=0;
     if(this.expression.length<this.data.count*16)this.expression=new Float64Array(this.data.count*16);
     const brows=[point(107),point(336)].sort((a,b)=>a.x-b.x);
     const eyelidHeight=Math.max(point(468).y,point(469).y)+.009;
@@ -494,7 +572,7 @@ export class PlayerHead {
       (.009+.006*Math.sin(phase*5.2)):0;
     // A shout replaces the exhale. Summing both at full strength
     // produces an impossible separation between the two lip rims.
-    const air=(.00046+.0047*effort*inhale+.0088*r.exhale+.004*vent)*(1-.96*jaw);
+    const air=(.00068+.00178*r.focus+.0039*effort*inhale+.0078*r.exhale+.0036*r.jawRelease+.004*vent)*(1-.96*jaw);
     const gap=Math.min(.0164,Math.max(call,.0178*r.shout+.0024*smile,
         air*(1-.64*smile-.31*Number(speaking))+.0033*smile));
     const breath=THREE.MathUtils.damp(this.breath,gap,speaking?29:brace>.45?24:12,dt);
@@ -515,15 +593,17 @@ export class PlayerHead {
       const nostrilX=.0016*effort+.16*breath+.0023*r.flare+.0011*(r.flare-flareLag);
       const jawX=432*jawWidth+.53*jaw, leadX=.53*lead*jaw;
       const lipX=.0028*r.shout-.0072*r.round-.0016*r.seal;
-      const cheekX=.0018*r.shout, dragX=-.0039*drag, shiftX=-.0024*shift;
-      const archY=.10*call-.0012*tension+.0077*r.surprise-.0037*r.focus-.0026*r.shout;
-      const archScan=.00175*scan+.0059*r.asymmetry;
+      const cheekX=.0018*r.shout-.0011*inhale*r.focus, dragX=-.0039*drag, shiftX=-.0024*shift;
+      const archY=.10*call-.0013*tension+.0076*r.surprise-.0024*r.focus-.0023*r.browSet-.0022*r.shout;
+      const archScan=.0014*scan+.0036*r.asymmetry+.0037*r.browLead;
       const sealY=.0019*r.seal,lipY=.0028*r.shout-.0037*r.round-sealY;
-      const lipTilt=.0023*r.asymmetry, cheekY=.0027*r.cheek+lift, lidTilt=.0014*r.cheek*r.asymmetry;
+      const lipTilt=.0021*r.asymmetry+.0012*drag, cheekY=.0022*r.cheek+lift-.0014*r.jawRelease, lidTilt=.0014*r.cheek*r.asymmetry;
       const flareY=.0019*r.flare, bridgeY=-.001*r.focus;
       const jawZ=tension+.47*jaw, leadZ=.47*lead*jaw;
-      const archZ=.0016*tension+.0013*r.focus, cheekZ=.0037*r.cheek, dragZ=.0017*drag;
+      const archZ=.0016*tension+.0013*r.focus+.0015*r.browSet, cheekZ=.0037*r.cheek, dragZ=.0017*drag;
       const bridgeZ=.0014*r.focus, lipZ=.0022*r.round-.0014*r.seal;
+      const jawArc=-.17*breath-.0017*r.jawRelease;
+      const puff=.0012*r.round+.00093*r.exhale-.0008*r.seal;
       const dst=this.positions.array;
       const e=this.expression;
       for(let j=0;j<this.expressionSize;j+=16){
@@ -533,12 +613,13 @@ export class PlayerHead {
         // dz is a positive sum of cheek and jaw weights. Keep the
         // masseter lead asymmetrical even in a mirrored skating pose.
         dst[i]=x+side*(arch*archX+dz*(jawX+side*leadX)+corner*lipX+cheek*cheekX)
-          +flare*nostrilX+cheek*dragX+underLip*shiftX;
+          +flare*nostrilX+cheek*(dragX+side*puff)+underLip*shiftX;
         dst[i+1]=y+dy*tension+cheer*smile*(1+.14*side)-open*breath*(1+side*lead*.18)
           +arch*(archY+side*archScan)+corner*(lipY+side*lipTilt+underLip*sealY)
           +cheek*(cheekY+side*lidTilt)+Math.abs(flare)*flareY+bridge*bridgeY;
         dst[i+2]=z+dz*(jawZ+side*leadZ)-open*breath*(.18+.31*underLip)+arch*archZ
-          +cheek*(cheekZ+side*dragZ)+bridge*bridgeZ+purse*lipTravel+corner*lipZ;
+          +cheek*(cheekZ+side*dragZ+puff)+bridge*bridgeZ+purse*lipTravel+corner*lipZ
+          +underLip*open*jawArc;
       }
       // Constrain the inner aperture last. The original scan has a
       // single centre vertex. Pull it inside and follow the moving
@@ -549,24 +630,22 @@ export class PlayerHead {
         const mid=.5*(p.getY(13)+p.getY(14)),high=mid+.5*gape;
         // Continue the dark seam into a rounded commissure. The corners
         // close together, keeping the outer lip under the cheek pad.
-        for(const [inner,outer,near] of [[78,61,191],[308,291,415]]){
+        const cornerWeight=THREE.MathUtils.smoothstep(breath,.001,.012);
+        const w=THREE.MathUtils.smoothstep(breath,.0004,.007);
+        for(const [inner,outer,near] of lipCorners){
           const height=.55*p.getY(near)+.45*mid;
-          const tension=THREE.MathUtils.smoothstep(breath,.001,.012);
+          const tension=cornerWeight;
           const cy=p.getY(inner)+(height-p.getY(inner))*tension;
           p.setY(inner,cy);
           p.setY(outer,p.getY(outer)+(cy-p.getY(outer))*.78*tension);
         }
-        for(const [a,b,t] of apertureRim){
-          const k=Math.abs(t);
-          const edge=THREE.MathUtils.smoothstep(k,.16,1);
-          const commissure=t<0?78:308;
+        for(const {a,b,k,edge,commissure,radius} of apertureSamples){
           const y=high+(p.getY(commissure)-high)*edge;
           const z=.5*(p.getZ(a)+p.getZ(b));
           const width=(p.getX(a)+p.getX(b))*.5;
           const x=width*.74+.26*(p.getX(13)*(1-k)+p.getX(commissure)*k);
-          const lo=gape*Math.pow(1-t*t,1.26);
+          const lo=gape*radius;
           const tilt=THREE.MathUtils.clamp((p.getY(a)-p.getY(b))*.18,.0001,.0034);
-          const w=THREE.MathUtils.smoothstep(breath,.0004,.007);
           p.setXYZ(a,x,p.getY(a)+(y-p.getY(a))*w,z+tilt*.61);
           p.setXYZ(b,x,p.getY(b)+(y-lo-p.getY(b))*w,z-tilt*.61);
         }
@@ -591,14 +670,16 @@ export class PlayerHead {
     this.lastBrace=brace;
     const flinch=THREE.MathUtils.smoothstep(this.winceAge,0,.043)*
       (1-THREE.MathUtils.smoothstep(this.winceAge,.052,.154));
-    const narrow=THREE.MathUtils.clamp(.016+.05*effort+.175*jaw+.088*smile+
+    const narrow=THREE.MathUtils.clamp(.038+.039*effort+.076*r.lidFollow+.154*jaw+.088*smile+
+      .086*Math.max(0,-lookUp)-.126*r.track+
       .53*flinch+.106*r.focus+.061*r.cheek+.133*r.shout-.31*r.surprise,.004,.88);
     this.squint=THREE.MathUtils.damp(this.squint,narrow,narrow>this.squint?24:8,dt);
     const amount=blink+(1-blink)*this.squint;
     // The local mirror already compensates the left-shot skeleton's
     // negative X scale. Both eyes follow the same world-space target.
-    const horizontal=THREE.MathUtils.damp(this.gazeX,THREE.MathUtils.clamp(lookSide+this.glanceBias,-.87,.87),27,dt);
-    const vertical=THREE.MathUtils.damp(this.gazeY,THREE.MathUtils.clamp(lookUp-.15,-.83,.56),17,dt);
+    const horizontal=THREE.MathUtils.damp(this.gazeX,
+      THREE.MathUtils.clamp(lookSide+this.glanceBias*(1-.82*r.focus),-.87,.87),22+17*r.track,dt);
+    const vertical=THREE.MathUtils.damp(this.gazeY,THREE.MathUtils.clamp(lookUp-.09,-.78,.53),19+9*r.track,dt);
     this.tension.set(amount,breath,smile,flinch);
     if(amount===this.blink && Math.abs(horizontal-this.gazeX)+Math.abs(vertical-this.gazeY)<.001){
       if(!this.deferSurface)this.updateEdges();
@@ -607,17 +688,19 @@ export class PlayerHead {
     this.glance.set(horizontal*this.eyeWidth*.98,vertical*this.eyeHeight*.98);
     this.gazeX=horizontal;this.gazeY=vertical;
     this.blink=amount;
+    const asymmetry=(.108*r.asymmetry+.115*drag)*(1-amount);
+    const left=THREE.MathUtils.clamp(amount-asymmetry,0,1);
+    const right=THREE.MathUtils.clamp(amount+asymmetry,0,1);
+    const cheekGlide=(.00128*r.cheek+.0011*r.shout+.00065*r.lidFollow)*(1-amount);
     for(const {vertex,open,travel} of this.lids){
       const top=travel.y<0 && vertex!==468 && vertex!==469;
-      const glide=(top?.29:.11)*vertical*this.eyeHeight*(1-amount);
+      const glide=(top?.59:.16)*vertical*this.eyeHeight*(1-amount);
       // Raise the lower lid and cheek together. Both rims converge at
       // the same line at full closure, including a one-sided flinch.
-      const side=open.x<this.lipLine.x?-1:1;
-      const pinch=THREE.MathUtils.clamp(amount+(.108*side*r.asymmetry+.115*side*drag)*(1-amount),0,1);
-      const cheekGlide=(.0023*r.cheek+.0013*r.shout)*(1-amount);
+      const pinch=open.x<this.lipLine.x?left:right;
       // The lids wrap over the globe. Both rims meet at the same
       // depth when closed and cannot recede into the eyeball.
-      const curve=(vertex===468||vertex===469?0:.0013)*4*pinch*(1-pinch);
+      const curve=(vertex===468||vertex===469?0:.00175)*4*pinch*(1-pinch);
       this.positions.setXYZ(vertex,open.x+pinch*travel.x,
         open.y+pinch*travel.y+glide+cheekGlide,open.z+pinch*travel.z+curve);
     }
@@ -633,6 +716,7 @@ export class PlayerHead {
   private wideCount=0;
   private denseVersion=-1;
   project(density:number){
+    if(this.mesh.visible)this.relief.project(density);
     const small=density<(this.projectedSmall?69:58);
     if(!this.wideCount || small===this.projectedSmall)return;
     const g=this.mesh.geometry,full=this.jawLayout.faces.length;
@@ -689,6 +773,7 @@ export class PlayerHead {
   }
 
   dispose() {
+    this.relief.assign(-1);
     release(this.page);this.page=this.tile=-1;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();

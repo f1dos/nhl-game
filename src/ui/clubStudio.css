@@ -1,0 +1,81 @@
+.club-studio {
+  position:relative;
+  width:100%;
+  overflow:hidden;
+  isolation:isolate;
+  container-type:inline-size;
+  background:#20212a;
+  pointer-events:none;
+  user-select:none;
+}
+.club-studio>:is(img,canvas,svg) {
+  position:absolute;
+  inset:0;
+  height:100%;
+  width:100%;
+  max-width:none;
+  object-fit:fill;
+}
+.club-studio text {
+  text-anchor:middle;
+  font-family:"Barlow Condensed","Arial",sans-serif;
+  font-weight:800;
+}
+.club-studio .studio-club {
+  fill:#fbf9f4;
+  letter-spacing:.09em;
+  font-weight:650;
+}
+.club-studio.studio-team {aspect-ratio:12/5;display:block}
+.club-studio.studio-press {
+  aspect-ratio:60/19;
+  border-radius:15px 15px 0 0;
+  box-shadow:0 0 0 1px var(--line);
+}
+.studio-press+.mic-header {
+  background:linear-gradient(180deg,#292834,#211f2a);
+  border-radius:0 0 14px 14px;
+  border-top:0;
+  padding:13px 22px;
+  box-shadow:0 9px 22px #09091325;
+}
+.mic-stage:has(>.studio-press){gap:0}
+.mic-stage>.mic-header~:is(.mic-pact,.mic-live,.mic-focus,.mic-transcript){margin-top:14px}
+.room-dialog.talk-modal .talk-photo {
+  display:block;
+  min-height:0;
+  padding:0;
+  background:#191922;
+}
+.studio-panorama{aspect-ratio:16/9}
+.studio-team>:is(img,canvas,svg){height:135%;top:-17.5%}
+.hm-bays>canvas[hidden]{display:none}
+
+.room-backdrop {container-type:size;overflow:hidden}
+.room-backdrop>.studio-panorama {
+  position:absolute;top:50%;left:50%;
+  width:max(100%,177.78cqh);
+  transform:translate(-50%,-50%);
+}
+
+/* Blender's projected floor scales at the ring are 280 and 88 px/m.
+   Centre on the visible ellipse, allowing for the far-side taper. */
+.club-studio .studio-floor {
+  position:absolute;
+  left:50%;
+  top:74.75%;
+  width:21.4167%;
+  aspect-ratio:1;
+  transform:translate(-50%,-50%) perspective(66.5cqw) rotateX(71.65deg);
+  opacity:.91;
+}
+.studio-team .studio-floor {top:83.41%}
+.studio-floor img {display:block;width:100%;height:100%;object-fit:contain}
+.studio-floor::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  mix-blend-mode:soft-light;
+  mask-image:radial-gradient(closest-side,#000 64%,transparent 100%);
+  background:repeating-linear-gradient(72deg,#34303822 0 1px,#e6ebf217 1px 3px);
+}

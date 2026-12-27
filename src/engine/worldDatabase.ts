@@ -1,4 +1,6 @@
+import { domesticSystem, intakeOverall, domesticLevel } from "./domesticBalance";
 import {europeSeason} from "./europe";
+import {evaluateField, relativeStrength} from "./europeanStrength";
 import { worldMarks } from "./worldMarks";
 import { nationalName } from "./names";
 import raw from "../data/world-2026-27.json";
@@ -9,23 +11,21 @@ import { calibrateLeague, clubOverall, europeanClubCeiling, setPlayerOverall } f
 import { RNG } from "./random";
 import { emptyRecord, type Game, type InternationalCandidate, type Team, type Player, type Position } from "./types";
 import { ensureUserIceTime } from "./iceTime";
-import { leagueCalendar, leagues, matchNounRu, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift, type LeagueId } from "./worldRules";
+import { clubGames, isSecondDivision, leagueCalendar, leagues, matchNounRu, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift, type LeagueId } from "./worldRules";
 import type { Locale } from "../i18n/locales";
 
 type PlayerRow = [name:string, pos:Position|"F", number?:number, age?:number, nation?:string,
   photo?:string, dob?:string, shoots?:string, height?:number, weight?:number, games?:number, points?:number];
 type ClubRow = {id:string;league:LeagueId;city:string;name:string;division?:string;color:string;accent:string;
-  arena:string;capacity:number;sample:[number,number,number];source:string;teamPage?:string;logo:string;terms?:Record<string,number>;players:PlayerRow[]};
+  arena:string;capacity:number;sample:[number,number,number];source:string;teamPage?:string;logo:string;academyFrom?:number;terms?:Record<string,number>;players:PlayerRow[]};
 export const worldClubs = raw as unknown as ClubRow[];
 const byClub=new Map(worldClubs.map(c=>[c.id,c]));
 export const worldClub = (id:string) => byClub.get(id);
 export { playingLeague };
-function scoutClub(c:ClubRow, level:number) {
-  const [games,forGoals,against]=c.sample;
-  const form=Math.max(-4,Math.min(4,4*(forGoals-against)/(games+12)));
+function scoutClub(c:ClubRow, field:ReturnType<typeof evaluateField>) {
   const positions={C:0,LW:0,RW:0};
   for(const [,pos] of c.players) if(pos in positions) positions[pos as keyof typeof positions]++;
-  const roster=c.players.map(([name,role,,age,,,,,,,gp=0,pts=0],index)=>{
+  const roster=c.players.map(([name,role,,age],index)=>{
     // Never use an NHL player key for another league's athlete.
     const id=`world-${c.league}-${c.id}-${index}`;
     const r=new RNG(stableHash(id+name));
@@ -35,12 +35,8 @@ function scoutClub(c:ClubRow, level:number) {
       positions[pos]++;
     }else pos=role;
     const years=age||r.int(20,33);
-    // Regress short point streaks towards a positional prior. No statistical
-    // bonus for missing lines. The scout estimate is stable across new games.
-    const prior=pos==="D"?.24:.42;
-    const production=pos==="G"?Math.min(4,gp/5):((pts-prior*gp)/(gp+12))*12;
-    const stage=years<23?(years-23)*1.3:years>35?(35-years)*.65:0;
-    const estimate=level+form+stage+production+(gp>18?1:0)+r.int(-4,4)+r.int(-3,3);
+    const variation=r.int(-4,4)+r.int(-3,3);
+    const estimate=field.player(c,{index,pos,years:age||26},variation);
     return {id,index,years,pos,seed:r.seed,ovr:estimate};
   });
   const ranked=roster.slice().sort((a,b)=>b.ovr-a.ovr);
@@ -54,26 +50,30 @@ function scoutClub(c:ClubRow, level:number) {
 }
 
 const opening=new Map<string,ReturnType<typeof scoutClub>>();
+// Club targets apply to the 2026/27 roster only. Results, transfers and
+// development in a continuing career are always calculated from its players.
+const czechOpening: Readonly<Record<string, number>> = {
+  PAR:74, TRI:74, KVA:71, KLA:72, LIT:70, VIT:68, PLZ:73,
+  LIB:71, MLB:69, MHK:71, KOM:71, SPA:72, CEB:72, OLO:69,
+};
 function prepareLeague(id:LeagueId){
   // Do the largest-remainder pass on the original 2026/27 scale. Moving the
   // floating-point estimates first would break ties between teammates.
   const shift=worldRatingShift(id);
-  const level=leagues[id].level-shift;
-  const squads=worldClubs.filter(c=>c.league===id).map(c=>scoutClub(c,level));
+  const baseline=leagues[id].level;
+  const level=baseline-shift;
+  const clubs=worldClubs.filter(c=>c.league===id);
+  const field=evaluateField(clubs);
+  const squads=clubs.map(c=>scoutClub(c,field));
   const sum=(ps:{ovr:number}[])=>ps.reduce((n,p)=>n+p.ovr,0);
   const starters=squads.flatMap(t=>t.players);
   const target=level*starters.length;
-  const center=sum(starters)/starters.length;
-  // Compress outlier seasons proportionally across the league. This preserves
-  // club order and avoids giving every contender the same capped roster.
-  const peak=Math.max(...squads.map(s=>sum(s.players)/s.players.length-center));
-  const headroom=Math.min(3,europeanClubCeiling-8-leagues[id].level);
-  const scale=peak>headroom?headroom/peak:1;
+  const relative=relativeStrength(squads.map(s=>field.team(s.club,s.players)),europeanClubCeiling-8-baseline);
   // Rounding the mean of each roster can move the club average. Give the
   // extra point to the largest remainders without a second club OVR bonus.
-  const sides=squads.map(s=>{
+  const sides=squads.map((s,i)=>{
     const n=s.players.length;
-    const ideal=n*level+(sum(s.players)-n*center)*scale;
+    const ideal=n*(level+relative[i]);
     const floor=Math.floor(ideal/n);
     return {s,n,ideal,floor,remainder:ideal/n-floor,total:0,lo:0,hi:0};
   }).sort((a,b)=>b.remainder-a.remainder);
@@ -102,7 +102,9 @@ function prepareLeague(id:LeagueId){
     }).sort((a,b)=>b.remainder-a.remainder);
     for(const {p} of order.slice(0,total-sum(s.players)))p.ovr++;
     for(const p of s.bench)p.ovr=Math.round(p.ovr+change);
-    for(const p of s.roster)p.ovr+=shift;
+    const requested=id==="ELH" ? czechOpening[s.club.id] : undefined;
+    const adjustment=requested===undefined ? shift : requested-8-Math.round(total/n);
+    for(const p of s.roster)p.ovr+=adjustment;
     opening.set(s.club.id,s);
   }
 }
@@ -128,7 +130,7 @@ function makeClub(c:ClubRow):Team {
     p.name=name;p.age=years;p.estimatedAge=!age;
     p.nation=nation||league.nation;p.estimatedNation=!nation;
     p.league=playingLeague(c.league);
-    p.identitySource="league-roster";
+    p.identitySource=c.academyFrom!==undefined&&index>=c.academyFrom?"generated":"league-roster";
     p.birthDate=birthDate||undefined;
     p.shoots=hand==="R"||hand==="L"?hand:undefined;
     p.heightCm=h||undefined;p.weightKg=w||undefined;
@@ -151,12 +153,13 @@ function makeClub(c:ClubRow):Team {
   const bench=start.bench.map(p=>roster[p.index]);
   const club:Team={
     id:c.id,competition:c.league,city:c.city,name:c.name,
-    conference:c.league==="KHL"?(["Bobrov","Tarasov"].includes(c.division!)?"West":"East"):league.en,
+    conference:c.league==="NED2"?c.division!:c.league==="KHL"?(["Bobrov","Tarasov"].includes(c.division!)?"West":"East"):league.en,
     division:c.division||league.en, color:c.color,accent:c.accent,logoUrl:worldMarks[c.id],
-    ahlAffiliate:c.name+" II",players,farm:bench,prospects:[],lines:[],defense:[],goalie:"",
+    arenaCapacity:c.capacity,ahlAffiliate:c.name+" II",players,farm:bench,prospects:[],lines:[],defense:[],goalie:"",
     tactics:{forecheck:"1-2-2",pace:50,physical:50,shooting:50},record:emptyRecord(),
   };
   registerRoster(club,league.cap);autoLines(club);
+  club.tactics=domesticSystem(club);
   return club;
 }
 export function leagueTeams(id:LeagueId){
@@ -166,8 +169,11 @@ export function leagueTeams(id:LeagueId){
   return teams;
 }
 
-// Simulate the selected competition only. The other clubs are the 2026/27
-// scouting snapshot, aged forward and filtered against this save's transfers.
+export function directoryClubs(g:Game,id:LeagueId){
+  const pair=g.pyramid;
+  if(!pair||id!==pair.upper&&id!==pair.lower)return worldClubs.filter(c=>c.league===id);
+  return (g.competition===id?g.teams:pair.other).map(t=>({...worldClub(t.id)!,league:id}));
+}
 export function knownPlayers(g:Game){
   const pool=[...g.teams.flatMap(t=>[...t.players,...(t.farm??[]),...(t.prospects??[])]),
     ...(g.juniorPlayers??[]),...(g.freeAgents??[]),...(g.retired??[]).map(r=>r.player),...(g.draft?.prospects??[]).map(d=>d.player)];
@@ -201,22 +207,26 @@ export function visitingClub(g:Game,id:string){
 }
 
 function available(g:Game,c:ClubRow,known:ReturnType<typeof knownPlayers>){
-  const team=makeClub(c);
-  return [...team.players,...team.farm!].filter(p=>{
-    const age=p.age+g.year-2026;
+  const partner=g.pyramid?.other.find(t=>t.id===c.id);
+  const team=partner??makeClub(c);
+  return [...team.players,...(team.farm??[])].filter(p=>{
+    const age=p.age+(partner?0:g.year-2026);
     return !known(p)&&age>=18&&age<39;
   });
 }
 function candidate(g:Game,c:ClubRow,player:Player,term:number,free:boolean):InternationalCandidate{
-  player.age+=g.year-2026;
+  if(g.pyramid?.other.some(t=>t.id===c.id))player=structuredClone(player);
+  else player.age+=g.year-2026;
   player.currentClub=c.name;
   player.years=free?0:1;
   player.contractExpiryYear=g.year+player.years;
-  player.contractRemainingValue=player.salary*player.years;
   if(free)player.salary=0;
+  player.contractRemainingValue=player.salary*player.years;
+  const level=g.competition?domesticLevel(g.teams[0]):74;
   return {player,league:playingLeague(c.league),club:c.name,contractUntil:g.year+player.years,
     transferStatus:free?"free":"release-required",desiredSalary:Math.max(.8,askingSalary(player,g)),desiredYears:term,
-    desiredRole:player.ovr>(g.competition?leagues[g.competition].level:74)+4?"top-six":term===3?"depth":"rotation",
+    desiredRole:g.competition ? player.ovr>=level+3?"top-six":player.ovr>=level-2?"rotation":"depth" :
+      player.ovr>78?"top-six":term===3?"depth":"rotation",
     adaptationRisk:20+stableHash(player.id)%55,agentLeverage:30+stableHash(player.name)%60,
     competingOffers:stableHash(player.id)%5,scouted:15};
 }
@@ -226,7 +236,8 @@ export function foreignWindow(g:Game):InternationalCandidate[]{
   const result:InternationalCandidate[]=[];
   for(const other of Object.keys(leagues) as LeagueId[]){
     if(other===g.competition)continue;
-    const teams=worldClubs.filter(c=>c.league===other);
+    const teams=directoryClubs(g,other);
+    if(!teams.length)continue;
     const start=stableHash(other+g.seed+g.year)%teams.length;
     for(let i=0;i<3;i++){
       const c=teams[(start+i)%teams.length];
@@ -239,8 +250,10 @@ export function foreignWindow(g:Game):InternationalCandidate[]{
 }
 
 export function foreignClubList(g:Game,id:string,known=knownPlayers(g)):InternationalCandidate[]{
-  const c=worldClub(id);
-  if(!c||g.competition===c.league)return [];
+  const base=worldClub(id);
+  const tier=g.pyramid?.other.find(t=>t.id===id)?.competition;
+  if(!base||g.teams.some(t=>t.id===id)||g.pyramid?.outside.includes(id))return [];
+  const c=tier?{...base,league:tier}:base;
   const listed=g.internationalMarket??[];
   return available(g,c,known).flatMap(p=>{
     const same=listed.find(x=>x.player.id===p.id);
@@ -258,16 +271,17 @@ export function approachForeignClub(g:Game,id:string,pid:string){
 export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Locale):Game {
   const teams=leagueTeams(id);
   const lg=leagues[id];
+  const games=clubGames(id,teams.find(t=>t.id===user)!);
   const game:Game={
     competition:id,version:1,worldRatingsRevision,id:`career-${id}-${Date.now()}`,user,language,seed,marketSeed:seed,year:2026,
     teams,round:0,phase:"regular",schedule:leagueCalendar(id,teams,2026),bracket:[],playoffRound:0,
     draftAssets:[],history:[],rules:{cap:lg.cap},juniorPlayers:[],
     dataSource:{kind:"official-identities-modeled-ratings",season:"2026/27",source:worldClub(user)!.source,
-      fetchedAt:id==="NED"?"2026-12-23":id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:worldRatingModel},
+      fetchedAt:isSecondDivision(id)?"2026-12-25":id==="NED"?"2026-12-23":id==="METAL"?"2026-12-22":"2026-12-21",ratingModel:worldRatingModel},
     internationalMarket:[],internationalOffers:[],internationalScouting:12,
     news:[language==="ru"?
-      `${lg.name} · ${teams.length} клубов, ${lg.games} ${matchNounRu(lg.games)}. Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны игрой.`:
-      `${lg.en} · ${teams.length} clubs, ${lg.games} games. 2026/27 rosters with simulated ratings, budgets and contracts.`],
+      `${lg.name} · ${teams.length} клубов, ${games} ${matchNounRu(games)}. Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны игрой.`:
+      `${lg.en} · ${teams.length} clubs, ${games} games. 2026/27 rosters with simulated ratings, budgets and contracts.`],
   };
   // A small fictional pool keeps the contract screen usable on day one,
   // without declaring any real contracted player a free agent.
@@ -275,6 +289,8 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
   const names=new Set<string>();
   game.freeAgents=Array.from({length:teams.length+6},(_,i)=>{
     const p=createPlayer(rng,"trial-"+id+"-"+i,(["G","D","C","RW","D","LW"] as const)[i%6],lg.level-5);
+    setPlayerOverall(p,intakeOverall(lg.level,((stableHash(p.id+"-"+seed)%2001)-1000)/1000,false));
+    p.seasonOpeningOverall=p.trainingStartOverall=p.ovr;
     p.nation=i%3?lg.nation:p.nation;
     p.name=nationalName(p.nation,p.id+"-"+seed,names);
     p.league=playingLeague(id);p.identitySource="generated";

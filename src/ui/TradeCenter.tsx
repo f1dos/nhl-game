@@ -66,13 +66,13 @@ export default function TradeCenter({
     setTakePicks([]);
     setReply(undefined);
   };
-  const selectedNames = (team: Team, ids: string[], pickIds: string[]) => [
+  const selectedAssets = (team: Team, ids: string[], pickIds: string[]) => [
     ...[...team.players, ...(team.farm ?? [])]
       .filter((player) => ids.includes(player.id))
-      .map((player) => player.name),
+      .map((player) => ({ id: player.id, name: player.name })),
     ...(game.draftAssets ?? [])
       .filter((pick) => pickIds.includes(pick.id))
-      .map((pick) => `${pick.year} R${pick.round}`),
+      .map((pick) => ({ id: pick.id, name: `${pick.year} R${pick.round} (${pick.originalTeam})` })),
   ];
   const assetColumn = (
     team: Team,
@@ -185,8 +185,8 @@ export default function TradeCenter({
   const ratings = seasonTrades.map(t=>t.moves?.length ? Math.max(...t.moves.map(p=>p.ovr)) : null);
   const countRange = (low:number,high:number) => ratings.filter(r=>r!==null && r>=low && r<=high).length;
   const stars = countRange(86,99);
-  const outgoing = selectedNames(user, give, givePicks);
-  const incoming = selectedNames(partner, take, takePicks);
+  const outgoing = selectedAssets(user, give, givePicks);
+  const incoming = selectedAssets(partner, take, takePicks);
   return (
     <div className="trade-workbench">
       <details className="agent-meeting">
@@ -318,7 +318,7 @@ export default function TradeCenter({
               {user.id} {tr("ОТДАЁТ", "SEND")}
             </span>
             {outgoing.length ? (
-              outgoing.map((name) => <b key={name}>{name}</b>)
+              outgoing.map(({id,name}) => <b key={id}>{name}</b>)
             ) : (
               <i>{tr("Активы не выбраны", "No assets selected")}</i>
             )}
@@ -329,7 +329,7 @@ export default function TradeCenter({
               {partner.id} {tr("ОТДАЁТ", "SEND")}
             </span>
             {incoming.length ? (
-              incoming.map((name) => <b key={name}>{name}</b>)
+              incoming.map(({id,name}) => <b key={id}>{name}</b>)
             ) : (
               <i>{tr("Активы не выбраны", "No assets selected")}</i>
             )}
@@ -350,8 +350,8 @@ export default function TradeCenter({
                   const entry = {
                     club: other,
                     date: g.calendar?.date ?? String(g.year),
-                    offered: outgoing,
-                    requested: incoming,
+                    offered: outgoing.map(asset => asset.name),
+                    requested: incoming.map(asset => asset.name),
                     accepted: evaluation.accepted,
                   };
                   if (JSON.stringify(log.at(-1)) !== JSON.stringify(entry))

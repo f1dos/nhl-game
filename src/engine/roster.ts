@@ -1,6 +1,7 @@
+import { teamOverall } from "./ratings";
 import { capCharge } from "./cap";
 import { tx } from "./text";
-import { autoLines } from "./database";
+import { autoLines, rankTeams } from "./database";
 import { salaryTotal } from "./contracts";
 import type { Game, Player, Team } from "./types";
 
@@ -14,46 +15,63 @@ const legalActiveRoster = (players: Player[]) =>
   players.filter((p) => unit(p) === "D").length >= 6 &&
   players.filter((p) => unit(p) === "G").length >= 2;
 
-export function sendToFarm(g: Game, playerId: string) {
-  const team = g.teams.find((t) => t.id === g.user)!;
-  const player = team.players.find((p) => p.id === playerId);
-  if (!player) throw Error("Player is not on the active roster");
-  const next = team.players.filter((p) => p.id !== playerId);
-  if (!legalActiveRoster(next))
-    throw Error(
-      "Active roster must retain 12 forwards, 6 defensemen and 2 goalies",
-    );
-  team.players = next;
-  team.farm ??= [];
-  team.farm.push(player);
-  autoLines(team);
-  const message = `${team.id}: ${player.name} assigned to organizational reserve.`;
-  (g.transactions ??= []).push({ year: g.year, round: g.round, message });
-  g.news.unshift(message);
+export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player) {
+  const available = g.rules.cap - salaryTotal(team) + (out ? capCharge(out) : 0) - (incoming ? capCharge(incoming) : 0);
+  const next=team.players.filter(p=>p!==out);
+  if(incoming) next.push(incoming);
+  let issue="";
+  if(out && !team.players.includes(out) || incoming && !team.farm?.includes(incoming) || !out && !incoming)
+    issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(incoming?.contractType==="AHL")
+    issue=tx(g,"Игрок имеет только контракт AHL — сначала подпишите NHL/ELC соглашение","The player only has an AHL contract — sign an NHL/ELC deal first");
+  else if(out && g.competition && (team.captainId===out.id || team.alternateCaptainIds?.includes(out.id)))
+    issue=tx(g,"Сначала переназначьте капитана или ассистента","Reassign the captain or alternate first");
+  else if(out && incoming && (unit(out)!==unit(incoming) || incoming.injury>0))
+    issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(next.length>30) issue=tx(g,"Основной состав заполнен","Active roster is full");
+  else if(out && !legalActiveRoster(next))
+    issue=tx(g,"Оставьте в основе 12 нападающих, 6 защитников и 2 вратарей","Active roster must retain 12 forwards, 6 defensemen and 2 goalies");
+  else if(incoming && available < -1e-8)
+    issue=tx(g,"Вызов превысит потолок зарплат","Call-up would exceed the salary cap");
+  return {issue,available,overall:teamOverall({...team,players:next})};
 }
 
-export function callUpFromFarm(g: Game, playerId: string) {
-  const team = g.teams.find((t) => t.id === g.user)!;
-  const player = team.farm?.find((p) => p.id === playerId);
-  if (!player) throw Error("Player is not in organizational reserve");
-  if (player.contractType === "AHL")
-    throw Error(
-      tx(
-        g,
-        "Игрок имеет только контракт AHL — сначала подпишите NHL/ELC соглашение",
-        "The player only has an AHL contract — sign an NHL/ELC deal first",
-      ),
-    );
-  if (team.players.length >= 30) throw Error("Active roster is full");
-  if (salaryTotal(team) + capCharge(player) > g.rules.cap + 1e-8)
-    throw Error("Call-up would exceed the salary cap");
-  team.farm = team.farm!.filter((p) => p.id !== playerId);
-  team.players.push(player);
-  autoLines(team);
-  const message = `${team.id}: ${player.name} recalled to the active roster.`;
-  (g.transactions ??= []).push({ year: g.year, round: g.round, message });
+function moveBetweenSquads(g:Game, outId?:string, inId?:string) {
+  const team=g.teams.find(t=>t.id===g.user)!;
+  const out=team.players.find(p=>p.id===outId);
+  const incoming=team.farm?.find(p=>p.id===inId);
+  if(outId!==undefined&&!out)throw Error("Player is not on the active roster");
+  if(inId!==undefined&&!incoming)throw Error("Player is not in organizational reserve");
+  const {issue}=reserveMove(g,team,out,incoming);
+  if(issue)throw Error(issue);
+  // Check the final payroll and position counts before mutating either roster.
+  team.players=team.players.filter(p=>p!==out);
+  team.farm=(team.farm??[]).filter(p=>p!==incoming);
+  if(incoming)team.players.push(incoming);
+  if(out)team.farm.push(out);
+  if(out && incoming){
+    // A one-for-one swap preserves the coach's units, including special teams.
+    const replace=(id:string)=>id===out.id?incoming.id:id;
+    team.lines=team.lines.map(row=>row.map(replace));
+    team.defense=team.defense.map(row=>row.map(replace));
+    team.goalie=replace(team.goalie);
+    for(const unit of Object.values(team.specialTeams??{}))unit.players=unit.players.map(replace);
+    const plan=team.tactics.iceTime;
+    if(plan?.doubleShift===out.id)plan.doubleShift=incoming.id;
+  } else autoLines(team);
+  if(out && team.tactics.iceTime?.doubleShift===out.id)delete team.tactics.iceTime.doubleShift;
+  rankTeams(g);
+  const lines=[
+    out && tx(g,`${out.name} переведён в резерв.`,`${out.name} assigned to organizational reserve.`),
+    incoming && tx(g,`${incoming.name} вызван в основу.`,`${incoming.name} recalled to the active roster.`),
+  ].filter(Boolean);
+  const message=team.id+": "+lines.join(" ");
+  (g.transactions??=[]).push({year:g.year,round:g.round,message});
   g.news.unshift(message);
 }
+export function sendToFarm(g:Game,playerId:string){moveBetweenSquads(g,playerId)}
+export function callUpFromFarm(g:Game,playerId:string){moveBetweenSquads(g,undefined,playerId)}
+export function exchangeReserve(g:Game,outId:string,inId:string){moveBetweenSquads(g,outId,inId)}
 
 export function swapLineupPlayer(
   team: Team,

@@ -42,13 +42,13 @@ test("lateral delivery mirrors without moving the puck or waiting for the next r
 
 // The score and tick of an assist can change with defensive routes. Check
 // the whole delivery, arrival and goal tape rather than assuming a tick.
-// Keep the previous special-teams matchup. Both open on the PP, and
-// the second has the full load-through-goal tape with the new outlet AI.
-const powerPlayTape=38;
-for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,powerPlayTape]){
+// Retain the former PP scenarios as well. The new rotation produces
+// the complete load, reception and goal in the additional matchup.
+const powerPlayTape=15;
+for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,38,powerPlayTape]){
   test(`VAN vs ANA: release, period boundary and power-play replay (run ${index})`,()=>{
     const seed=260027+7919*index;
-    const startOnPowerPlay=index===76 || index===powerPlayTape;
+    const startOnPowerPlay=index===76 || index===38 || index===powerPlayTape;
     const game=newGame("VAN",startOnPowerPlay?260027:seed);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
     const match=new SpatialMatch(team("VAN"),team("ANA"),startOnPowerPlay?seed:game.seed,false,

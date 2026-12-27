@@ -1,0 +1,42 @@
+dialog.kit-studio {
+  position:fixed;inset:0;margin:auto;padding:0;width:min(1120px,96vw);
+  height:min(782px,92dvh);max-height:92dvh;overflow:auto;
+  color:#f3f1fa;background:#1f1f28;border:1px solid #494851;border-radius:16px;
+  box-shadow:0 40px 110px #000b;font-size:14px;
+}
+dialog.kit-studio[open] {display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,30%,358px)}
+.kit-studio::backdrop {background:#080812cf;backdrop-filter:blur(5px)}
+.kit-studio button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid transparent;
+  background:transparent;font-size:13px;font-weight:600;line-height:1.25;color:#cec9d9;padding:8px 10px;letter-spacing:0;border-radius:7px;text-transform:none;white-space:normal}
+.kit-studio button:enabled:hover {color:white;background:#484359}
+.kit-studio button:disabled {opacity:.55}
+.kit-studio aside {position:relative;padding:28px;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.kit-studio header {display:block;margin:0 0 16px}
+.kit-studio header small {display:block;text-transform:uppercase;letter-spacing:1.4px;color:#c4b4d7;font-weight:600}
+.kit-studio h2 {margin:9px 0 0;font-size:clamp(23px,2.1vw,30px);letter-spacing:-.02em;line-height:1.12;text-wrap:balance}
+.kit-studio .kit-close {position:absolute;top:14px;right:14px;border:1px solid #50495f}
+.kit-preview {display:grid;place-items:center;position:relative;min-height:0;
+  background:radial-gradient(ellipse at 50% 82%,#7d8598 0%,#393e51 31%,#151721 65%,#0d0e17 100%)}
+.kit-viewport {position:absolute;inset:0 0 62px;cursor:grab}
+.kit-viewport:active {cursor:grabbing}
+.kit-viewport[aria-busy=true] {opacity:.1}
+.kit-viewport canvas {display:block}
+.kit-spinner {animation:spin-kit 1.2s linear infinite}
+@keyframes spin-kit { to {transform:rotate(360deg)} }
+.kit-choice,.kit-angles {display:flex;gap:4px;padding:4px;background:#14141ded;border:1px solid #454250;border-radius:10px}
+.kit-angles {position:absolute;bottom:15px}
+.kit-choice button {flex:1}
+.kit-choice button[aria-pressed=true] {background:#464052;color:#fff}
+.kit-studio form {margin-top:10px;padding-top:20px;border-top:1px solid #443e4c;display:grid;grid-template-columns:minmax(0,1fr) 85px;gap:14px}
+.kit-studio label {font-size:13px;color:#c3bdd1}
+.kit-studio input {display:block;box-sizing:border-box;width:100%;margin-top:6px;border-radius:6px;background:#17171f;border:1px solid #575066;font-size:15px;padding:10px;color:#fff}
+.kit-studio button[type=submit] {grid-column:1/-1;background:#cdbce4;color:#221c2a;min-height:42px}
+.kit-studio button[type=submit]:enabled:hover {background:#e2d5f1;color:#211d26}
+@media (max-width:760px) {
+  dialog.kit-studio[open] {grid-template-columns:1fr;grid-template-rows:minmax(375px,1fr) auto}
+  .kit-studio aside {position:static;padding:15px;gap:7px}
+  .kit-studio .kit-close {background:#181723}
+  .kit-studio header {margin:0 0 8px}
+  .kit-studio header small {display:none}
+  .kit-studio form {margin:4px 0;padding-top:8px}
+}

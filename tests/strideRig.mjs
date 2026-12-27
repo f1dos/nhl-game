@@ -33,14 +33,20 @@ function clearance(skater) {
 function handErrors(skater,upper,lower) {
   const slide=skater.bones.get('StickSlide'), start=slide.getWorldPosition(new T.Vector3());
   const knob=skater.bones.get('StickKnob');
-  assert.ok(knob && point(skater,"StickKnob").distanceTo(upper)<.0001,'butt tape should stay in the top hand');
+  // Wrist origin and the thumb web are different bind points in this GLB.
+  // Check rigid equipment first, then test the tape against the actual socket.
+  assert.ok(knob && point(skater,"StickKnob").distanceTo(start)<.0001,'butt tape separated from shaft');
+  assert.ok(start.distanceTo(upper)<.055,'shaft slipped through the palm');
   assert.ok(knob.quaternion.angleTo(slide.quaternion)<.001,'wrist roll cannot kink a sliding shaft');
   const axis=skater.shaftRest.clone().normalize().applyQuaternion(skater.palmRest.clone().invert());
   const offset=skater.gripOffset.clone().addScaledVector(axis,-axis.dot(skater.gripOffset));
   const socket=slide.localToWorld(offset);
   slide.localToWorld(axis).sub(start).normalize();
   const off=(p,c)=>{const v=p.clone().sub(c);return v.addScaledVector(axis,-v.dot(axis)).length()};
-  return [off(upper,start),off(lower,socket)];
+  const thumb=skater.bones.get('Hand.R').localToWorld(skater.buttSocket.clone());
+  const tape=slide.localToWorld(skater.tapeCentre.clone());
+  assert.ok(Math.abs(start.clone().sub(upper).dot(axis))<.003,'axial slip under the upper glove');
+  return [off(thumb,tape),off(lower,socket)];
 }
 const span=v=>Math.max(...v)-Math.min(...v);
 function skateTrack(skater) {
@@ -339,7 +345,8 @@ for(const hz of [30,60,120])for(const hand of [-1,1])for(const variant of [.41,.
     skater.place(0,0,0);skater.setState("celebrate");frame(0,1.4);
     assert(point(skater,"Hand.R").distanceTo(point(skater,"StickKnob"))>.6);
     skater.place(0,0,0);skater.setState("play");frame(0,undefined);
-    assert(point(skater,"Hand.R").distanceTo(point(skater,"StickKnob"))<.001,"cut left a detached stick");
+    const [seated]=handErrors(skater,point(skater,'Hand.R'),point(skater,'Hand.L'));
+    assert(seated<.001,"cut left a detached stick");
   }
 }
 // Compare the actual pelvis, spine and hands, not just the requested

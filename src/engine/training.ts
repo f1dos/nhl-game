@@ -86,7 +86,15 @@ export function recoverFarm(team: Team, days = 1) {
   }
 }
 
-export function trainTeam(team: Team, playoffYear?: number) {
+// Rest days advance treatment in both squads without an extra development session.
+export function treatmentDay(team:Team,medical=0){
+  recoverFarm(team);
+  for(const p of team.players){
+    if(p.injury>0)recoverInjury(p,1);
+    p.fatigue=Math.max(0,p.fatigue-4-medical);
+  }
+}
+export function trainTeam(team: Team, playoffYear?: number,medical=0) {
   syncGoalieRoles(team);
   const schedule = ensureTrainingSchedule(team);
   team.trainingTicks = (team.trainingTicks || 0) + 1;
@@ -97,9 +105,10 @@ export function trainTeam(team: Team, playoffYear?: number) {
   const relief = sessions.includes("conditioning") ? conditioningRelief(team) : 0;
   const recovery =
     sessions.reduce((sum, session) => sum + recoveryValue[session], 0) +
-    intensityAdjustment +
+    intensityAdjustment + medical +
     (team.staff ? physioRecovery(team) + relief : 0);
-  const extraHeal = !!team.staff && doctorExtraHeal(team, team.trainingTicks);
+  const extraHeal = (!!team.staff && doctorExtraHeal(team, team.trainingTicks)) ||
+    (medical>0 && team.trainingTicks%[0,12,8,6][medical]===0);
   recoverFarm(team, extraHeal ? 2 : 1);
   const boosts = sessions.map((session) =>
     team.staff ? coachBoost(team, session) : { extraKeys: 0, extraGain: 0 },
@@ -126,7 +135,7 @@ export function trainTeam(team: Team, playoffYear?: number) {
     )
       continue;
     const regular = playoffYear && player.history.find(h => h.year === playoffYear && !h.stage);
-    if (regular && belowScoringRole(player,regular.stats)) continue;
+    if (regular && belowScoringRole(player,regular.stats,team)) continue;
     const ability = baseOverall(player);
     const ceiling = player.potentialBeforeForm ?? player.potential;
     const start = player.trainingStartOverall ?? ability;

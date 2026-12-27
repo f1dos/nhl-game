@@ -1,5 +1,7 @@
 import {CELEBRATION_LENGTH, LINE_START, FIGHT_LENGTH, fightSchedule, fightAxis, fightBeat, ramp, type Fight} from "./afterWhistle";
 import { syncGoalieRoles } from "./ratings";
+import {CentreGuard} from "./centreGuard";
+import {openThird,relayWindow,type Rotation,PowerUnit,rushFeed,chaseDump,type Pursuit} from "./unitPlay";
 import { RULES } from "./rules";
 import { MAJOR_SECONDS, minorRisk, checkCommitment } from "./discipline";
 import { gameGoalieLoad, finishGoalieShift } from "./creaseRotation";
@@ -12,7 +14,8 @@ import {openingReview} from "./gamePlan";
 import {WRIST_LOAD, WRIST_RELEASE} from "./wristShot";
 import {challengeDepth,creaseAngle,reboundSet,screenSide,seamRead,shotSet} from "./creaseRead";
 import {routeExchange,returnLane,startExchange,wallOffer,type PointExchange} from "./pointExchange";
-import {RushSupport,SupportRoutes,scorePressure,rotatePoints,neutralTrap} from "./supportRoutes";
+import {gameStatePressure,lateSystem} from "./closingPlan";
+import {RushSupport,SupportRoutes,rotatePoints,neutralTrap} from "./supportRoutes";
 import {joinContest,reachIn,contestPressure,pryRim,type PuckContest} from "./puckContest";
 import {wallRead,steerWall,type WallRead} from "./wallRead";
 import {OutletSupport} from "./outletSupport";
@@ -164,6 +167,8 @@ export interface SpatialStoppage {
   reaction?: GoalReaction;
 }
 export interface SpatialFrame {
+  // Snapshot of the live assignment, shared by replay and real-time rigs.
+  routes?:import("./unitPlay").Routes;
   laneView?:import("./cameraLane").LaneView;
   // Presentation only, reconstructed from the short highlight buffer.
   catchPath?:{x:number;z:number;y:number;ticks:number;goal:boolean};
@@ -289,6 +294,7 @@ export class SpatialMatch {
   readonly pendingOrders: Map<number, Forecheck>[] = [new Map(), new Map()];
   readonly orders = [new Map<number,{order:Forecheck;at:number}>(),new Map<number,{order:Forecheck;at:number}>()];
   private lastPossession = -1;
+  private readonly centreGuard=new CentreGuard();
   private counterCarrier?:string;
   private actualLine = [-1,-1];
   private currentMatchup?: NonNullable<Result["matchups"]>[number];
@@ -341,6 +347,12 @@ export class SpatialMatch {
   private confidence=new Map<string,number>();
   private readonly support=new SupportRoutes();
   private readonly rush=new RushSupport();
+  private third?:Rotation;
+  private thirdArrival?:{passer:string;runner:string;until:number};
+  private thirdPass?:SpatialMatch['flight'];
+  private readonly power=new PowerUnit();
+  private pursuit?:Pursuit;
+  private carryStart?:{id:string;x:number};
   private cycle?:PointExchange;
   private canExchange(s:number) {
     const fixed=this.manualStations[s].get("5v5");
@@ -348,7 +360,7 @@ export class SpatialMatch {
       !this.changing[s] && !this.boardContact && !this.regroup && this.frame.delayedOffside===undefined &&
       this.benchOrders[s].points!=="hold" && !(fixed?.size && this.frame.bodies.some(b=>b.side===s && fixed.has(b.id))) &&
       this.attackPlan(s,this.actualLine[s])!=="wide" &&
-      scorePressure(this.time,this.result.goals[s]-this.result.goals[1-s])>-.18;
+      this.latePressure(s)>-.18;
   }
   private readonly outlets=[new OutletSupport(),new OutletSupport()];
   private readonly retrievers:(string|undefined)[]=[];
@@ -509,8 +521,15 @@ export class SpatialMatch {
     this.linePlans[side].set(line,plan);
     this.cue("line-call",this.teams[side].id);
   }
+  canUseClosingPlan(side:number){
+    return this.time>=2400 && this.time<3600 && !this.penalties.length && !this.pullGoalie.some(Boolean) && !this.orders[side].has(this.actualLine[side]);
+  }
+  private latePressure(side:number){
+    if(!this.canUseClosingPlan(side))return 0;
+    return gameStatePressure(this.teams[side].tactics,this.time,this.result.goals[side]-this.result.goals[1-side]);
+  }
   currentForecheck(side:number):Forecheck {
-    return this.orders[side].get(this.actualLine[side])?.order ?? this.teams[side].tactics.forecheck;
+    return this.orders[side].get(this.actualLine[side])?.order ?? lateSystem(this.teams[side].tactics,this.latePressure(side));
   }
   orderLine(side: number, line: number, order: Forecheck) {
     if (!this.teams[side]?.lines[line]) return;
@@ -571,7 +590,7 @@ export class SpatialMatch {
           if (order) { this.orders[side].set(line,{order,at:this.time-seconds}); this.pendingOrders[side].delete(line); this.cue("line-call",this.teams[side].id); }
           const shift: ShiftReport = { side,line,start:this.time-seconds,end:this.time,
             plan:this.attackPlan(side,line), opponentLine:this.deployedLine(1-side),
-            forecheck:this.orders[side].get(line)?.order ?? this.teams[side].tactics.forecheck,
+            forecheck:this.orders[side].get(line)?.order ?? lateSystem(this.teams[side].tactics,this.latePressure(side)),
             recoveries:0,exitsAgainst:0,shots:0,against:0,xg:0,events:[] };
           this.shift[side] = shift;
           this.shifts.push(shift);
@@ -913,7 +932,7 @@ export class SpatialMatch {
         const waiting=this.rolling[side]?.filter(id=>!this.frame.bodies.some(b=>b.id===id)) ?? [];
         const pending=waiting.length>1 || waiting.some(id=>this.player(id).pos!=="D");
         // A passive forecheck screens the breakout lanes above the goal line.
-        if(behind && this.teams[1-side].tactics.forecheck!=="2-1-2") {
+        if(behind && this.currentForecheck(1-side)!=="2-1-2") {
           for(const rival of rivals){
             const mark=spots.get(rival.id);
             if(mark && mark.x*d < -RINK.goalLine+3) mark.x=-d*(RINK.goalLine-3);
@@ -1178,6 +1197,7 @@ export class SpatialMatch {
     const chasing:string[]=[];
     let wallOutlet:string|undefined,runner:string|undefined;
     let powerPlay:SlotRead["powerPlay"];
+    this.frame.routes=undefined;
     const at = (x: number, z: number): Dot => ({
       x: clamp(x, -RINK.goalieX - 1.5, RINK.goalieX + 1.5),
       z: clamp(z, -RINK.halfWidth + 1, RINK.halfWidth - 1),
@@ -1190,15 +1210,19 @@ export class SpatialMatch {
       ? looseRoute(this.frame.puck,this.flight) : undefined;
     if(!path)this.retrievers.length=0;
     const strength=this.penalties.length || this.pullGoalie.some(Boolean) ? this.counts().map((n,i)=>n+Number(this.pullGoalie[i])) : [0,0];
+    const sideInControl=owner?.side??(this.flight?.kind==="pass"?this.flight.side:undefined);
+    if(sideInControl===undefined || !this.penalties.length || strength[sideInControl]<=strength[1-sideInControl] ||
+       puck.x*this.direction(sideInControl)<RINK.blueLine || this.pullGoalie.some(Boolean))this.power.clear();
     for (const s of [0, 1]) {
       const d = this.direction(s);
       const tactics = this.teams[s].tactics;
-      const lane = 4.5 + (tactics.width ?? 50) * 0.045;
+      const protect=Math.min(0,this.latePressure(s));
+      const lane = 4.5 + (tactics.width ?? 50) * 0.045 + protect*.56;
       const skaters = this.frame.bodies.filter((b) => b.side === s && !b.goalie);
       const even=skaters.length===5 && !this.penalties.length && !this.pullGoalie.some(Boolean);
       const transition=even?tactics.transition:undefined;
       const pressure=even
-        ? scorePressure(this.time,this.result.goals[s]-this.result.goals[1-s]) : 0;
+        ? this.latePressure(s) : 0;
       const isD = (b: SkaterBody) => this.player(b.id).pos === "D";
       const calls=this.benchOrders[s];
       const adv = puck.x * d; // > 0: puck in this team's attacking half
@@ -1212,8 +1236,8 @@ export class SpatialMatch {
       const byDistance = [...skaters].sort((a, b) =>
         (race && Number(b===race.player) - Number(a===race.player)) ||
         (activePin && Number(this.canRecover(b)) - Number(this.canRecover(a))) ||
-        Math.hypot(a.x - intercept.x, a.z - intercept.z) -
-        Math.hypot(b.x - intercept.x, b.z - intercept.z),
+        ((a.x-intercept.x)**2+(a.z-intercept.z)**2) -
+        ((b.x-intercept.x)**2+(b.z-intercept.z)**2),
       );
       // Keep the attacking shape while a pass travels. Only the intended
       // receiver breaks his route to meet it.
@@ -1243,6 +1267,19 @@ export class SpatialMatch {
         const carrier=skaters.find(b=>b.id===owner?.id || b.id===this.flight?.target);
         const lead=carrier ?? byDistance[0];
         const escape=carrier && owner===carrier ? wallEscape(carrier,d,this.frame.bodies):undefined;
+        if(carrier && adv>RINK.blueLine && this.penalties.length && !this.pullGoalie.some(Boolean) &&
+           (skaters.length===4||skaters.length===5) && this.frame.delayedOffside===undefined){
+          const unit=this.teams[s].specialTeams?.[(strength[s]+"v"+strength[1-s]) as SpecialTeamsSituation];
+          powerPlay=this.power.set(skaters,carrier,puck,d,this.skatingTime,unit?.style,tactics.width??50,spots,isD);
+          this.frame.routes=this.power.routes;
+          if(!owner)spots.set(carrier.id,this.meetPass(carrier));
+          else if(escape)spots.set(carrier.id,escape);
+          else if(this.quickRelease?.id===carrier.id && this.skatingTime<=this.quickRelease.until ||
+              adv>14 && Math.abs(carrier.z)<4 && carrier.vx*d>3.5 &&
+              !this.frame.bodies.some(o=>o.side!==s&&!o.goalie&&(o.x-carrier.x)*d>.2&&Math.abs(o.z)<5))
+            spots.set(carrier.id,at(d*23.8,carrier.z*.47));
+          continue;
+        }
         if(carrier && owner?.id===carrier.id){
           const wide=Math.abs(carrier.z)>3.5;
           const route=adv<RINK.blueLine ? this.carrierRoute(carrier,d,lane) :
@@ -1258,7 +1295,7 @@ export class SpatialMatch {
         const partner=skaters.length===6 ? support.find(b=>b!==point && isD(b)) ??
           support.filter(b=>b!==point).sort((a,b)=>a.x*d-b.x*d)[0]:undefined;
         const strongSide=Math.sign(lead.z || 1);
-        if(point) spots.set(point.id,at(d*(adv>RINK.blueLine ? 9.3 : Math.max(-22,adv-3.8)),
+        if(point) spots.set(point.id,at(d*(adv>RINK.blueLine ? 9.3 : Math.max(-22,adv-(this.penalties.length && carrier && adv>0 ? 1.15:3.8))),
           partner?strongSide*3.2:puck.z*.52));
         if(partner) spots.set(partner.id,at(d*(adv>RINK.blueLine ? 11.6 : Math.max(-23,adv-5.7)),-strongSide*5.2));
         const wings=support.filter(b=>b!==point && b!==partner).sort((a,b)=>a.z-b.z);
@@ -1289,7 +1326,7 @@ export class SpatialMatch {
           const flank=i===0 ? -1 : i===wings.length-1 ? 1 : 0;
           if(adv<=RINK.blueLine){
             // Arrive level with the carrier at the line, never wait offside.
-            spots.set(b.id,at(d*Math.min(RINK.blueLine-1.2,Math.max(-12,adv+(flank?7:3))),flank*7.4));
+            spots.set(b.id,at(d*Math.min(RINK.blueLine-(this.penalties.length?.56:1.2),Math.max(-12,adv+(flank?7:3))),flank*7.4));
           }else if(!owner && !carrier && b===byDistance.find(other=>other!==lead && other!==point)){
             spots.set(b.id,at(intercept.x-d*1.6,intercept.z*.82));
           }else{
@@ -1371,7 +1408,7 @@ export class SpatialMatch {
           spots.set(b.id, marker ? at(spot.x-d*.6, spot.z+(spot.z >= marker.z ? 2 : -2)) : spot);
         });
         defence.forEach((b, i) => {
-          const z = (i % 2 ? 1 : -1) * (ozone ? 6.2 : 4.6) + wobble(i + 5, 1);
+          const z = (i % 2 ? 1 : -1) * (ozone ? lane*.92 : lane*.68) + wobble(i + 5, 1);
           spots.set(b.id, ozone ? at(d * 17.2, z) : at(Math.min(puck.x * d - 9, 12) * d, z));
         });
         if(plan==="auto" && skaters.length===5 && !this.penalties.length && !this.pullGoalie.some(Boolean)){
@@ -1475,6 +1512,12 @@ export class SpatialMatch {
       const guard = dzone && owner && skaters.length >= 3 ? byDistance.filter(isD).sort((a,b)=>Math.hypot(a.x+d*23,a.z)-Math.hypot(b.x+d*23,b.z))[0] : undefined;
       const trap = !dzone && style==="1-3-1" && skaters.length===5 && pressers===1 &&
         (owner || this.flight?.kind==="pass") && adv < 17;
+      const retreat=even && owner && !owner.goalie && !trap && !this.changing[s] &&
+        !this.manualStations[s].get("5v5")?.size && !(dzone && tactics.markPlayer) &&
+        this.centreGuard.active(this.skatingTime,-adv,-d*owner.vx,
+          this.carryStart?.id===owner.id ? -d*owner.x-this.carryStart.x:0)
+        ? this.centreGuard.assign(byDistance.filter(b=>this.canRecover(b)),isD,owner,-d,
+          transition?.gap==="step" || style==="2-1-2") : undefined;
       const candidates=byDistance.filter(b=>b!==guard);
       // Leave the last defender behind the play unless he can actually poke.
       if(trap && candidates.length && isD(candidates[0]) &&
@@ -1482,7 +1525,7 @@ export class SpatialMatch {
         const f=candidates.findIndex(b=>!isD(b));
         if(f>0)candidates.unshift(...candidates.splice(f,1));
       }
-      const chase = candidates.slice(0, pressers);
+      const chase = retreat ? [retreat.checker] : candidates.slice(0, pressers);
       if(owner || this.flight?.kind==="pass")for(const b of chase)chasing.push(b.id);
       // Angle the carrier into the boards from the inside shoulder. At stick
       // range the presser must close the last gap, including in the corner arc.
@@ -1586,6 +1629,16 @@ export class SpatialMatch {
         forwards.forEach((b, i) =>
           spots.set(b.id, at(puck.x - d * (back + (i === 2 ? 3 : 0)), lanes[i % 3] * 0.9 + puck.z * 0.25 + wobble(i, 0.8))),
         );
+        if(rushing && owner && forwards.length && adv<5 && !this.changing[s] && !this.manualStations[s].get("5v5")?.size){
+          const cover=forwards.reduce((a,b)=>Math.hypot(a.x-puck.x+4*d,a.z-puck.z*.5)<
+            Math.hypot(b.x-puck.x+4*d,b.z-puck.z*.5)?a:b);
+          const close=transition?.gap==="step" || style==="2-1-2";
+          spots.set(cover.id,at(d*(adv-(close?2.45:5.2)),puck.z*(close?.74:.43)));
+        }
+      }
+      if(retreat){
+        spots.set(retreat.anchor.id,retreat.depth);
+        if(retreat.high)spots.set(retreat.high.id,retreat.inside);
       }
     }
     if(!runner)this.rush.reset();
@@ -1642,6 +1695,54 @@ export class SpatialMatch {
       this.slot.reset();
     }
     this.frame.cutting=undefined;
+    // Start the third man's route before the catch. Keep his chosen side
+    // stable through the pass. A change, lost puck or new call cancels it.
+    if(offence!==undefined && !this.penalties.length && !this.pullGoalie.some(Boolean) &&
+       !this.cycle && !runner && !this.changing[offence] && !this.boardContact && !this.frame.duel &&
+       this.frame.delayedOffside===undefined && this.benchOrders[offence].points!=="exchange" &&
+       !this.manualStations[offence].get("5v5")?.size && !owner?.goalie &&
+       puck.x*this.direction(offence)>RINK.blueLine && (owner||flight?.kind==="pass")){
+      const d=this.direction(offence),line=this.actualLine[offence];
+      const free=(b:SkaterBody)=>!this.battles.recovery.has(b.id) &&
+        this.player(b.id).pos!=="D" && this.roleFor(offence,line,b.id)!=="screen" &&
+        !(this.frame.slotRead?.finisher===b.id && b.x*d>21 && Math.abs(b.z)<3.5) &&
+        b.id!==wallOutlet && !this.changing.includes(b.id);
+      if(flight?.kind==="pass" && flight!==this.thirdPass){
+        this.thirdPass=flight;
+        const via=this.frame.bodies.find(b=>b.id===flight.target && b.side===offence && !b.goalie);
+        this.third=via ? openThird(this.frame.bodies,flight.shooter,via,d,this.skatingTime,
+          this.attackPlan(offence,line),free) : undefined;
+      }
+      const move=this.third;
+      if(move){
+        const cutter=this.frame.bodies.find(b=>b.side===offence && b.id===move.runner);
+        if(this.skatingTime>=move.until || !cutter || !free(cutter) ||
+           (owner && (move.via!==owner.id || this.receivedFeed?.receiver!==owner.id)) ||
+           this.frame.bodies.some(b=>b!==cutter && Math.hypot(b.x-move.spot.x,b.z-move.spot.z)<1.07)){
+          this.third=undefined;
+        }else{
+          spots.set(cutter.id,{...move.spot});
+          this.frame.routes={[cutter.id]:move.role};
+        }
+      }
+    }else{
+      this.third=undefined;
+      this.thirdPass=undefined;
+    }
+    const hunt=this.pursuit;
+    if(hunt){
+      const d=this.direction(hunt.side);
+      if(this.skatingTime>hunt.until || this.penalties.length || this.pullGoalie.some(Boolean) ||
+        owner?.side===hunt.side || owner?.goalie || this.frame.delayedOffside!==undefined ||
+        this.flight?.shot || this.flight?.kind==="pass" || this.flight?.kind==="clear" ||
+        puck.x*d<0 || (owner && (owner.x*d<13 || Math.abs(owner.z)<5)) ||
+        this.manualStations[hunt.side].get("5v5")?.size)this.pursuit=undefined;
+      else if(!this.frame.duel && !this.boardContact){
+        const unit=this.frame.bodies.filter(b=>!b.goalie && b.side===hunt.side &&
+          !this.changing.includes(b.id) && !this.battles.recovery.has(b.id));
+        this.frame.routes=chaseDump(hunt,unit,spots,d,puck,this.currentForecheck(hunt.side),owner,this.retrievers[hunt.side]);
+      }
+    }
     const play=this.cycle;
     if(play) {
       const d=this.direction(play.side);
@@ -1990,7 +2091,10 @@ export class SpatialMatch {
       if(review)review.wallControls=(review.wallControls??0)+1;
     }
     if(this.cycle?.returning && this.cycle.cutter===b.id && passer===this.cycle.wall &&
-       this.canExchange(b.side) && reception?.contact==="trap" && contact.x*this.direction(b.side)>17.6 && Math.abs(contact.z)<4.3){
+       this.canExchange(b.side) && reception?.contact==="trap" && contact.x*this.direction(b.side)>17.6 &&
+       // Match returnLane's 4.5 m pocket. On the outside edge the blade
+       // can be outside the shooter's skates even on a clean trap.
+       (Math.abs(contact.z)<4.5 || Math.abs(b.z)<4.3 && Math.abs(contact.z)<4.95)){
       this.quickRelease={id:b.id,until:this.skatingTime+.44,offCut:true,called:this.cycle.called};
       const review=this.result.planReview?.[b.side];
       if(this.cycle.called && review)review.catches++;
@@ -1999,6 +2103,7 @@ export class SpatialMatch {
         contact.x*this.direction(b.side)>-RINK.blueLine && this.shift[1-b.side]) this.shift[1-b.side]!.exitsAgainst++;
     if (this.lastPossession === 1-b.side && b.x*this.direction(b.side)>RINK.blueLine && this.shift[b.side])
       this.shift[b.side]!.recoveries++;
+    if(this.lastPossession===1-b.side) this.centreGuard.reset(this.skatingTime);
     this.lastPossession=b.side;
     if(!b.goalie)this.lastSkaterTouch[b.side]=b.id;
     // A stick steal can change hands after the old owner's carry step.
@@ -2010,6 +2115,9 @@ export class SpatialMatch {
     this.pendingPass = undefined;
     this.flight = undefined;
     this.owner = b.id;
+    this.carryStart={id:b.id,x:b.x*this.direction(b.side)};
+    if(passer && pass?.kind==="pass" && pass.side===b.side && pass.target===b.id &&
+       reception?.contact==="trap" && contact.x*this.direction(b.side)>RINK.blueLine)this.power.received(b.side);
     b.shooting=undefined;
     this.carryYaw=carryBearing(b,contact,this.stickSides.get(b.id)??1);
     this.entryLog.possess(b.side);
@@ -2022,8 +2130,12 @@ export class SpatialMatch {
     }
     // On a called exchange the cutter has already presented the blade.
     // Read the shot on the next stride only after a controlled reception.
+    if(this.thirdArrival && (this.thirdArrival.runner!==b.id || this.thirdArrival.passer!==passer ||
+         reception?.contact!=="trap"))this.thirdArrival=undefined;
     const preparedReturn=this.quickRelease?.id===b.id;
-    this.decision = this.skatingTime + (shortHanded ? .14 : preparedReturn ? 0 : passer ? .19 : .35);
+    // Transfer the weight onto the front skate after a moving trap.
+    // The first possible release is one physics step after the catch.
+    this.decision = this.skatingTime + (shortHanded ? .14 : preparedReturn ? (this.quickRelease?.offCut?.09:0) : passer ? .19 : .35);
     if(secondChance){
       // A set blade can jam a soft rebound quickly. Cushion a hard
       // rebound or recover an edge before trying to snap a loose puck.
@@ -2077,6 +2189,10 @@ export class SpatialMatch {
     this.lastRelease = { id: b.id, until: this.skatingTime + .36 };
   }
   private faceoff(dot: Dot = CENTER_DOT) {
+    this.power.clear();
+    this.third=this.thirdPass=this.thirdArrival=undefined;
+    this.centreGuard.reset();
+    this.pursuit=this.carryStart=undefined;
     this.entryLog.clear();
     this.coverAttempt=undefined;
     for(const b of this.frame.bodies){b.brace=undefined;b.creaseReach=undefined;}
@@ -2084,6 +2200,7 @@ export class SpatialMatch {
     this.rush.reset();
     this.cycle=undefined;
     this.frame.cutting=undefined;
+    this.frame.routes=undefined;
     this.entry.reset();
     this.frame.strike=this.frame.tipPlay=undefined;
     this.retrievers.length=0;
@@ -2137,6 +2254,7 @@ export class SpatialMatch {
     this.carryYaw=undefined;
     this.carry.start(center,dot);
     this.frame.carrierId = center.id;
+    this.carryStart={id:center.id,x:center.x*this.direction(center.side)};
 
     this.emit("faceoff", center, "Вбрасывание");
     this.cue("faceoff", center.id, opponent?.id, { x: dot.x, z: dot.z });
@@ -2228,6 +2346,8 @@ export class SpatialMatch {
     this.frame.wallRead=undefined;
     this.frame.contest=undefined;
     this.frame.cutting=undefined;
+    this.frame.routes=undefined;
+    this.third=this.thirdPass=undefined;
     this.cycle=undefined;
     // A skater can finish a change while a long clearance is travelling.
     // Keep the original offender in the stoppage, but cue the on-ice
@@ -2757,6 +2877,9 @@ export class SpatialMatch {
     const previousBlades = this.frame.bodies.map(b => this.blade(b));
     const engaged=pair?[pair.inside,pair.outside]:[];
     const read=this.frame.slotRead;
+    // The cutter and covering point already have coordinated routes.
+    // Generic spacing would pull them away from the return pass.
+    if(this.cycle?.called)engaged.push(this.cycle.cutter,this.cycle.cover);
     if(read?.marker)engaged.push(read.marker);
     if(read?.phase==="rebound" && read.finisher)engaged.push(read.finisher);
     // Respect special teams, an assigned pass, a line change and the
@@ -2861,7 +2984,7 @@ export class SpatialMatch {
       if (b.goalie || b === owner) continue;
       const d = this.direction(b.side), target = spots.get(b.id)!;
       if (this.frame.delayedOffside === b.side) target.x = d * Math.min(target.x * d, RINK.blueLine - 1.2);
-      else if (owner?.side === b.side && puck.x * d < RINK.blueLine)
+      else if ((owner?.side === b.side || this.flight?.kind==="dump" && this.flight.side===b.side) && puck.x * d < RINK.blueLine)
         target.x = d * Math.min(target.x * d, RINK.blueLine - .45);
     }
     const usage=this.result.deployment??={
@@ -3165,7 +3288,13 @@ export class SpatialMatch {
           const clear=cleanPointShot(f.releasePoint,this.direction(f.side),!!f.screened,
             tipped||!!f.tipped,!!redirected,!!goalie);
           const cut=f.tightCut?(.018+gap*.019+(f.beatMarker?.031:0)):0;
-          const offPass=(f.setupQuality??0)*(.035+.027*(1-square))*range;
+          const movement=f.movement??0;
+          // A controlled lateral feed forces a weight transfer. A late catch,
+          // tip or rebound cannot inherit the shooter's clean passing lane.
+          const rushAngle=!second && !redirected && !tipped && !f.tipped ?
+            clamp(movement/.94,0,1)*(.52+.48*(1-square)) : 0;
+          const catchQuality=f.setupQuality??0;
+          const offPass=catchQuality*(.035+.027*(1-square)+rushAngle*(powerPlay?.124:.102))*range;
           // Check how far the goalie actually has to reach when the
           // receiver shoots on the first touch. No bonus on a square shot,
           // a ricochet, a tip or a shot the keeper already cut off.
@@ -3180,7 +3309,6 @@ export class SpatialMatch {
           }
           // Use the actual carrier spacing, screen and goalie movement.
           // An extra skater creates these looks, not a flat shooting boost.
-          const movement=f.movement??0;
           const readShot=second || tipped || redirected || f.tipped || f.screened || f.tightCut ? 1 :
             1-clamp(1-movement,0,1)*(.46+.21*square);
           // The second cross-ice change is hardest to follow. On the PK
@@ -3188,10 +3316,11 @@ export class SpatialMatch {
           // A pair of short passes does not leave a full open corner.
           // Scale the second feed by the actual gap and credit the better
           // of the pass and the broken angle, not both on the same play.
-          const seam=(movement*(.022+.012*(1-square)) + Math.max(0,movement-.94)*.09*(1-square))*(powerPlay ? .42 : 1);
+          const seam=(movement*(.022+.012*(1-square)) + Math.max(0,movement-.94)*.09*(1-square))*(powerPlay ? .58 : 1);
           // A keeper who has held the same angle and hasn't been forced
           // to slide can cover a predictable high shot more comfortably.
-          const setRead=this.clockRate===2 && !powerPlay && !second && !tipped && !redirected && !f.tipped &&
+          // The same clear sightline exists in full games and condensed highlights.
+          const setRead=!powerPlay && !second && !tipped && !redirected && !f.tipped &&
             !f.screened && !f.tightCut && goalie
             ? clamp(1-movement,0,1)*clamp(1-Math.abs(goalie.vz)/2.5,0,1) : 0;
           // Track an isolated rush from the first stride. A lateral
@@ -3206,8 +3335,8 @@ export class SpatialMatch {
             (.8+.2*square)*clamp(1-Math.abs(goalie.vz)/7,.4,1) : 0;
           const recovery=goalie && !powerPlay && !redirected && !tipped && !second
             ? lateralRecovery(movement,f.setupQuality??0,square,goalie.vz) : 0;
-          const finishWindow=powerPlay ? 0 :
-            (Math.min(1,movement)*(.006+.009*(1-square))+.218*recovery)*range;
+          const finishWindow=powerPlay ? .035*rushAngle*catchQuality*range :
+            (Math.min(1,movement)*(.006+.009*(1-square))+.247*recovery)*range;
           // With only one change of angle and no traffic the goalie can
           // set on a delayed release. Two recent feeds take that time away.
           const resetAngle=!powerPlay && !f.firstTouch && !f.screened && !f.tightCut &&
@@ -3216,7 +3345,7 @@ export class SpatialMatch {
           const pkRead=powerPlay && goalie && !second && !redirected && !tipped && !f.tipped
             ? boxRead(square,goalie.vz,movement)*(f.screened?.42:1) : 0;
           const quality = clear ? 0 : open || !goalie ? 1 : Math.max(stretch,clamp(
-            pace*(1-.38*tracking-.49*singleRead)*(1-.32*pkRead-.16*resetAngle)*((.066 +
+            pace*(1-.38*tracking-.53*singleRead)*(1-.32*pkRead*(1-catchQuality)-.16*resetAngle)*((.066 +
               (this.player(f.shooter).attributes.accuracy - 70) * 0.001 +
               (read
                 ? gap*.024 + (75-read.reflexes)*.001 -
@@ -3349,7 +3478,9 @@ export class SpatialMatch {
             // A receiver showing a clean blade can cushion a hard feed.
             // Skates, unplanned deflections and long reaches get no help.
             const prepared=mate && b.id===f.target && !bodyHit && f.kind==="pass" &&
-              f.releasePoint && finishRoute(f.releasePoint,point,this.direction(b.side),this.touches.at(-2)===b.id);
+              f.releasePoint && (finishRoute(f.releasePoint,point,this.direction(b.side),this.touches.at(-2)===b.id) ||
+                f.offer && this.thirdArrival?.runner===b.id && this.thirdArrival.passer===f.shooter &&
+                this.thirdArrival.until>this.skatingTime);
             // The first swept hit is on the outside of the reach circle.
             // Grade a planned catch by lateral miss, not that circle's radius.
             const offered=mate && b.id===f.target && !bodyHit && f.kind==="pass";
@@ -3858,7 +3989,11 @@ export class SpatialMatch {
         }
         const axis=unitAxis(planned.x-p.x,planned.z-p.z);
         const vx=axis.x*speed,vz=axis.z*speed;
-        this.flight={vx,vz,vy:0,remaining:1.35,shooter:owner.id,side:owner.side,kind:"dump",shot:false};
+        const deep=!!this.pendingPass.runner && planned.x*this.direction(owner.side)>15;
+        if(deep)this.pursuit={side:owner.side,runner:this.pendingPass.runner!,wing:Math.sign(planned.z||1),
+          until:this.skatingTime+3.4,aim:planned};
+        this.flight={vx,vz,vy:deep&&speed>14?1.18:0,remaining:deep?Math.hypot(planned.x-p.x,planned.z-p.z)/speed+1.55:1.35,
+          shooter:owner.id,side:owner.side,kind:"dump",shot:false};
         this.frame.chipPlay={id:owner.id,target,age:0,vx,vz,dx:p.x-owner.x,dz:p.z-owner.z};
         this.releasePuck(owner);
         return;
@@ -3918,8 +4053,12 @@ export class SpatialMatch {
     const vacant=this.pullGoalie[1-owner.side] && !this.pullGoalie[owner.side];
     const powerPlay=this.penalties.length>0 && own>them;
     const killing=this.penalties.length>0 && own<them;
+    const late=own===5&&them===5?this.latePressure(owner.side):0;
+    // The carrier holds for support when protecting a lead. Chasing teams
+    // release earlier, but still have to clear the lane and set their feet.
+    this.decision-=late*.105;
     const shooting =
-      tactics.shooting / 100 +
+      tactics.shooting / 100 + late*.105 +
       (style === "net-front" || style === "aggressive" ? 0.12 : style === "possession" ? -0.12 : 0);
     const netX = dir * RINK.goalLine;
     const distance = Math.hypot(netX - owner.x, owner.z);
@@ -3927,7 +4066,7 @@ export class SpatialMatch {
     const identity=this.style(owner.side,this.actualLine[owner.side]);
     const passing = this.player(owner.id).attributes.passing ?? 70;
     const creator=this.creation.get(owner.id)??0;
-    const risk = (tactics.passingRisk ?? 50) / 100;
+    const risk = clamp((tactics.passingRisk ?? 50) / 100 + late*.09,0,1);
     const origin = this.frame.puck;
     const send = (
       tx: number,
@@ -4042,6 +4181,10 @@ export class SpatialMatch {
     const forward=lanes.find(l=>l.progress>=-1);
     const keeper=this.frame.bodies.find(b=>b.goalie&&b.side!==owner.side);
     const onCatch=this.quickRelease?.id===owner.id && this.skatingTime<=this.quickRelease.until;
+    // If a defender takes away the first angle, read again while the
+    // cutter still has his feet set. A normal decision cycle lasts longer
+    // than the entire catch-and-shoot window.
+    if(onCatch && this.quickRelease?.offCut)this.decision=this.skatingTime+.09;
     const goalLane = Math.min(3, ...opponents.map(b => {
       const hit = closestOnPath(origin, { x: netX, z: 0 }, b);
       return hit.t > .08 && hit.t < .96 ? hit.gap : 3;
@@ -4053,13 +4196,25 @@ export class SpatialMatch {
     const last=this.touches.at(-2);
     // The second pass has already pulled the weak side out of shape.
     // Attack the seam on receipt instead of cycling past an open post.
-    const strikeLane=evenCycle && justFed && this.swing>1.18 &&
+    const angle = Math.max(0, (netX-owner.x)*dir) / Math.max(.1, distance);
+    // A third stick on a new angle has a short shot window while the
+    // goalie is still moving. Keep the shot, save and assist models intact.
+    const thirdFinish=evenCycle && this.thirdArrival?.runner===owner.id &&
+      this.thirdArrival.passer===last && this.thirdArrival.until>this.skatingTime &&
+      justFed && this.touches.length>=3 &&
+      this.touches.at(-3)!==owner.id && this.swing>1.31 && this.skatingTime-this.lastExchange<.71 &&
+      distance<10.25 && angle>.61 && pressure>1.41 && goalLane>.8 && !this.battles.recovery.has(owner.id) &&
+      this.benchOrders[owner.side].points!=="exchange";
+    const strikeLane=thirdFinish || evenCycle && justFed && this.swing>1.18 &&
       this.skatingTime-this.lastExchange<.95 && !this.battles.recovery.has(owner.id) &&
       distance<10.6 && (netX-origin.x)*dir>distance*.59 && goalLane>.67 && pressure>1.19 &&
       this.time+(settled?9:5)>=this.nextShot[owner.side] && this.benchOrders[owner.side].points!=="exchange";
-    const through=keeper && evenCycle && justFed && last && !strikeLane && !this.quickRelease?.offCut &&
+    const thirdLane=evenCycle && justFed && !strikeLane && !this.quickRelease?.offCut &&
+      (distance>9.2 || goalLane<.79 || Math.abs(origin.z)>5.35) &&
+      this.swing<1.6 ? relayWindow(this.third,lanes,owner.id,last,dir,this.skatingTime,pressure):undefined;
+    const through=thirdLane ?? (keeper && evenCycle && justFed && last && !strikeLane && !this.quickRelease?.offCut &&
       (!onCatch || goalLane<.78 || distance>8.5) && pressure>1.12
-      ? insideRelay(lanes,origin,dir,keeper,opponents,last,goalLane) : undefined;
+      ? insideRelay(lanes,origin,dir,keeper,opponents,last,goalLane) : undefined);
     const setup=!strikeLane && keeper && attackZone && !vacant && !killing && !outlet && !rebound && !onCatch
       ? through ?? (own===them ? backDoor(lanes,origin,dir,keeper,opponents) : undefined) ??
         findSetup(lanes,origin,dir,keeper,opponents,last,creator) : through;
@@ -4080,8 +4235,10 @@ export class SpatialMatch {
         l.progress<-.8 && l.space>(runPoint?1.78:2.2) && l.laneGap>1.2 && (runPoint || l.mate.id!==this.touches.at(-2)));
     const play=this.cycle?.wall===owner.id ? this.cycle : undefined;
     const giveBack=play && lanes.find(l=>returnLane(play,l.mate,l.target,l.space,l.laneGap,dir));
-    if(play && !giveBack && !setup && (!onCatch || play.called) && !centering && !chip && pressure>(play.called?1.5:1.85) &&
-       Math.abs(owner.z)>4.4 && this.skatingTime-play.start<(play.called?2.05:1.6)) {
+    const inTight=inLowSlot(adv,owner.z);
+    const waitForReturn=play?.called && !vacant && !inTight && !rebound && distance>6.6;
+    if(play && !giveBack && (waitForReturn || !setup && !onCatch && !centering && !chip) && pressure>(play.called?1.45:1.85) &&
+       Math.abs(owner.z)>4.4 && this.skatingTime-play.start<(play.called?2.28:1.6)) {
       // Check again after one stride instead of throwing a blind pass.
       this.decision=this.skatingTime+.18;
       return;
@@ -4128,11 +4285,34 @@ export class SpatialMatch {
         l.target.x*dir>17.6 && l.target.x*dir<24.8 && Math.abs(l.target.z)<4.2 &&
         (l.target.z*owner.z<0 || l.progress>1.5)) : undefined;
     const calledLane=runPoint && distance>8 ? halfWall || highCycle || undefined : undefined;
-    const option=outletLane ?? giveBack ?? setup ?? (centering || undefined) ?? chip ?? extraPass ?? calledLane ?? relay ?? pivot ??
+    // Read support before committing to the solo cut. One uncovered lane
+    // past the last defender is still a breakaway, not a mandatory pass.
+    const longCarry=this.carryStart?.id===owner.id && this.carryStart.x<=3.5 && adv-this.carryStart.x>4.5;
+    if(longCarry && own===5 && them===5 && adv<17.5 && dir*owner.vx>2 &&
+       opponents.some(b=>(b.x-owner.x)*dir>0 && (b.x-owner.x)*dir<8 && Math.abs(b.z-owner.z*.7)<4)){
+      this.decision=Math.min(this.decision,this.skatingTime+.23+(100-decisions)*.003);
+    }
+    const combine=!killing && !extra && !vacant && !rebound && !onCatch && !outlet &&
+      !this.cycle && !callExchange && (longCarry || evenCycle && !settled && adv<17.5 && this.touches.length<3);
+    const join=combine && !(transition?.entry==="carry" && !attackZone && pressure>2.7) ?
+      rushFeed(lanes,owner,dir,origin,pressure,opponents,tactics,plan,last):undefined;
+    const arrange=powerPlay && !extra && !vacant && !rebound && attackZone && !(onCatch && distance<10) &&
+      !this.quickRelease?.offCut && distance>6.35 && this.power.forming(owner.side,this.skatingTime,style) &&
+      opponents.some(b=>(b.x-owner.x)*dir>0 && Math.abs(b.z)<7) &&
+      this.penalties.some(p=>p.side!==owner.side && p.until>this.time+2.6*this.clockRate);
+    // On a controlled entry give the trailing point one stride to get
+    // onside. Keep the puck live and abort the curl if a checker closes.
+    if(arrange && adv<15 && pressure>2.65 && !setup && !chip &&
+       candidates.some(c=>c.mate.x*dir<RINK.blueLine-.1) &&
+       this.power.entering(owner.side,this.skatingTime)){
+      this.decision=this.skatingTime+.15;
+      return;
+    }
+    const rotate=arrange?this.power.rotation(lanes,origin,dir,last,style):undefined;
+    const option=outletLane ?? giveBack ?? setup ?? (centering || undefined) ?? chip ?? extraPass ?? calledLane ?? rotate ?? join ?? relay ?? pivot ??
       (halfWall||undefined) ?? (highCycle||undefined) ?? scripted ?? support ??
       (own>them && attackZone ? lanes.find(l=>l.space>2.3 && l.laneGap>1.4) : undefined) ??
       cutback ?? (reset && (!forward || forward.space<1.6 || forward.laneGap<1.2) ? reset : forward);
-    const angle = Math.max(0, (netX-owner.x)*dir) / Math.max(.1, distance);
     const shotRead = clamp((1-distance/28)*.58 + angle*.45 + goalLane*.12 -
       (pressure < 1.3 ? .16 : 0), .05, 1);
     // With a double-speed game clock there are half as many skating decisions
@@ -4141,13 +4321,12 @@ export class SpatialMatch {
     // A real-time power play has twice the number of cycles as broadcast
     // mode. Let the unit work the puck on top before trying a distant shot.
     const attemptRate = extra ? (compressed ? .62+shooting*.57 : .43+shooting*.52) :
-      powerPlay ? (compressed ? .65+shooting*.62 : .39+shooting*.54)
-      : compressed ? .105 + shooting * .56 : shooting * .38;
+      powerPlay ? (compressed ? .69+shooting*.63 : .39+shooting*.54)
+      : compressed ? .116 + shooting * .58 : shooting * .38;
     const recycle = !!option && distance>9 && option.space>2.4 && option.laneGap>1.25 &&
       (goalLane<1.35 || angle<.65 || option.target.x*dir>18 && Math.abs(option.target.z)<4);
     // From the point, read the forward's blade and send a low puck through
     // the lane while the screen is set, even without a clean direct shot.
-    const inTight=inLowSlot(adv,owner.z);
     const drive=this.entry.active(owner.id);
     // Keep speed on a controlled entry. A closed gap, a back-door pass
     // or a broken rush releases the carrier back to the normal decisions.
@@ -4155,11 +4334,16 @@ export class SpatialMatch {
     const early=drive && transition?.finish==="early" && distance<7.7 && Math.abs(owner.z)<3.35 && goalLane>.5;
     const waitForCut=pull && pull.progress<.86 && adv<pull.stop-.48;
     const delayForTrailer=transition?.rush==="delay" && adv>12 && adv<19 && Math.abs(owner.z)>4 && option;
-    if(waitForCut && !onCatch && !vacant && !rebound && !giveBack && !setup && pressure>1.3){
+    const moving=!!option && (option===join || option===rotate);
+    if(arrange && !option && pressure>2.05){
+      this.decision=this.skatingTime+.18;
+      return;
+    }
+    if(!moving && waitForCut && !onCatch && !vacant && !rebound && !giveBack && !setup && pressure>1.3){
       this.decision=this.skatingTime+.055;
       return;
     }
-    if(!early && !pull && !extraPass && !delayForTrailer && !vacant && drive && !giveBack && !inTight && this.quickRelease?.id!==owner.id && !rebound && adv<23.2 && distance>4.5 &&
+    if(!moving && !early && !pull && !extraPass && !delayForTrailer && !vacant && drive && !giveBack && !inTight && this.quickRelease?.id!==owner.id && !rebound && adv<23.2 && distance>4.5 &&
        pressure>1.43 && !setup && !relay && !centering){
       this.decision=this.skatingTime+.18;
       return;
@@ -4175,7 +4359,7 @@ export class SpatialMatch {
       angle>.49 && origin.x*dir<RINK.goalLine-.13 &&
       (goalLane>.53 && pressure>1.12 || distance<6.5 && pressure>.87);
     const workWall=!!calledLane && option===calledLane || callExchange && !!halfWall && option===halfWall && distance>9 && !inTight;
-    const moveWide=!!relay && relay===option || !!extraPass && extraPass===option;
+    const moveWide=moving || !!relay && relay===option || !!extraPass && extraPass===option;
     const tipper=!vacant && !moveWide && !setup && !onCatch && lowFeed && !readyCut && !workWall && !giveBack && adv>RINK.blueLine && distance>6.1 && this.time>=this.nextShot[owner.side] &&
       !rebound && this.rng.next()<(settled?(traffic?.95:.76):traffic?.72:.48)
       ? this.frame.bodies.filter(b=>b.side===owner.side && !b.goalie && b!==owner &&
@@ -4196,11 +4380,11 @@ export class SpatialMatch {
     // or the called point exchange has put a cutter in the clear.
     // A settled reception between the dots is still a shooting opportunity
     // after the one-timer window closes. Don't label it a first-touch shot.
-    const cleanFeed=compressed && own===them && this.receivedFeed?.receiver===owner.id &&
-      this.skatingTime-this.receivedFeed.at<1.6 && goalLane>.76 && pressure>1.3;
-    const catchShot=cleanFeed && distance<12 && angle>.62 && !option?.pattern &&
-      this.time+9>=this.nextShot[owner.side];
-    const quick=readyCut || onCatch && distance<9.5 && angle>.49 && pressure>1 && goalLane>.48 &&
+    const cleanFeed=(own===them || powerPlay && !arrange && !extra && distance<11) && this.receivedFeed?.receiver===owner.id &&
+      this.skatingTime-this.receivedFeed.at<(compressed?1.95:1.55) && goalLane>.66 && pressure>1.18;
+    const catchShot=cleanFeed && distance<(compressed?13.5:10) && angle>.57 && !option?.pattern &&
+      this.time+(compressed?11:3)>=this.nextShot[owner.side];
+    const quick=readyCut || thirdFinish || onCatch && distance<10.35 && angle>.49 && pressure>1 && goalLane>.48 &&
       (this.time+(compressed?6:0)>=this.nextShot[owner.side] ||
        freeStick && (compressed || stranded || this.quickRelease?.offCut));
     // Don't automatically clear as if killing a penalty. A skater
@@ -4233,8 +4417,14 @@ export class SpatialMatch {
       const jammed=own===them && !vacant && !extra && !rebound && !tipper &&
         !this.entry.beaten(owner.id) && this.touches.length===1 ?
         clamp((3.25-pressure)/2,0,1)*clamp((107-this.player(owner.id).attributes.accuracy)/31,.48,1.24) : 0;
+      // After a clean diagonal catch pick a corner against the projected
+      // slide. A bobble, late shot or a checker on the hands loses that read.
+      const pickSide=this.receivedFeed?.receiver===owner.id && !tipper && !rebound &&
+        this.skatingTime-this.receivedFeed.at<1.38 && this.swing>.75 && pressure>1.3 &&
+        distance<12.5 && angle>.53 && goalLane>.55;
+      const aimError=pickSide ? aim*(1-.26*this.receivedFeed!.quality*clamp((pressure-1.3)/1.8,0,1)) : aim;
       const tz=emptyLook?aim*(1.9+distance*.062+Math.max(0,2.4-pressure)*.75):
-        (quick || setLook) && keeper ? finishAim(origin,dir,keeper,opponents,this.player(owner.id).attributes.accuracy,pressure,aim) :
+        (quick || setLook || pickSide) && keeper ? finishAim(origin,dir,keeper,opponents,this.player(owner.id).attributes.accuracy,pressure,aimError) :
         finish && keeper && pull && pull.progress>.64 ?
           aim*(1.28+.76*jammed)+.5*(Math.abs(keeper.z)>.32?-Math.sign(keeper.z):pull.pull) :
         finish && keeper ? aim*(1.35+.76*jammed)-.45*clamp(keeper.z+keeper.vz*.15,-1,1) :
@@ -4260,6 +4450,24 @@ export class SpatialMatch {
     }
     const closedMiddle = opponents.some(b=>(b.x-owner.x)*dir>0 && (b.x-owner.x)*dir<7 && Math.abs(b.z)<4);
     const carry=transition?.entry==="carry";
+    const canDump=!outlet && !powerPlay && own===5 && them===5 && !this.penalties.length && !extra && !vacant &&
+      this.frame.delayedOffside===undefined && adv>.2 && origin.x*dir>0 && adv<RINK.blueLine-.42;
+    const deepChip=()=>{
+      const attack=this.currentForecheck(owner.side);
+      let first:SkaterBody|undefined,aim:Dot|undefined,best=-Infinity;
+      for(const {mate:b} of candidates){
+        if(this.player(b.id).pos==="D" || b.x*dir<adv-6 || b.x*dir>RINK.blueLine+.12)continue;
+        const wall=Math.sign(b.z||owner.z||1);
+        const spot={x:dir*22.9,z:wall*12.23};
+        const gap=Math.min(...opponents.map(o=>closestOnPath(origin,spot,o).gap));
+        if(gap<.68)continue;
+        const value=b.x*dir+.45*Math.abs(b.z)+.49*b.vx*dir+Math.min(gap,2.4)*1.3;
+        if(value>best){best=value;first=b;aim=spot}
+      }
+      if(!first || !aim)return false;
+      this.queueChip(owner,aim,clamp(10.65+first.vx*dir*.34+(attack==="2-1-2"?.55:0),10.85,14.4),first.id);
+      return true;
+    };
     // A chip is a committed push of the blade, including the two-tick
     // wind-up. Don't give up a clear break, dump from behind centre,
     // or launch while a teammate still has to tag up.
@@ -4273,31 +4481,27 @@ export class SpatialMatch {
         return;
       }
     }
-    if(transition?.entry==="chip" && !outlet && adv>.4 && adv<RINK.blueLine-1.1 &&
-       origin.x*dir>0 && this.frame.delayedOffside===undefined && pressure<4.9 &&
-       opponents.some(b=>(b.x-owner.x)*dir>0 && (b.x-owner.x)*dir<11 && Math.abs(b.z-owner.z)<6) &&
-       lanes.some(l=>l.progress> -5 && this.player(l.mate.id).pos!=="D")){
-      const corner=Math.sign(owner.z||1);
-      const wallTaken=opponents.some(b=>b.z*corner>6 && (b.x-owner.x)*dir>1);
-      this.queueChip(owner,{x:dir*26,z:(wallTaken?-corner:corner)*10.4},16.6);
-      return;
-    }
-    if((!carry || pressure<2.1) && !powerPlay && identity==="cycle" && adv>0 && adv<RINK.blueLine && closedMiddle && pressure<4.4 && this.rng.next()<.55) {
-      send(dir*28.2, Math.sign(owner.z || 1)*9.8,15.4,"dump");
-      return;
+    if(canDump && !carry && opponents.some(b=>(b.x-owner.x)*dir>.1 &&
+       (b.x-owner.x)*dir<12 && Math.abs(b.z-owner.z*.8)<6.4)){
+      const force=transition?.entry==="chip";
+      const chance=(identity==="cycle"?.48:.23)+(closedMiddle?.14:0)+
+        (this.currentForecheck(owner.side)==="2-1-2"?.18:0)+(pressure<3?.12:0)-risk*.18;
+      if((force || this.rng.next()<chance) && deepChip())return;
     }
     const skateIn=carry && adv> 0 && adv<RINK.blueLine && pressure>3.9 && !outlet &&
       !opponents.some(b=>(b.x-owner.x)*dir>0 && (b.x-owner.x)*dir<4 && Math.abs(b.z-owner.z)<2.1);
-    if (option && (!skateIn || workWall || giveBack || option===support && option.progress>2.8) && (!killing || this.counterCarrier!==owner.id) && (!powerPlay || attackZone || option.progress>3 && adv<0) &&
-        (centering || feed>.55 || option===pivot || option===support || option===scripted || option===setup || moveWide || option===highCycle || option===giveBack || option===halfWall || (distance<4.4 && option.laneGap>1.6) || outlet || option===reset ||
+    if (option && (!skateIn || workWall || giveBack || option===support && option.progress>2.8) && (!killing || this.counterCarrier!==owner.id) && (!powerPlay || attackZone || moving || option.progress>3 && adv<0) &&
+        (moving || centering || feed>.55 || option===pivot || option===support || option===scripted || option===setup || moveWide || option===highCycle || option===giveBack || option===halfWall || (distance<4.4 && option.laneGap>1.6) || outlet || option===reset ||
           (recycle && attackZone) || option.value > (pressure < 2.15 ? 1.95 : 3.55) &&
           (pressure < 2.15 || this.rng.next() < (own>them ? .75 : .34) + risk*.29 + feed*.42))) {
       const error = (this.rng.next()-.5) * clamp((105-passing)*(option.laneGap>1.35 && pressure>1.6?.01:.014), .08, .7);
       const travel = option.length / option.speed;
       const aim = { x: option.target.x, z: option.target.z+error };
+      const slipping=this.third?.runner===option.mate.id && this.third.via===owner.id && this.third.from===last;
+      this.thirdArrival=slipping ? {runner:option.mate.id,passer:owner.id,until:this.skatingTime+travel+1.04}:undefined;
       this.pendingPass = {
         passer: owner.id, target: option.mate.id, aim,
-        offer:(callExchange && point && !play && adv<=19.1 &&
+        offer:slipping || (callExchange && point && !play && adv<=19.1 &&
           Math.abs(option.mate.z)>3.7 && option.mate.x*dir>11.8 && this.player(option.mate.id).pos!=="D")
           ? wallOffer(origin,option.mate,this.stickSides.get(option.mate.id)!) : undefined,
         speed: option.speed+ICE_DRAG*travel*.5, at: this.skatingTime+.2,
@@ -4311,9 +4515,8 @@ export class SpatialMatch {
       const ahead = (b.x - owner.x) * dir;
       return ahead > 0 && ahead < 5.5 && Math.abs(b.z - owner.z) < 4;
     });
-    if (!powerPlay && adv > -4 && adv < RINK.blueLine + 0.5 && wall && pressure < 4 && this.rng.next() < (carry?.31:.42)) {
-      const corner = owner.z >= 0 ? -1 : 1;
-      send(dir * 28.4, corner * 9.5, 15.4, "dump");
+    if (canDump && wall && pressure < 4 && this.rng.next() < (carry?.18:.61)) {
+      if(!deepChip())this.queueChip(owner,{x:dir*24.4,z:Math.sign(owner.z||1)*11.5},15.4);
       return;
     }
     // Trapped in the own zone: get it out, even at the risk of icing.

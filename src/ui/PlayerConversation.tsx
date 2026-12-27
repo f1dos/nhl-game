@@ -1,8 +1,15 @@
 import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
 import { agreementReply } from "../engine/careerDesk";
-import {IceAgreementPanel} from "./CareerDesk";
-import { useState } from "react";
+import { IceAgreementPanel } from "./CareerDesk";
+import { useEffect, useRef, useState } from "react";
+import { metThisRound, recentRemark } from "../engine/mediaMemory";
+import {
+  freeAgentInterest,
+  meetFreeAgent,
+  desiredFreeAgentYears,
+} from "../engine/freeAgency";
+import { askingSalary } from "../engine/contracts";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -17,6 +24,7 @@ import {
   concludeConversation,
   continueConversation,
   conversationEffects,
+  conversationContext,
   conversationEntryText,
   conversationFollowUps,
   conversationMoodLabel,
@@ -31,8 +39,15 @@ import {
   type ConversationTopic,
   type FollowUpKind,
 } from "../engine/conversations";
-import {agreeOnTrial,eligibleTrialRoles,roleTerms,roleNames,trialOffer} from "../engine/roleTrial";
+import {
+  agreeOnTrial,
+  eligibleTrialRoles,
+  roleTerms,
+  roleNames,
+  trialOffer,
+} from "../engine/roleTrial";
 import RoleTrials from "./RoleTrials";
+import { formatAge } from "../i18n/locales";
 import { dialogueLang, quote } from "../engine/dialogueText";
 import type { Game, Player } from "../engine/types";
 
@@ -62,17 +77,24 @@ function Thread({
   playerName: string;
   ru: boolean;
 }) {
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = thread.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [turns.length]);
   return (
-    <div className="dialogue-thread">
+    <div className="dialogue-thread" ref={thread}>
       {turns.map((turn, index) => (
         <div
           key={index}
           className={`speech ${turn.speaker} ${turn.mood ?? ""}`}
         >
           <small>
-            {turn.speaker === "manager"
-              ? `${ru ? "ВЫ" : "YOU"}${turn.label ? ` · ${turn.label.toUpperCase()}` : ""}`
-              : playerName.toUpperCase()}
+            {turn.speaker === "manager" ? (
+              `${ru ? "ВЫ" : "YOU"}${turn.label ? ` · ${turn.label.toUpperCase()}` : ""}`
+            ) : (
+              <span translate="no">{playerName.toUpperCase()}</span>
+            )}
             {turn.mood && (
               <span className={`mood-dot ${turn.mood}`}>
                 {conversationMoodLabel(turn.mood, ru ? "ru" : "en")}
@@ -92,7 +114,9 @@ export default function PlayerConversation({
   edit,
   onClose,
   initialTopic,
+  onOffer,
 }: {
+  onOffer?: (id: string) => void;
   player: Player;
   game: Game;
   edit: (fn: (game: Game) => void) => void;
@@ -117,17 +141,74 @@ export default function PlayerConversation({
   const eligibility = externalContactEligibility(game, player.id);
   const [externalReply, setExternalReply] = useState("");
   const [topic, setTopic] = useState<ConversationTopic>(
-    initialTopic ?? suggestedTopic(player),
+    initialTopic ??
+      (recentRemark(game, player) ? "morale" : suggestedTopic(player)),
   );
   const [session, setSession] = useState<ConversationState | null>(null);
   const [result, setResult] = useState<ConversationResult | null>(null);
   const [error, setError] = useState("");
-  const completed = player.lastConversationRound === game.round || !!result;
+  const completed = metThisRound(game, player) || !!result;
+  const [leaving, leave] = useState(false);
+  const windowRef = useRef<HTMLDivElement>(null);
+  const focus = useRef<HTMLDivElement>(null);
+  const mention = recentRemark(game, player);
+  const own = game.teams.find((t) => t.id === game.user)!;
+  const interest = freeAgent ? freeAgentInterest(game, player, own) : 0;
+  useEffect(() => {
+    const origin = document.activeElement as HTMLElement | null;
+    const panel = windowRef.current;
+    panel?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    const capture = (ev: KeyboardEvent) => {
+      if (ev.key !== "Tab" || !panel) return;
+      const all = [
+        ...panel.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href]",
+        ),
+      ].filter((e) => e.getClientRects().length);
+      const first = all[0],
+        last = all.at(-1);
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last?.focus();
+      }
+      if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first?.focus();
+      }
+    };
+    panel?.addEventListener("keydown", capture);
+    return () => {
+      panel?.removeEventListener("keydown", capture);
+      origin?.focus?.({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const node = focus.current;
+    if (!node || !session) return;
+    node.focus({ preventScroll: true });
+    const target = node.querySelector(".speech:nth-last-child(2)") ?? node;
+    if (
+      target.getBoundingClientRect().top < 80 ||
+      target.getBoundingClientRect().top > window.innerHeight * 0.4
+    )
+      target.scrollIntoView?.({ block: "start" });
+  }, [session, result]);
+  const handleKey = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (leaving) leave(false);
+    else if (!session || result) onClose();
+    else leave(true);
+  };
   const history = player.conversationHistory ?? [];
   if (external)
     return (
       <div
-        className="conversation-window external-contact"
+        className="conversation-window external-contact suite"
+        ref={windowRef}
+        onKeyDown={handleKey}
+        aria-label={player.name}
         role="dialog"
         aria-modal="true"
       >
@@ -258,18 +339,67 @@ export default function PlayerConversation({
               </b>
               <span>{eligibility.reason}</span>
             </div>
-            {eligibility.allowed && !externalReply && (
+            {freeAgent && eligibility.allowed && (
+              <div className="agent-terms">
+                <div>
+                  <small>{ru ? "Интерес к клубу" : "Club interest"}</small>
+                  <strong>{interest}/100</strong>
+                </div>
+                <div>
+                  <small>AAV</small>
+                  <strong>
+                    ${askingSalary(player, game, game.user).toFixed(2)}M
+                  </strong>
+                </div>
+                <div>
+                  <small>{ru ? "Срок" : "Term"}</small>
+                  <strong>
+                    {formatAge(desiredFreeAgentYears(player), game.language)}
+                  </strong>
+                </div>
+              </div>
+            )}
+            {freeAgent && eligibility.allowed && !externalReply && (
+              <div className="dialogue-choices">
+                <button
+                  onClick={() => {
+                    edit((g) => meetFreeAgent(g, player.id));
+                    setExternalReply(
+                      interest >= 65
+                        ? ru
+                          ? "Игрок хочет к вам. Пришлите условия, обсудим роль в составе."
+                          : "He wants to join. Send terms and we can talk about his role."
+                        : interest < 40
+                          ? ru
+                            ? "У него есть сомнения насчёт игрового времени. Что вы можете гарантировать?"
+                            : "He has doubts about his ice time. What role can you guarantee?"
+                          : ru
+                            ? "Он готов обсудить переход. Для начала согласуем срок и зарплату."
+                            : "He's open to a move. Let's start with term and salary.",
+                    );
+                  }}
+                >
+                  <span>
+                    {ru
+                      ? "Уточнить интерес игрока"
+                      : "Ask about player interest"}
+                  </span>
+                  <p>
+                    {ru
+                      ? "Обсудить с агентом роль в команде и перейти к условиям контракта."
+                      : "Discuss the player's role with his agent before making an offer."}
+                  </p>
+                </button>
+              </div>
+            )}
+            {eligibility.allowed && !freeAgent && !externalReply && (
               <div className="dialogue-choices">
                 <button
                   onClick={() =>
                     setExternalReply(
-                      freeAgent
-                        ? ru
-                          ? "Агент готов продолжить: назовите роль, срок и финансовый диапазон. Интерес игрока зависит от шансов на Кубок и игрового времени."
-                          : "The agent is ready to continue: define the role, term and salary range. The player's interest depends on contention and ice time."
-                        : ru
-                          ? "Агент подтвердил: игрок готов выслушать спортивный проект, но клуб сначала требует согласовать компенсацию."
-                          : "The agent confirms some interest, but the club requires compensation to be agreed first.",
+                      ru
+                        ? "Агент подтвердил: игрок готов выслушать спортивный проект, но клуб сначала требует согласовать компенсацию."
+                        : "The agent confirms some interest, but the club requires compensation to be agreed first.",
                     )
                   }
                 >
@@ -287,33 +417,21 @@ export default function PlayerConversation({
                 <button
                   onClick={() =>
                     setExternalReply(
-                      freeAgent
-                        ? ru
-                          ? "Агент запросил официальный контрактный оффер через центр контрактов."
-                          : "The agent requests a formal offer through the contract centre."
-                        : ru
-                          ? "GM клуба не дал разрешение на прямой разговор. Предложено начать с официального обмена."
-                          : "The club's GM denied direct contact and asks you to begin with a formal trade proposal.",
+                      ru
+                        ? "GM клуба не дал разрешение на прямой разговор. Предложено начать с официального обмена."
+                        : "The club's GM denied direct contact and asks you to begin with a formal trade proposal.",
                     )
                   }
                 >
                   <span>
-                    {freeAgent
-                      ? ru
-                        ? "Перейти к офферу"
-                        : "Move toward an offer"
-                      : ru
-                        ? "Запросить разрешение клуба"
-                        : "Request club permission"}
+                    {ru
+                      ? "Запросить разрешение клуба"
+                      : "Request club permission"}
                   </span>
                   <p>
-                    {freeAgent
-                      ? ru
-                        ? "Уточнить ожидания перед официальным предложением."
-                        : "Clarify expectations before a formal proposal."
-                      : ru
-                        ? "Официально связаться с GM команды-владельца."
-                        : "Contact the owning club's GM formally."}
+                    {ru
+                      ? "Официально связаться с GM команды-владельца."
+                      : "Contact the owning club's GM formally."}
                   </p>
                 </button>
               </div>
@@ -328,8 +446,12 @@ export default function PlayerConversation({
                 </div>
               </section>
             )}
-            <IceAgreementPanel game={game} edit={edit} player={player}/>
-        </main>
+            {freeAgent && externalReply && onOffer && (
+              <button className="primary" onClick={() => onOffer(player.id)}>
+                {ru ? "Перейти к офферу" : "Move toward an offer"}
+              </button>
+            )}
+          </main>
         </div>
       </div>
     );
@@ -341,8 +463,17 @@ export default function PlayerConversation({
     if (outcome) setResult(outcome);
     return outcome;
   };
+  const context = conversationContext(player, owner, game);
+  const showAgreement =
+    topic === "ice-time" ||
+    !!game.iceAgreements?.some(
+      (a) => a.player === player.id && a.status === "open",
+    );
   const close = () => {
-    if (session && !result) conclude(session, true);
+    if (session && !result) {
+      leave(true);
+      return;
+    }
     onClose();
   };
   const start = (tone: Parameters<typeof openConversation>[3]) => {
@@ -376,8 +507,15 @@ export default function PlayerConversation({
     label: turn.label?.[lang],
   }));
   return (
-    <div className="conversation-window" role="dialog" aria-modal="true">
-      <header>
+    <div
+      className="conversation-window suite"
+      role="dialog"
+      aria-modal="true"
+      ref={windowRef}
+      onKeyDown={handleKey}
+      aria-label={player.name}
+    >
+      <header inert={leaving || undefined}>
         <button className="icon-button" aria-label="Back" onClick={close}>
           <ArrowLeft size={20} />
         </button>
@@ -395,7 +533,27 @@ export default function PlayerConversation({
           <X size={20} />
         </button>
       </header>
-      <div className="conversation-layout">
+      {leaving && (
+        <div className="talk-exit" role="alertdialog">
+          <strong>{"End this conversation?"}</strong>
+          <p>{"This will use your meeting for this round."}</p>
+          <div>
+            <button autoFocus onClick={() => leave(false)}>
+              {ru ? "Продолжить разговор" : "Keep talking"}
+            </button>
+            <button
+              className="primary"
+              onClick={() => {
+                if (session && !result) conclude(session, true);
+                onClose();
+              }}
+            >
+              {ru ? "Закончить встречу" : "End meeting"}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="conversation-layout" inert={leaving || undefined}>
         <aside className="conversation-player">
           <div
             className={`conversation-photo ${portraitUrl(player) ? "has-photo" : ""}`}
@@ -451,6 +609,10 @@ export default function PlayerConversation({
                 : "Projected if the meeting ended now"}
             </small>
           )}
+          <div className="talk-snapshot">
+            <strong>{context.slot[lang]}</strong>
+            <span>{context.stat[lang]}</span>
+          </div>
           <h3>{ru ? "ЧТО БЕСПОКОИТ ИГРОКА" : "PLAYER CONCERNS"}</h3>
           <div className="concern-tags">
             {playerConcerns(player, game.language).map((concern) => (
@@ -459,8 +621,8 @@ export default function PlayerConversation({
           </div>
           <small>
             {ru
-              ? "Один содержательный разговор доступен между игровыми турами."
-              : "One meaningful conversation is available between game rounds."}
+              ? "Новая встреча доступна после матча или смены тура."
+              : "Next meeting after the next game or round."}
           </small>
         </aside>
         <main className="conversation-room">
@@ -468,13 +630,19 @@ export default function PlayerConversation({
             <div>
               <MessageCircle size={20} />
               <span>
-                {session
-                  ? `${CONVERSATION_TOPICS[session.topic][lang]} · ${
-                      ru ? "обмен" : "exchange"
-                    } ${Math.min(session.exchanges, MAX_EXCHANGES)}/${MAX_EXCHANGES}`
-                  : ru
-                    ? "Выберите тему встречи"
-                    : "Choose the meeting topic"}
+                {session?.finished || result || completed
+                  ? session
+                    ? CONVERSATION_TOPICS[session.topic][lang]
+                    : ru
+                      ? "История встреч"
+                      : "Meeting history"
+                  : session
+                    ? `${CONVERSATION_TOPICS[session.topic][lang]} · ${
+                        ru ? "реплика" : "exchange"
+                      } ${session.exchanges}/${session.pressAssessment ? 3 : MAX_EXCHANGES}`
+                    : ru
+                      ? "Выберите тему встречи"
+                      : "Choose the meeting topic"}
               </span>
             </div>
             <small>
@@ -482,8 +650,23 @@ export default function PlayerConversation({
               {ru ? `тур ${game.round + 1}` : `round ${game.round + 1}`}
             </small>
           </div>
-          <RoleTrials game={game} team={owner} id={player.id}/>
-          {!session && (
+          <RoleTrials game={game} team={owner} id={player.id} />
+          {!session && !completed && mention && (
+            <button
+              className="talk-remark"
+              aria-pressed={topic === "morale"}
+              onClick={() => setTopic("morale")}
+            >
+              <small>
+                {ru ? "Пресс-конференция" : "Press conference"} · {mention.date}
+              </small>
+              <strong>
+                {quote(mention.headlineI18n?.[lang] ?? mention.headline, lang)}
+              </strong>
+              <span>{"Discuss the interview"}</span>
+            </button>
+          )}
+          {!session && !completed && (
             <div className="topic-grid">
               {(Object.keys(CONVERSATION_TOPICS) as ConversationTopic[]).map(
                 (key) => (
@@ -503,14 +686,16 @@ export default function PlayerConversation({
             </div>
           )}
           {!session && !completed && (
-            <section className="dialogue-choices">
+            <section className="dialogue-choices talk-opening">
               <span className="eyebrow">
                 {ru ? "ВАША ПЕРВАЯ РЕПЛИКА" : "YOUR OPENING LINE"}
               </span>
               <h2>
-                {ru
-                  ? "Как вы хотите провести разговор?"
-                  : "How do you want to handle the conversation?"}
+                {mention && topic === "morale"
+                  ? "Discuss the interview"
+                  : ru
+                    ? "Как вы хотите провести разговор?"
+                    : "How do you want to handle the conversation?"}
               </h2>
               {conversationOptions(topic, player, game).map((option) => (
                 <button key={option.tone} onClick={() => start(option.tone)}>
@@ -522,6 +707,9 @@ export default function PlayerConversation({
           )}
           {session && (
             <section
+              ref={focus}
+              tabIndex={-1}
+              aria-live="polite"
               className={`dialogue-result ${result?.outcome ?? session.mood}`}
             >
               <Thread turns={turns} playerName={player.name} ru={ru} />
@@ -530,18 +718,36 @@ export default function PlayerConversation({
                   <span className="eyebrow">
                     {ru ? "ВАШ ОТВЕТ" : "YOUR REPLY"}
                   </span>
-                  {["role","development","ice-time","future"].includes(session.topic)&&
-                    eligibleTrialRoles(game,player.id).map(role=>
-                    <button className="trial-offer" key={role} onClick={()=>{
-                      const next=agreeOnTrial(game,session,role);
-                      setSession(next);
-                      conclude(next);
-                    }}>
-                      <span>{roleNames[role][lang]}<em className="closes-tag">{ru?"Обещать и завершить":"Promise & close"}</em></span>
-                      <p>{quote(trialOffer(role)[lang],lang)}
-                        <small>{roleTerms(role)[lang]}. {ru?"Назначьте игрока в тактике. Во время травмы отсчёт на паузе.":"Assign the player in Tactics. Injuries pause the count."}</small>
-                      </p>
-                    </button>)}
+                  {["role", "development", "ice-time", "future"].includes(
+                    session.topic,
+                  ) &&
+                    eligibleTrialRoles(game, player.id).map((role) => (
+                      <button
+                        className="trial-offer"
+                        key={role}
+                        onClick={() => {
+                          const next = agreeOnTrial(game, session, role);
+                          setSession(next);
+                          conclude(next);
+                        }}
+                      >
+                        <span>
+                          {roleNames[role][lang]}
+                          <em className="closes-tag">
+                            {ru ? "Обещать и завершить" : "Promise & close"}
+                          </em>
+                        </span>
+                        <p>
+                          {quote(trialOffer(role)[lang], lang)}
+                          <small>
+                            {roleTerms(role)[lang]}.{" "}
+                            {ru
+                              ? "Назначьте игрока в тактике. Во время травмы отсчёт на паузе."
+                              : "Assign the player in Tactics. Injuries pause the count."}
+                          </small>
+                        </p>
+                      </button>
+                    ))}
                   {options.map((option) => (
                     <button
                       key={option.kind}
@@ -598,11 +804,7 @@ export default function PlayerConversation({
           {!session && completed && (
             <section className="dialogue-completed">
               <CheckCircle2 size={34} />
-              <h2>
-                {ru
-                  ? "Встреча в этом туре уже состоялась"
-                  : "This round's meeting is complete"}
-              </h2>
+              <h2>{ru ? "Встреча завершена" : "Meeting complete"}</h2>
               {lastEntry && lastEntry.transcript.length > 0 ? (
                 <Thread
                   turns={lastEntry.transcript}
@@ -618,48 +820,77 @@ export default function PlayerConversation({
             </section>
           )}
           {error && <p className="conversation-error">{error}</p>}
-          {history.length > 0 && (
-            <section className="conversation-history">
-              <h3>{ru ? "ИСТОРИЯ ВСТРЕЧ" : "MEETING HISTORY"}</h3>
-              {history.slice(0, 5).map((entry, index) => {
-                const text = conversationEntryText(entry, lang);
-                return (
-                  <div
-                    key={`${entry.year}-${entry.round}-${index}`}
-                    className={entry.outcome ?? ""}
-                  >
-                    <small>
-                      {entry.year} · {ru ? "тур" : "round"} {entry.round + 1} ·{" "}
-                      {text.topic}
-                      {entry.exchanges
-                        ? ` · ${entry.exchanges} ${ru ? "обм." : "exch."}`
-                        : ""}{" "}
-                      · {signed(entry.moraleDelta)} MOR ·{" "}
-                      {signed(entry.relationshipDelta)} REL
-                    </small>
-                    {text.managerLine && (
+          {history.length > Number(completed) && (
+            <details className="conversation-history">
+              <summary>
+                {ru ? "История встреч" : "Meeting history"} ·{" "}
+                {Math.min(5, history.length - Number(completed))}
+              </summary>
+              {history
+                .slice(Number(completed), Number(completed) + 5)
+                .map((entry, index) => {
+                  const text = conversationEntryText(entry, lang);
+                  return (
+                    <div
+                      key={`${entry.year}-${entry.round}-${index}`}
+                      className={entry.outcome ?? ""}
+                    >
+                      <small>
+                        {entry.year} · {ru ? "тур" : "round"} {entry.round + 1}{" "}
+                        · {text.topic}
+                        {entry.exchanges
+                          ? ` · ${entry.exchanges} ${ru ? "обм." : "exch."}`
+                          : ""}{" "}
+                        · {signed(entry.moraleDelta)} MOR ·{" "}
+                        {signed(entry.relationshipDelta)} REL
+                      </small>
+                      {text.managerLine && (
+                        <p>
+                          <b>GM:</b> {text.managerLine}
+                        </p>
+                      )}
                       <p>
-                        <b>GM:</b> {text.managerLine}
+                        <b>{player.name}:</b> {text.response}
                       </p>
-                    )}
-                    <p>
-                      <b>{player.name}:</b> {text.response}
-                    </p>
-                    {text.summary && (
-                      <p className="history-summary">{text.summary}</p>
-                    )}
-                  </div>
-                );
-              })}
-            </section>
+                      {text.summary && (
+                        <p className="history-summary">{text.summary}</p>
+                      )}
+                    </div>
+                  );
+                })}
+            </details>
           )}
-          <IceAgreementPanel game={game} edit={edit} player={player} onAgreement={(target,expected) => {
-            if (!session || result || session.finished) return;
-            const mood = target < expected ? "negative" : "positive";
-            setSession({...session, mood, score: target < expected ? 35 : 65, turns: [...session.turns,
-              {speaker:"manager",text:{ru:`Обещаю в среднем ${target} мин за следующие десять матчей.`,en:`I promise an average of ${target} minutes over our next ten games.`}},
-              {speaker:"player",mood,text:agreementReply(target,expected)}]});
-          }}/>
+          {showAgreement && (
+            <IceAgreementPanel
+              game={game}
+              edit={edit}
+              player={player}
+              onAgreement={(target, expected) => {
+                if (!session || result || session.finished) return;
+                const mood = target < expected ? "negative" : "positive";
+                setSession({
+                  ...session,
+                  mood,
+                  score: target < expected ? 35 : 65,
+                  turns: [
+                    ...session.turns,
+                    {
+                      speaker: "manager",
+                      text: {
+                        ru: `Обещаю в среднем ${target} мин за следующие десять матчей.`,
+                        en: `I promise an average of ${target} minutes over our next ten games.`,
+                      },
+                    },
+                    {
+                      speaker: "player",
+                      mood,
+                      text: agreementReply(target, expected),
+                    },
+                  ],
+                });
+              }}
+            />
+          )}
         </main>
       </div>
     </div>

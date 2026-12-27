@@ -1,4 +1,4 @@
-import { clubTitle, leagues, leagueIds, matchNounRu, type LeagueId } from "../engine/worldRules";
+import { clubTitle, leagues, firstDivisionIds, secondDivisionIds, isSecondDivision, clubGames, matchNounRu, type LeagueId } from "../engine/worldRules";
 import { leagueTeams, worldClub } from "../engine/worldDatabase";
 import { useMemo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -126,7 +126,7 @@ export function LaunchMenu({
               const team = userTeam(save);
               return <button key={save.id} onClick={() => onLoad(save)}>
                 {team && <span aria-hidden><Crest team={team} size={40}/></span>}
-                <span><b>{team?.competition && team.competition+" · "}{team ? clubTitle(team) : save.user}</b>
+                <span><b>{team?.competition && (ru?leagues[team.competition].name:leagues[team.competition].en)+" · "}{team ? clubTitle(team) : save.user}</b>
                   <small>{save.calendar?.date ?? save.year} · {tr("Тур", "Round")} {save.round}</small>
                 </span>
                 <ChevronRight size={17} aria-hidden/>
@@ -193,8 +193,13 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
   const visible = teams.filter(t => filter === "all" || t.conference === filter);
   const team = visible.find(t => t.id === selected) ?? visible[0];
   const venue = worldClub(team.id);
-  const columns = teams.length>14?3:2;
-  const groups = simple ? Array.from({length:columns},(_,i)=>visible.slice(Math.round(i*teams.length/columns),Math.round((i+1)*teams.length/columns))) :
+  const level2=competition!=="NHL" && isSecondDivision(competition);
+  const upper=competition==="NHL"?"KHL":level2?leagues[competition].parent:competition;
+  const lower=secondDivisionIds.find(id=>leagues[id].parent===upper)!;
+  const divisionLabels=[tr("Высшие лиги","Top divisions"),tr("Вторые лиги","Second divisions")];
+  const games=competition==="NHL"?0:clubGames(competition,team);
+  const columns = teams.length>24?4:teams.length>14?3:2;
+  const groups = competition==="NED2" ? ["Noord","Zuid"].map(pool=>visible.filter(t=>t.division===pool)) : simple ? Array.from({length:columns},(_,i)=>visible.slice(Math.round(i*teams.length/columns),Math.round((i+1)*teams.length/columns))) :
     (competition==="KHL"?["Bobrov","Tarasov","Kharlamov","Chernyshev"]:divisions).map(division => visible.filter(t => t.division === division)).filter(group => group.length);
   const rank = team.strengthRank ?? 16;
   const difficulty = Math.min(5, Math.max(1, Math.ceil(rank * 5 / teams.length)));
@@ -206,6 +211,13 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
   }[likelyStrategy(team)];
   const divisionLabel = (division: string) => ru ? divisionNames[division] ?? division : division;
   const filters = { all: tr("Все команды","All teams"), East: tr("Восток","Eastern"), West: tr("Запад","Western") };
+
+  function switchLeague(next: LeagueId|"NHL") {
+    if(next===competition)return;
+    setCompetition(next);
+    setFilter("all");
+    setSelected(next==="NHL"?"TOR":"");
+  }
 
   function showConference(next: Conference) {
     if (next !== "all" && team.conference !== next) {
@@ -237,11 +249,21 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
         <button className="picker-back" onClick={onBack} aria-label={tr("Главное меню","Main menu")}>
           <ArrowLeft size={18}/><span>{tr("Главное меню","Main menu")}</span>
         </button>
+        <div className="tier-switch">
+          <button aria-pressed={competition==="NHL"} onClick={()=>switchLeague("NHL")}>NHL</button>
+          {[upper,lower].map((id,i)=><button key={i} aria-pressed={id===competition}
+            title={divisionLabels[i]} aria-label={divisionLabels[i]} onClick={()=>switchLeague(id)}>
+            <b>{i?"II":"I"}</b><span>{divisionLabels[i]}</span>
+          </button>)}
+        </div>
         <div className="league-choice">
           <Select aria-label={tr("Лига","League")} value={competition}
-            onChange={e=>{setCompetition(e.target.value as LeagueId|"NHL");setFilter("all");setSelected(e.target.value==="NHL"?"TOR":"");}}>
+            onChange={e=>switchLeague(e.target.value as LeagueId|"NHL")}>
             <option value="NHL">NHL · Canada & USA</option>
-            {leagueIds.map(id=><option key={id} value={id}>{ru?leagues[id].name:leagues[id].en} · {leagues[id].region}</option>)}
+            {[firstDivisionIds,secondDivisionIds].map((ids,index)=>
+              <optgroup key={index} label={divisionLabels[index]}>
+                {ids.map(id=><option key={id} value={id}>{ru?leagues[id].name:leagues[id].en} · {leagues[id].region}</option>)}
+              </optgroup>)}
           </Select>
         </div>
         <Season year={year} ru={ru}/>
@@ -257,7 +279,7 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
         <section className="franchise-list" aria-labelledby="franchise-heading">
           <div className="picker-heading">
             <h1 id="franchise-heading">{tr("Выберите клуб", "Choose your club")}</h1>
-            {simple&&league?<span className="world-count">{teams.length} {tr("клубов","clubs")} · {league.games} {tr(matchNounRu(league.games),"games")}</span>:<div className="picker-filter">
+            {simple&&league?<span className="world-count">{teams.length} {tr("клубов","clubs")} · {games} {tr(matchNounRu(games),"games")}</span>:<div className="picker-filter">
               {(Object.keys(filters) as Conference[]).map(f => <button key={f} aria-pressed={filter === f}
                 onClick={() => showConference(f)}>{filters[f]}</button>)}
             </div>}
@@ -265,8 +287,8 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
               aria-label={tr("Случайный клуб", "Random club")}><Dices size={19}/></button>
           </div>
           <div className={`franchise-groups${league?` world-pick cols-${groups.length}`:""}${filter === "all" ? "" : " filtered"}`}>
-            {groups.map((group, col) => <section key={group[0].id} className="franchise-division">
-              <h2>{simple?group[0].city.slice(0,2)+" — "+group.at(-1)!.city.slice(0,2):divisionLabel(group[0].division)}<span>OVR</span></h2>
+            {groups.map((group, col) => <section key={group[0].id} className="franchise-division" style={simple?{gridTemplateRows:`auto repeat(${Math.max(...groups.map(g=>g.length))},minmax(58px,1fr))`}:undefined}>
+              <h2>{simple&&competition!=="NED2"?group[0].city.slice(0,2)+" — "+group.at(-1)!.city.slice(0,2):divisionLabel(group[0].division)}<span>OVR</span></h2>
               {group.map((t, row) => <button
                 key={t.id} id={"pick-" + t.id} aria-pressed={team.id === t.id}
                 onClick={() => setSelected(t.id)} onKeyDown={e => browse(e, col, row)}

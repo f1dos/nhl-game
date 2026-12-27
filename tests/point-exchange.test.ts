@@ -40,6 +40,10 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
   const spots=new Map(team.map(p=>[p.id,{x:p.x,z:p.z}]));
   assert.ok(routeExchange(play,spots,d,team,undefined,b.id,1.2));
   assert.ok(spots.get(a.id)!.x*d>18);
+  assert.notEqual(spots.get(a.id),play.pocket);
+  const target={...play.pocket};
+  spots.get(a.id)!.z+=2;
+  assert.deepEqual(play.pocket,target,"a contact correction must not move the next tick's pass target");
   assert.ok(spots.get(c.id)!.x*d<12);
   assert.equal(returnLane(play,a,play.pocket,2,2,d),false);
   a.x=16*d;
@@ -66,9 +70,8 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
 test("dangerous moments include both strokes, the cut, the trap and the shot through traffic",()=>{
   // Exercise the actual exchange order instead of depending on an AI coach
   // picking a specific tactic in a game on automatic settings.
-  // Keep the original game and a second one where the new short outlet
-  // leaves the return lane open for a complete point exchange.
-  for(const index of [48,14]){
+  // Keep the earlier matchups, then check the new forecheck and slot coverage.
+  for(const index of [48,14,13]){
     const game=newGame("MTL",260027+7919*index);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
     const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});

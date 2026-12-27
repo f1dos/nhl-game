@@ -2,23 +2,49 @@ import type { Fixture, Game, InternationalCandidate, Series, Team } from "./type
 
 // level is the opening mean OVR of first-team players. Clubs add eight
 // once, after averaging the roster. See docs/world-leagues.md.
-export const leagues = {
-  KHL:   { name:"КХЛ", en:"KHL", region:"Eurasia", trophy:"Gagarin Cup", ru:"Кубок Гагарина", games:68, points:2, seeds:16, direct:0, clubs:22, nation:"RUS", level:62, cap:81 },
+const firstDivisions = {
+  KHL:   { name:"КХЛ", en:"KHL", region:"Eurasia", trophy:"Gagarin Cup", ru:"Кубок Гагарина", games:68, points:2, seeds:16, direct:0, clubs:22, nation:"RUS", level:64, cap:81 },
   SHL:   { name:"SHL", en:"SHL", region:"Sverige", trophy:"Le Mat Trophy", ru:"Кубок Ле Мата", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:65, cap:68 },
   LIIGA: { name:"Liiga", en:"Liiga", region:"Suomi", trophy:"Kanada-malja", ru:"Канадская чаша", games:64, points:3, seeds:12, direct:4, clubs:17, nation:"FIN", level:63, cap:62 },
-  ELH:   { name:"Экстралига Чехии", en:"Czech Extraliga", region:"Česko", trophy:"Masaryk Cup", ru:"Кубок Масарика", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:62, cap:62 },
+  ELH:   { name:"Экстралига Чехии", en:"Czech Extraliga", region:"Česko", trophy:"Masaryk Cup", ru:"Кубок Масарика", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:63, cap:62 },
   NL:    { name:"National League", en:"National League", region:"Schweiz", trophy:"National League", ru:"Чемпионат Швейцарии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SUI", level:64, cap:74 },
-  DEL:   { name:"DEL", en:"DEL", region:"Deutschland", trophy:"DEL", ru:"Чемпионат Германии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:61, cap:58 },
+  DEL:   { name:"DEL", en:"DEL", region:"Deutschland", trophy:"DEL", ru:"Чемпионат Германии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:62, cap:58 },
   ICE:   { name:"ICE Hockey League", en:"ICE Hockey League", region:"AT · IT · SI · HU", trophy:"ICE Hockey League", ru:"ICE Hockey League", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"AUT", level:59, cap:52 },
   SVK:   { name:"Экстралига Словакии", en:"Slovak Extraliga", region:"Slovensko", trophy:"Vladimír Dzurilla Trophy", ru:"Кубок Владимира Дзуриллы", games:54, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:58, cap:51 },
   EIHL:  { name:"EIHL", en:"EIHL", region:"United Kingdom", trophy:"Playoff Championship", ru:"Плей-офф EIHL", games:54, points:2, seeds:8, direct:8, clubs:10, nation:"GBR", level:57, cap:50 },
   METAL: { name:"Metal Ligaen", en:"Metal Ligaen", region:"Danmark", trophy:"Danish Championship", ru:"Чемпионат Дании", games:48, points:3, seeds:8, direct:8, clubs:9, nation:"DEN", level:56, cap:50 },
-  NED:   { name:"Эредивизи", en:"Eredivisie", region:"Nederland", trophy:"Dutch Championship", ru:"Чемпионат Нидерландов", games:24, points:3, seeds:8, direct:8, clubs:13, nation:"NED", level:54, cap:50 },
+  NED:   { name:"Эредивизи", en:"Eredivisie", region:"Nederland", trophy:"Dutch Championship", ru:"Чемпионат Нидерландов", games:24, points:3, seeds:8, direct:8, clubs:13, nation:"NED", level:50, cap:50 },
 } as const;
+// Each competition has its own calendar, playoff field and rating baseline.
+// Parent identifies the higher competition, not a farm-club affiliation.
+const secondDivisions = {
+  VHL: { parent:"KHL", name:"ВХЛ", en:"VHL", region:"Россия", trophy:"Petrov Cup", ru:"Кубок Петрова", games:58, points:2, seeds:16, direct:16, clubs:30, nation:"RUS", level:57, cap:54 },
+  HA: { parent:"SHL", name:"Хоккейаллсвенскан", en:"HockeyAllsvenskan", region:"Sverige", trophy:"HockeyAllsvenskan", ru:"Хоккейаллсвенскан", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:59, cap:55 },
+  MESTIS: { parent:"LIIGA", name:"Местис", en:"Mestis", region:"Suomi", trophy:"Mestis", ru:"Местис", games:48, points:3, seeds:4, direct:4, clubs:9, nation:"FIN", level:54, cap:50 },
+  MAXA: { parent:"ELH", name:"Maxa liga", en:"Maxa liga", region:"Česko", trophy:"Maxa liga", ru:"Maxa liga", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"CZE", level:55, cap:52 },
+  SL: { parent:"NL", name:"Swiss League", en:"Swiss League", region:"Schweiz", trophy:"Swiss League", ru:"Swiss League", games:45, points:3, seeds:8, direct:8, clubs:10, nation:"SUI", level:56, cap:54 },
+  DEL2: { parent:"DEL", name:"DEL2", en:"DEL2", region:"Deutschland", trophy:"DEL2", ru:"DEL2", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:55, cap:53 },
+  ALPS: { parent:"ICE", name:"Альпийская лига", en:"Alps Hockey League", region:"AT · IT · SI · HR", trophy:"Alps Hockey League", ru:"Альпийская лига", games:36, points:3, seeds:11, direct:5, clubs:13, nation:"AUT", level:52, cap:50 },
+  SHL2: { parent:"SVK", name:"Первая лига Словакии", en:"TIPOS SHL", region:"Slovensko", trophy:"TIPOS SHL", ru:"Первая лига Словакии", games:44, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:51, cap:50 },
+  NIHL: { parent:"EIHL", name:"NIHL National", en:"NIHL National", region:"United Kingdom", trophy:"NIHL National Playoffs", ru:"Плей-офф NIHL National", games:54, points:2, seeds:8, direct:8, clubs:11, nation:"GBR", level:49, cap:50 },
+  DIV1: { parent:"METAL", name:"Первый дивизион Дании", en:"Divisionen", region:"Danmark", trophy:"Divisionen", ru:"Первый дивизион Дании", games:33, points:3, seeds:8, direct:8, clubs:12, nation:"DEN", level:47, cap:50 },
+  NED2: { parent:"NED", name:"Второй дивизион Нидерландов", en:"Tweede divisie", region:"Nederland", trophy:"Tweede divisie", ru:"Второй дивизион Нидерландов", games:12, points:2, seeds:4, direct:4, clubs:13, nation:"NED", level:44, cap:50 },
+} as const;
+export const leagues = {...firstDivisions,...secondDivisions};
 export type LeagueId = keyof typeof leagues;
+export const firstDivisionIds=Object.keys(firstDivisions) as (keyof typeof firstDivisions)[];
+export const secondDivisionIds=Object.keys(secondDivisions) as (keyof typeof secondDivisions)[];
+export const isSecondDivision=(id:LeagueId):id is keyof typeof secondDivisions=>Object.hasOwn(secondDivisions,id);
+export function clubGames(id:LeagueId,team:Pick<Team,"division"|"domesticGames">){
+  if(team.domesticGames)return team.domesticGames;
+  return id==="NED2"&&team.division==="Zuid"?10:leagues[id].games;
+}
+export function playoffPlaces(id:LeagueId){
+  return id==="KHL"?8:id==="NED2"?2:leagues[id].seeds;
+}
 export const worldRatingsRevision = 3;
 export const worldRatingModel = `World 2026/27 v${worldRatingsRevision}`;
-export const worldRatingShift = (id: LeagueId) => id==="KHL" ? -2 : 2;
+export const worldRatingShift = (id: LeagueId) => isSecondDivision(id) ? 0 : id==="KHL" ? -2 : 2;
 export function clubTitle(t:Pick<Team,"name"|"city"|"competition">) {
   return t.competition && t.name.toLowerCase().includes(t.city.toLowerCase())?t.name:t.city+" "+t.name;
 }
@@ -34,7 +60,7 @@ export function matchNounRu(count:number) {
   return form==="one"?"матч":form==="few"?"матча":"матчей";
 }
 export function seasonGames(g:Game) {
-  return g.competition ? leagues[g.competition].games : g.schedule.length / 16;
+  return g.competition ? clubGames(g.competition,g.teams.find(t=>t.id===g.user)!) : g.schedule.length / 16;
 }
 type Pair = Pick<Fixture,"home"|"away">;
 function cycle(teams:Team[], offset:number) {
@@ -54,6 +80,16 @@ function cycle(teams:Team[], offset:number) {
   return rounds;
 }
 
+export function domesticName(g:Game,ru:boolean){
+  if(g.competition==="MESTIS"&&g.teams.length===10)return "Liiga II";
+  if(!g.competition)return "NHL";
+  return ru?leagues[g.competition].name:leagues[g.competition].en;
+}
+export function divisionGames(id:LeagueId,size:number){
+  if(id==="LIIGA"&&size===14)return 52;
+  if(id==="MESTIS"&&size===10)return 54;
+  return leagues[id].games;
+}
 export function leagueCalendar(id:LeagueId, teams:Team[],year:number):Fixture[]{
   const all=cycle(teams,year-2026);
   const reverse=(round:Pair[])=>round.map(({home,away})=>({home:away,away:home}));
@@ -75,10 +111,37 @@ export function leagueCalendar(id:LeagueId, teams:Team[],year:number):Fixture[]{
     });
     const regional=extra[0].map((r,i)=>[...r,...extra[1][i]]);
     rounds=[...all,...regional.slice(0,11),...all.map(reverse),...regional.slice(11)];
+  }else if(id==="NED2"){
+    // Two independent pools, seven clubs in the north and six in the south.
+    const pool=(name:string)=>both(cycle(teams.filter(t=>t.division===name),year-2026));
+    const north=pool("Noord"),south=pool("Zuid");
+    rounds=north.map(r=>[...r]);
+    south.forEach((r,i)=>rounds[Math.round(i*(north.length-1)/(south.length-1))].push(...r));
   }else{
-    const repeats=Math.floor(leagues[id].games/((teams.length-1)*2));
+    const games=divisionGames(id,teams.length), opponents=teams.length-1;
+    const repeats=Math.floor(games/(opponents*2));
     rounds=Array.from({length:repeats},()=>both(all)).flat();
-    if(id==="SVK")rounds.push(...both(all.slice(0,5)));
+    // An unpaired round robin must split home ice evenly (±1 for even
+    // leagues). Orient the circle by distance and swap hosts next year.
+    if(Math.floor(games/opponents)%2){
+      const ids=teams.map(t=>t.id).sort();
+      rounds.push(...all.map(round=>round.map(({home,away})=>{
+        const gap=(ids.indexOf(away)-ids.indexOf(home)+ids.length)%ids.length;
+        const forward=gap*2===ids.length?home<away:gap*2<ids.length;
+        return forward===(year%2===0)?{home,away}:{home:away,away:home};
+      })));
+    }
+    const extra=games%opponents;
+    if(id==="NIHL"){
+      // Four more games per club, against the two neighbours on each side.
+      const ids=teams.map(t=>t.id);
+      rounds.push(...all.map(round=>round.flatMap(({home,away})=>{
+        const gap=Math.abs(ids.indexOf(home)-ids.indexOf(away));
+        if(Math.min(gap,ids.length-gap)>extra/2)return [];
+        const forward=(ids.indexOf(away)-ids.indexOf(home)+ids.length)%ids.length<=extra/2;
+        return [forward===(year%2===0)?{home,away}:{home:away,away:home}];
+      })).filter(r=>r.length));
+    }else if(extra)rounds.push(...both(all.slice(0,extra/2)));
   }
   return rounds.flatMap((r,round)=>r.map((game,i)=>({...game,round,id:round+"-"+i})));
 }
@@ -87,7 +150,7 @@ export const qualification = (t:Team,rank:number) => {
   const id=t.competition;
   if(!id)return "";
   const l=leagues[id];
-  if(rank>(id==="KHL"?8:l.seeds))return "out";
+  if(rank>playoffPlaces(id))return "out";
   return id==="KHL"||rank<=l.direct?"in":"playin";
 };
 const series=(a:Team,b:Team):Series=>({a:a.id,b:b.id,wins:[0,0],games:[]});
@@ -97,6 +160,11 @@ function pairs(teams:Team[]){
 // All supplied rankings use the same regulation tiebreakers as the table.
 export function leagueFirstRound(id:LeagueId, ranked:Team[]){
   if(id==="KHL")return ["West","East"].flatMap(c=>pairs(ranked.filter(t=>t.conference===c).slice(0,8)));
+  if(id==="NED2"){
+    const [n1,n2]=ranked.filter(t=>t.division==="Noord");
+    const [s1,s2]=ranked.filter(t=>t.division==="Zuid");
+    return [series(n1,s2),series(s1,n2)];
+  }
   if(id==="NL")return [series(ranked[6],ranked[7]),series(ranked[8],ranked[9])];
   const l=leagues[id];
   return pairs(ranked.slice(l.direct===l.seeds?0:l.direct,l.seeds));
@@ -120,10 +188,15 @@ export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):
     return [series(west[0],east[3]),series(east[1],west[2]),series(east[0],west[3]),series(west[1],east[2])];
   }
   if(id==="KHL"&&bracket.length===2)return [0,2].map(n=>pairs(winners.filter(t=>current.slice(n,n+2).some(s=>s.winner===t.id)))[0]);
-  if(bracket.length===1 && l.direct && l.direct<8)return pairs([...ranked.slice(0,l.direct),...winners]);
+  if(bracket.length===1 && l.direct && l.direct<l.seeds)return pairs([...ranked.slice(0,l.direct),...winners]);
   return pairs(winners);
 }
 export function seriesFormat(id:LeagueId|undefined,round:number) {
+  if(id==="NED2")return 1;
+  if(id==="NIHL")return round===0 ? "aggregate":1;
+  if(id==="DIV1")return 2;
+  if(id==="VHL"||id==="SL"||id==="MESTIS")return 4;
+  if(id==="MAXA"&&round>0)return round===3?4:3;
   if(id==="NED")return round===0 ? 2 : 3;
   if(id==="EIHL")return round===0 ? "aggregate":1;
   if(id==="NL"&&round<2)return "points";

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import catalog from "../data/world-2026-27.json";
+import vectors from "../assets/clubhouse/vector-crests.json";
 
 // Local club marks for offline play and texture uploads on hosts that
 // disallow third-party canvas access. Only the trusted catalog supplies SVG.
@@ -37,14 +38,23 @@ for(const {id,color,accent,logo} of catalog) {
   const shape=shields[(id.charCodeAt(1)+id.charCodeAt(0))%shields.length];
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 100 100"><path d="${shape}" stroke="#fff" stroke-width="4" fill="${color}"/><path d="${shape}" transform="translate(6 6) scale(.88)" stroke="${accent}" stroke-width="4" fill="none"/><path d="M7 39L93 32V62L7 69Z" fill="#141725"/><path d="M18 37L82 32M18 68L82 63" stroke="${accent}" stroke-width="3"/><text x="50" y="59" font-family="Arial,sans-serif" font-weight="900" font-size="26" text-anchor="middle" fill="#fff" transform="rotate(-5 50 50)">${id}</text></svg>`;
   localMarks[id]="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
-  worldMarks[id]=logo||localMarks[id];
-  if(logo)fallback.set(logo,localMarks[id]);
+  // The raster Media pack skips SVG. Keep these catalog crests as isolated
+  // image URLs, including on the press wall when playing offline.
+  const svgMark=vectors[id as keyof typeof vectors];
+  worldMarks[id]=svgMark ? "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svgMark) : logo||localMarks[id];
+  if(logo)fallback.set(logo,svgMark ? worldMarks[id] : localMarks[id]);
+  if(svgMark)fallback.set(worldMarks[id],localMarks[id]);
 }
 export function imageBackup(url:string,backup:string){
   fallback.set(url,backup);
 }
 function restore(event:Event) {
   const img=event.target;
+  if(typeof SVGImageElement!=="undefined" && img instanceof SVGImageElement){
+    const src=fallback.get(img.getAttribute("href")||"");
+    if(src){event.stopPropagation();img.setAttribute("href",src)}
+    return;
+  }
   if(!(img instanceof HTMLImageElement))return;
   const src=fallback.get(img.getAttribute("src")||"");
   if(src){

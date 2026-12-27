@@ -1,5 +1,6 @@
+import { domesticRole, domesticLevel, marketRank } from "./domesticBalance";
 import { autoLines } from "./database";
-import { askingSalary, salaryTotal, signContract, CONTRACT_RULES } from "./contracts";
+import { askingSalary, salaryTotal, signContract, CONTRACT_RULES, maxContractSalary } from "./contracts";
 import type { Game, Player, Team } from "./types";
 import { scoutPersuasion } from "./staff";
 
@@ -44,23 +45,30 @@ const datePlus = (date: string, days: number) => {
 };
 const dateOf = (g: Game) => g.calendar?.date ?? `${g.year}-10-07`;
 const roleRank = (role: PromisedRole) => OFFER_ROLES.indexOf(role);
-export function desiredFreeAgentRole(p: Player): PromisedRole {
+export function desiredFreeAgentRole(p: Player,team?:Team): PromisedRole {
+  if(team?.competition){
+    const role=domesticRole(team,p.ovr-(p.formAdjustment??0));
+    return role==="top"?"top-six":role==="rotation"?"middle-six":role;
+  }
   return p.ovr >= 84 ? "star" : p.ovr >= 78 ? "top-six" : p.ovr >= 72 ? "middle-six" : "depth";
 }
 export function desiredFreeAgentYears(p: Player): number {
   return p.age <= 25 ? 3 : p.age <= 31 ? 2 : 1;
 }
 export function freeAgentInterest(g: Game, p: Player, team: Team): number {
-  const rank = team.strengthRank ?? 16;
+  const rank = marketRank(team,g.teams.length);
+  const facilities = g.operations?.club===team.id ? g.operations.levels : undefined;
+  const development = facilities && p.age<=23 && p.ovr<p.potential ? facilities.academy*2 : 0;
+  const recovery = facilities && (p.injury>0 || p.age>=32) ? facilities.medical : 0;
   const temperament = (hash(p.id + ":" + team.id) % 21) - 10;
   const veteran = p.age >= 29 ? (17 - rank) * 0.75 : (rank - 17) * 0.30;
   const rosterFit = team.players.filter((member) => member.pos === p.pos && member.ovr >= p.ovr).length;
-  return Math.max(0, Math.min(100, Math.round(55 + temperament + veteran - rosterFit * 4)));
+  return Math.max(0, Math.min(100, Math.round(55 + temperament + veteran + development + recovery - rosterFit * 4)));
 }
 function cannotJoin(g: Game, p: Player, team: Team): boolean {
   // A subset of established veterans categorically refuses a struggling club.
   // Deterministic and based on player/team identity so reloading cannot reroll it.
-  return p.age >= 27 && p.ovr >= 80 && (team.strengthRank ?? 16) >= 24 &&
+  return p.age >= 27 && p.ovr >= (team.competition?domesticLevel(team)+4:80) && (team.strengthRank ?? 16) >= (team.competition?Math.ceil(g.teams.length*.75):24) &&
     hash(p.id + ":club-preference:" + team.id) % 5 === 0;
 }
 function competingTeam(g: Game, p: Player, user: Team): {team: Team; salary: number; years: number} | null {
@@ -68,19 +76,19 @@ function competingTeam(g: Game, p: Player, user: Team): {team: Team; salary: num
   if (chance >= 45) return null;
   const options = g.teams.filter((team) => team.id !== user.id &&
     team.players.length < CONTRACT_RULES.maxRoster &&
-    salaryTotal(team) + askingSalary(p, g, team.id) * 1.2 <= g.rules.cap);
+    salaryTotal(team) + Math.min(maxContractSalary(g.rules.cap), askingSalary(p, g, team.id) * 1.2) <= g.rules.cap);
   if (!options.length) return null;
   options.sort((a,b) => freeAgentInterest(g,p,b) - freeAgentInterest(g,p,a) || a.id.localeCompare(b.id));
   const team = options[0];
   const salary = round2(askingSalary(p,g,team.id)*(1.04+(hash(p.id + team.id) % 16)/100));
-  return {team,salary,years:desiredFreeAgentYears(p)};
+  return {team,salary:Math.min(maxContractSalary(g.rules.cap),salary),years:desiredFreeAgentYears(p)};
 }
 
 function assertOfferTerms(g: Game, team: Team, player: Player, years: number, salary: number, role: PromisedRole) {
   if (!OFFER_ROLES.includes(role) ||
       !Number.isInteger(years) || years < 1 || years > CONTRACT_RULES.maxYears ||
       !Number.isFinite(salary) || salary < CONTRACT_RULES.minimumSalary ||
-      salary > g.rules.cap * .2)
+      salary > g.rules.cap * .2 + 1e-8)
     throw Error("Invalid free-agent offer terms");
   if (team.players.length >= CONTRACT_RULES.maxRoster)
     throw Error("Roster is full");
@@ -159,8 +167,9 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
       offer.status="rejected";offer.agentResponse="club-fit";done.push(offer);continue;
     }
     const ask=askingSalary(p,g,team.id);
-    const roleGap=roleRank(desiredFreeAgentRole(p))-roleRank(offer.role);
-    const needed = round2(ask*(1 + Math.max(0,55-freeAgentInterest(g,p,team))/160));
+    const roleGap=roleRank(desiredFreeAgentRole(p,team))-roleRank(offer.role);
+    const maximum = maxContractSalary(g.rules.cap);
+    const needed = Math.min(maximum,round2(ask*(1 + Math.max(0,55-freeAgentInterest(g,p,team))/160)));
     const yearsNeeded=desiredFreeAgentYears(p);
     const score = (offer.salary/Math.max(ask,.1))*76 +
       (offer.years >= yearsNeeded ? 8 : -8) -
@@ -181,7 +190,10 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
         continue;
       } catch { /* Agent keeps negotiating if rival offer is no longer legal */ }
     }
-    if (score>=90 && offer.salary>=Math.max(ask, needed*.96) && roleGap<=0) {
+    // At the league maximum there is no further raise to offer. A suitable
+    // club can still close the deal by meeting the requested term and role.
+    const maxDeal = offer.salary === maximum && offer.years >= yearsNeeded && freeAgentInterest(g,p,team) >= 50;
+    if ((score>=90 || maxDeal) && offer.salary>=Math.max(ask, needed*.96) && roleGap<=0) {
       try {
         signContract(g,team.id,p.id,offer.years,offer.salary);
         // Preserve custom lines; the manager assigns newly signed players manually.
@@ -190,15 +202,15 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
         offer.status="rejected";offer.agentResponse="cap";done.push(offer);continue;
       }
     }
-    if (offer.attempts>=3 || offer.salary<ask*.56) {
+    if (offer.attempts>=3 || offer.salary<ask*.56 || (offer.salary===maximum && roleGap<=0 && offer.years>=yearsNeeded)) {
       offer.status="rejected";
       offer.agentResponse=offer.salary<ask*.56?"salary":"club-fit";
     } else {
       offer.status="countered";
       offer.agentResponse=roleGap>0?"role":offer.years<yearsNeeded?"term":"salary";
-      offer.counterSalary=round2(Math.max(needed,offer.salary*1.08));
+      offer.counterSalary=Math.min(maximum,round2(Math.max(needed,offer.salary*1.08)));
       offer.counterYears=Math.max(offer.years,yearsNeeded);
-      offer.counterRole=desiredFreeAgentRole(p);
+      offer.counterRole=desiredFreeAgentRole(p,team);
     }
     done.push(offer);
   }

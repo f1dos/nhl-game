@@ -1,6 +1,11 @@
+import { venueCapacity } from "../engine/clubOperations";
+import { ClubRoom } from "./ClubRoom";
+import { ClubKit } from "./ClubKit";
+import { mounted } from "./contentLibrary";
+import { ClubStudio } from "./ClubStudio";
 import { familyName } from "../engine/familyName";
 import { worldClub } from "../engine/worldDatabase";
-import { clubTitle, leagues } from "../engine/worldRules";
+import { clubTitle, domesticName } from "../engine/worldRules";
 import { strategyLabels } from "../engine/strategy";
 import { rosterCharge } from "../engine/cap";
 import { useState } from "react";
@@ -48,12 +53,14 @@ export default function ClubCenter({
   initialClub,
   onSelectClub,
   onPlayer,
+  onTalk,
   onTrade,
 }: {
   game: Game;
   initialClub?: string;
   onSelectClub?: (id: string) => void;
   onPlayer: (player: Player) => void;
+  onTalk?: (player: Player) => void;
   onTrade: () => void;
 }) {
   const ru = game.language === "ru";
@@ -65,6 +72,7 @@ export default function ClubCenter({
   const [tab, setTab] = useState<"nhl" | "ahl">("nhl");
   const team = game.teams.find((club) => club.id === selected) ?? game.teams[0];
   const stadium=worldClub(team.id);
+  const leagueName=domesticName(game,ru);
   const players = tab === "nhl" ? team.players : (team.farm ?? []);
   const needs = game.teamNeeds?.[team.id] ?? [];
   const league = standings(game.teams);
@@ -103,6 +111,10 @@ export default function ClubCenter({
     .filter((r) => r.teamA === team.id || r.teamB === team.id)
     .sort((a, b) => b.heat - a.heat);
   const fans = game.fans?.[team.id];
+  const facilities = game.operations?.club===team.id ? game.operations : undefined;
+  const capacity = venueCapacity(team,facilities?.levels.arena??0);
+  const gates = facilities?.last??[];
+  const occupancy = gates.length ? 100*gates.reduce((v,m)=>v+m.attendance,0)/gates.reduce((v,m)=>v+m.capacity,0) : fans?.attendance??0;
   const ai = team.aiProfile;
   const avgAge =
     team.players.reduce((n, p) => n + p.age, 0) /
@@ -134,7 +146,7 @@ export default function ClubCenter({
     <div className="club-center" style={{ "--club": team.color } as React.CSSProperties}>
       <div className="page-intro cc-intro">
         <div>
-          <span className="eyebrow">{game.competition??"NHL"} · {tr("КЛУБЫ","CLUB DIRECTORY")}</span>
+          <span className="eyebrow">{leagueName} · {tr("КЛУБЫ","CLUB DIRECTORY")}</span>
           <h1>{tr("Профили клубов", "Club profiles")}</h1>
           <p>
             {tr(
@@ -173,6 +185,7 @@ export default function ClubCenter({
 
       {/* ---------------- Hero ---------------- */}
       <section className="cc-hero">
+        {mounted("Rinks")&&<div className="cc-room-art room-backdrop"><ClubStudio team={team} wide/></div>}
         <div className="cc-hero-bg" aria-hidden="true">
           <Crest team={team} size={380} />
         </div>
@@ -203,6 +216,9 @@ export default function ClubCenter({
             {team.id === game.user && (
               <span className="cc-you">{tr("ВАШ КЛУБ", "YOUR CLUB")}</span>
             )}
+            <ClubRoom key={team.id} team={team} language={game.language} title={clubTitle(team)} capacity={capacity}
+              onPlayer={onPlayer} onTalk={team.id===game.user?onTalk:undefined}/>
+            <ClubKit key={"kit-"+team.id} team={team} language={game.language}/>
           </div>
         </div>
         <div className="cc-hero-record">
@@ -235,12 +251,12 @@ export default function ClubCenter({
       {/* ---------------- Key numbers ---------------- */}
       <div className="cc-facts">
         <span>
-          {stadium?<><small>{tr("ЗРИТЕЛЕЙ","CAPACITY")}</small><b>{stadium.capacity.toLocaleString(ru?"ru":"en")}</b><em>{stadium.city}</em></>:<><small>{tr("ДИВИЗИОН", "DIVISION")}</small>
+          {stadium?<><small>{tr("ЗРИТЕЛЕЙ","CAPACITY")}</small><b>{capacity.toLocaleString(ru?"ru":"en")}</b><em>{stadium.city}</em></>:<><small>{tr("ДИВИЗИОН", "DIVISION")}</small>
           <b>#{rank(division)}</b>
           <em>{team.division}</em></>}
         </span>
         <span>
-          <small>{game.competition&&game.competition!=="KHL"?leagues[game.competition].en:tr("КОНФЕРЕНЦИЯ", "CONFERENCE")}</small>
+          <small>{game.competition==="NED2"?team.division:game.competition&&game.competition!=="KHL"?leagueName:tr("КОНФЕРЕНЦИЯ", "CONFERENCE")}</small>
           <b>#{rank(conference)}</b>
           <em>/ {conference.length}</em>
         </span>
@@ -277,7 +293,7 @@ export default function ClubCenter({
           <small>{tr("СРЕДНИЙ ВОЗРАСТ", "AVERAGE AGE")}</small>
           <b>{avgAge.toFixed(1)}</b>
           <em>
-            {team.players.length} {game.competition??"NHL"} · {team.farm?.length ?? 0} {game.competition?tr("резерв","reserves"):"AHL"}
+            {team.players.length} {leagueName} · {team.farm?.length ?? 0} {game.competition?tr("резерв","reserves"):"AHL"}
           </em>
         </span>
       </div>
@@ -588,7 +604,7 @@ export default function ClubCenter({
               {expiring.length}{" "}
               {tr("контрактов истекают в этом сезоне", "contracts expire this season")}
               {fans
-                ? ` · ${tr("болельщики", "fans")} ${(fans.supporters / 1000).toFixed(0)}k · ${tr("посещаемость", "attendance")} ${fans.attendance.toFixed(0)}%`
+                ? ` · ${tr("болельщики", "fans")} ${(fans.supporters / 1000).toFixed(0)}k · ${tr("посещаемость", "attendance")} ${occupancy.toFixed(0)}%`
                 : ""}
             </small>
           </section>

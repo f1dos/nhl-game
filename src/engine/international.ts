@@ -1,5 +1,7 @@
 import {recordContract} from "./contractLedger";
-import { autoLines } from "./database";
+import { autoLines,rankTeams } from "./database";
+import { domesticLevel,marketRank } from "./domesticBalance";
+import { europeanPlayerMean } from "./worldRules";
 import { playingLeague } from "./worldDatabase";
 import { askingSalary, salaryTotal } from "./contracts";
 import { clamp } from "./random";
@@ -16,8 +18,12 @@ export interface InternationalTerms {
   transferFee: number;
 }
 
-export const internationalFee = (candidate: import("./types").InternationalCandidate) =>
-  candidate.transferStatus === "release-required" ? Math.round(50 + Math.max(0,candidate.player.ovr-70)*12)/100 : 0;
+export function internationalFee(candidate: import("./types").InternationalCandidate){
+  if(candidate.transferStatus!=="release-required")return 0;
+  // The releasing club values its own depth, even across a division gap.
+  const level=europeanPlayerMean(candidate.league)??70;
+  return Math.round(50+Math.max(0,candidate.player.ovr-level)*12)/100;
+}
 
 const roleValue: Record<InternationalRole, number> = {
   depth: 0,
@@ -39,7 +45,7 @@ export function scoutInternationalPlayer(g: Game, playerId: string) {
   if (points < 4) throw Error(tx(g, "Нужно 4 очка международного скаутинга", "You need 4 international scouting points"));
   if(g.competition)g.internationalScouting=points-4;
   else g.draft!.scoutingPoints -= 4;
-  candidate.scouted = clamp(candidate.scouted + 25, 0, 100);
+  candidate.scouted = clamp(candidate.scouted + 25 + (g.operations?.levels.scouts??0)*5, 0, 100);
   g.news.unshift(
     tx(
       g,
@@ -138,7 +144,7 @@ export function evaluateInternationalOffer(
     (p) => p.pos === candidate.player.pos && p.ovr >= candidate.player.ovr,
   ).length;
   const opportunity = clamp(10 - samePosition * 2, -8, 10);
-  const contender = clamp(11 - (team.strengthRank ?? 16) * 0.45, -4, 10);
+  const contender = clamp(11 - marketRank(team,g.teams.length) * 0.45, -4, 10);
   const feeFit =
     requiredFee === 0 ? 4 : terms.transferFee >= requiredFee ? 8 : -30;
   const score = Math.round(
@@ -218,7 +224,12 @@ export function resolveInternationalOffers(g: Game) {
       g.news.unshift(candidate.player.name+" · "+offer.message);
       continue;
     }
-    if (offer.score >= 65 && (candidate.player.ovr < 80 || offer.salary >= askingSalary(candidate.player,g,team.id))) {
+    const premium=team.competition ? domesticLevel(team)+5 : 80;
+    const floor=askingSalary(candidate.player,g,team.id);
+    // Compare the wage with the price visible in negotiations. If the club
+    // strategy subsequently changes, honour the agent's original quote.
+    const minimum=team.competition ? Math.min(candidate.desiredSalary,floor) : floor;
+    if (offer.score >= 65 && (candidate.player.ovr < premium || offer.salary >= minimum)) {
       offer.status = "accepted";
       offer.message = tx(
         g,
@@ -244,6 +255,7 @@ export function resolveInternationalOffers(g: Game) {
         team.players.push(player);
       else (team.farm ??= []).push(player);
       autoLines(team);
+      rankTeams(g);
       g.internationalMarket = g.internationalMarket!.filter(
         (x) => x.player.id !== player.id,
       );

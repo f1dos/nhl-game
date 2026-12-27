@@ -12,6 +12,19 @@ export const CONTRACT_RULES = {
   maxRoster: 30,
 };
 export const salaryTotal = (t: Team) => rosterCharge(t.players) + (t.retainedSalary ?? 0);
+export const maxContractSalary = (cap: number) => Math.floor(cap * 20 + 1e-8) / 100;
+
+// The two largest opening NHL cap hits are $18M and $17M on a $104M cap.
+// Price the *next* contract as a share of the cap. A signed deal, a hot
+// streak or a club overpaying for one player should not move the whole market.
+function nhlStarFloor(rating: number, cap: number) {
+  if (rating < 90) return 0;
+  const atOpeningCap = rating < 92 ? 14 + (rating - 90) * 1.5
+    : rating < 93 ? 17 + (rating - 92)
+    : 18 + (rating - 93) * 0.5;
+  return atOpeningCap * cap / 104;
+}
+
 export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rules.cap ?? 104, competition = g?.competition) {
   const rating = p.ovr - (p.formAdjustment ?? 0);
   // Anchor the minimum to the destination league. A player moving abroad
@@ -19,14 +32,17 @@ export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rule
   const floor = competition ? leagues[competition].level - 2 - (g?.teams[0]?.leagueRatingOffset ?? 0) : 62;
   if (rating <= floor) return CONTRACT_RULES.minimumSalary;
   // An elite player's market share rises faster than a depth player's.
-  const quality = (rating - floor) / 33;
+  // European rosters have a narrower spread. Local stars compete for a
+  // meaningful share of their own cap, including in the lower divisions.
+  const quality = (rating - floor) / (competition?18:33);
   const skills = p.attributes;
   const specialist = p.pos === "G" ? skills.reflexes : p.pos === "D" ? skills.defensivePosition : skills.shooting;
   const skillFactor = 1 + Math.max(-0.04, Math.min(0.04, ((specialist ?? rating) - rating) / 200));
   const ageFactor = p.age < 25 ? 0.95 : p.age > 34 ? 0.90 : 1;
   const fit = g && teamId ? contractStrategyFactor(g, teamId, p.age) : 1;
   const salary = 0.8 + cap * 0.145 * quality ** 2.45 * skillFactor * ageFactor * fit;
-  return Math.min(Math.floor(cap * 20) / 100, Math.round(salary * 100) / 100);
+  const minimum = competition ? 0 : nhlStarFloor(rating, cap);
+  return Math.min(maxContractSalary(cap), Math.round(Math.max(salary, minimum) * 100) / 100);
 }
 export function canRenew(p: Player, g: Game) {
   return p.years === 1 || !!g.playerRequests?.requests.some(r => r.playerId === p.id &&
@@ -53,7 +69,7 @@ export function signContract(
     years > CONTRACT_RULES.maxYears ||
     !Number.isFinite(salary) ||
     salary < CONTRACT_RULES.minimumSalary ||
-    salary > g.rules.cap * 0.2
+    salary > g.rules.cap * 0.2 + 1e-8
   )
     throw Error("Invalid contract terms");
   if (owned && (!canRenew(owned,g) || (owned.years > 1 && years < owned.years)))
@@ -72,7 +88,9 @@ export function signContract(
   p.years = years;
   p.contractSource = "generated";
   p.contractExpiryYear = g.year + years;
-  p.contractStatus = p.age < 27 ? "RFA" : "UFA";
+  // The card shows the status at expiry. Keep non-NHL league rules separate.
+  const ageAtExpiry = p.age + (g.competition ? 0 : years);
+  p.contractStatus = ageAtExpiry < 27 ? "RFA" : "UFA";
   p.contractRemainingValue = Math.round(p.salary * years * 100) / 100;
   if (free) {
     p.contractType = g.competition ? "international" : "NHL";

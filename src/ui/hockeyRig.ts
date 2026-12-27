@@ -144,9 +144,11 @@ export interface RigInput {
   challengeGap?: number;
   challengeClearance?: number;
   laneRead?: LaneIntent;
+  unitRoute?:import("../engine/unitPlay").UnitRoute;
   slotRead?:CreaseRead;
   brace?:import("../engine/shotBlock").LaneBlock;
   expectingPass?: boolean;
+  incomingPuck?: import("./unitPosture").IncomingPuck;
   creaseDuel?: boolean;
   padContact?:{x:number;z:number;vx?:number;vz?:number;load:number;checking:boolean};
   scrum?:import("./scrumMotion").ScrumRead;
@@ -890,6 +892,7 @@ export class HockeyRig {
     this.contactDrop = coach ? SHOE_DROP : BLADE_DROP;
     this.root.add(this.build);
     const shadow = new THREE.Mesh(f.geo("shadowPlane", () => new THREE.PlaneGeometry(1.2, 1.2)), f.shadow);
+    shadow.name="Ice • contact";
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.014;
     shadow.renderOrder = 1;

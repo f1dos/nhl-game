@@ -2,6 +2,7 @@ import ExchangeReadout from "./ExchangeReadout";
 import { familyName } from "../engine/familyName";
 import type {TransitionPlan} from "../engine/transition";
 import {ShootoutOrder} from "./Shootout";
+import ClosingPlan from "./ClosingPlan";
 import TransitionPanel from "./TransitionPanel";
 import {useMatchText} from "./playLanguage";
 import {useEffect,useRef,useState} from "react";
@@ -136,6 +137,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
     {proposal&&<div className="bc-suggest">
       {ru?"Черновик помощника. Проверьте изменение перед применением.":"Assistant’s draft. Review the change before applying it."}
     </div>}
+    <ClosingPlan tactics={t} clock={m.canUseClosingPlan(side)?m.time:undefined} margin={m.result.goals[side]-m.result.goals[1-side]} change={closing=>change({closing})}/>
     <TransitionPanel ru={ru} rival={rival} plan={t.transition} entries={m.zoneEntries[side]}
       pullWindow={t.emptyNetSeconds} onWindow={emptyNetSeconds=>change({emptyNetSeconds})}
       manualOverride={pull!==m.pullGoalie[side] || (m.manualOverride(side) && t.emptyNetSeconds===m.teams[side].tactics.emptyNetSeconds)}

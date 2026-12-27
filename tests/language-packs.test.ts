@@ -36,7 +36,7 @@ test("all offline packs cover the same UI and preserve every parameter", async (
       assert.doesNotMatch(target, /�|⁇|<unk>|>>[a-z]+<<|9230[1-9]/, label);
     }
     const localize = await loadLocalizer(language);
-    for (const key of ["New career", "Settings", "Choose your club", "Player search", "International market",
+    for (const key of ["New career", "Settings", "Choose your club", "Top divisions", "Second divisions", "Player search", "International market",
       "Start match", "Season in review", "Salary cap", "Coach", "League table", "Training", "Trade deadline"]) {
       assert.ok(entries[key], language + " / " + key);
       assert.equal(localize(key), entries[key], language + " / " + key);

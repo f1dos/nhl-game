@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { readSurface } from "./iceSheet";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 const probeUrl=new URL("../assets/match-night/arena-light.hdr",import.meta.url).href;
 
@@ -39,7 +40,7 @@ export function initialArenaQuality():ArenaQuality {
 
 /** The static diffuse paths are integrated offline. Moving skaters contribute
  * a short diffuse bounce on the ice using torso proxies in the live frame. */
-export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQuality, colors:string[]){
+export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQuality, colors:string[],homeId?:string){
   const bodies=Array.from({length:12},()=>new THREE.Vector3(1e4,0,1e4));
   const banks=Array.from({length:12},()=>new THREE.Vector4());
   // One 12-bit occupancy mask per four-metre square, packed to stay well
@@ -49,6 +50,8 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
   const originalShader=mat.onBeforeCompile,originalRoughness=mat.roughness,opacity=mat.opacity;
   const key=scene.getObjectByProperty("type","DirectionalLight") as THREE.DirectionalLight|undefined;
   const keyPos=key?.position.clone(),keyColor=key?.color.clone(),keyPower=key?.intensity;
+  const controller=new AbortController();
+  let surface:THREE.DataTexture|undefined;
   let cuts:THREE.CanvasTexture|undefined,rim:THREE.DirectionalLight|undefined;
   let probe:THREE.DataTexture|undefined, detail:THREE.DataTexture|undefined,disposed=false;
   let ready:Promise<void>=Promise.resolve();
@@ -84,20 +87,33 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
   }
   if(quality==="high"){
     cuts=skateCuts();
+    const sheet={value:cuts as THREE.Texture},unique={value:0};
+    if(homeId&&quality==="high"){
+      const load=readSurface(homeId,controller.signal).then(tex=>{
+        if(!tex)return;
+        if(disposed){tex.dispose();return;}
+        surface=tex;
+        sheet.value=tex;
+        unique.value=1;
+      }).catch(()=>{ /* Missing or damaged optional pack. Keep the procedural surface. */ });
+      ready=Promise.all([ready,load]).then(()=>{});
+    }
     mat.onBeforeCompile=shader=>{
       shader.uniforms.bladeWear={value:ice.userData.bladeWear};
       shader.uniforms.cutSheet={value:cuts};
+      shader.uniforms.rinkSheet=sheet;
+      shader.uniforms.uniqueSheet=unique;
       shader.uniforms.onIce={value:bodies};
       shader.uniforms.nearbySkates={value:cells};
       shader.uniforms.bankShade={value:banks};
       shader.uniforms.sweaters={value:colors.map(c=>new THREE.Color(c))};
       shader.vertexShader="varying vec3 sheetWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nsheetWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
-      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear; uniform vec3 onIce[12]; uniform vec3 sweaters[2]; uniform ivec4 nearbySkates[32]; uniform vec4 bankShade[12];
+      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear,rinkSheet; uniform float uniqueSheet; uniform vec3 onIce[12]; uniform vec3 sweaters[2]; uniform ivec4 nearbySkates[32]; uniform vec4 bankShade[12];
  
       `+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
         vec2 iceUV=sheetWorld.xz/8.7;
-        vec2 cuts=texture2D(cutSheet,iceUV).rg;
+        vec2 cuts=texture2D(rinkSheet,mix(iceUV,sheetWorld.xz/vec2(61.,26.4)+.5,uniqueSheet)).rg;
         vec2 crossUV=mat2(.8,.6,-.6,.8)*iceUV*.71+vec2(.31,.17);
         cuts=max(cuts,.58*texture2D(cutSheet,crossUV).rg);
         float polish=.5+.5*cos(sheetWorld.x*.91+.65*sin(sheetWorld.z*.33));
@@ -223,7 +239,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         }else bodies[i].set(1e4,0,1e4);
       }
     },
-    dispose(){disposed=true;finishProbe();scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
+    dispose(){disposed=true;controller.abort();surface?.dispose();finishProbe();scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
       if(rim)scene.remove(rim);
       if(key && keyPos && keyColor && keyPower!==undefined){key.position.copy(keyPos);key.color.copy(keyColor);key.intensity=keyPower;}
       mat.opacity=opacity;

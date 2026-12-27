@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { IceAperture } from "./iceAperture";
@@ -87,7 +88,7 @@ export function enableShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
 
 export interface IceFx {
   setReflectionScale(scale:number):void;
-  reflect(renderer:THREE.WebGLRenderer,camera:THREE.Camera):void;
+  reflect(renderer:THREE.WebGLRenderer,camera:THREE.Camera,frame?:number):void;
   /** Record skates on the ice (scratch marks) for this frame. */
   skate(points: { id: string; x: number; z: number; speed: number; stopping: boolean }[], dt: number): void;
   cut():void;
@@ -172,14 +173,18 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
   const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * canvas.width, ((z + HALF_Z) / (HALF_Z * 2)) * canvas.height];
   return {
     cut(){last.clear();tick=0;lastX=Infinity;},
-    reflect(renderer,cam){
+    reflect(renderer,cam,frame){
       if(!reflector || !mirror || !reflector.visible)return;
       const pos=cam.position;
       const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)+Math.abs(pos.y-lastHeight)>.32 ||
         Math.abs(cam.quaternion.z-lastRoll)>.021 || Math.abs(cam.projectionMatrix.elements[0]-lastAspect)>.12 ||
         Math.abs(cam.quaternion.x-lastPitch)+Math.abs(cam.quaternion.y-lastYaw)>.021 ||
         Math.abs(cam.projectionMatrix.elements[5]-lastProjection)>.12;
-      if(tick++%2===0 || moved || (scaleNow>.38 && pos.y<2.1)){
+      // Shadow maps update on even arena frames. A cut resets the lens
+      // but must not put every subsequent mirror pass on that same frame.
+      // Keep all camera-triggered refreshes, including the first after a cut.
+      const refresh=frame===undefined ? tick++%2===0 : frame%2===1;
+      if(refresh || moved || (scaleNow>.38 && pos.y<2.1)){
         lastX=pos.x;lastZ=pos.z;lastPitch=cam.quaternion.x;lastYaw=cam.quaternion.y;
         lastProjection=cam.projectionMatrix.elements[5];
         lastHeight=pos.y;lastRoll=cam.quaternion.z;lastAspect=cam.projectionMatrix.elements[0];
@@ -256,10 +261,51 @@ export interface Post {
 /** Bloom on the light rig, ACES output, optional depth of field. */
 export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, bloom: number): Post {
   const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
+  const stage=new RenderPass(scene, camera);
+  composer.addPass(stage);
   // High threshold: only emissive light panels, goal lights and the video
   // board glow — never the (bright, white) ice itself.
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * .48, .26, 3.5);
+  // Keep the five original HDR mip levels. The final additive blend can
+  // happen while reading scene colour in the lens pass. Writing it into
+  // the MSAA scene first resolved full-size colour AND depth a second time.
+  const quad=new FullScreenQuad();
+  const across=new THREE.Vector2(1,0),down=new THREE.Vector2(0,1);
+  const {renderTargetsHorizontal:horizontal,renderTargetsVertical:vertical,renderTargetBright:bright}=bloomPass;
+  for(const rt of [bright,...horizontal,...vertical])rt.depthBuffer=false;
+  bloomPass.render=(driver,_to,source)=>{
+    const auto=driver.autoClear;
+    driver.autoClear=false;
+    try{
+      const gate=bloomPass.materialHighPassFilter;
+      gate.uniforms.tDiffuse.value=source.texture;
+      gate.uniforms.luminosityThreshold.value=bloomPass.threshold;
+      quad.material=gate;
+      driver.setRenderTarget(bright);
+      quad.render(driver);
+      let light=bright;
+      for(let i=0;i<bloomPass.nMips;i++){
+        const filter=bloomPass.separableBlurMaterials[i];
+        quad.material=filter;
+        filter.uniforms.colorTexture.value=light.texture;
+        filter.uniforms.direction.value=across;
+        driver.setRenderTarget(horizontal[i]);
+        quad.render(driver);
+        filter.uniforms.colorTexture.value=horizontal[i].texture;
+        filter.uniforms.direction.value=down;
+        light=vertical[i];
+        driver.setRenderTarget(light);
+        quad.render(driver);
+      }
+      const combined=bloomPass.compositeMaterial;
+      combined.uniforms.bloomStrength.value=bloomPass.strength;
+      combined.uniforms.bloomRadius.value=bloomPass.radius;
+      combined.uniforms.bloomTintColors.value=bloomPass.bloomTintColors;
+      quad.material=combined;
+      driver.setRenderTarget(horizontal[0]);
+      quad.render(driver);
+    }finally{driver.autoClear=auto}
+  };
   composer.addPass(bloomPass);
   // Use the opaque pass depth once. Never submit the entire stadium again for
   // a depth-only draw. Both ping-pong targets can become the source.
@@ -273,7 +319,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   const output=new OutputPass();
   const depth={value:composer.readBuffer.depthTexture};
   const focalPixels={value:0};
-  Object.assign(output.material.uniforms,{rinkDepth:depth,invPixels:pixel,optics,focalPixels});
+  Object.assign(output.material.uniforms,{rinkDepth:depth,invPixels:pixel,optics,focalPixels,arenaGlow:{value:horizontal[0].texture}});
   output.material.fragmentShader=output.material.fragmentShader
     .replace("uniform sampler2D tDiffuse;",`
       uniform sampler2D tDiffuse;
@@ -281,12 +327,16 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       uniform vec2 invPixels;
       uniform vec4 optics;
       uniform float focalPixels;
+      uniform sampler2D arenaGlow;
+      vec3 hdrAt(vec2 uv){
+        return texture2D(tDiffuse,uv).rgb+texture2D(arenaGlow,uv).rgb;
+      }
       float metres(vec2 pt){
         float z=texture2D(rinkDepth,pt).r;
         return optics.x*optics.y/(optics.y-z*(optics.y-optics.x));
       }
       vec3 broadcast(vec2 uv){
-        vec3 base=texture2D(tDiffuse,uv).rgb;
+        vec3 base=hdrAt(uv);
         if(focalPixels<=0.)return base;
         float z=metres(uv);
         // Opposed horizon samples cancel on sloping jerseys and flat ice.
@@ -313,7 +363,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
           for(int i=0;i<4;i++){
             vec2 tap=uv+offset*invPixels;
             float surface=1.-smoothstep(.021,.11,abs(metres(tap)-z));
-            detail+=(base-texture2D(tDiffuse,tap).rgb)*surface;
+            detail+=(base-hdrAt(tap))*surface;
             offset=vec2(offset.y,-offset.x);
           }
           vec3 safeLimit=.012+.056*base;
@@ -343,7 +393,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
             dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
             vec2 tap=uv+invPixels*dir*blur*sqrt((float(i)+.5)/12.);
             float keep=smoothstep(optics.z,1.3*optics.z,metres(tap));
-            vec3 c=texture2D(tDiffuse,tap).rgb*mix(vec3(1.),vec3(.69,.754,.835),veil)+vec3(.008,.010,.016)*veil;
+            vec3 c=hdrAt(tap)*mix(vec3(1.),vec3(.69,.754,.835),veil)+vec3(.008,.010,.016)*veil;
             sum+=c*keep;
             total+=keep;
           }
@@ -429,6 +479,26 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
         renderer.setRenderTarget(previous);
         scratch.dispose();
       }
+      report(90);
+      await paintArenaProgress();
+      if(disposed || gl.isContextLost())return;
+      // Upload the real colour, MSAA, depth and five blur levels now.
+      // compileAsync(scene) cannot see the full-screen pass materials.
+      // No match tick, camera movement or screen output during priming.
+      const screen=composer.renderToScreen;
+      try{
+        stage.enabled=false;
+        composer.renderToScreen=false;
+        renderer.setRenderTarget(composer.readBuffer);
+        renderer.clear();
+        depth.value=composer.readBuffer.depthTexture;
+        pixel.value.set(1/composer.readBuffer.width,1/composer.readBuffer.height);
+        composer.render(0);
+      }finally{
+        stage.enabled=true;
+        composer.renderToScreen=screen;
+        renderer.setRenderTarget(previous);
+      }
     },
     render() {
       const samples=sampleCount();
@@ -463,6 +533,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       window.clearInterval(poll);
       composer.dispose();
       bloomPass.dispose();
+      quad.dispose();
 
       output.dispose();
     },

@@ -1,16 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame, teamOverall } from "../src/engine/database";
+import {evaluateField,relativeStrength} from "../src/engine/europeanStrength";
 import { calibrateLeague, overall, setPlayerOverall } from "../src/engine/ratings";
 import { worldClubs, playingLeague, openingClubOverall } from "../src/engine/worldDatabase";
-import { leagueIds, leagues, leagueFirstRound, leagueNextRound, registerSeriesResult, seriesFormat, qualification } from "../src/engine/worldRules";
+import { isSecondDivision, secondDivisionIds, leagueIds, leagues, leagueFirstRound, leagueNextRound, registerSeriesResult, seriesFormat, qualification } from "../src/engine/worldRules";
 import { ensureManagementState, selectFranchiseStrategy } from "../src/engine/management";
 import { askingSalary, salaryTotal } from "../src/engine/contracts";
 import { firstHome } from "../src/engine/worldRules";
 import { validateSave } from "../src/engine/saves";
-import { advance, standings } from "../src/engine/season";
+import { advance, standings, nextSeason } from "../src/engine/season";
 import { homeRink } from "../src/ui/homeRinks";
-import { localMarks } from "../src/engine/worldMarks";
+import { localMarks, worldMarks } from "../src/engine/worldMarks";
 import { portraitUrl } from "../src/ui/portrait";
 import type { Result } from "../src/engine/types";
 
@@ -20,14 +21,14 @@ import { contactInternationalPlayer, evaluateInternationalOffer, internationalPo
 import { refreshInternationalMarket } from "../src/engine/database";
 import { RNG } from "../src/engine/random";
 
-test("the 153 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
+test("the 305 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
   const nhl=newGame("TOR",123,"en");
   assert.equal(nhl.teams.length,32);
   assert.equal(nhl.competition,undefined);
-  assert.equal(worldClubs.length,153);
-  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id)).size,185);
+  assert.equal(worldClubs.length,305);
+  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id)).size,337);
   for(const c of worldClubs){
-    assert.ok(c.capacity>0 && c.arena && c.logo.startsWith("https://") && c.source,c.id);
+    assert.ok(c.capacity>0 && c.arena && (c.logo.startsWith("https://") || (isSecondDivision(c.league) && worldMarks[c.id]===localMarks[c.id])) && c.source,c.id);
     assert.ok(localMarks[c.id].startsWith("data:image/"));
     assert.equal(homeRink(c.id).name,c.arena);
     assert.ok(c.players.filter(p=>p[1]==="G").length>=2,c.id);
@@ -42,17 +43,26 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
   assert.equal(g.competition,id);
   const l=leagues[id];
   assert.equal(g.teams.length,l.clubs);
-  assert.equal(g.schedule.length,l.games*l.clubs/2);
+  assert.equal(g.schedule.length,id==="NED2"?72:l.games*l.clubs/2);
+  if(isSecondDivision(id)){
+    assert.equal(g.europe,undefined);
+    assert.ok(g.rivalries?.some(r=>g.schedule.some(f=>f.home===r.teamA&&f.away===r.teamB)),id);
+    assert.ok(g.teams.every(c=>g.fans![c.id].supporters>0&&g.fans![c.id].supporters<500_000),id);
+    const parent=leagues[id].parent;
+    assert.ok(l.level<leagues[parent].level,id);
+    assert.ok(g.internationalMarket!.some(c=>c.league===playingLeague(parent)),id);
+  }
   assert.equal(g.draftAssets!.length,0);
   assert.equal(g.draft,undefined);
   assert.ok(g.internationalMarket!.every(x=>x.league!==playingLeague(id)));
   for(const team of g.teams){
     const games=g.schedule.filter(f=>f.home===team.id||f.away===team.id);
-    assert.equal(new Set(games.map(f=>f.round)).size,l.games);
-    assert.equal(games.length,l.games);
-    assert.equal(games.filter(f=>f.home===team.id).length,l.games/2);
+    const count=id==="NED2"&&team.division==="Zuid"?10:l.games;
+    assert.equal(new Set(games.map(f=>f.round)).size,count);
+    assert.equal(games.length,count);
+    assert.ok(Math.abs(games.filter(f=>f.home===team.id).length*2-count)<=1,team.id);
     assert.ok(games.every(f=>f.home!==f.away));
-    assert.equal(new Set(games.map(f=>f.home===team.id?f.away:f.home)).size,l.clubs-1);
+    assert.equal(new Set(games.map(f=>f.home===team.id?f.away:f.home)).size,id==='NED2'?count/2:l.clubs-1);
     assert.ok(salaryTotal(team)<=g.rules.cap+1e-8);
     assert.equal(team.strengthRating,teamOverall(team));
     const players=[...team.players,...team.farm!];
@@ -89,9 +99,36 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
     if(!next)break;
     round=next;
   }
-  assert.equal(g.bracket.length,id==="NL"?5:id==="EIHL"||id==="METAL"||id==="NED"?3:4);
+  assert.equal(g.bracket.length,id==="NL"?5:id==="NED2"||id==="MESTIS"?2:l.direct===l.seeds&&l.seeds===8?3:4);
   assert.equal(g.bracket.at(-1)!.length,1);
 });
+test("Dutch regional pools finish independently and cross over before the title game",()=>{
+  const g=newGame("TT2",8431,"en");
+  ensureManagementState(g);
+  assert.equal(g.competition,"NED2");
+  const pool=(id:string)=>g.teams.find(t=>t.id===id)!.division;
+  assert.ok(g.schedule.every(f=>pool(f.home)===pool(f.away)));
+  const broken=structuredClone(g);
+  broken.teams[0].division="other";
+  assert.throws(()=>validateSave(broken));
+  selectFranchiseStrategy(g,"wild-card-hunt");
+  for(let n=0;n<20&&g.phase==="regular";n++)advance(g);
+  const [north,south]=["Noord","Zuid"].map(k=>standings(g.teams.filter(t=>t.division===k)));
+  assert.deepEqual(g.bracket[0].map(s=>[s.a,s.b]),[[north[0].id,south[1].id],[south[0].id,north[1].id]]);
+  const resumed=validateSave(JSON.parse(JSON.stringify(g)));
+  advance(resumed);
+  advance(resumed);
+  assert.equal(resumed.phase,"offseason");
+  assert.ok(resumed.history.at(-1)?.champion);
+  nextSeason(resumed);
+  ensureManagementState(resumed);
+  const year2=validateSave(structuredClone(resumed));
+  assert.equal(year2.competition,"NED2");
+  assert.equal(year2.year,2027);
+  assert.equal(year2.user,"TT2");
+  assert.equal(year2.europe,undefined);
+});
+
 test("Eredivisie plays home and away, then keeps the bracket after a quarterfinal upset",()=>{
   const g=newGame("AMS",7788,"en");
   assert.equal(g.competition,"NED");
@@ -196,7 +233,7 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
   ensureManagementState(nhl);
   const mean=(values:number[])=>values.reduce((s,n)=>s+n,0)/values.length;
   assert.ok(nhl.teams.some(t=>teamOverall(t)>76));
-  const targets={KHL:70,SHL:73,NL:72,LIIGA:71,ELH:70,DEL:69,ICE:67,SVK:66,EIHL:65,METAL:64,NED:62};
+  const targets={"KHL":72,"SHL":73,"NL":72,"LIIGA":71,"ELH":997/14,"DEL":70,"ICE":67,"SVK":66,"EIHL":65,"METAL":64,"NED":58,"VHL":65,"HA":67,"MESTIS":62,"MAXA":63,"SL":64,"DEL2":63,"ALPS":60,"SHL2":59,"NIHL":57,"DIV1":55,"NED2":52};
   const all:number[]=[];
   for(const id of leagueIds){
     const first=worldClubs.find(c=>c.league===id)!;
@@ -205,11 +242,11 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
     const current=g.teams.flatMap(t=>t.players);
     const ratings=g.teams.map(teamOverall);
     all.push(...ratings);
-    assert.equal(mean(current.map(p=>p.ovr)),targets[id]-8,id);
+    assert.equal(mean(current.map(p=>p.ovr)),id==="ELH" ? 885/14 : targets[id]-8,id);
     assert.equal(mean(ratings),targets[id],id);
     assert.ok(new Set(ratings).size>=4,id);
     const generated=nhl.internationalMarket!.filter(x=>x.league===playingLeague(id));
-    if(generated.length)assert.equal(mean(generated.map(x=>x.player.ovr)),targets[id]-8,id);
+    if(generated.length)assert.equal(mean(generated.map(x=>x.player.ovr)),leagues[id].level,id);
     for(const t of g.teams){
       assert.equal(t.strengthRating,Math.round(mean(t.players.map(p=>p.ovr)))+8,t.id);
       assert.equal(openingClubOverall(t.id),teamOverall(t),t.id);
@@ -223,17 +260,18 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
       assert.equal(player.potential,domestic.potential,player.name);
     }
   }
-  assert.equal(all.length,153);
+  assert.equal(all.length,305);
   assert.equal(Math.max(...all),76);
 });
 
-test("the league adjustment preserves individual rounding ties and the full two points at the top",()=>{
-  for(const id of ["CSK","LOK"])assert.equal(openingClubOverall(id),73);
-  for(const id of ["BIF","FBK","MIF"])assert.equal(openingClubOverall(id),76);
-  // Tied fractional remainders used to make these players move by one or three.
+test("strong European clubs reach the ceiling and recalibrated players retain their real attribute OVR",()=>{
+  for(const id of ["CSK","LOK","MMG"])assert.equal(openingClubOverall(id),76);
+  for(const id of ["FHC","FBK","SAI"])assert.equal(openingClubOverall(id),76);
+  assert.ok(openingClubOverall("BIF")>openingClubOverall("MIF"));
+  // Reference rows include the Czech skater regraded with club match data.
   for(const [club,player,expected] of [
-    ["BAR","world-KHL-BAR-1",67],["BAR","world-KHL-BAR-8",63],
-    ["RBK","world-SHL-RBK-22",64],["FIS","world-DEL-FIS-27",66],["CEB","world-ELH-CEB-13",68],
+    ["BAR","world-KHL-BAR-1",64],["BAR","world-KHL-BAR-8",64],
+    ["RBK","world-SHL-RBK-22",65],["FIS","world-DEL-FIS-27",64],["CEB","world-ELH-CEB-13",63],
   ] as const){
     const t=newGame(club,234).teams.find(t=>t.id===club)!;
     const p=[...t.players,...t.farm!].find(p=>p.id===player)!;
@@ -256,7 +294,9 @@ test("v2 careers shift the roster, reserves and foreign listings once without cr
     player.potential=Math.max(player.ovr,player.potential);
     const growth=player.ovr-player.seasonOpeningOverall!;
     const expected=new Map(roster.map(p=>[p.id,p.ovr+delta]));
-    const targets=g.internationalMarket!.map(entry=>entry.player.ovr+(entry.league==="KHL"?-2:2));
+    // Version 2 saves predate second divisions.
+    g.internationalMarket=g.internationalMarket!.filter(entry=>!secondDivisionIds.some(id=>playingLeague(id)===entry.league));
+    const targets=g.internationalMarket.map(entry=>entry.player.ovr+(entry.league==="KHL"?-2:2));
     const load=(game:typeof g)=>validateSave(JSON.parse(JSON.stringify(game)));
     const once=load(g);
     for(const save of [once,load(once)]){
@@ -316,4 +356,48 @@ test("European team OVR stays capped with an elite roster and on reload, without
   assert.equal(loaded.strengthRating,76);
   assert.ok(loaded.players.every(p=>p.ovr===83));
   assert.equal(teamOverall({...loaded,competition:undefined}),91);
+});
+
+test("Extraliga clubs reach their opening targets through their player attributes",()=>{
+  const game=newGame("CEB",234,"en");
+  const targets:Record<string,number>={"PAR":74,"TRI":74,"KVA":71,"KLA":72,"LIT":70,"VIT":68,"PLZ":73,"LIB":71,"MLB":69,"MHK":71,"KOM":71,"SPA":72,"CEB":72,"OLO":69};
+  assert.equal(game.teams.length,Object.keys(targets).length);
+  for(const t of game.teams){
+    assert.equal(teamOverall(t),targets[t.id],t.id);
+    assert.equal(openingClubOverall(t.id),targets[t.id],t.id);
+    assert.equal(t.leagueRatingOffset??0,0,t.id);
+    for(const p of [...t.players,...(t.farm??[])]){
+      assert.equal(overall(p.pos,p.attributes,p.archetype),p.ovr,p.name);
+      assert.equal(p.seasonOpeningOverall,p.ovr,p.name);
+      assert.ok(p.potential>=p.ovr,p.name);
+    }
+  }
+});
+
+test("the European field distinguishes scoring pace, position and short samples",()=>{
+  const row=(name:string,gp:number,pts:number)=>[name,"F",0,26,"","","","",0,0,gp,pts];
+  const club={id:"X",sample:[30,120,90],players:[row("A",30,24),row("B",5,4),row("C",30,7)]};
+  const field=evaluateField([club,{...club,id:"Y",sample:[30,90,120]}]);
+  const grade=(index:number,pos:"D"|"LW")=>field.player(club,{index,pos,years:26},0);
+  assert.ok(grade(0,"LW")>grade(1,"LW"));
+  assert.ok(grade(1,"LW")>grade(2,"LW"));
+  assert.ok(grade(0,"D")>grade(0,"LW"));
+  const bench=[{ovr:0}];
+  assert.ok(field.team(club,bench)>field.team({...club,sample:[5,20,15]},bench));
+  const centred=relativeStrength([-2,0,9],3);
+  assert.ok(Math.abs(centred.reduce((s,n)=>s+n,0))<1e-8);
+  assert.ok(centred[0]<centred[1] && centred[1]<centred[2] && centred[2]<=3);
+});
+test("the roster attributes, season baselines and potential agree across every tier",()=>{
+  for (const id of leagueIds) {
+    const teams=newGame(worldClubs.find(c=>c.league===id)!.id,234,"en").teams;
+    for(const t of teams){
+      assert.equal(t.leagueRatingOffset??0,0,t.id);
+      for(const player of [...t.players,...(t.farm??[])]){
+        assert.equal(overall(player.pos,player.attributes,player.archetype),player.ovr,player.name);
+        assert.equal(player.seasonOpeningOverall,player.ovr,player.name);
+        assert.ok(player.potential>=player.ovr,player.name);
+      }
+    }
+  }
 });

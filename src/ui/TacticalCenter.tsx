@@ -1,3 +1,4 @@
+import ClosingPlan from "./ClosingPlan";
 import TransitionPanel from "./TransitionPanel";
 import { useState } from "react";
 import EntryForm from "./EntryForm";
@@ -153,6 +154,7 @@ export default function TacticalCenter({
             </button>
           ))}
         </div>
+        <ClosingPlan tactics={team.tactics} change={p=>change(t=>{t.tactics.closing=p})}/>
         <TransitionPanel ru={language==="ru"} rival={opponent} plan={team.tactics.transition}
           pullWindow={team.tactics.emptyNetSeconds} onWindow={seconds=>change(t=>{t.tactics.emptyNetSeconds=seconds})}
           onChange={plan=>change(t=>{t.tactics.transition=plan})}/>

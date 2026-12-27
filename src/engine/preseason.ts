@@ -15,7 +15,7 @@ import { simulateMatch } from "./match";
 import { RNG, clamp } from "./random";
 import { ensureSpecialTeams } from "./tactics";
 import { salaryTotal } from "./contracts";
-import { syncMoraleBonus, ensureFranchiseWorld } from "./franchiseWorld";
+import { syncMoraleBonus, ensureFranchiseWorld, supporterScale } from "./franchiseWorld";
 import { pushEvent } from "./management";
 import { textFor } from "./text";
 import type {
@@ -824,7 +824,7 @@ function crownCupWinner(g: Game, state: PreseasonState) {
   if (fans) {
     fans.happiness = clamp(fans.happiness + happiness, 0, 100);
     fans.engagement = clamp(fans.engagement + (won ? 2 : 0), 0, 100);
-    if (won) fans.supporters += 1500;
+    if (won) fans.supporters += Math.round(1500 * supporterScale(team));
     fans.lastChange = won
       ? t(`Трофей предсезонья: ${CUP_NAME.ru}`, `Preseason silverware: ${CUP_NAME.en}`)
       : fans.lastChange;

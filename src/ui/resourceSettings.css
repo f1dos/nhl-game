@@ -1,0 +1,35 @@
+.resource-catalog {background:#23222b;border:1px solid #474451;border-radius:12px;padding:20px;margin-block:16px}
+.resource-catalog header {display:flex;align-items:center;gap:12px;padding-bottom:16px;font-size:17px}
+.resource-catalog header svg,.resource-catalog header span {color:#cfbfeb}
+.resource-catalog header span {margin-inline-start:auto;font-size:15px;font-variant-numeric:tabular-nums}
+.pack-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:8px}
+.pack-list>button,.pack-list>div {display:grid;grid-template-columns:1fr max-content 24px;align-items:center;padding:13px 15px;gap:12px;min-height:60px;border-radius:8px;text-align:left;background:#19191fa6;border:1px solid #ffffff0f;color:#edeaf3;font-size:14px;letter-spacing:0;text-transform:none;font-weight:600;white-space:normal}
+.pack-list>button:enabled:hover {background:#393344;border-color:#a592b6}
+.pack-list small {display:block;font:11px/1.5 monospace;color:#aaa5b7}
+.pack-list b {font-weight:500;font-size:12px;color:#c5c1d1;font-variant-numeric:tabular-nums}
+.pack-list i {background:#1b1922;width:20px;height:20px;border:1px solid #81758e;display:grid;place-items:center;border-radius:6px}
+.pack-list [aria-checked=true] i {background:#cfbdea;color:#15131a}
+.pack-list>div>svg {margin:auto;color:#aaa5b7}
+.pack-check {margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;font-variant-numeric:tabular-nums;color:#c5edd3}
+.pack-check button {display:inline-flex;align-items:center;gap:8px;color:#dacdee;border-radius:8px;border:1px solid #554e60;padding:9px 14px;background:#302d38;font-size:13px;letter-spacing:normal;text-transform:none}
+.pack-check button:hover {background:#443950}
+.pack-check progress {flex:1 0 90px;accent-color:#c8b3e4;height:8px}
+.pack-check .damaged {color:#ffd29e}
+.pack-check span[role=status]{flex:1 1 270px;line-height:1.55}
+.lobby-settings .resource-catalog {background:none;border:none;padding:0;margin:0;min-width:0}
+.lobby-settings:has(.pack-expander[aria-expanded=true])>div {display:none}
+.lobby-settings:has(.pack-expander[aria-expanded=true]) {max-height:max(210px,calc(100dvh - clamp(330px,44vh,388px)));overflow:auto;scrollbar-width:thin}
+.title-lobby:has(.pack-expander[aria-expanded=true]) .title-lockup h1 {max-width:22vh}
+.lobby-settings .pack-expander[aria-expanded=true] {position:sticky;top:0;z-index:1;background:#211f2c}
+.lobby-settings .pack-expander {display:flex;align-items:center;width:100%;text-align:left;background:none;border:none;padding:15px 0;gap:8px;font-size:14px;color:#e3daf0;letter-spacing:normal;text-transform:none;white-space:normal}
+.pack-expander span {margin-inline-start:auto;white-space:nowrap;font-size:12px;color:#cfbfeb}
+.pack-expander:hover strong {text-decoration:underline}
+.pack-expander[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.pack-expander .lucide-triangle-alert,.resource-catalog header .lucide-triangle-alert {color:#ffd29e}
+.lobby-settings .pack-list {gap:4px;grid-template-columns:1fr}
+.lobby-settings .pack-list>:is(button,div) {font-size:13px;min-height:44px;padding:5px 10px;gap:7px}
+.lobby-settings .pack-list small {font-size:10px}
+.lobby-settings .pack-check {gap:7px;font-size:12px}
+.lobby-settings .pack-check span[role=status]:empty {display:none}
+.lobby-settings .pack-check progress {flex-basis:50px}
+

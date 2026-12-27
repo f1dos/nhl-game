@@ -31,6 +31,7 @@ export interface ConversationCtx {
   star: boolean;
   /** Assigned to the top line, top pair or starting net, regardless of OVR. */
   topUnit?: boolean;
+  heavyUsage?: boolean;
   depth: boolean;
   injured: boolean;
   expiring: boolean;

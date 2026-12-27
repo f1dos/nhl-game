@@ -1,3 +1,4 @@
+import { lockerScene, lockerOpening, situationalOption, lockerBeat, type LockerScene } from "./lockerVoices";
 import { agreementReply, expectedMinutes } from "./careerDesk";
 import { tx } from "./text";
 import { clamp } from "./random";
@@ -32,6 +33,7 @@ import {
   type Persona,
 } from "./conversationLines";
 
+import {metThisRound,privateResponse,personalDebrief,recentRemark,interviewOptions,interviewReply} from "./mediaMemory";
 export type { ConversationMood, FollowUpKind } from "./conversationLines";
 
 import {registerTrial,trialMemory,roleNames,roleTerms,type TrialRole} from "./roleTrial";
@@ -86,6 +88,8 @@ export interface ConversationTurn {
 }
 
 export interface ConversationState {
+  lockerScene?:LockerScene;
+  pressAssessment?:"positive"|"negative";
   playerId: string;
   topic: ConversationTopic;
   tone: ConversationTone;
@@ -213,7 +217,7 @@ export function conversationContext(
   const onFarm = !!team?.farm?.some((item) => item.id === player.id);
   let slot: L = { ru: "резерв", en: "a reserve role" };
   let slotIn: L = onFarm
-    ? { ru: "в фарм-клубе", en: "in the AHL" }
+    ? { ru: "в фарм-клубе", en: team?.competition?"in the reserves":"in the AHL" }
     : { ru: "в резерве", en: "in reserve" };
   let expectedToi = 0;
   if (goalie) {
@@ -321,6 +325,7 @@ export function conversationContext(
     name: player.name,
     first: player.name.split(" ")[0],
     goalie,
+    heavyUsage: !goalie && !!stats && (stats.toi || 0) / stats.gp >= (defense ? 22 : 19),
     topUnit: !onFarm && (goalie ? starter : defense ? pairIndex===0 : lineIndex===0),
     defense,
     age: player.age,
@@ -339,7 +344,7 @@ export function conversationContext(
       ru: `ещё примерно ${games} ${ruPlural(games, "игра", "игры", "игр")}`,
       en: `about ${games} more ${enPlural(games, "game", "games")}`,
     },
-    salary: player.salary.toFixed(player.salary % 1 ? 2 : 0).replace(/0$/, ""),
+    salary: String(Number(player.salary.toFixed(2))),
     noGames: !source,
   };
 }
@@ -371,6 +376,8 @@ const seedFor = (
     player?.id ?? "-",
     game?.year ?? 0,
     game?.round ?? 0,
+    game?.last?.date ?? "",
+    player?.conversationHistory?.length ?? 0,
     ...parts,
   ].join(":");
 
@@ -380,6 +387,10 @@ function openingLine(
   player?: Player,
   game?: Game,
 ): L {
+  if(topic==="morale"&&game&&player){
+    const entry=recentRemark(game,player);
+    if(entry)return privateResponse(entry,tone,player).line;
+  }
   const active = topic === "ice-time" && game?.iceAgreements?.find(a => a.player === player?.id && a.status === "open");
   if (active) {
     const opening = {
@@ -397,6 +408,16 @@ function openingLine(
   const team = game ? findPlayer(game, player.id)?.team : undefined;
   const ctx = conversationContext(player, team, game);
   if(topic==="role" && ctx.topUnit)return leadingRole(ctx,tone);
+  if(topic==="ice-time" && ctx.heavyUsage){
+    return {
+     supportive:{ru:"Ты много играешь. Скажи, когда тебе нужна передышка. Я по-прежнему тебе доверяю.",en:"You play a lot. Tell me when you need a rest. I still trust you."},
+     calm:{ru:"У тебя большая нагрузка. В какой момент тебе сложнее всего восстанавливаться между сменами?",en:"You have a heavy workload. When is it hardest to recover between shifts?"},
+     direct:{ru:"Ты нужен мне в концовке. Какие смены можно отдать партнёрам?",en:"I need you in the final minutes. When can a teammate replace you?"},
+     demanding:{ru:"Не затягивай смены. Мне нужно, чтобы в третьем периоде ты был так же быстр, как в первом.",en:"Keep your shifts short. I need you to be as fast in the third period as in the first."},
+     challenge:{ru:"Сможешь сохранить темп до сирены и сыграть против их лидеров?",en:"Can you keep up the pace until the end and face their best players?"},
+     promise:{ru:"Не буду добавлять тебе минуты без разговора с тобой. Давай решим, как распределить силы.",en:"I will talk to you before increasing your playing time. Let us plan how to manage your energy."}
+    }[tone];
+  }
   return render(
     pickBy(variants, seedFor(game, player, "open", topic, tone)),
     ctx,
@@ -585,6 +606,14 @@ function playerReply(
   mood: ConversationMood,
   seed: string,
 ): L {
+  if (ctx.heavyUsage && (topic==="ice-time" || topic==="development")){
+    if(topic==="development") return mood==="negative"
+      ? {ru:"Я и так много играю. Дополнительная тренировка сейчас только отнимет силы.",en:"I already play a lot. Extra practice will only make me more tired."}
+      : {ru:"Давайте посмотрим мои последние смены в каждом периоде. Хочу понять, где начинаю терять скорость.",en:"Let us watch my final shifts in each period. I want to see when I start losing speed."};
+    return mood==="negative" ? {ru:"Я выхожу почти через смену. Не хочу, чтобы усталость принимали за лень.",en:"I am on the ice almost every other shift. Please do not mistake fatigue for laziness."}
+      : mood==="neutral"?{ru:"Минут хватает. Главное, чтобы перед большинством я успевал перевести дух.",en:"I get enough playing time. I just need a chance to rest before the power play."}
+      :{ru:"Нагрузка мне подходит. Если почувствую, что не успеваю за темпом, сразу скажу.",en:"The workload suits me. I will tell you if I cannot keep up."};
+  }
   const lead =
     hashText(`${seed}:lead`) % 4 !== 0
       ? pickBy(REPLY_LEADS[mood], `${seed}:lead-pick`)
@@ -619,20 +648,26 @@ export function openConversation(
   const found = findPlayer(game, playerId);
   if (!found) throw Error("Player unavailable");
   const { player, team } = found;
-  if (player.lastConversationRound === game.round)
+  if (metThisRound(game,player))
     throw Error(tx(game, "С этим игроком уже говорили в текущем туре", "You have already spoken with this player this round"));
   const ctx = conversationContext(player, team, game);
   const agreement = topic === "ice-time" && game.iceAgreements?.find(a => a.player === playerId && a.status === "open");
   const expected = agreement ? agreement.expected ?? expectedMinutes(team, player) : 0;
   const memory=!agreement && (topic==="role" || topic==="ice-time" || topic==="future")
     ? trialMemory(game,playerId):undefined;
-  const score = agreement ? (agreement.target >= expected ? 65 : 35) :
+  const mention=topic==="morale"?recentRemark(game,player):undefined;
+  const response=mention?privateResponse(mention,tone,player):undefined;
+  const score = response ? clamp(openingFit(player,ctx,topic,tone)+response.fit,0,(mention?.playerMoraleDelta??0)<0?57:100) : agreement ? (agreement.target >= expected ? 65 : 35) :
     memory ? Math.round(memory.fit*.8+openingFit(player,ctx,topic,tone)*.2) : openingFit(player, ctx, topic, tone);
   const mood = moodFor(score);
   const managerText = openingLine(topic, tone, player, game);
-  const reply = agreement ? agreementReply(agreement.target, expected)
+  const seed=seedFor(game,player,"dressing-room",topic,tone);
+  const review=!response&&!agreement&&!memory?personalDebrief(game,player,topic,tone,mood):undefined;
+  const scene=!response&&!agreement&&!memory&&!review?lockerScene(game,player,ctx,topic,tone,seed):undefined;
+  const reply = response?response.reply:agreement ? agreementReply(agreement.target, expected)
     : memory ? memory.text
-    : topic === "ice-time" && tone === "challenge"
+    : scene ? lockerOpening(scene,player,topic,mood,seed)
+    : review ?? (topic === "ice-time" && tone === "challenge"
       ? mood === "negative"
         ? {ru:"Я готов сыграть против их лидеров. Но хочу понимать, какую роль вы мне отведёте.", en:"I'll take their top line. But I want to know what role you see for me."}
         : {ru:"Дайте мне эту смену. С кого начнём и что нужно перекрыть?", en:"Give me that shift. Who do I take and which lane should I close?"}
@@ -643,9 +678,11 @@ export function openConversation(
     topic,
     mood,
     seedFor(game, player, "reply", topic, tone),
-  );
+  ));
   return {
     playerId,
+    ...(scene?{lockerScene:scene}:{}),
+    ...(mention?{pressAssessment:(mention.playerMoraleDelta??0)<0?"negative" as const:"positive" as const}:{}),
     topic,
     tone,
     year: game.year,
@@ -682,6 +719,7 @@ export function conversationFollowUps(
   if (state.finished) return [];
   const found = findPlayer(game, state.playerId);
   if (!found) return [];
+  if(state.pressAssessment)return interviewOptions(state.pressAssessment==="negative",state.used.includes("listen"));
   const last = state.exchanges >= MAX_EXCHANGES - 1;
   const fresh = (kind: FollowUpKind) => !state.used.includes(kind);
   let kinds: FollowUpKind[];
@@ -702,11 +740,15 @@ export function conversationFollowUps(
   kinds = kinds.filter((kind) => kind === "wrap-up" || fresh(kind));
   if (!kinds.includes("wrap-up") && kinds.length < 3) kinds.push("wrap-up");
   const ctx = conversationContext(found.player, found.team, game);
-  return kinds.slice(0, 4).map((kind) => ({
+  const highUsage = state.topic==="ice-time" && ctx.heavyUsage;
+  if(highUsage)kinds=kinds.filter(kind=>kind!=="promise");
+  return kinds.slice(0, 4).map((kind) => situationalOption(state,{
     kind,
     label: FOLLOW_UP_LABELS[kind].label,
     hint: FOLLOW_UP_LABELS[kind].hint,
-    line: render(
+    line: highUsage && kind==="target"
+      ? {ru:"Следи за длиной смен. Хочу, чтобы в последние пять минут у тебя остались силы.",en:"Watch the length of your shifts. Save some energy for the final five minutes."}
+      : render(
       pickBy(
         followUpManagerLines(kind, state.topic, state.mood),
         seedFor(
@@ -813,9 +855,11 @@ export function continueConversation(
   if (!option) throw Error(`Follow-up ${kind} is not available`);
   const found = findPlayer(game, state.playerId)!;
   const ctx = conversationContext(found.player, found.team, game);
-  const impact = followUpImpact(kind, state.mood, found.player, ctx);
+  const beat=lockerBeat(state,kind);
+  const impact = followUpImpact(beat&&kind==="raise-bar"?"listen":kind, state.mood, found.player, ctx);
   const score = state.score + impact.fit;
-  const mood = moodFor(score);
+  // He can still be hurt while admitting why the interview bothered him.
+  const mood = moodFor(state.pressAssessment && kind === "listen" ? Math.min(score, 57) : score);
   const seed = seedFor(
     game,
     found.player,
@@ -826,7 +870,9 @@ export function continueConversation(
   );
   let reply = render(pickBy(FOLLOW_UP_REPLIES[kind][mood], seed), ctx);
   const persona = personaOf(ctx, state.topic);
-  if (persona && !option.closes && hashText(`${seed}:tail`) % 4 === 0)
+  if(state.pressAssessment)reply=interviewReply(kind,state.pressAssessment==="negative",mood,found.player);
+  else if(beat)reply=beat.reply;
+  else if (persona && !option.closes && hashText(`${seed}:tail`) % 4 === 0)
     reply = joinL(reply, PERSONA_TAILS[persona][mood]);
   return {
     ...state,
@@ -894,6 +940,7 @@ function outcomeSummary(
   state: ConversationState,
   abrupt: boolean,
 ): L {
+  if(state.pressAssessment&&state.used.includes("promise"))return {ru:"При следующем вопросе об игре этого хоккеиста оставьте критику внутри команды. Договорённость действует до конца сезона.",en:"Keep criticism private the next time reporters ask about this player. The agreement lasts until the end of the season."};
   const base = pickBy(
     OUTCOME_SUMMARIES[state.mood],
     `${game.seed}:${state.playerId}:${state.year}:${state.round}:summary`,
@@ -919,7 +966,7 @@ export function concludeConversation(
   const found = findPlayer(game, state.playerId);
   if (!found) throw Error("Player unavailable");
   const { player } = found;
-  if (player.lastConversationRound === game.round)
+  if (metThisRound(game,player))
     throw Error(tx(game, "С этим игроком уже говорили в текущем туре", "You have already spoken with this player this round"));
   const abrupt = !!options.abrupt && !state.finished && state.exchanges > 1;
   const effects = conversationEffects(state, abrupt);
@@ -944,6 +991,16 @@ export function concludeConversation(
   );
   syncMoraleBonus(player);
   player.lastConversationRound = game.round;
+  player.lastMeetingGame=game.last?.date??"";
+  if(state.topic==="morale"){
+    const entry=recentRemark(game,player);
+    if(entry){
+      entry.discussed=true;
+      if(state.pressAssessment&&state.used.includes("promise")){
+        entry.privatePact="open";entry.pactYear=game.year;entry.club=game.user;
+      }
+    }
+  }
   const transcript: ConversationLine[] = state.turns.map((turn) => ({
     speaker: turn.speaker,
     ru: turn.text.ru,
@@ -954,6 +1011,7 @@ export function concludeConversation(
     year: game.year,
     round: game.round,
     topic: state.topic,
+    ...(state.lockerScene?{lockerScene:state.lockerScene}:{}),
     tone: state.tone,
     managerLine: managerLineI18n[lang],
     response: responseI18n[lang],

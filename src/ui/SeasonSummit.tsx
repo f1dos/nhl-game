@@ -1,4 +1,5 @@
-import { clubTitle, trophy } from "../engine/worldRules";
+import { intlLocale } from "../i18n/locales";
+import { clubTitle, trophy, domesticName } from "../engine/worldRules";
 import { stageLabel, seriesScore } from "./WorldLeague";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Trophy } from "lucide-react";
@@ -8,6 +9,7 @@ import { likelyStrategy } from "../engine/franchiseWorld";
 import { strategyLabels } from "../engine/strategy";
 import type { Game, FranchiseStrategy } from "../engine/types";
 import { Crest } from "./components";
+import DivisionRace from "./DivisionRace";
 import { SeasonCupTree } from "./LeagueStandings";
 import { portraitUrl } from "./portrait";
 
@@ -36,9 +38,12 @@ export default function SeasonSummit({game, edit, finish}: {
   const [proposal,setProposal] = useState<FranchiseStrategy>(entry?.plan ?? recommended);
   const status = game.managerEmployment?.status;
   const fired = status === "fired";
-  const tabs = [trophy(game.competition,lang==="ru"),tr("Награды","Awards"),tr("Мой клуб","My club"),tr("Руководство","Board")];
+  const titleOfCup=game.competition==="MESTIS"?domesticName(game,lang==="ru"):trophy(game.competition,lang==="ru");
+  const tabs = [titleOfCup,tr("Награды","Awards"),tr("Мой клуб","My club"),tr("Руководство","Board")];
   const titles = [tr("Итоги сезона","Season in review"),tr("Индивидуальные награды","Individual awards"),tr("Сезон клуба","Club review"),tr("Совещание с руководством","Board meeting")];
   const rounds = game.competition ? series.map(s=>stageLabel(game.competition!,game.bracket.findIndex(r=>r.includes(s)),lang==="ru")) : [tr("Первый раунд","First round"),tr("Второй раунд","Second round"),tr("Финал конференции","Conference final"),tr("Финал Кубка","Cup final")];
+  const decision=game.pyramid?.current;
+  const blocked=index===0&&!!decision&&(!!decision.pending||decision.outside.includes(game.user)&&!decision.job);
   const go = (i:number) => edit(g=>{g.seasonSummit={year:g.year,stage:stages[i]};});
   const next = () => {
     if (index < 3) return go(index+1);
@@ -53,7 +58,8 @@ export default function SeasonSummit({game, edit, finish}: {
     <ol className="summit-steps">{tabs.map((tab,i)=><li key={tab} aria-current={i===index?"step":undefined}>{tab}</li>)}</ol>
     <h1 id="summit-title">{titles[index]}</h1>
     {stage==="league" && <>
-      {champion && <div className="summit-feature summit-champion"><Crest team={champion} size={90}/><div><small><Trophy size={18}/> {game.competition?tr("Чемпион","Champion")+" · "+trophy(game.competition,lang==="ru"):tr("Обладатель Кубка Стэнли","Stanley Cup champion")}</small><h2>{clubTitle(champion)}</h2>{final && <span>{game.competition==="EIHL"?tr("Финал","Final"):tr("Финальная серия","Final series")} · {final.a} {seriesScore(game,final).join(" – ")} {final.b}</span>}</div></div>}
+      {champion && <div className="summit-feature summit-champion"><Crest team={champion} size={90}/><div><small><Trophy size={18}/> {game.competition?tr("Чемпион","Champion")+" · "+titleOfCup:tr("Обладатель Кубка Стэнли","Stanley Cup champion")}</small><h2>{clubTitle(champion)}</h2>{final && <span>{game.competition==="EIHL"?tr("Финал","Final"):tr("Финальная серия","Final series")} · {final.a} {seriesScore(game,final).join(" – ")} {final.b}</span>}</div></div>}
+      <DivisionRace game={game} edit={edit}/>
       <SeasonCupTree game={game}/>
     </>}
     {stage==="awards" && <div className="summit-gallery">{[...awards].sort((a,b)=>Number(["hart","conn-smythe"].includes(b.key))-Number(["hart","conn-smythe"].includes(a.key))).map(a=>{
@@ -68,7 +74,7 @@ export default function SeasonSummit({game, edit, finish}: {
       </article>;
     })}{!awards.length && <p>{tr("Награды за этот сезон отсутствуют в архиве.","No awards are recorded for this season.")}</p>}</div>}
     {stage==="club" && <>
-      <div className="summit-feature"><Crest team={club} size={80}/><div><small>{tr("Место в лиге","League rank")} · {rank(ranked)} / {ranked.length}</small><h2>{clubTitle(club)}</h2><span>{champion?.id===club.id ? game.competition?tr("Чемпион","Champion")+" · "+trophy(game.competition,lang==="ru"):tr("Обладатель Кубка Стэнли","Stanley Cup champion") : series.length ? rounds[series.length-1] : tr("Вне плей-офф","Missed the playoffs")}</span></div></div>
+      <div className="summit-feature"><Crest team={club} size={80}/><div><small>{tr("Место в лиге","League rank")} · {rank(ranked)} / {ranked.length}</small><h2>{clubTitle(club)}</h2><span>{champion?.id===club.id ? game.competition?tr("Чемпион","Champion")+" · "+titleOfCup:tr("Обладатель Кубка Стэнли","Stanley Cup champion") : series.length ? rounds[series.length-1] : tr("Вне плей-офф","Missed the playoffs")}</span></div></div>
       {clubAwards.length>0 && <section className="club-honours" aria-labelledby="club-honours-title">
         <h3 id="club-honours-title">{tr("Награды игроков клуба","Club award winners")}</h3>
         <div>{clubAwards.map(a=>{
@@ -79,6 +85,9 @@ export default function SeasonSummit({game, edit, finish}: {
         })}</div>
       </section>}
       <div className="summit-awards">{metrics.map(([k,v])=><article key={k}><small>{k}</small><strong>{v}</strong></article>)}</div>
+      {!!game.operations?.games && <div className="op-summary">
+        {[["Home games",game.operations.games],["Gate receipts",game.operations.gross],["Invested",game.operations.spent],["Investment fund",game.operations.budget]].map(([k,v],i)=><div key={k}><small>{k}</small><b>{i>0?"$":""}{v.toLocaleString(intlLocale(game.language))}</b></div>)}
+      </div>}
       {series.length>0 && <><h3>{tr("Путь в плей-офф","Playoff run")}</h3><div className="summit-run">{series.map((s,i)=>{
         const own=s.a===club.id?0:1;
         const other=game.teams.find(t=>t.id===(own===0?s.b:s.a))!;
@@ -95,6 +104,6 @@ export default function SeasonSummit({game, edit, finish}: {
         <select value={proposal} onChange={e=>setProposal(e.target.value as FranchiseStrategy)}>{(Object.keys(STRATEGY_LABELS) as FranchiseStrategy[]).map(k=><option key={k} value={k}>{STRATEGY_LABELS[k][lang]}</option>)}</select></label>
         <p aria-live="polite">{proposal===recommended ? tr("Совет поддерживает предложенный курс.","The board supports your proposed direction.") : tr("Рекомендация руководства","The board recommends")+" · "+STRATEGY_LABELS[recommended][lang]}</p></>}
     </>}
-    <footer>{index>0 && <button onClick={()=>go(index-1)}><ArrowLeft size={15}/>{tabs[index-1]}</button>}<button className="primary" onClick={next}>{[titles[1],tr("К отчёту клуба","Club report"),tr("На совещание","Meet the board"),fired ? tr("Завершить встречу","Conclude meeting") : tr("Согласовать план и продолжить","Record plan and continue")][index]} <ArrowRight size={16}/></button></footer>
+    <footer>{index>0 && <button onClick={()=>go(index-1)}><ArrowLeft size={15}/>{tabs[index-1]}</button>}<button className="primary" disabled={blocked} onClick={next}>{[titles[1],tr("К отчёту клуба","Club report"),tr("На совещание","Meet the board"),fired ? tr("Завершить встречу","Conclude meeting") : tr("Согласовать план и продолжить","Record plan and continue")][index]} <ArrowRight size={16}/></button></footer>
   </section></main>;
 }

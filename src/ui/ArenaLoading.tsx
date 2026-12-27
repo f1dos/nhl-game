@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { Team } from "../engine/types";
 import {homeRink} from "./homeRinks";
+import {mounted} from "./contentLibrary";
+import {ClubStudio} from "./ClubStudio";
 import logos from "../assets/scoreboard-crests.json";
 
 // A single load spans many highlights. The per-cut presentation ack must
@@ -18,6 +20,10 @@ export function useArenaLoading(){
   return {percent,done,report,reset};
 }
 
+function ArenaBadge({url,code}:{url?:string;code:string}){
+  const [unavailable,fail]=useState(false);
+  return url&&!unavailable?<img src={url} alt="" draggable={false} onError={()=>fail(true)}/>:<span>{code}</span>;
+}
 function stage(percent:number,ru:boolean){
   if(percent>=100)return ru?"Арена готова":"Arena ready";
   if(percent>=95)return ru?"Выводим первый кадр":"Rendering the first frame";
@@ -34,6 +40,7 @@ export function ArenaLoading({home,away,ru,percent}:Props){
   const detail=stage(percent,ru);
   return <div className="arena-load" data-complete={percent===100}
     style={{"--away-ink":away.color,"--home-ink":home.color} as CSSProperties}>
+    {mounted("Rinks")&&<div className="al-room room-backdrop"><ClubStudio team={home} wide/></div>}
     <svg className="al-ice" aria-hidden="true" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor">
       <path d="M800 0V900" strokeWidth="9" strokeDasharray="15 7" opacity=".55"/>
       <circle cx="800" cy="450" r="272" strokeWidth="2"/>
@@ -50,7 +57,7 @@ export function ArenaLoading({home,away,ru,percent}:Props){
         {[away,home].map(team=>{
           const crest=logos[team.id as keyof typeof logos]??team.logoUrl;
           return <div key={team.id} className="al-side">
-            {crest?<img src={crest} alt="" draggable={false}/>:<span>{team.id}</span>}
+            <ArenaBadge url={crest} code={team.id}/>
             <div>
               {team.city && !team.name.startsWith(team.city)&&<span className="al-city">{team.city}</span>}
               {team.name}

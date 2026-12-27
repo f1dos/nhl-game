@@ -16,16 +16,34 @@ export const archetypes = {
  Hybrid:['reflexes','glove','composure'],
 };
 export type Archetype=keyof typeof archetypes;
+const roles=Object.keys(archetypes) as Archetype[];
+const positions={G:roles.slice(10),D:roles.slice(6,10),F:roles.slice(0,6)};
 export function rolesFor(pos:Position):Archetype[]{
- return (Object.keys(archetypes) as Archetype[]).filter((_,i)=>pos==='G'?i>=10:pos==='D'?i>=6&&i<10:i<6);
+ return positions[pos==='G'||pos==='D'?pos:'F'].slice();
 }
-export function overall(pos:Position,a:Record<string,number>,role?:Archetype){
+
+// Attribute coefficients depend on position and archetype only. Compile
+// once, keeping the insertion order of every weight and the original rounding.
+function compileWeights(pos:Position,role?:Archetype){
  const weights:Record<string,number>=pos==='G'
  ? {reflexes:5,goaliePosition:4,reboundControl:3,glove:3,composure:2,consistency:1}
  :pos==='D'?{defensivePosition:5,blocking:3,checking:2,firstPass:3,skating:3,decisions:2}
  :{accuracy:3,shooting:2,passing:3,puckControl:3,speed:2,offensivePosition:3,teamwork:2,...(pos==='C'?{faceoffs:2}:{})};
  if(role&&rolesFor(pos).includes(role))for(const key of archetypes[role])weights[key]=(weights[key]||0)+2;
- return Math.round(Object.entries(weights).reduce((sum,[key,w])=>sum+a[key]*w,0)/Object.values(weights).reduce((a,b)=>a+b,0));
+ const values=Object.values(weights);
+ return {keys:Object.keys(weights),values,total:values.reduce((sum,w)=>sum+w,0)};
+}
+const coefficients=new Map<string,ReturnType<typeof compileWeights>>();
+export function overall(pos:Position,a:Record<string,number>,role?:Archetype){
+ const key=pos+":"+(role??"");
+ let formula=coefficients.get(key);
+ if(!formula){
+   formula=compileWeights(pos,role);
+   coefficients.set(key,formula);
+ }
+ let sum=0;
+ for(let i=0;i<formula.keys.length;i++)sum+=a[formula.keys[i]]*formula.values[i];
+ return Math.round(sum/formula.total);
 }
 
 // A goalie can make an outlet pass and read an attack. Finishing, draws,
@@ -91,7 +109,7 @@ export const teamOverall = (team: Team) => clubOverall(
 // through the season so transactions affect only the teams involved.
 export function calibrateLeague(teams: Team[]) {
   const league=teams[0]?.competition;
-  if (!league || teams.length!==leagues[league].clubs || !teams.every(t=>t.competition===league)) return;
+  if (!league || (teams.length!==leagues[league].clubs && !(league==="LIIGA"&&teams.length===14||league==="MESTIS"&&teams.length===10)) || !teams.every(t=>t.competition===league)) return;
   const mean=teams.reduce((sum,t)=>sum+rosterAverage(t),0)/teams.length;
   const offset=leagues[league].level-Math.round(mean);
   for(const t of teams)t.leagueRatingOffset=offset;

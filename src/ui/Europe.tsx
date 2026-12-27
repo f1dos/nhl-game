@@ -4,7 +4,7 @@ import {ArrowRight,Globe2,Play,Trophy} from "lucide-react";
 import {aggregateLead,cupFor,cupSeed,cupTeams,cupTitle,europeanTable,playEuropeanFixture,slots,stageName,winnerOf,type CupId,type EuropeanGame} from "../engine/europe";
 import {worldClub} from "../engine/worldDatabase";
 import {worldMarks} from "../engine/worldMarks";
-import {leagues} from "../engine/worldRules";
+import {isSecondDivision,leagues} from "../engine/worldRules";
 import {SpatialMatch} from "../engine/spatialMatch";
 import type {Game} from "../engine/types";
 import KeyMatch from "./KeyMatch";
@@ -32,7 +32,8 @@ export function EuroNext({game:g,open}:{game:Game;open:()=>void}){
 }
 
 export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=>void)=>void;go:(page:string)=>void}){
-  const season=g.europe!,ru=g.language==="ru";
+  if(!g.competition||isSecondDivision(g.competition)||!g.europe)return null;
+  const season=g.europe,ru=g.language==="ru";
   const own=cupFor(season,g.user);
   const [id,choose]=useState<CupId>(own.id);
   const [view,setView]=useState<"table"|"games"|"playoffs">(own.games.some(f=>f.stage)?"playoffs":"table");
@@ -50,7 +51,7 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
   const schedule=[...new Set(cup.games.map(f=>f.round))];
   const show=round||cup.games.find(f=>!f.goals)?.round||last.round;
   const rank=table.findIndex(a=>a.id===g.user)+1;
-  const club=(key:string)=><span className="ec-club"><Badge id={key}/><span>{name(key)}<small>{leagues[worldClub(key)!.league].en}</small></span></span>;
+  const club=(key:string)=><span className="ec-club"><Badge id={key}/><span>{name(key)}<small>{leagues[g.teams.find(t=>t.id===key)?.competition??worldClub(key)!.league].en}</small></span></span>;
   const fixture=(f:EuropeanGame)=>{
     const lead=f.leg===2 && cup.games.find(m=>m.leg===1 && m.stage===f.stage && m.home===f.away)?.goals;
     return <article key={f.round+f.home} className={owns(g.user,f)?"ec-own":""}>
@@ -105,7 +106,7 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
            [4,3,2,1].map(s=><div key={s} className="ec-ties">{cup.games.filter(f=>f.stage===s).sort((a,b)=>[a.home,a.away].sort().join().localeCompare([b.home,b.away].sort().join())).map(fixture)}</div>)}
     </div>
     <aside><h3>{mine?t("Путь клуба","Club fixtures"):t("Квалификация","Qualification")}</h3>
-      <p>{t("В вашей лиге мест в ЛЧ","CHL places in your league")} · {slots[g.competition!]}<br/>{t("Первый сезон — по форме клубов в базе. Далее — чемпион и лучшие в регулярке. Остальные играют в Международной лиге.","Opening seeds use club form. Then the domestic champion and top finishers qualify. Other clubs enter the International League.")}</p>
+      <p>{t("В вашей лиге мест в ЛЧ","CHL places in your league")} · {slots[g.competition]}<br/>{t("Первый сезон — по форме клубов в базе. Далее — чемпион и лучшие в регулярке. Остальные играют в Международной лиге.","Opening seeds use club form. Then the domestic champion and top finishers qualify. Other clubs enter the International League.")}</p>
       {mine && <p>{t("Сыграйте после указанного тура. При продолжении календаря оставшиеся встречи пройдут автоматически.","Play after the listed round. Remaining fixtures simulate automatically as the calendar advances.")}</p>}
       {games.map(fixture)}
       {!!season.past.length && <h3>{t("Чемпионы","Champions")}</h3>}

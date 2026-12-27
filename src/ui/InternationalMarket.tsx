@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowRight, BadgeCheck, Binoculars, BookMarked, Check, ChevronRight, Globe2, LockKeyhole, MessageSquare, Search, Send, Wallet } from "lucide-react";
-import { leagueIds, leagues } from "../engine/worldRules";
+import { firstDivisionIds, secondDivisionIds, leagues } from "../engine/worldRules";
 import { addMarketTarget, marketClubs, marketRoster, northLeagues, type MarketLeague } from "../engine/marketDirectory";
 import { scoutInternationalPlayer, contactInternationalPlayer, evaluateInternationalOffer, submitInternationalOffer, internationalFee, internationalPoints } from "../engine/international";
 import { formatPotential, scoutedPotential } from "../engine/potential";
@@ -82,8 +82,11 @@ export default function InternationalMarket({game,edit}:Props){
           {!list&&<>
             <Select aria-label={tr("Лига","League")} value={league} onChange={e=>{setLeague(e.target.value as MarketLeague);setClubId("");changePage(false)}}>
               <optgroup label={tr("Северная Америка","North America")}>{northLeagues.map(l=><option key={l}>{l}</option>)}</optgroup>
-              <optgroup label={tr("Европа и Евразия","Europe & Eurasia")}>{leagueIds.filter(id=>id!==game.competition).map(id=>
-                <option key={id} value={id}>{ru?leagues[id].name:leagues[id].en}</option>)}</optgroup>
+              {[firstDivisionIds,secondDivisionIds].map((ids,index)=>
+                <optgroup key={index} label={index?tr("Вторые лиги","Second divisions"):tr("Высшие лиги","Top divisions")}>
+                  {ids.filter(id=>id!==game.competition).map(id=>
+                    <option key={id} value={id}>{ru?leagues[id].name:leagues[id].en}</option>)}
+                </optgroup>)}
             </Select>
             <Select aria-label={tr("Клуб","Club")} value={clubId} onChange={e=>{setClubId(e.target.value);search("");reset()}}>
               <option value="">{tr("Все клубы","All clubs")} · {clubs.length}</option>

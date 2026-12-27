@@ -24,6 +24,7 @@ export function neutralTrap(spots:Map<string,Dot>, rest:SkaterBody[], defence:Sk
 
 type Move={player:SkaterBody;goal:Dot;intent:Dot;shift:Dot;priority:number};
 const length=Math.hypot;
+const laneOffsets=[0,-1.45,1.45,-2.55,2.55];
 
 /** Increase risk in regulation only. Ramp the last shift instead of jolting
  * the whole formation the instant the clock reaches a threshold. */
@@ -67,24 +68,31 @@ function passingLane(b:SkaterBody, from:Dot, target:Dot, players:SkaterBody[], l
   const span=length(dx,dz);
   if(span<3.6 || span>19)return 0;
   let best=Infinity,move=0;
-  for(const amount of [0,-1.45,1.45,-2.55,2.55]){
+  for(const amount of laneOffsets){
     const x=target.x-dz/span*amount,z=target.z+dx/span*amount;
     if(Math.abs(z)>11.5 || Math.abs(x)>26.9)continue;
     const ax=x-from.x,az=z-from.z;
     let cost=.16*Math.abs(amount)+.22*Math.abs(last-amount);
+    // All remaining penalties are non-negative. Preserve tie ordering but
+    // skip projection work once the previous passing lane cannot be beaten.
+    if(cost>=best)continue;
+    const squared=ax*ax+az*az;
     for(const o of players){
       if(o.goalie||o.id===b.id)continue;
       if(o.side===b.side){
-        const dist=length(x-o.x-o.vx*.29,z-o.z-o.vz*.29);
-        cost+=Math.max(0,2.9-dist)*.72;
+        const px=x-o.x-o.vx*.29,pz=z-o.z-o.vz*.29;
+        if(Math.abs(px)>=2.9 || Math.abs(pz)>=2.9)continue;
+        cost+=Math.max(0,2.9-length(px,pz))*.72;
       }else{
-        const t=clamp(((o.x-from.x)*ax+(o.z-from.z)*az)/(ax*ax+az*az),.08,1);
+        const t=clamp(((o.x-from.x)*ax+(o.z-from.z)*az)/squared,.08,1);
         const lead=Math.min(.38,t*span/14);
-        const gap=length(o.x+lead*o.vx-from.x-t*ax,o.z+lead*o.vz-from.z-t*az);
-        cost+=Math.max(0,1.5-gap)*(t<.14?.5:1.55);
+        const px=o.x+lead*o.vx-from.x-t*ax,pz=o.z+lead*o.vz-from.z-t*az;
+        if(Math.abs(px)>=1.5 || Math.abs(pz)>=1.5)continue;
+        cost+=Math.max(0,1.5-length(px,pz))*(t<.14?.5:1.55);
       }
+      if(cost>=best)break;
     }
-    if(cost<best){best=cost;move=amount}
+    if(cost<best){best=cost;move=amount;if(!best)return move}
   }
   return move;
 }
@@ -149,15 +157,16 @@ export class SupportRoutes{
       if(!goal)continue;
       const locked=b===owner||b.id===receiver||changing.includes(b.id);
       const screen=engaged.includes(b.id);
-      const lane={...goal};
+      const lane={x:goal.x,z:goal.z};
       const offPuck=owner && owner.side===b.side && !locked && !screen && !powerPlay &&
         Math.hypot(Math.abs(goal.x)-RINK.goalLine,goal.z)>4.1;
       const prev=this.slip.get(b.id)??0;
       const amount=offPuck?passingLane(b,puck,goal,players,prev):0;
       const slip=prev+(amount-prev)*.46;
       this.slip.set(b.id,slip);
+      const puckGap=length(goal.x-puck.x,goal.z-puck.z);
       if(offPuck){
-        const d=Math.max(1,length(goal.x-puck.x,goal.z-puck.z));
+        const d=Math.max(1,puckGap);
         lane.x-=slip*(goal.z-puck.z)/d;lane.z+=slip*(goal.x-puck.x)/d;
         // Don't turn the point man into a premature zone entry.
         if(Math.abs(goal.x)<RINK.blueLine)lane.x=clamp(lane.x,-RINK.blueLine+.28,RINK.blueLine-.28);
@@ -165,7 +174,7 @@ export class SupportRoutes{
       const dx=lane.x-b.x,dz=lane.z-b.z;
       const factor=Math.min(3,8.8/Math.max(.01,length(dx,dz)));
       const intent={x:b.vx*.55+dx*factor*.45,z:b.vz*.55+dz*factor*.45};
-      const priority=locked ? 0 : screen ? .11 : length(goal.x-puck.x,goal.z-puck.z)<1.45 ? .19 : 1;
+      const priority=locked ? 0 : screen ? .11 : puckGap<1.45 ? .19 : 1;
       moves.push({player:b,goal:lane,priority,intent,shift:{x:0,z:0}});
     }
     for(let i=0;i<moves.length;i++)for(let j=i+1;j<moves.length;j++){
@@ -174,8 +183,12 @@ export class SupportRoutes{
       const x=a.player.x-b.player.x,z=a.player.z-b.player.z;
       const vx=a.intent.x-b.intent.x,vz=a.intent.z-b.intent.z;
       const t=clamp(-(x*vx+z*vz)/(.01+vx*vx+vz*vz),0,.69);
-      let nx=x+vx*t,nz=z+vz*t, gap=length(nx,nz);
-      const sx=a.goal.x-b.goal.x,sz=a.goal.z-b.goal.z,converge=length(sx,sz);
+      let nx=x+vx*t,nz=z+vz*t;
+      const sx=a.goal.x-b.goal.x,sz=a.goal.z-b.goal.z;
+      // Most routes stay several metres apart. Test axis bounds before
+      // computing the two exact distances for a potential collision.
+      if((Math.abs(nx)>2.65 || Math.abs(nz)>2.65) && (Math.abs(sx)>3.1 || Math.abs(sz)>3.1))continue;
+      const gap=length(nx,nz),converge=length(sx,sz);
       if(gap>2.65&&converge>3.1)continue;
       const crowded=Math.abs(puck.x)>17 && Math.abs(a.goal.x)>20 && Math.abs(b.goal.x)>20;
       const ideal=crowded?2.66:2.38;
@@ -186,7 +199,7 @@ export class SupportRoutes{
         nx=-vz*sign;nz=vx*sign;
         if(length(nx,nz)<.05){nx=x;nz=z||1}
       }
-      const scale=length(nx,nz)||1;
+      const scale=(gap<.24?length(nx,nz):gap)||1;
       const move=Math.max(0,ideal-gap)*(1.26-.47*t);
       const away=Math.max(0,ideal+.55-converge)*.86;
       let fx=nx/scale*move,fz=nz/scale*move;

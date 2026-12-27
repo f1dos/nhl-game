@@ -1,3 +1,19 @@
+.al-room{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-3}
+.arena-load:has(.al-room)::before{
+  background:linear-gradient(180deg,#0e132252,#0b0d17ac 41%,#0b0d17c4 62%,#11121bf7),
+    linear-gradient(110deg,color-mix(in srgb,var(--away-ink) 23%,transparent),transparent 40%,color-mix(in srgb,var(--home-ink) 26%,transparent))
+}
+.arena-load:has(.al-room) .al-ice{opacity:.04}
+.arena-load:has(.al-room) .al-content{filter:drop-shadow(0 3px 12px #08080ec0)}
+.arena-load:has(.al-room) .al-brand{
+  max-width:94%;padding:5px 16px 5px 7px;background:#12131de8;color:#f1eff4;
+  letter-spacing:.025em;font-size:clamp(12px,1.75cqh,20px);line-height:1.16;
+  box-shadow:0 3px 15px #10101a55;border-radius:4px;
+}
+@container(min-height:600px) and (min-width:780px){
+  .arena-load:has(.al-room) .al-brand{transform:translateY(-9cqh)}
+}
+
 .arena-load{
   position:absolute;inset:0;isolation:isolate;z-index:8;overflow:hidden;
   container-type:size;display:grid;place-items:center;

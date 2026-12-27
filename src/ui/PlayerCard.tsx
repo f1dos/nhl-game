@@ -6,6 +6,7 @@ import PreCareerStats from "./PreCareerStats";
 import { alumniStaffId, STAFF_ROLE_LABEL } from "../engine/staff";
 import { annualContracts, retainedOnPlayer } from "../data/annual-contracts";
 import { playerTrades, tradeRoute } from "../engine/playerTrades";
+import {metThisRound} from "../engine/mediaMemory";
 import { portraitUrl } from "./portrait";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -1048,7 +1049,7 @@ export default function PlayerCard({
                   ? tr("Контакт запрещён клубом", "Contact blocked by club")
                   : external
                     ? tr("Связаться через агента", "Contact through agent")
-                    : p.lastConversationRound === game.round
+                    : metThisRound(game,p)
                       ? tr(
                           "Открыть историю разговора",
                           "Open conversation history",

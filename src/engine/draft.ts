@@ -349,7 +349,7 @@ export function scoutProspect(g: Game, prospectId: string, requestedFocus?:impor
   const fields=["release","stride","pressure"] as const;
   const focus=requestedFocus??fields.reduce((least,key)=>(current.observations?.[key]??0)<(current.observations?.[least]??0)?key:least);
   if(requestedFocus && (current.observations?.[focus]??0)>=3)return;
-  const regionalBonus = (prospect.region === draft.assignment ? 14 : 7) + Math.max(0, scoutAccuracy(user));
+  const regionalBonus = (prospect.region === draft.assignment ? 14 : 7) + Math.max(0, scoutAccuracy(user)) + (g.operations?.levels.scouts??0)*2;
   const confidence = clamp(current.confidence + regionalBonus, 0, 100);
   const next:import("./types").ScoutingReport = reportFor(prospect.player, confidence, g.round);
   next.estimatedOvr = Math.round((current.estimatedOvr + prospect.player.ovr) / 2);

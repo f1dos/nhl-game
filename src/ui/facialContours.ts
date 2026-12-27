@@ -84,6 +84,15 @@ export function sculpt(p:THREE.BufferAttribute,n:number){
   const nostril=THREE.MathUtils.clamp(Math.abs(at(98).x-at(327).x)*.39,.011,.019);
   const angle=THREE.MathUtils.clamp((Math.abs(at(172).x-at(397).x)-width*1.52)*24,-.58,.81);
   const depth=THREE.MathUtils.clamp((nose.z-root.z)*24,.36,1);
+  const chinWidth=Math.abs(at(148).x-at(377).x);
+  const gonial=Math.abs(at(172).x-at(397).x);
+  const squareness=THREE.MathUtils.clamp((chinWidth/Math.max(.09,gonial)-.34)*6,-1,1);
+  const projection=THREE.MathUtils.clamp((nose.z-lip.z-.018)*67,-1,1);
+  // Use measured ratios for each face. Retain the difference between
+  // a narrow taper, a heavy lower jaw and a high cheek even under a visor.
+  const fullness=THREE.MathUtils.clamp((gonial/width-1.54)*2.65,-1,1);
+  const orbitDepth=THREE.MathUtils.clamp(((root.z-.5*(le.z+re.z))-.008)*105,-1,1);
+  const taperDepth=THREE.MathUtils.clamp((Math.abs(at(234).x-at(454).x)-gonial)*24,0,1);
   for(let i=0;i<n;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i),eye=x<lip.x?le:re;
     const side=Math.sign(x-lip.x),u=Math.abs(x-lip.x);
@@ -120,11 +129,29 @@ export function sculpt(p:THREE.BufferAttribute,n:number){
     const orbital=bell(ex/.017)*bell((ey-.008)/.007);
     const jowl=bell((u-.048)/.023)*bell((y-chin.y-.024)/.028);
     const cant=bell((u-.065)/.013)*bell((ey+.009)/.032);
-    p.setXYZ(i,x+front*side*(.0022*cheek-.0015*hollow+(.0018+.0031*angle)*jaw+.0008*wing+
-        .0013*arch-.0012*cant+.0013*padWidth*chinPad-.0031*taper+.0016*jowl),
-      y+front*(.0019*cheek-.0027*point-.0011*wing-.0015*under+.00084*forehead),
-      z+front*(.0021*brow-.0009*socket+.0014*under+.0018*cheek-.0019*hollow+
-        .0032*globe-.0056*alarBase+.0018*jowl+
+    const malar=bell((u-width*.65)/.018)*bell((ey+.024)/.014);
+    const jawWing=bell((u-.055)/.016)*bell((m+.007)/.026);
+    const maxilla=bell((u-.022)/.020)*bell((m-.013)/.021);
+    const fossa=bell((u-.046)/.017)*bell((m-.004)/.020);
+    const lipCorner=bell((u-mouth)/.007)*bell(m/.007);
+    const noseSide=bell((Math.abs(x-nose.x)-.011)/.007)*bell((y-nose.y-.010)/.014);
+    const ramus=bell((u-.059)/.024)*bell((m-.0005)/.028);
+    const chinLobe=bell((u-.009)/.013)*bell((y-chin.y-.012)/.012);
+    const shelf=bell((u-.038)/.024)*bell((ey+.016-.24*side*ex)/.014);
+    const cradle=bell((ex+.006*side)/.021)*bell((ey+.002)/.011);
+    const muzzle=bell(u/.029)*bell((m-.002)/.017);
+    const lobe=bell((Math.abs(x-nose.x)-.009)/.005)*bell((y-nose.y+.008)/.0048);
+    const lipCornerRoll=bell((u-mouth*.88)/.009)*bell(m/.011);
+    const lowerFace=(.0015+.0039*fullness)*ramus+(.0014+.0024*squareness)*chinPad+
+      .0019*shelf-.0014*hollow-.0026*lipCornerRoll;
+    p.setXYZ(i,x+front*side*(lowerFace+.0011*cheek-.0021*hollow+(.001+.0028*angle)*jaw+.0008*wing+
+        .0012*arch-.0014*cant+.0013*padWidth*chinPad-(.006-.0027*squareness)*taper+
+        .0014*jowl+(.0017-.003*taperDepth)*jawWing-.0009*fossa),
+      y+front*(.0014*chinPad+.0009*shelf-.001*lipCornerRoll+.001*cheek-.0035*point-.001*wing-.0011*under+.00084*forehead-.0011*lipCorner),
+      z+front*(.0025*chinLobe+.0019*muzzle+.0017*shelf-.0021*lobe-
+        (.0018+.0012*orbitDepth)*cradle+.0017*ridge+.0014*bow+.0021*brow-.0009*socket+.0014*under+.0018*cheek-.0019*hollow+
+        .0028*globe-.0047*alarBase+.0011*jowl+.0025*malar+.0014*maxilla-
+        .0028*fossa-.0016*lipCorner-.0018*noseSide+.0014*projection*ridge+
         .0015*arch-.0014*sulcus+.0012*chinPad+.0011*forehead-.00061*orbital+
         (.0026+.0013*angle)*point+.0018*jaw+.002*wing-.0018*pit+.0014*tip+
         .0007*depth*ridge+.0011*bow+.0018*pout-.00115*cleft-.00084*fold));

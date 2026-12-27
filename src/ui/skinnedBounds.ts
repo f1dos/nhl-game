@@ -55,8 +55,9 @@ type Part = {mesh:THREE.SkinnedMesh;reach:Reach[]};
 type Group = {parts:Part[];transforms:THREE.Matrix4[];scales:number[]};
 function outsideEnvelope(weight:number){return Math.abs(weight)>1}
 
-// Camera-independent bounds for all passes. Keep Three's original centre
-// for depth sorting. A long stick must not keep every jersey in view.
+// Camera-independent bounds for all passes. Transparent surfaces keep
+// Three's sort centre. Solid equipment follows the current pose so a
+// swinging shaft does not keep its old location in the frustum.
 export class SkinnedBounds {
   private groups=new Map<THREE.Skeleton,Group>();
   add(mesh:THREE.SkinnedMesh){
@@ -80,7 +81,24 @@ export class SkinnedBounds {
         mesh.frustumCulled=mesh.bindMatrixInverse.equals(inverse) && reach.length>0 &&
           !mesh.morphTargetInfluences?.some(outsideEnvelope);
         if(!mesh.frustumCulled)continue;
-        if(!mesh.boundingSphere)mesh.computeBoundingSphere();
+        // A first draw of a line used to skin every vertex on the CPU
+        // just to choose a centre. Joint bounds already include every
+        // bind offset and morph, so use their box for solid materials.
+        if(!Array.isArray(mesh.material) && !mesh.material.transparent){
+          const c=(mesh.boundingSphere??=new THREE.Sphere()).center;
+          if(reach.length===1){
+            c.setFromMatrixPosition(transforms[reach[0].joint]);
+          }else{
+            let l=Infinity,b=Infinity,n=Infinity,r=-Infinity,t=-Infinity,f=-Infinity;
+            for(const {joint,radius} of reach){
+              const e=transforms[joint].elements,h=scales[joint]*radius;
+              l=Math.min(l,e[12]-h);r=Math.max(r,e[12]+h);
+              b=Math.min(b,e[13]-h);t=Math.max(t,e[13]+h);
+              n=Math.min(n,e[14]-h);f=Math.max(f,e[14]+h);
+            }
+            c.set(.5*(l+r),.5*(b+t),.5*(n+f));
+          }
+        }else if(!mesh.boundingSphere)mesh.computeBoundingSphere();
         const sphere=mesh.boundingSphere!, c=sphere.center;
         let size=0;
         for(const {joint,radius} of reach){

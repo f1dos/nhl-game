@@ -1,129 +1,185 @@
-import { clubTitle } from "../engine/worldRules";
 import { nextClubFixture } from "../engine/careerMatch";
-import { PledgeCard } from "./PledgeCard";
+import { displayText } from "../i18n/runtime";
 import { useState } from "react";
-import { Mic2, Radio } from "lucide-react";
-import type { Game, PressAppearance } from "../engine/types";
+import { Radio, CalendarDays, MessageCircle, CircleHelp } from "lucide-react";
+import type { Game, Player, PressAppearance } from "../engine/types";
 import { pressAppearanceText, pressOpponentId } from "../engine/press";
-import { Crest } from "./components";
-import { quote } from "../engine/dialogueText";
-import PressConference from "./PressConference";
+import { atClub, recentRemark, metThisRound } from "../engine/mediaMemory";
+import PressConference, { RecordLine, shortDate } from "./PressConference";
 
-type Edit = (fn: (game: Game) => void) => void;
-
-/**
- * Media room: the same multi-question conference as on matchday, reachable
- * from the office, plus the recent press history in the current language.
- */
+type Kind = PressAppearance["type"];
 export default function PressCenter({
   game,
   edit,
+  onSpeak,
 }: {
   game: Game;
-  edit: Edit;
+  edit: (fn: (draft: Game) => void) => void;
+  onSpeak?: (p: Player) => void;
 }) {
   const ru = game.language === "ru";
-  const [type, setType] = useState<PressAppearance["type"]>(
+  const [tab, go] = useState<Kind | "archive">(
     game.last ? "post-match" : "pre-match",
   );
-  const team = game.teams.find((club) => club.id === game.user)!;
-  const date = (type==="post-match"?game.last?.date:nextClubFixture(game)?.date) ?? game.calendar?.date ?? "";
-  const opponentId =
-    type === "post-match" && !game.last
-      ? undefined
-      : pressOpponentId(game, type);
-  const opponent = game.teams.find((club) => club.id === opponentId);
-  const available = !!opponent;
+  const [filter, search] = useState("");
+  const type = tab === "archive" ? "pre-match" : tab;
+  const date =
+    (type === "post-match" ? game.last?.date : nextClubFixture(game)?.date) ??
+    game.calendar?.date ??
+    "";
+  const opponent = pressOpponentId(game, type);
+  const team = game.teams.find((t) => t.id === game.user)!;
+  const history = (game.pressHistory ?? []).filter((e) => atClub(e, game));
+  const promises = history.flatMap((e) => (e.pledge ? [e.pledge] : []));
+  const met = promises.filter((p) => p.status === "met").length;
+  const missed = promises.filter((p) => p.status === "missed").length;
+  const editions = new Map<string, PressAppearance[]>();
+  for (const e of history) {
+    const key = e.date + e.type;
+    if (!editions.has(key)) editions.set(key, []);
+    editions.get(key)!.unshift(e);
+  }
+  const query = filter.trim().toLocaleLowerCase();
+  const found = [...editions].filter(
+    ([, items]) =>
+      !query ||
+      items.some((e) => {
+        const x = pressAppearanceText(e, game.language);
+        return [
+          e.date,
+          e.opponentId,
+          game.teams.find((t) => t.id === e.opponentId)?.name,
+          e.playerName,
+          x.headline,
+          x.question,
+          displayText(x.headline),
+          displayText(x.question),
+          displayText(x.style),
+          displayText(x.reaction),
+          x.journalist,
+          x.outlet,
+        ]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(query);
+      }),
+  );
+  const tabs = [
+    ["pre-match", ru ? "Перед матчем" : "Pre-match"],
+    ["post-match", ru ? "После матча" : "Post-match"],
+    ["archive", ru ? "Архив" : "Archive"],
+  ] as const;
   return (
-    <div className="press-center">
-      <div className="page-intro">
+    <section className="mic-center">
+      <header className="mic-top">
         <div>
-          <span className="eyebrow">{ru ? "Медиа клуба" : "Club media"}</span>
-          <h1>{ru ? "Пресс-центр" : "Press room"}</h1>
-          <p>
-            {ru
-              ? "Журналисты задают вопросы по ситуации в команде. Ответы влияют на ожидания фанатов, раздевалку, руководство и отдельных игроков."
-              : "Reporters ask about what is actually happening around the team. Your answers move fan expectations, the dressing room, the board and individual players."}
-          </p>
-        </div>
-        <Radio size={34} />
-      </div>
-      <div className="tabs">
-        <button
-          className={type === "pre-match" ? "active" : ""}
-          onClick={() => setType("pre-match")}
-        >
-          {ru ? "Перед матчем" : "Pre-match"}
-        </button>
-        <button
-          className={type === "post-match" ? "active" : ""}
-          onClick={() => setType("post-match")}
-        >
-          {ru ? "После матча" : "Post-match"}
-        </button>
-      </div>
-      <section className="press-room">
-        <header>
-          <Crest team={team} size={58} />
-          <div>
-            <small>
-              {date} · {ru ? "МЕДИА-ДОСТУП" : "MEDIA AVAILABILITY"}
-              {opponent ? ` · vs ${clubTitle(opponent)}` : ""}
-            </small>
-            <h2>
-              {type === "pre-match"
-                ? ru
-                  ? "Вопросы перед игрой"
-                  : "Questions before the game"
-                : ru
-                  ? "Итоги матча"
-                  : "After the game"}
-            </h2>
+          <small>
+            <Radio size={16} /> <span translate="no">{team.name}</span>
+          </small>
+          <div className="mic-title">
+            <h1>{ru ? "Пресс-центр" : "Press room"}</h1>
+            <details className="mic-help">
+              <summary aria-label={ru ? "Справка" : "Help"}>
+                <CircleHelp size={18} />
+              </summary>
+              <p>
+                {ru
+                  ? "Журналисты задают вопросы по ситуации в команде. Ответы влияют на ожидания фанатов, раздевалку, руководство и отдельных игроков."
+                  : "Reporters ask about what is actually happening around the team. Your answers move fan expectations, the dressing room, the board and individual players."}
+              </p>
+            </details>
           </div>
-          <span>
-            <Mic2 size={16} /> {date}
-          </span>
-        </header>
-        <div className="press-room-body">
-          {available ? (
-            <PressConference game={game} edit={edit} type={type} date={date} />
-          ) : (
-            <p className="press-question">
-              {type === "post-match"
-                ? ru
-                  ? "Сыгранных матчей пока нет — журналистам нечего обсуждать."
-                  : "No game has been played yet, so there is nothing to discuss."
-                : ru
-                  ? "Ближайший соперник пока не определён."
-                  : "There is no upcoming opponent yet."}
-            </p>
-          )}
         </div>
-      </section>
-      <section className="press-history">
-        <h3>{ru ? "Последние выступления" : "Recent appearances"}</h3>
-        {(game.pressHistory ?? []).slice(0, 10).map((item, index) => {
-          const text = pressAppearanceText(item, game.language);
-          return (
-            <p key={`${item.date}-${index}`}>
-              <time>{item.date}</time>
-              <b>
-                {item.type === "pre-match"
-                  ? ru
-                    ? "До матча"
-                    : "Pre-match"
-                  : ru
-                    ? "После матча"
-                    : "Post-match"}
-              </b>
-              <span>
-                {text.outlet ? <em>{text.outlet}: </em> : null}{quote(text.headline, game.language)}
-                {item.pledge&&<PledgeCard promise={item.pledge} ru={ru}/>}
-              </span>
-            </p>
-          );
-        })}
-      </section>
-    </div>
+        <div className="mic-counter">
+          <small>{"Public commitments"}</small>
+          <div>
+            <span>
+              {ru ? "Выполнено" : "Delivered"} <b>{met}</b>
+            </span>
+            <span>
+              {ru ? "Не выполнено" : "Missed"} <b>{missed}</b>
+            </span>
+          </div>
+        </div>
+      </header>
+      <nav className="mic-tabs">
+        {tabs.map(([k, label]) => (
+          <button key={k} aria-pressed={tab === k} onClick={() => go(k)}>
+            {label}
+            {k === "archive" && <span>{editions.size}</span>}
+          </button>
+        ))}
+      </nav>
+      {tab === "archive" ? (
+        <div className="mic-log">
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+            aria-label="Search interviews"
+            placeholder="Search interviews"
+          />
+          {!found.length && (
+            <p className="mic-muted">{ru ? "Нет записей" : "No entries"}</p>
+          )}
+          {found.map(([id, items]) => {
+            const e = items[0],
+              x = pressAppearanceText(e, game.language);
+            const player = team.players.find(
+              (p) =>
+                items.some(
+                  (entry) =>
+                    entry.playerId === p.id && recentRemark(game, p) === entry,
+                ) && !metThisRound(game, p),
+            );
+            return (
+              <details key={id}>
+                <summary>
+                  <span>
+                    <CalendarDays size={15} />
+                    {shortDate(game, e.date)}
+                  </span>
+                  <strong>
+                    {tabs[e.type === "pre-match" ? 0 : 1][1]}{" "}
+                    {e.opponentId && " · " + e.opponentId}
+                  </strong>
+                  <span>{x.question || x.headline}</span>
+                  <b>+</b>
+                </summary>
+                {items.map((item, i) => (
+                  <RecordLine key={i} entry={item} game={game} />
+                ))}
+                {player && onSpeak && (
+                  <button className="mic-visit" onClick={() => onSpeak(player)}>
+                    <b>{player.name}</b>
+                    <MessageCircle size={16} />
+                    {"Talk in private"}
+                  </button>
+                )}
+              </details>
+            );
+          })}
+        </div>
+      ) : opponent ? (
+        <PressConference
+          key={type + date}
+          game={game}
+          edit={edit}
+          type={type}
+          date={date}
+          onSpeak={onSpeak}
+        />
+      ) : (
+        <p className="mic-empty">
+          {type === "post-match"
+            ? ru
+              ? "Сыгранных матчей пока нет — журналистам нечего обсуждать."
+              : "No game has been played yet, so there is nothing to discuss."
+            : ru
+              ? "Ближайший соперник пока не определён."
+              : "There is no upcoming opponent yet."}
+        </p>
+      )}
+    </section>
   );
 }

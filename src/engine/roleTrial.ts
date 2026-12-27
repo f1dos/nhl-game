@@ -20,10 +20,11 @@ export function roleTerms(role:TrialRole){
       en:"At least 15 seconds in two of three games with that special team"};
 }
 
+import {metThisRound} from "./mediaMemory";
 export function eligibleTrialRoles(g:Game,id:string):TrialRole[]{
   const team=g.teams.find(t=>t.id===g.user),player=team?.players.find(p=>p.id===id);
   if(!player || player.injury || g.phase!=="regular" || !g.calendar?.date ||
-      player.lastConversationRound===g.round || g.roleTrials?.some(t=>t.club===g.user && t.year===g.year &&
+      metThisRound(g,player) || g.roleTrials?.some(t=>t.club===g.user && t.year===g.year &&
       t.playerId===id && (t.status==="active" || t.checked===g.calendar?.date)))return [];
   const goalie=player.pos==="G";
   if(goalie && (g.playerRequests?.promises??[]).some(p=>p.kind==="starts" && p.status==="active" && p.playerId===id))return [];

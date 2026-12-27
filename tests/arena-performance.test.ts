@@ -270,3 +270,46 @@ test("re-entering the camera, reflection and shadow pass see the full current fa
   lazy.project(200);lazy.prepareView(visible);
   assert.deepEqual(xyz(lazy),xyz(full));
 });
+
+test("gear shares a pose upload only while the same skaters are visible in the same order",()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),view=new THREE.Frustum();
+  const geometry=new THREE.BoxGeometry(.1,.1,.1);
+  const materials=["skater Trim","skater Sock"].map(name=>new THREE.MeshStandardMaterial({name}));
+  const rigs=[0,1,2,3].map(i=>{
+    const root=new THREE.Group(),joint=new THREE.Bone();
+    root.add(joint);
+    const skeleton=new THREE.Skeleton([joint]);
+    const kit=materials.map(material=>{
+      const part=new THREE.SkinnedMesh(geometry,material);
+      root.add(part);part.frustumCulled=false;
+      part.bind(skeleton,new THREE.Matrix4());
+      return part;
+    });
+    joint.position.x=i;
+    scene.add(root);
+    return {root,kit};
+  });
+  const pass=new BenchDraw(scene,rigs.map(r=>r.root),true);
+  scene.updateMatrixWorld(true);
+  pass.prepare(view,camera,1);
+  const [trim,sock]=scene.children.filter(g=>g instanceof THREE.InstancedMesh && g.visible)
+    .map(g=>{
+      const shader={vertexShader:"",uniforms:{}} as THREE.WebGLProgramParametersWithUniforms;
+      g.customDepthMaterial!.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+      return shader.uniforms.seatBones as {value:THREE.DataTexture};
+    });
+  assert.equal(trim.value,sock.value);
+  pass.restore();
+  rigs[1].kit[0].visible=false;
+  rigs[2].kit[1].visible=false;
+  pass.prepare(view,camera,1); // different lists of the same length for the mirror
+  assert.notEqual(trim.value,sock.value);
+  assert.ok(trim.value.image.data && sock.value.image.data);
+  assert.equal(trim.value.image.data[32+16+12],2);
+  assert.equal(sock.value.image.data[32+16+12],1);
+  pass.restore();
+  rigs[1].kit[0].visible=rigs[2].kit[1].visible=true;
+  pass.prepare(view,camera,2);
+  assert.equal(trim.value,sock.value);
+  pass.dispose();
+});

@@ -1,3 +1,4 @@
+import { domesticLevel, domesticRole } from "./domesticBalance";
 import { leagues } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
 import {isStrategyEvent} from "./agenda";
@@ -21,7 +22,7 @@ import { peakStretch } from "./gameFlow";
 import { RNG } from "./random";
 import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers } from "./freeAgency";
-import { ensureTrainingSchedule, recoverFarm, trainTeam } from "./training";
+import { ensureTrainingSchedule, treatmentDay, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
 import { ensureUserIceTime } from "./iceTime";
 import {
@@ -395,7 +396,7 @@ function aiContractDay(g: Game) {
   pushEvent(g, {
     date: g.calendar!.date,
     category: "contract",
-    priority: player.ovr >= 84 ? "high" : "normal",
+    priority: (team.competition?domesticRole(team,player.ovr)==="star":player.ovr >= 84) ? "high" : "normal",
     publicNewsClubs:[team.id],
     title: textFor(g)(
       `${team.id} продлил контракт с ${player.name}`,
@@ -441,11 +442,11 @@ function marketSchedule(g:Game) {
   if(g.competition){
     // Smaller leagues have shallower rosters. Don't try to clear an NHL
     // backlog in the last hour, or look for 86+ skaters on every team.
-    const level=leagues[g.competition].level;
+    const level=domesticLevel(g.teams[0]);
     const pool=g.teams.length;
     for(let i=0;i<pool;i++){
       const target=level+(i===0?10:i%4===0?5:i%2===0?0:-4);
-      add(tierFor(target),i%4===3?0:rng.int(2,144));
+      add(domesticRole(g.teams[0],target),i%4===3?0:rng.int(2,144));
     }
     return slots;
   }
@@ -473,7 +474,7 @@ function runMarket(g:Game,date:string,hour:number,rng:RNG) {
   for (const t of g.transactions ?? []) {
     if (t.year !== g.year || t.historical || t.kind !== "trade") continue;
     const rating = t.moves?.length ? Math.max(...t.moves.map(p=>p.ovr)) : 75;
-    demand[tierFor(rating)]--;
+    demand[g.competition?domesticRole(g.teams[0],rating):tierFor(rating)]--;
   }
   for (const tier of ["star","top","rotation","depth"] as const) {
     // Spread any backlog in older saves over the remaining trading hours.
@@ -499,7 +500,7 @@ export function processRoundTrades(g: Game, date: string) {
 
 function deadlineEligible(g: Game, team: Team, player: Team["players"][number], allowCore: boolean) {
   if (player.injury > 0 || g.transactions?.some(t => t.date === g.calendar?.date && t.playerIds?.includes(player.id))) return false;
-  const core = player.ovr >= 84 || player.id === team.captainId || team.alternateCaptainIds?.includes(player.id)
+  const core = (team.competition?domesticRole(team,baseRating(player))==="star":player.ovr >= 84) || player.id === team.captainId || team.alternateCaptainIds?.includes(player.id)
     || team.players.filter(p => p.ovr > player.ovr).length < 3;
   return allowCore || !core;
 }
@@ -527,10 +528,10 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
     const eligible = (p:Skater) => p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
       !team.alternateCaptainIds?.includes(p.id);
     return {team, players:team.players.filter(eligible), picks:availablePicks(g,team,date),
-      farm:(team.farm ?? []).filter(p => eligible(p) && baseRating(p) < (tier === "depth" ? 70 : 75))};
+      farm:(team.farm ?? []).filter(p => eligible(p) && baseRating(p) < (team.competition ? domesticLevel(team)+(tier==="depth"?-2:3) : tier==="depth"?70:75))};
   });
   const straight = !star && rng.next() < 0.05;
-  const targets = clubs.flatMap(club => club.players.filter(p => star
+  const targets = clubs.flatMap(club => club.players.filter(p => g.competition ? domesticRole(club.team,baseRating(p))===tier : star
     ? baseRating(p) >= 86 && p.ovr >= 86
     : tierFor(baseRating(p)) === tier).map(p => ({
       club,p, priority:rng.next()*18 - rosterFit(club.team,p) + (p.tradeRequest ? 10 : 0) + (p.years === 1 ? 4 : 0)
@@ -631,7 +632,7 @@ function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,pick
   pushEvent(g, {
     date,
     category: "trade",
-    priority: Math.max(pa.ovr, pb.ovr) >= 84 ? "high" : "normal",
+    priority: (g.competition?domesticRole(a,Math.max(pa.ovr,pb.ovr))==="star":Math.max(pa.ovr, pb.ovr) >= 84) ? "high" : "normal",
     publicNewsClubs:[a.id,b.id],
     title: t(`Сделка между ${a.id} и ${b.id}`, `Trade between ${a.id} and ${b.id}`),
     body: `${message}. ${t(
@@ -746,10 +747,10 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
     if(regular&&g.phase==="playoffs")pushEvent(g,{date,category:"league",priority:"high",title:textFor(g)("Финиш регулярного чемпионата","Regular season finish"),body:textFor(g)("Сетка первого раунда определена.","The first-round playoff field is set.")});
     if (g.phase === "offseason") finishInternationalSeason(g);
   } else if (g.phase === "regular" && !preseason) {
-    for (const team of g.teams) trainTeam(team,g.phase === "regular" ? undefined : g.year);
+    for (const team of g.teams) trainTeam(team,undefined,team.id===g.user?g.operations?.levels.medical:0);
   } else {
     // Preseason fixtures and playoff rest days skip the NHL training tick.
-    for (const team of g.teams) recoverFarm(team);
+    for (const team of g.teams) treatmentDay(team,team.id===g.user?g.operations?.levels.medical:0);
   }
   for (const offer of processFreeAgentOffers(g)) {
     const player =
@@ -973,22 +974,24 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
   const centers = team.players.filter(
     (player) => player.pos === "C" && player.injury <= 0,
   );
-  if (
-    centers.length < 4 ||
-    centers.filter((player) => player.ovr >= 78).length < 2
-  )
+  const level=domesticLevel(team);
+  const topCenter=team.competition?level+1:78;
+  if (centers.length < 4 || centers.filter(p=>baseRating(p)>=topCenter).length < 2)
     recommendations.push({
       id: "center-depth",
       priority: "high",
       title: t("Недостаточная глубина в центре", "Not enough depth at center"),
-      detail: t(
+      detail: centers.length>=4?t(
+        `Для двух первых звеньев нужны два центра с базовым OVR от ${topCenter}.`,
+        `Look for two centers with a base OVR of ${topCenter} or higher for the top two lines.`
+      ):t(
         `Доступны ${centers.length} здоровых центров; для четырёх звеньев нужен ещё один вариант.`,
         `${centers.length} healthy centers are available; another option is needed for four lines.`,
       ),
       action: "trades",
     });
   const expiring = team.players.filter(
-    (player) => player.years <= 1 && player.ovr >= 78,
+    (player) => player.years <= 1 && baseRating(player) >= (team.competition?level+3:78),
   );
   if (expiring.length)
     recommendations.push({
@@ -1021,7 +1024,7 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
       action: "finances",
     });
   const ready = (team.farm ?? []).filter(
-    (player) => player.ovr >= (g.competition?leagues[g.competition].level:73) && player.age <= 24,
+    (player) => player.ovr >= (g.competition?level:73) && player.age <= 24,
   );
   if (ready.length)
     recommendations.push({

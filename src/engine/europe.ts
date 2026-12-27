@@ -1,7 +1,7 @@
 import type {Game,Result,Team} from "./types";
 import {worldClub,worldClubs,visitingClub,openingClubOverall} from "./worldDatabase";
 import {teamOverall} from "./ratings";
-import {leagueIds,leagues,type LeagueId} from "./worldRules";
+import {firstDivisionIds as leagueIds,isSecondDivision,leagues,type LeagueId} from "./worldRules";
 import {stableHash} from "./potential";
 import {RNG} from "./random";
 import {simulateMatch} from "./match";
@@ -40,8 +40,11 @@ export const stageName=(s:CupStage,ru:boolean)=>(ru?
 
 // The game's eleven associations share the 24 places. These slots and the
 // second competition are game rules, separate from real CHL invitations.
-export const slots:Record<LeagueId,number>={KHL:3,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:2,SVK:1,EIHL:1,METAL:1,NED:1};
-const league=(id:string)=>worldClub(id)!.league;
+export const slots:Record<typeof leagueIds[number],number>={KHL:3,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:2,SVK:1,EIHL:1,METAL:1,NED:1};
+const league=(id:string)=>{
+  const l=worldClub(id)!.league;
+  return isSecondDivision(l)?leagues[l].parent:l;
+};
 const form=(id:string)=>{
   const [gp,gf,ga]=worldClub(id)!.sample;
   return (gf-ga)/(gp+12);
@@ -128,7 +131,7 @@ function drawCup(id:CupId,field:string[],r:RNG):Competition{
   return {id,games,field};
 }
 export function europeSeason(g:Game,domestic?:string[]){
-  if(!g.competition || g.europe?.year===g.year)return;
+  if(!g.competition || isSecondDivision(g.competition) || g.europe?.year===g.year)return;
   const old=g.europe;
   const past=old?.past.slice(-19)??[];
   if(old?.chl.champion && old.ihl.champion)
@@ -136,7 +139,7 @@ export function europeSeason(g:Game,domestic?:string[]){
   const seed=stableHash([g.marketSeed??g.seed,g.year,"europe"].join("/"));
   const r=new RNG(seed),top:string[]=[],rest:string[]=[];
   for(const l of leagueIds){
-    const rank=l===g.competition && domestic ? domestic :
+    const rank=l===g.competition && (domestic||g.pyramid) ? domestic??g.teams.map(t=>t.id) :
       worldClubs.filter(c=>c.league===l).map(c=>({id:c.id,score:form(c.id)+(g.year===2026?0:r.next()*.87)}))
         .sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).map(c=>c.id);
     top.push(...rank.slice(0,slots[l]));
@@ -205,15 +208,16 @@ export function validateEurope(g:Game){
   const e=g.europe;
   if(e===undefined)return; // A career created before the first European draw.
   const fail=()=>{throw Error("Invalid European competitions")};
-  if(!g.competition||!e||e.year!==g.year||!Number.isInteger(e.seed)||!Array.isArray(e.past)||
+  if(!g.competition||isSecondDivision(g.competition)||!e||e.year!==g.year||!Number.isInteger(e.seed)||!Array.isArray(e.past)||
     e.past.some(h=>!h||!Number.isInteger(h.year)||!worldClub(h.chl)||!worldClub(h.ihl)))fail();
   // Preserve the complete field of an existing draw. New associations
   // enter next season. A missing team in a current draw is still invalid.
   const fieldSize=(e.ihl?.field?.length??0)+24;
-  const beforeDutch=worldClubs.length-leagues.NED.clubs;
+  const fullField=leagueIds.reduce((sum,id)=>sum+(id===g.competition?g.teams.length:leagues[id].clubs),0);
+  const beforeDutch=fullField-leagues.NED.clubs;
   const beforeDanish=beforeDutch-leagues.METAL.clubs;
-  if(fieldSize!==worldClubs.length && fieldSize!==beforeDutch && fieldSize!==beforeDanish)fail();
-  const excluded=(l:LeagueId)=>l==="NED" && fieldSize<=beforeDutch || l==="METAL" && fieldSize===beforeDanish;
+  if(fieldSize!==fullField && fieldSize!==beforeDutch && fieldSize!==beforeDanish)fail();
+  const excluded=(l:LeagueId)=>isSecondDivision(l) || l==="NED" && fieldSize<=beforeDutch || l==="METAL" && fieldSize===beforeDanish;
   if(g.competition && excluded(g.competition))fail();
   const ids=new Set<string>();
   for(const id of ["chl","ihl"] as const){
@@ -222,7 +226,8 @@ export function validateEurope(g:Game){
       !Array.isArray(c.games)||!c.games.length)fail();
     const clubs=new Set(c.field);
     for(const club of clubs){
-      if(!worldClub(club)||ids.has(club)||excluded(league(club)))fail();
+      if(!worldClub(club)||ids.has(club)||excluded(league(club))||
+         (league(club)===g.competition?!g.teams.some(t=>t.id===club):worldClub(club)!.league!==league(club)))fail();
       ids.add(club);
     }
     const seen=new Set<string>();
@@ -303,7 +308,7 @@ export function playEuropeanFixture(g:Game,id:CupId,expected:EuropeanGame,result
   advanceEurope(g,g.round);
 }
 export function advanceEurope(g:Game,through:number,silent=false){
-  if(!g.competition)return;
+  if(!g.competition||isSecondDivision(g.competition))return;
   europeSeason(g);
   for(const c of [g.europe!.chl,g.europe!.ihl]){
     while(!c.champion){
@@ -316,7 +321,7 @@ export function advanceEurope(g:Game,through:number,silent=false){
   }
 }
 export function restoreEurope(g:Game){
-  if(!g.competition||g.europe?.year===g.year)return;
+  if(!g.competition||isSecondDivision(g.competition)||g.europe?.year===g.year)return;
   europeSeason(g);
   if(g.round>0 || g.phase!=="regular")advanceEurope(g,g.phase==="regular"?g.round-1:Infinity,true);
 }

@@ -1,6 +1,6 @@
 import type { Game, Player, InternationalCandidate as Candidate } from "./types";
 import { createPlayer, newGame, setPlayerOverall } from "./database";
-import { foreignClubList, approachForeignClub, knownPlayers, worldClubs } from "./worldDatabase";
+import { foreignClubList, approachForeignClub, knownPlayers, directoryClubs } from "./worldDatabase";
 import { leagueIds, type LeagueId } from "./worldRules";
 import { normalizeExternalRating } from "./franchiseWorld";
 import { SCOUT_LEAGUE_PLAYERS } from "../data/scouting-leagues-2026-27";
@@ -58,7 +58,7 @@ function northClubs(g:Game,league:North):Club[]{
 
 export function marketClubs(g:Game,league:MarketLeague):Destination[]{
   if(g.competition===league)return [];
-  const clubs=isNorth(league)?northClubs(g,league):worldClubs.filter(c=>c.league===league);
+  const clubs=isNorth(league)?northClubs(g,league):directoryClubs(g,league);
   return clubs.map(({id,name,logo,color})=>({id,name,logo,color})).sort((a,b)=>a.name.localeCompare(b.name,"en"));
 }
 
@@ -88,7 +88,7 @@ export function marketRoster(g:Game,league:MarketLeague,clubId=""):Candidate[]{
   const local=!g.competition && ["NHL","AHL","OHL"].includes(league);
   const taken=knownPlayers(g);
   if(!isNorth(league)){
-    const clubs=worldClubs.filter(c=>c.league===league&&(!clubId||c.id===clubId));
+    const clubs=directoryClubs(g,league).filter(c=>!clubId||c.id===clubId);
     const pool=clubs.flatMap(c=>foreignClubList(g,c.id,taken));
     return [...new Map(pool.map(c=>[c.player.id,c])).values()];
   }

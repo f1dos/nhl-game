@@ -90,6 +90,8 @@ export class KeyPlays {
   private lastAction=-Infinity;
   private lastHit=-Infinity;
   private lastBattle=-Infinity;
+  private lastForecheck=-Infinity;
+  private lastCycle=-Infinity;
   private lastShot=-Infinity;
   private lastBreak=-Infinity;
   private returnCatch?: {id:string;seq:number};
@@ -126,6 +128,31 @@ export class KeyPlays {
       final:done,pause:intermission,period:this.period,
       entries:intermission||done?this.match.zoneEntries.map(sheet=>({...sheet})):undefined,
       overtimeEnd:this.period>3 && this.match.playoffs ? 1200*this.period:undefined,show:false,seq:this.serial++};
+  }
+
+  // Only count uninterrupted catches, never attempts through an opponent.
+  private powerCycle(side:number,shooter:string,end:number){
+    let catches=0;
+    for(let i=this.ring.length-1;i>=0;i--){
+      const {frame:f,pause}=this.ring[i];
+      if(pause || f.stoppage || f.puck.x*end<7.6 || !f.penaltyBox.length)return false;
+      if(f.carrierId && f.bodies.some(b=>b.id===f.carrierId && b.side!==side))return false;
+      for(const c of f.cues){
+        if(c.kind!=="receive")continue;
+        if(!f.bodies.some(b=>b.id===c.id && b.side===side) || (!catches && c.id!==shooter))return false;
+        if(++catches>=2)return true;
+      }
+    }
+    return false;
+  }
+  private chasedChip(end:number){
+    for(let i=this.ring.length-1;i>=0;i--){
+      const {frame:f,pause}=this.ring[i];
+      if(pause || f.stoppage || f.passPlay?.age===0)return false;
+      const chip=f.chipPlay;
+      if(chip?.age===0)return chip.vx*end>6 && f.puck.x*end>=0 && f.puck.x*end<9;
+    }
+    return false;
   }
 
   private decide(s:Sample,quality:number){
@@ -182,6 +209,12 @@ export class KeyPlays {
           s.seq-this.lastBreak>1900 && s.seq-this.lastAction>250){
           this.lastBreak=s.seq;
           this.mark(s,"rush",c.id,2);
+        }else if(s.seq-this.lastCycle>850 && s.seq-this.lastAction>120 &&
+          f.penaltyBox.some(p=>!p.coincidental && p.side!==shooter.side) &&
+          f.bodies.filter(b=>b.side===shooter.side&&!b.goalie).length>f.bodies.filter(b=>b.side!==shooter.side&&!b.goalie).length &&
+          this.powerCycle(shooter.side,shooter.id,sign)){
+          this.lastCycle=s.seq;
+          this.mark(s,"shot",c.id,3);
         }else if(s.seq-this.lastRoutine>1450 && s.seq-this.lastAction>250 && Math.abs(shooter.x)>12){
           this.lastRoutine=s.seq;
           this.mark(s,"shot",c.id,3);
@@ -210,6 +243,12 @@ export class KeyPlays {
       }
     }
     const duel=f.duel;
+    if(duel?.zone==="boards" && duel.age>.15 && duel.lean>.28 && !s.event && !f.stoppage &&
+       s.seq-this.lastForecheck>1150 && s.seq-this.lastAction>110 && s.seq-this.lastHit>85 &&
+       Math.abs(f.puck.x)>12 && this.chasedChip(Math.sign(f.puck.x))){
+      this.lastForecheck=s.seq;
+      return this.mark(s,"battle",duel.inside,3);
+    }
     if(duel && !f.stoppage && !s.event && duel.age>.49 && duel.lean>.61 &&
        s.seq-this.lastBattle>2850 && s.seq-this.lastHit>100 && s.seq-this.lastAction>110 &&
        Math.abs(f.puck.x)>20 && Math.abs(f.puck.z)<5 && !f.cues.some(c=>c.kind==="shot")){
@@ -225,7 +264,8 @@ export class KeyPlays {
     s.event=kind;
     s.actor=actor;
     this.until[tier]=Math.max(this.until[tier],s.seq+hold[kind]);
-    const combination=kind==="shot" && s.frame.cues.some(c=>c.kind==="shot" && c.firstTouch);
+    const combination=kind==="shot" && (this.lastCycle===s.seq || s.frame.cues.some(c=>c.kind==="shot" && c.firstTouch))
+      || kind==="battle" && s.frame.duel?.zone==="boards";
     let count=kind==="goal" || kind==="review" || combination || s.wallReplay ? lead : kind==="hit" || kind==="battle" ? 35 : 45;
     // Do not open a new segment in the middle of the preceding shot.
     // Include the release even when that preceding save would be filtered out.

@@ -30,7 +30,7 @@ export type SlotRead={
   runner?:string;
   returnRunner?:string;
   markPlayer?:string;
-  powerPlay?:{net?:string;seam?:string;style?:string};
+  powerPlay?:{net?:string;seam?:string;style?:string;holdWidth?:boolean};
   retrievers?:(string|undefined)[];
   isDefender:(id:string)=>boolean;
   isScreen:(id:string)=>boolean;
@@ -234,7 +234,7 @@ export class SlotCoverage {
           const lane=spots.get(other.id);
           if(!lane)continue;
           const clash=distance(lane,target)<3.15;
-          if(!clash && other!==seam)continue;
+          if(!clash && (other!==seam || power?.holdWidth))continue;
           if(c.rushWing && !power){
             if(clash || other===seam)spots.set(other.id,{x:d*19.7,z:c.rushWing*3.85});
           }else spots.set(other.id,weakSideCut(lane,target,puck,d,side,defence,clash,power?.style==="possession"));

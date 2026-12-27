@@ -1,4 +1,9 @@
 import { tx } from "./text";
+import {addMatchStory} from "./mediaStories";
+import {askAboutSystem} from "./pressOvertime";
+import {addExchange} from "./pressExchange";
+import {atClub,pactDelta,mediaPact,pactReaction} from "./mediaMemory";
+import { clubTitle,leagues } from "./worldRules";
 import { followUp, mediaPledgeFor, promiseQuestion, type MediaTarget } from "./mediaPledge";
 import { nextClubFixture } from "./careerMatch";
 /**
@@ -141,7 +146,7 @@ interface PressCtx {
   series?: { us: number; them: number };
 }
 
-const fullName = (team: Team) => `${team.city} ${team.name}`;
+const fullName = clubTitle;
 
 function computeStreak(game: Game, teamId: string) {
   const played = game.schedule
@@ -166,7 +171,7 @@ function computeStreak(game: Game, teamId: string) {
 
 const pointsPct = (team: Team) =>
   team.record.gp
-    ? team.record.pts / (team.record.gp * 2)
+    ? team.record.pts / (team.record.gp * (team.competition ? leagues[team.competition].points : 2))
     : (team.strengthRating ?? 70) / 140;
 
 function rankOf(teams: Team[], id: string) {
@@ -179,8 +184,9 @@ function rankOf(teams: Team[], id: string) {
 
 /** Opponent of the user's current (pre-match) or last (post-match) game. */
 export function pressOpponentId(game: Game, type: PressType) {
-  if (type === "post-match" && game.last)
-    return game.last.home === game.user ? game.last.away : game.last.home;
+  if (type === "post-match")
+    return game.last && [game.last.home,game.last.away].includes(game.user)
+      ? game.last.home === game.user ? game.last.away : game.last.home : undefined;
   const due=nextClubFixture(game);
   if(due)return due.home===game.user?due.away:due.home;
   const preseason = game.preseasonFixtures?.find(
@@ -212,13 +218,7 @@ function buildContext(
   const team = game.teams.find((club) => club.id === game.user)!;
   const oppId = opponentId ?? pressOpponentId(game, type);
   const opp = game.teams.find((club) => club.id === oppId);
-  const preseason =
-    type === "pre-match" &&
-    !!game.preseasonFixtures?.some(
-      (fixture) =>
-        fixture.date === game.calendar?.date &&
-        [fixture.home, fixture.away].includes(game.user),
-    );
+  const preseason = type === "pre-match" && nextClubFixture(game)?.kind === "preseason";
   let result: PressCtx["result"];
   const last = game.last;
   if (
@@ -1040,14 +1040,23 @@ function starQuestion(ctx: PressCtx): Draft | undefined {
 }
 
 function goalieQuestion(ctx: PressCtx): Draft | undefined {
+  const sheet=ctx.result?.raw;
+  const side=sheet?.home===ctx.team.id?0:1;
+  const starter=sheet?.deployment?.starters?.[side]||sheet?.startingGoalies?.[side];
+  const played=ctx.team.players.filter(p=>p.pos==="G"&&sheet?.ratings?.[p.id]!==undefined);
   const goalie = ctx.team.players.find(
-    (player) => player.id === ctx.team.goalie,
+    (player) => player.id === (starter || (played.length===1 ? played[0].id : ctx.team.goalie)),
   );
   if (!goalie) return undefined;
   const name = goalie.name;
   if (ctx.type === "post-match" && ctx.result) {
-    const { sa, ga, won } = ctx.result;
-    if (!sa) return undefined;
+    const {won,raw}=ctx.result;
+    // A shootout decider and goals into an empty net are not goalie goals against.
+    const empty=raw.events.filter(e=>e.team!==ctx.team.id&&e.emptyNet&&e.type==="goal").length;
+    const ga=ctx.result.ga-empty-Number(ctx.result.so&&!won);
+    const sa=raw.deployment?.shotsFaced?.[goalie.id]??(ctx.result.sa-empty);
+    const shared=ctx.team.players.some(p=>p.pos==="G"&&p.id!==goalie.id&&raw.deployment?.shotsFaced?.[p.id]);
+    if(shared||!sa||ga<0||ga>sa||(!starter&&played.length>1))return undefined;
     const saves = Math.max(0, sa - ga);
     const pct = saves / sa;
     if (pct >= 0.935 && saves >= 22)
@@ -1727,7 +1736,32 @@ function resultQuestion(ctx: PressCtx): Draft | undefined {
         -1,
       ),
     );
-  return { topic: "result", priority: 10, text, answers };
+  // Ask about the turning point only if the goal log accounts for the
+  // entire score. Condensed archives and shootouts can omit goal events.
+  let differential=0,high=0,low=0;
+  const goals=r.raw.events.filter(e=>e.type==="goal");
+  for(const event of goals){
+    differential+=event.team===ctx.team.id?1:-1;
+    high=Math.max(high,differential);
+    low=Math.min(low,differential);
+  }
+  const full=goals.length===r.gf+r.ga-Number(r.so)&&differential===r.gf-r.ga-(r.so?(r.won?1:-1):0);
+  let prompt=text;
+  if(full&&((r.won&&low<=-2)||(!r.won&&high>=2))){
+    const gap=r.won?-low:high;
+    prompt=r.won?
+      {ru:`По ходу матча вы уступали в счёте. Как удалось отыграть ${gap} ${ruPlural(gap,"шайбу","шайбы","шайб")} и выиграть ${score}${extra.ru}? Что сказали ребятам на скамейке?`,en:`You trailed by ${gap} and won ${scoreEn}${extra.en}. What did you say on the bench?`}:
+      {ru:`У вас был перевес в ${gap} ${ruPlural(gap,"шайбу","шайбы","шайб")}, а в итоге ${score}${extra.ru}. В какой момент упустили игру?`,en:`You were up by ${gap} and lost ${scoreEn}${extra.en}. Where did it get away from you?`};
+    answers[0].line=r.won?
+      {ru:"Я попросил выиграть одну смену. Вернуть шайбу, довести до ворот и смениться. О счёте пока забыть.",en:"I asked them to win one shift. Get the puck back, get it to the net, get off. Forget the score for a minute."}:
+      {ru:"Я слишком рано попросил играть по счёту. Мы отдали им среднюю зону, и ребятам пришлось отбиваться.",en:"I had us protecting the lead too early. We gave them the neutral zone and spent the rest of the night defending."};
+  }else if(!r.won&&r.sf>=r.sa+10){
+    prompt={ru:`По броскам ${r.sf}–${r.sa} в вашу пользу. На табло ${score}${extra.ru}. Чего не хватило у ворот?`,en:`You outshot them ${r.sf}–${r.sa} and lost ${scoreEn}${extra.en}. What was missing around the net?`};
+    answers[1].line={ru:"Нам нужны броски изнутри круга. Если вратарь всё видит и мы не добираемся до отскока, какой толк в этих цифрах?",en:"We need looks from inside the dots. If their goalie sees it all the way and we never get the rebound, what good are the numbers?"};
+  }else if(r.won&&margin>=3){
+    answers[0].line={ru:"Мне понравилось, что и при таком счёте ребята отрабатывали назад. В этом вся команда.",en:"What I liked was seeing the guys skate all the way back even with that lead. That tells you a lot about this group."};
+  }
+  return { topic: "result", priority: 10, text:prompt, answers };
 }
 
 function heroQuestion(ctx: PressCtx): Draft | undefined {
@@ -2018,7 +2052,7 @@ export function buildPressConference(
   opponentId?: string,
 ): PressConference {
   const ctx = buildContext(game, type, opponentId);
-  const seed = `${game.seed}:${game.user}:${date}:${type}`;
+  const seed = `${game.marketSeed??game.year}:${game.user}:${date}:${type}:${ctx.opp?.id}`;
   const generators = type === "pre-match" ? PRE_GENERATORS : POST_GENERATORS;
   const drafts = generators
     .map((generator) => generator(ctx))
@@ -2029,10 +2063,16 @@ export function buildPressConference(
   );
   if (type === "pre-match" && unique.length < 3) unique.push(messageQuestion());
   const count = type === "pre-match" ? 3 : 4;
+  // Don't fill consecutive interviews with the very same secondary topics.
+  // Never move a question mid-interview, even if a reply changes morale.
+  const recent = new Set((game.pressHistory ?? [])
+    .filter(e=>e.type===type && e.date<date && atClub(e,game))
+    .slice(0,count*2).map(e=>e.questionId));
   const chosen = unique
     .map((draft) => ({
       draft,
-      weight: draft.priority * 10 + (hashText(`${seed}:${draft.topic}`) % 9),
+      weight: draft.priority * 10 + (hashText(`${seed}:${draft.topic}`) % 9) -
+        (draft.priority<4 && recent.has(type+":"+draft.topic) ? 12 : 0),
     }))
     .sort((x, y) => y.weight - x.weight)
     .slice(0, count)
@@ -2072,6 +2112,9 @@ export function buildPressConference(
       if(conference.questions.length>count)conference.questions.pop();
     }
   }
+  addExchange(game,conference);
+  addMatchStory(game,conference);
+  if(ctx.opp)askAboutSystem(game,conference,ctx.oppName,ctx.opp.tactics.forecheck);
   return conference;
 }
 
@@ -2081,7 +2124,7 @@ export function buildPressConference(
 
 export function pressAppearances(game: Game, date: string, type: PressType) {
   return (game.pressHistory ?? []).filter(
-    (item) => item.date === date && item.type === type,
+    (item) => atClub(item,game) && item.date === date && item.type === type,
   );
 }
 
@@ -2095,6 +2138,30 @@ export function pressConferenceComplete(
   return conference.questions.every((question) =>
     entries.some((entry) => entry.questionId === question.id),
   );
+}
+
+// A 160-answer archive can fill up in less than a month. Don't discard
+// a promise still owed to a player before the end of the current season.
+function trimInterviews(game:Game) {
+  const history=game.pressHistory;
+  if(!history || history.length<=160)return;
+  game.pressHistory=history.filter((entry,index)=>index<160 ||
+    (entry.privatePact==="open" && entry.pactYear===game.year && atClub(entry,game)));
+}
+
+/** Skipping is part of the interview record, including after reload. */
+export function skipMedia(game:Game,date:string){
+ const c=buildPressConference(game,"pre-match",date);
+ if(pressConferenceComplete(game,c))return;
+ const fans=game.fans?.[game.user], board=game.managerEmployment;
+ const line={ru:"Клуб отказался от оставшихся вопросов перед матчем.",en:"The club declined further questions before the game."};
+ const fanDelta=fans&&fans.happiness>0?-1:0,boardDelta=board&&board.confidence>0?-1:0;
+ if(fans){fans.happiness+=fanDelta;fans.lastChange=line[dialogueLang(game.language)];}
+ if(board)board.confidence+=boardDelta;
+ (game.pressHistory??=[]).unshift({club:game.user,opponentId:c.opponentId,type:"pre-match",date,
+  skipped:true,tone:"balanced",headline:line[dialogueLang(game.language)],headlineI18n:line,
+  fanDelta,boardDelta,moraleDelta:0});
+ trimInterviews(game);
 }
 
 /** Applies one answer once: fans, board confidence, dressing room and player. */
@@ -2111,7 +2178,7 @@ export function answerPressQuestion(
   if (
     game.pressHistory.some(
       (entry) =>
-        entry.date === conference.date &&
+        atClub(entry,game) && entry.date === conference.date &&
         entry.type === conference.type &&
         (entry.questionId === questionId || !entry.questionId),
     )
@@ -2119,6 +2186,7 @@ export function answerPressQuestion(
     return undefined;
   const lang = dialogueLang(game.language);
   const appearance: PressAppearance = {
+    club:game.user,opponentId:conference.opponentId,reporterId:question.journalist.id,answerId,
     date: conference.date,
     type: conference.type,
     tone: answer.tone,
@@ -2137,13 +2205,23 @@ export function answerPressQuestion(
     reaction: answer.reaction,
     ...(answer.playerId
       ? {
-          playerId: answer.playerId,
+          playerId: answer.playerId,playerName:answer.playerName,
           playerMoraleDelta: answer.playerMorale ?? 0,
         }
       : {}),
   };
+  if(answer.playerId&&answer.playerMorale){
+    const pact=mediaPact(game,answer.playerId);
+    const player=game.teams.find(t=>t.id===game.user)?.players.find(p=>p.id===answer.playerId);
+    if(pact&&player){
+      appearance.relationshipDelta=pactDelta(game,answer.playerId,answer.playerMorale);
+      player.relationship=(player.relationship??50)+appearance.relationshipDelta;
+      pact.privatePact=answer.playerMorale<0?"broken":"kept";
+      appearance.reaction=pactReaction(pact.privatePact==="kept");
+    }
+  }
   game.pressHistory.unshift(appearance);
-  game.pressHistory = game.pressHistory.slice(0, 160);
+  trimInterviews(game);
   const fans = game.fans?.[game.user];
   if (fans) {
     fans.happiness = clamp(fans.happiness + answer.fan, 0, 100);
@@ -2206,7 +2284,7 @@ export function pressConferenceTotals(game: Game, conference: PressConference) {
       name:
         game.teams
           .flatMap((team) => team.players)
-          .find((player) => player.id === id)?.name ?? id,
+          .find((player) => player.id === id)?.name ?? entries.find(e=>e.playerId===id)?.playerName ?? id,
       delta,
     })),
   };

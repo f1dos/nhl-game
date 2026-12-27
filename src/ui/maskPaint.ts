@@ -3,9 +3,29 @@ import type { Texture, WebGLProgramParametersWithUniforms } from "three";
 /** Paint the hard shell in the original head coordinates, before animation.
  * Use the same jersey ink and club patch that are already resident on the GPU.
  * The wire cage has its own swatch: it must never pick up the paint. */
-export function paintMask(shader:WebGLProgramParametersWithUniforms,number:{value:Texture|null},patch?:Texture) {
+export function paintMask(shader:WebGLProgramParametersWithUniforms,number:{value:Texture|null},patch?:Texture,graphics?:Texture) {
   shader.uniforms.maskNumber=number;
   shader.uniforms.maskPatch={value:patch??null};
+  if(graphics){
+    shader.uniforms.keeperFilm={value:graphics};
+    shader.fragmentShader="uniform sampler2D keeperFilm;\n"+shader.fragmentShader
+      .replace("/* keeper-panel */",`
+        // The leg, blocker and catcher have independent bind-space charts.
+        // Stamp underneath the top seam. A shared film also paints the mask.
+        vec2 uvGuard=pad?vec2(.5+u/.245,.5-(v+.108)/.82):
+          blocker?vec2(.5+u/.216,.5-v/.36):vec2(.5+(u-.048)/.255,.5-(v-.071)/.255);
+        vec2 sheetSize=pad?vec2(.25,1.):vec2(.25,.5);
+        vec2 sheetAt=pad?vec2(.50,0.):vec2(.75,blocker?.5:0.);
+        vec3 dyes=texture2D(keeperFilm,sheetAt+sheetSize*clamp(uvGuard,.011,.989)).rgb;
+        vec3 contrast=mix(maskAccent,edgeDye,step(.70,dot(maskAccent,vec3(.21,.72,.07)))*.57);
+        // Avoid washing saturated colours out with white leather in linear light.
+        // The unprinted margin stays available to the black binding and bevel.
+        float inkSum=dyes.r+dyes.g+dyes.b;
+        vec3 dyeInk=(dyes.r*padTrim+dyes.g*contrast+dyes.b*vec3(.89,.90,.94))/max(inkSum,.001);
+        float fill=smoothstep(.02,.87,inkSum)*face*(1.-max(binding,darkEdge));
+        diffuseColor.rgb=mix(diffuseColor.rgb,dyeInk,fill);
+      `);
+  }
   shader.fragmentShader=`
     uniform sampler2D maskNumber;
     uniform sampler2D maskPatch;
@@ -39,6 +59,13 @@ export function paintMask(shader:WebGLProgramParametersWithUniforms,number:{valu
       vec3 base=mix(ink,coat,fan);
       base=mix(base,pearl,mix(rail,wedge,fan));
       base=mix(base,maskAccent,mix(piping,pin,fan));
+      ${graphics?`
+        vec2 wrap=clamp(vec2(.5-p.z/.315,.5-(p.y-.014)/.318),.012,.988);
+        vec3 glaze=texture2D(keeperFilm,wrap*vec2(.5,1.)).rgb;
+        float paint=.96*smoothstep(.011,.072,x)*(1.-.6*max(piping,pin));
+        base=base*(1.-paint*min(1.,glaze.r+glaze.g+glaze.b))+
+             paint*(glaze.r*ink+glaze.g*maskAccent+glaze.b*pearl);
+      `:""}
       float chin=1.-smoothstep(-.097,-.074,p.y);
       float chinLine=abs(x+.40*p.y+.024);
       base=mix(base,mix(maskStripe,maskAccent,1.-smoothstep(.004,.006+aa,chinLine)),chin);
