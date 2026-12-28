@@ -1,12 +1,21 @@
 import * as THREE from "three";
 import frame from "../assets/match-night/post-assembly.json";
 import { RINK } from "../engine/rink";
-import { netDepth } from "../engine/goalGeometry";
+import { GOAL_HALF_WIDTH, GOAL_HEIGHT, NET_ROOF, netDepth } from "../engine/goalGeometry";
 import { unpack } from "./matchArt";
 
-// Generated in Blender by goal-frame.py. The new goal occupies the same
-// footprint as the physics shape. Neither net nor padding changes the score.
+// Generated in Blender by goal-frame.py. The original tube axes sit on
+// the opening dimensions, rather than one radius outside the opening.
 const [points,tints,indices]=unpack<number[][]>(frame);
+
+// Expand the straight spans only. Preserve the pipe diameter, the
+// rolled top corners, the floor contacts and the top-mounted bottle.
+function framePoint(p:number,index:number){
+  const n=p/1e4;
+  if(index%3===2)return n+(GOAL_HALF_WIDTH-.9144)*THREE.MathUtils.clamp(n/.8,-1,1);
+  if(index%3===1)return n+(GOAL_HEIGHT-1.2192)*THREE.MathUtils.clamp((n-.09)/.98,0,1);
+  return n;
+}
 
 function netSurface(){
   const p:number[]=[],uv:number[]=[],faces:number[]=[];
@@ -14,11 +23,11 @@ function netSurface(){
   for(const roof of [false,true]){
     const nx=72,ny=roof?10:28;
     for(let i=0;i<=nx;i++){
-      const a=i*Math.PI/nx,s=Math.sin(a),z=.915*Math.cos(a);
+      const a=i*Math.PI/nx,s=Math.sin(a),z=GOAL_HALF_WIDTH*Math.cos(a);
       for(let j=0;j<=ny;j++){
         const f=j/ny;
         const slack=s*Math.sin(f*Math.PI);
-        const y=roof?1.208-.024*slack:.073+1.135*f;
+        const y=roof?NET_ROOF-.024*slack:.073+(NET_ROOF-.073)*f;
         const x=roof?.019+f*.542*s:netDepth(y,z);
         const k=p.length/3;
         p.push(x,y,z+(roof?0:z*.021*slack));
@@ -39,7 +48,7 @@ function netSurface(){
 
 export function installGoals(parent:THREE.Group,own:<T extends {dispose():void}>(item:T)=>T){
   const pipe=own(new THREE.BufferGeometry());
-  pipe.setAttribute('position',new THREE.Float32BufferAttribute(points.map(n=>n/1e4),3));
+  pipe.setAttribute('position',new THREE.Float32BufferAttribute(points.map(framePoint),3));
   const color=new THREE.Color();
   const linear=new Float32Array(tints.length);
   for(let i=0;i<tints.length;i+=3)color.setRGB(tints[i]/255,tints[i+1]/255,tints[i+2]/255,THREE.SRGBColorSpace).toArray(linear,i);
@@ -73,7 +82,7 @@ export function installGoals(parent:THREE.Group,own:<T extends {dispose():void}>
         vec3 p=position;
         float d=distance(p.zy,point);
         float flight=max(0.,age-.047-.092*d);
-        float freeNet=smoothstep(.04,.40,p.x)*smoothstep(.095,.33,p.y)*(1.-smoothstep(.91,1.22,p.y));
+        float freeNet=smoothstep(.04,.40,p.x)*smoothstep(.095,.33,p.y)*(1.-smoothstep(.91,${GOAL_HEIGHT},p.y));
         float pluck=freeNet*exp(-4.8*flight-1.6*d)*sin(26.*flight);
         p.x+=.345*pluck;
         p.zy+=.059*pluck*(p.zy-point);

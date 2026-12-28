@@ -25,7 +25,7 @@ import {SweaterDynamics} from "./sweaterDynamics";
 import {fitEquipment} from "./equipmentFit";
 import {releaseGloves} from "./fightGloves";
 import {makeCuff,WristFit,WristMotion} from "./gloveFit";
-import {gauntletStitch,positionUnderCuff} from "./gauntletFit";
+import {gauntletStitch,positionUnderCuff,catcherFinish} from "./gauntletFit";
 import {MotionLayer,loadMotionLibrary,type MotionBank} from "./motionLibrary";
 import {EquipmentFinish,knitSurface,hardSurface,type FinishMaps} from "./equipmentFinish";
 import {loadHeadSurfaces, PlayerHead, type HeadSurfaces} from "./playerHead";
@@ -38,6 +38,11 @@ import {wallLatch} from "./scrumMotion";
 import {freeStickArc} from "./stickClearance";
 import {boardEdge,RINK} from "../engine/rink";
 import {GOAL_HALF_WIDTH,GOAL_HEIGHT,POST_RADIUS} from "../engine/goalGeometry";
+
+// The goalie GLB measures 2.075 m along the loaded boot, straightened
+// leg, spine and mask. Bio scale is relative to a 73-inch player. Allow
+// 11 cm in total for runners and shell, independent of stance or camera.
+const KEEPER_SCALE=(73*.0254+.11)/2.075;
 import faceData from "../assets/match-night/player-faces.json";
 import { stableHash } from "../engine/potential";
 import {staffHead,staffShirt} from "./staffHead";
@@ -1738,7 +1743,9 @@ class MatchNightPlayer implements RigLike {
                       bool shinTape=bindPoint.y>.103 && bindPoint.y<.405 &&
                         bindPoint.z>(bindPoint.x<0. ? .251 : .169);
                       bool inlay=roadGuard>.5 && (gloveLeather>.15 || shinTape) && abs(gearMap.w-5.)<.1;
-                      if(gearMap.w>=4.9 && gearMap.w<9.1 && (diffuseColor.b>.58 || inlay) &&
+                      if(abs(gearMap.w-8.)<.1 && pantCut.z< -2.5){
+                        ${catcherFinish}
+                      }else if(gearMap.w>=4.9 && gearMap.w<9.1 && (diffuseColor.b>.58 || inlay) &&
                          (abs(gearMap.w-5.)<.1 || gearMap.w>7.9)){
                         float v=gearMap.z;
                         float u=gearMap.y;
@@ -2487,7 +2494,7 @@ class MatchNightPlayer implements RigLike {
               const rest=this.modelRotation(hand);
               this.goaliePalmBasis.set(side,rest);
               // Palm coordinates of the web between the two pocket stays.
-              if(side==="L")this.catcherSocket=new THREE.Vector3(.022,.119,.065).applyQuaternion(rest.clone().invert());
+              if(side==="L")this.catcherSocket=new THREE.Vector3(.021,.124,.052).applyQuaternion(rest.clone().invert());
             }
             if(fore && hand?.parent===fore){
               const shell=this.cuff?this.cuff.clone():(this.cuff=makeCuff(kit.jersey,kit.trim,role==="goalie"));
@@ -4773,9 +4780,15 @@ class MatchNightPlayer implements RigLike {
       const pad=at(knee);
       const target=new THREE.Vector3();
       if(catcher){
+        // Show the pocket, not the edge of the finger roll. Cushion the
+        // catch into the forearm only after the puck reaches the web.
+        const receive=this.catchClosed && this.saveHeight>=.35 ?
+          ease(this.coverAge,.015,.15)*(1-ease(this.coverAge,.26,.56)):0;
+        const track=(1-s.load)*(1-this.butterflyWeight)*this.maskTrack;
         const face=new THREE.Quaternion().setFromEuler(new THREE.Euler(
-          .13+1.57*scoop+.17*s.settle*(1-s.low)-.15*s.high*active,
-          -.23-.27*s.side*active+.25*turn,.14-.23*s.settle-.31*s.low*s.reach
+          .058+1.57*scoop+.17*s.settle*(1-s.low)-.10*s.high*active+.14*receive,
+          -.16-.27*s.side*active+.25*turn+.24*track-.12*receive,
+          .29-.12*load-.23*s.settle-.31*s.low*s.reach+.19*receive
         )).multiply(palm);
         // Carry the web outside the sweater in the upright stance.
         // Release this offset before tracking the actual shot plane.
@@ -4796,7 +4809,7 @@ class MatchNightPlayer implements RigLike {
         target.x+=.052*openPad+.055*follow;
         target.y+=.041*openPad+.026*follow;
         target.z+=.045*follow+.012*s.sprawl;
-        target.z-=.078*s.restAfterGoal;
+        target.z-=.078*s.restAfterGoal+.035*receive;
         target.x=Math.max(c.x+.073,target.x);
         this.saveRotation(glove);
         this.clearKeeperArm(side,target,pad,c);
@@ -4806,6 +4819,13 @@ class MatchNightPlayer implements RigLike {
         target.set(c.x-.448-.058*slide-.071*chase-.026*load+.121*post+leadHand*.84,
           (1.012-lift)/sy-.195*this.butterflyWeight-.056*load+.035*chase-.123*scoop-.097*post,
           c.z+.268+.060*load+.055*slide-.076*this.butterflyWeight+.087*rush+.076*s.low*s.reach);
+        // Keep the paddle in front of the knee roll. A fixed world-space
+        // wrist height leaves the shorter rigs with the blade above the
+        // ice and a vertical shaft passing through the right leg.
+        const setBlocker=(1-this.butterflyWeight)*(1-s.load)*(1-post);
+        const guardHeight=Math.min(1.012*KEEPER_SCALE,.99*sy);
+        target.y-=(1.012-guardHeight)*setBlocker/sy;
+        target.z+=Math.max(0,pad.z+.392-target.z)*setBlocker;
         target.x+=.048*rush-.052*openPad-.046*follow;
         target.z+=.032*follow;
         target.y-=.036*rush;
@@ -4866,7 +4886,7 @@ class MatchNightPlayer implements RigLike {
     const arrest=this.padSlide.brake*w;
     center.x=.058*carry+.04*arrest+.076*push+.159*drive+save.side*(.046*save.slide-.038*save.compression)+.064*chase+.052*slide+.049*recover-.123*post;
     const rush=this.rushSet*(1-save.load);
-    center.y=blend(.879-.134*load-.034*Math.abs(push)-.035*this.postSeal-.055*rush-.063*save.compression,
+    center.y=blend(.861-.116*load-.034*Math.abs(push)-.035*this.postSeal-.055*rush-.063*save.compression,
       .513-.022*save.absorb-.096*save.low*save.settle-.021*save.kick-.088*save.sprawl,w)-.043*Math.abs(post);
     center.y-=.022*Math.abs(arrest);
     center.z=blend(-.119-.065*load,-.072+.096*save.low*save.settle,w)+.106*Math.abs(post);
@@ -8564,6 +8584,7 @@ class MatchNightPlayer implements RigLike {
     this.glide += (Math.max(upright,carryCoast)-this.glide) * (1-Math.exp(-animDt*7));
     this.visual.scale.copy(source.build.scale);
     if (this.role === "skater") this.visual.scale.x *= source.hs;
+    else if(this.role==="goalie")this.visual.scale.multiplyScalar(KEEPER_SCALE);
     this.visual.rotation.copy(source.build.rotation);
     this.busy -= animDt;
     this.blendClips(wrist, source, drawing, retreat, animDt);

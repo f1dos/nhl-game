@@ -3370,7 +3370,21 @@ export class SpatialMatch {
             clamp(movement/.58,0,1)*clamp((1.36-movement)/.36,0,1)*(.5+.5*square) : 0;
           const pkRead=powerPlay && goalie && !second && !redirected && !tipped && !f.tipped
             ? boxRead(square,goalie.vz,movement)*(f.screened?.42:1) : 0;
-          const quality = clear ? 0 : open || !goalie ? 1 : Math.max(stretch,clamp(
+          // Check the swept puck against the keeper's cover in front of
+          // the line. A square keeper can seal the low lane with the pads,
+          // while a sliding keeper leaves the five-hole and weak side open.
+          let bodyCover=0;
+          if(goalie && !earlySave && !open && Math.abs(f.vx)>1){
+            const back=clamp((puck.x-goalie.x)/f.vx,0,dt);
+            const lateral=Math.abs(padLane-(goalie.z-goalie.vz*back));
+            const y=puck.y-(f.vy??0)*back-.5*GRAVITY*back*back;
+            const bib=clamp((.31-lateral)/.16,0,1)*clamp((y-.31)/.28,0,1)*clamp((1.30-y)/.22,0,1);
+            const set=clamp(1-Math.abs(goalie.vz)/3,0,1)*clamp((distance-1.6)/4,0,1);
+            const pads=clamp((.66-lateral)/.32,0,1)*clamp((.40-y)/.21,0,1)*set;
+            const sight=f.screened || tipped || redirected || f.tipped || second ? .48 : .88;
+            bodyCover=Math.max(bib,pads)*sight;
+          }
+          const quality = clear ? 0 : open || !goalie ? 1 : Math.max(stretch,(1-bodyCover)*clamp(
             pace*(1-.38*tracking-.53*singleRead)*(1-.32*pkRead*(1-catchQuality)-.16*resetAngle)*((.066 +
               (this.player(f.shooter).attributes.accuracy - 70) * 0.001 +
               (read

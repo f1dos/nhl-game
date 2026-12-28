@@ -6,6 +6,7 @@ import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {readFileSync as file} from "node:fs";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
+import {GOAL_HALF_WIDTH,GOAL_HEIGHT,POST_RADIUS,PUCK_RADIUS} from "../src/engine/goalGeometry.ts";
 import {fitEquipment} from "../src/ui/equipmentFit.ts";
 const ctx=new Proxy({}, {get:(target,key)=>target[key]||(()=>ctx)});
 globalThis.document={createElement:()=>({getContext:()=>ctx})};
@@ -45,13 +46,18 @@ const warm=dt=>{a.place(0,0,0);a.setState('play');for(let i=0;i<.7/dt;i++)step(d
 // Exercise the actual stitched glove, at full closure and during the fold.
 // The old per-index displacement ripped adjacent seams up to 31x apart.
 {
+  warm(1/60); // Apply the on-ice equipment scale before measuring the pocket.
   const {mesh,index,curve}=a.catcher;
   const g=mesh.geometry,tri=g.index;
   assert.notEqual(curve,undefined);
   const p=g.attributes.position,skin=g.attributes._relief;
   const fold=g.morphAttributes.position[index],bow=g.morphAttributes.position[curve];
   const base=new T.Vector3(),end=new T.Vector3(),bend=new T.Vector3();
-  const tips=[];
+  // Check in the same hand space the renderer uses to carry a caught puck.
+  const handIndex=mesh.skeleton.bones.indexOf(a.bones.get('Hand.L'));
+  const seat=a.catcherSocket.clone().applyMatrix4(mesh.skeleton.boneInverses[handIndex].clone().invert());
+  const scale=mesh.getWorldScale(new T.Vector3()).x;
+  const nearest=new T.Vector3(),tips=[];
   for(const t of [0,.25,.5,.75,1]){
     const now=[],rest=[],bounds=new T.Box3();
     const A=new T.Triangle(),B=new T.Triangle();
@@ -64,12 +70,18 @@ const warm=dt=>{a.place(0,0,0);a.setState('play');for(let i=0;i<.7/dt;i++)step(d
       if(base.y<1.17)assert(now[i].distanceTo(base)<1e-6,"cuff flexed at the wrist");
     }
     tips.push(bounds.max.x-bounds.min.x);
-    let faces=0;
+    let faces=0,netGap=Infinity,shellGap=Infinity;
+    const pocket=new T.Box3();
     for(let i=0;i<tri.count;i+=3){
       const ids=[tri.getX(i),tri.getX(i+1),tri.getX(i+2)];
       if(!ids.every(j=>now[j]))continue;
       faces++;
       A.setFromPointsAndIndices(rest,...ids);B.setFromPointsAndIndices(now,...ids);
+      const gap=B.closestPointToPoint(seat,nearest).distanceTo(seat);
+      if(Math.abs(g.attributes.color.getX(ids[0])-.823)<.001){
+        netGap=Math.min(netGap,gap);
+        for(const j of ids)pocket.expandByPoint(now[j]);
+      }else shellGap=Math.min(shellGap,gap);
       if(A.getArea()>1e-8){
         const scale=B.getArea()/A.getArea();
         assert(scale>.23 && scale<2.1,"glove triangle crumpled or tore");
@@ -80,6 +92,10 @@ const warm=dt=>{a.place(0,0,0);a.setState('play');for(let i=0;i<.7/dt;i++)step(d
         if(d>1e-4)assert(now[s].distanceTo(now[e])<2*d,"glove seam separated");
       }
     }
+    // Allow the string to give a little. Hard padding must stay clear.
+    assert(Math.abs(netGap*scale-PUCK_RADIUS)<.002,"puck not seated against the lacing");
+    assert(shellGap*scale>=PUCK_RADIUS,"puck intersected the thumb, stay or finger pad");
+    assert(pocket.containsPoint(seat) && (pocket.max.z-pocket.min.z)*scale>.11,"flat catch web");
     assert(faces>1700,"missing catch panels");
   }
   assert(tips[4]<tips[0]*.65 && tips.every((width,i)=>!i||width<tips[i-1]));
@@ -148,7 +164,7 @@ for(const hz of [30,60,120]){
 }
 for(const [x,h] of [[.62,.68],[.61,.80],[.47,.66]]){
   warm(1/60);
-  const path={x,z:.30,y:h*1.2192,ticks:2,goal:false};
+  const path={x,z:.30,y:h*GOAL_HEIGHT,ticks:2,goal:false};
   a.prepareForShot(path,false);
   for(let j=0;j<12;j++)step(1/60);
   const web=a.bones.get('Hand.L').localToWorld(a.catcherSocket.clone());
@@ -183,7 +199,7 @@ const shaft=[new T.Vector3(-.05,.092,.063), new T.Vector3(-.205,.371,.06)].map(v
 for(const hz of [30,60,120])for(const [x,height] of [[-.25,.38],[-.25,.45],[-.30,.53],[-.52,.62]]){
   const dt=1/hz;
   warm(dt);
-  a.prepareForShot({x,y:height*1.2192,z:.29,ticks:2,goal:false});
+  a.prepareForShot({x,y:height*GOAL_HEIGHT,z:.29,ticks:2,goal:false});
   for(let i=0;i<.88*hz;i++){
     if(i===hz/5)a.finishSave(undefined,height,{x,z:.29});
     step(dt);
@@ -303,7 +319,42 @@ for(const side of [-1,1]){
   assert(low(a.legPads.find(p=>p.bone.name.endsWith(near)))<.017,"gap below near pad");
   for(const p of [...a.legPads,...a.runners])for(const q of p.points){
     const v=q.clone().applyMatrix4(p.bone.matrixWorld);
-    assert(Math.hypot(v.x+26,v.z-side*.9144)>.0254,"boot or pad crossed post");
+    assert(Math.hypot(v.x+26,v.z-side*GOAL_HALF_WIDTH)>POST_RADIUS,"boot or pad crossed post");
   }
+}
+// Measure the kit after IK and floor planting, not a projected image or
+// the bind pose. The neutral reference is a 73-inch, 198 lb keeper.
+{
+  warm(1/60);
+  a.root.updateMatrixWorld(true);
+  let crown=0;
+  const world=new T.Vector3();
+  a.visual.traverse(mesh=>{
+    if(!mesh.isSkinnedMesh || mesh.material.name!=="goalie Equipment")return;
+    const ids=mesh.geometry.attributes.skinIndex;
+    for(let i=0;i<ids.count;i++){
+      if(mesh.skeleton.bones[ids.getX(i)].name!=="Head")continue;
+      crown=Math.max(crown,mesh.getVertexPosition(i,world).applyMatrix4(mesh.matrixWorld).y);
+    }
+  });
+  assert(crown>1.65 && crown<1.735,"height in the upright set "+crown);
+  const checkPaddle=()=>{
+    a.root.updateMatrixWorld(true);
+    const {hand,sole}=a.paddle;
+    const blade=new T.Box3().setFromPoints(sole.map(p=>p.clone().applyMatrix4(hand.matrixWorld)));
+    assert(blade.min.y>=0 && blade.min.y<.01,"floating stick "+blade.min.y);
+    const grip=point(a,'Hand.R'),end=blade.getCenter(new T.Vector3());
+    const pad=a.legPads.find(p=>p.bone.name.endsWith('R'));
+    for(const local of pad.points){
+      const p=local.clone().applyMatrix4(pad.bone.matrixWorld);
+      if(p.y<end.y || p.y>=grip.y-.09)continue;
+      const at=grip.clone().lerp(end,(grip.y-p.y)/(grip.y-end.y));
+      if(Math.abs(p.x-at.x)<.17)assert(at.z>p.z+.012,"paddle embedded in the knee roll");
+    }
+  };
+  checkPaddle();
+  a.prepareForShot();
+  for(let i=0;i<12;i++)step(1/60);
+  checkPaddle();
 }
 console.log("Loaded goalie GLB, "+bench.tests+" saves, "+bench.frames+" samples, quick rebounds, holds, goals and both posts passed.");

@@ -29,14 +29,19 @@ export function relievePostPressure(bodies:(Dot&{goalie:boolean})[]){
 
 export const PUCK_RADIUS = 0.0381;
 export const POST_RADIUS = 0.0254;
-export const GOAL_HALF_WIDTH = 0.9144;
-export const GOAL_HEIGHT = 1.2192;
+// Rule 2.1 gives the CLEAR opening. Sweeps and rig constraints measure
+// from the centre of each pipe, so add its radius exactly once.
+export const OPENING_WIDTH = 1.8288;
+export const OPENING_HEIGHT = 1.2192;
+export const GOAL_HALF_WIDTH = OPENING_WIDTH / 2 + POST_RADIUS;
+export const GOAL_HEIGHT = OPENING_HEIGHT + POST_RADIUS;
+export const NET_ROOF = GOAL_HEIGHT - .0112;
 
 /** Horizontal clearance between the goal line and the inside face of
  * the netting. Same interpolated hoops as the render mesh, in metres. */
 export function netDepth(y:number,z:number){
-  const u=Math.min(1,Math.max(0,(y-.073)/1.135));
-  const cross=Math.sqrt(Math.max(0,1-(z/.915)**2));
+  const u=Math.min(1,Math.max(0,(y-.073)/(NET_ROOF-.073)));
+  const cross=Math.sqrt(Math.max(0,1-(z/GOAL_HALF_WIDTH)**2));
   return .019+cross*(1.105-.563*u+.043*Math.sin(Math.PI*u));
 }
 
@@ -91,7 +96,7 @@ export function nylonDeflection(x:number,y:number,offset:number,t:number) {
   const fall=(a:number,b:number,q:number)=>{
     const v=Math.max(0,Math.min(1,(q-a)/(b-a)));return v*v*(3-2*v);
   };
-  const free=fall(.04,.40,x)*fall(.095,.33,y)*(1-fall(.91,1.22,y));
+  const free=fall(.04,.40,x)*fall(.095,.33,y)*(1-fall(.91,GOAL_HEIGHT,y));
   const winding=Math.max(0,t-.047-.092*offset);
   return .345*free*Math.exp(-4.8*winding-1.6*offset)*Math.sin(26*winding);
 }
@@ -183,6 +188,12 @@ export function skaterNetRoute(start: Dot, target: Dot): Dot {
 
 const ends = [-1,1].map(side => {
   const path = goalOutline(side);
+  // A chord drawn directly off a post cuts into the playable mouth
+  // before the back of the puck can cross. Follow the post tangent
+  // through the throat, then join the curved lower rail.
+  const throat=side*(RINK.goalLine+POST_RADIUS+PUCK_RADIUS);
+  path.splice(1,0,{x:throat,z:GOAL_HALF_WIDTH});
+  path.splice(-1,0,{x:throat,z:-GOAL_HALF_WIDTH});
   const rails = path.map((a,i) => {
     const b = path[i-1];
     if (!b) return undefined;

@@ -1,3 +1,4 @@
+import {GOAL_HEIGHT} from "./goalGeometry";
 import {CELEBRATION_LENGTH,FIGHT_LENGTH} from "./afterWhistle";
 import {SpecialTeamsTracker,type SpecialTeamsLine} from "./discipline";
 import type {EntryReport} from "./entryReport";
@@ -432,7 +433,7 @@ export class KeyPlays {
         // incoming segment must not pre-trigger a glove save.
         const change=frame.cues.find(c=>c.kind==="tip" || c.kind==="block");
         if(change && change.x!==undefined && change.z!==undefined){
-          s.frame.redirectPath={x:change.x,z:change.z,y:Math.max(.018,(change.height??0)*1.2192),ticks:i+1,goal:false};
+          s.frame.redirectPath={x:change.x,z:change.z,y:Math.max(.018,(change.height??0)*GOAL_HEIGHT),ticks:i+1,goal:false};
           break;
         }
         if(frame.stoppage?.review==="interference" && frame.stoppage.crossing){
@@ -442,7 +443,7 @@ export class KeyPlays {
         }
         const contact=frame.cues.find(c=>c.kind==="save" || c.kind==="goal");
         if(contact && contact.x!==undefined && contact.z!==undefined){
-          s.frame.catchPath={x:contact.x,z:contact.z,y:Math.max(.018,(contact.height??.2)*1.2192),ticks:i+1,goal:contact.kind==="goal"};
+          s.frame.catchPath={x:contact.x,z:contact.z,y:Math.max(.018,(contact.height??.2)*GOAL_HEIGHT),ticks:i+1,goal:contact.kind==="goal"};
           break;
         }
         if(frame.stoppage || frame.carrierId || frame.cues.some(c=>["shot","goal","block","tip","pass"].includes(c.kind)))break;

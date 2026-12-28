@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GOAL_HALF_WIDTH } from "../engine/goalGeometry";
 import { readSurface } from "./iceSheet";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 const probeUrl=new URL("../assets/match-night/arena-light.hdr",import.meta.url).href;
@@ -200,7 +201,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         reflectedLight.indirectDiffuse+=bounce*diffuseColor.rgb;
         // A curved bank of packed snow and soft occlusion inside
         // the back of the net anchor the white padding on white ice.
-        vec2 baseNet=(abs(sheetWorld.xz)-vec2(26.,0.))/vec2(1.12,.9144);
+        vec2 baseNet=(abs(sheetWorld.xz)-vec2(26.,0.))/vec2(1.12,${GOAL_HALF_WIDTH});
         float skirt=abs(length(baseNet)-1.);
         float shadeSkirt=(1.-smoothstep(.03,.18,skirt))*smoothstep(-.06,.08,baseNet.x);
         float ao=1.-min(.71,.55*contact+.66*shadeSkirt);

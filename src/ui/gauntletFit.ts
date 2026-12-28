@@ -413,6 +413,92 @@ export function stripGloveCards(mesh:THREE.SkinnedMesh){
   if(index.count-keep.length===45*3 && keep.length>0)g.setIndex(keep);
 }
 
+// Bind-space details on the keeper's glove. A rolled edge, channels and
+// waxed perimeter stitching travel with the leather instead of sliding
+// across it during closure. Fade fine details once smaller than a pixel.
+export const catcherFinish=`
+  vec2 palm=gearMap.yz;
+  float part=-pantCut.z;
+  float rim=pantCut.x;
+  float pixel=clamp(length(fwidth(palm)),.00045,.016);
+  float nearLeather=1.-smoothstep(.0012,.004,pixel);
+  vec3 hide=vec3(.817,.828,.807);
+  vec3 bindingInk=vec3(.049,.053,.064);
+  vec3 rawhide=vec3(.63,.59,.483);
+  if(part>6.5){
+    // Wound double-T and a contrasting pocket below the upper welt.
+    float bridge=smoothstep(.196,.205,palm.y+.83*abs(palm.x-.048));
+    float wind=cos(630.*(palm.y+bridge*(palm.x-palm.y)));
+    hide=mix(vec3(.32,.288,.216),vec3(.774,.74,.656),bridge);
+    hide*=1.-nearLeather*.38*smoothstep(.2,.94,wind);
+  }else{
+    bool heel=part<3.5, thumb=part>4.5 && part<5.5;
+    bool cuff=part>5.5;
+    vec2 mid=heel?vec2(-.002,.008):thumb?vec2(-.084,.069):
+      cuff?vec2(-.006,-.049):vec2(.117,.101);
+    vec2 radial=palm-mid;
+    float angle=atan(radial.y,radial.x+.00001);
+    float rimAA=clamp(fwidth(rim),.006,.17);
+    float bend=abs(palm.x-.005-palm.y*.12);
+    float sew=1.-smoothstep(.005,.012+rimAA,abs(rim-.80));
+    float lip=1.-smoothstep(.012,.024+rimAA,abs(rim-.912));
+    float welt=smoothstep(.94,.99,rim);
+    float thread=cos(angle*(heel?61.:cuff?48.:52.)+rim*6.);
+    float hole=smoothstep(.38,.93,thread);
+    float wrap=1.-smoothstep(.061,.075+rimAA,abs(rim-.907));
+    if(heel){
+      hide=mix(vec3(.256,.226,.173),rawhide,smoothstep(.006,.057,bend));
+      hide*=1.-.33*smoothstep(.016,.09,palm.y)-.23*rim*rim;
+    }else{
+      // The thumb, folded cuff and finger pad each have their own cut.
+      float lane=cuff?palm.y+.041-.13*palm.x:
+        thumb?palm.y+.93*palm.x+.018:palm.y-.835*palm.x+.026;
+      float radius=cuff?.018:thumb?.010:.015;
+      float field=1.-smoothstep(.788-rimAA,.793+rimAA,rim);
+      float insert=1.-smoothstep(radius-pixel,radius+pixel,abs(lane));
+      float braid=1.-smoothstep(.0015,.0028+pixel,abs(abs(lane)-radius-.006));
+      hide=mix(hide,padTrim,insert*field);
+      hide=mix(hide,guardAccent,braid*field);
+      float piping=1.-smoothstep(.0008,.002+pixel,abs(lane+radius*.64));
+      hide=mix(hide,vec3(.825,.847,.835),field*piping*.83);
+      float split=abs(lane-.055);
+      float channel=1.-smoothstep(.0009,.003+pixel,split);
+      if(!cuff)hide*=1.-field*(channel*.36+.071*cos(400.*split)*nearLeather);
+    }
+    // A leather binding with a separate inside stitch and crossing lace.
+    hide*=1.-.32*sew-.18*lip-.085*rim*rim;
+    hide=mix(hide,bindingInk,(.5+.18*sin(380.*palm.y)*nearLeather)*welt);
+    hide*=1.-.6*nearLeather*wrap*smoothstep(-.28,.48,thread);
+    hide=mix(hide,vec3(.94,.885,.763),hole*nearLeather*wrap);
+    float eye=1.-smoothstep(.018,.056+rimAA,abs(rim-.846));
+    hide*=1.-.87*eye*nearLeather*smoothstep(.49,.922,thread);
+    float rub=sin(palm.x*554.+sin(palm.y*314.))*cos(palm.y*716.-palm.x*192.);
+    float worn=sin(269.*palm.x+167.*palm.y+3.*sin(palm.y*84.));
+    hide*=1.+nearLeather*(rub*.066-.14*pow(max(0.,worn),10.)*rim);
+    hide*=1.-.24*smoothstep(.003,.018,-pantCut.y);
+  }
+  diffuseColor.rgb=hide;
+`;
+
+// Sample the same curved top lace and sidewalls for the welt, the
+// two stays and every knot. Values are in the left hand's bind frame.
+const pocketLip=[
+  [386,1353,639],[426,1392,625],[473,1418,606],
+  [529,1431,600],[580,1424,614],[619,1408,632],
+];
+function catchPocket(u:number,v:number){
+  const k=Math.min(4,Math.floor(u*5)),blend=u*5-k;
+  const top=new THREE.Vector3().fromArray(pocketLip[k])
+    .lerp(new THREE.Vector3().fromArray(pocketLip[k+1]),blend);
+  const cup=4*u*(1-u),belly=4*v*(1-v);
+  const left=438+(pocketLip[0][0]-438)*v+6*belly;
+  const right=528+(pocketLip[5][0]-528)*v+6*belly;
+  const x=THREE.MathUtils.lerp(left,right,u)+(top.x-THREE.MathUtils.lerp(386,619,u))*v;
+  const y=THREE.MathUtils.lerp(1240+9*u,top.y,v);
+  const z=THREE.MathUtils.lerp(613-23*u-37*cup,top.z,v)-86*cup*belly;
+  return new THREE.Vector3(x,y,z);
+}
+
 // The decimated trapper skin has a second palm showing through the first,
 // and detached edging along the thumb. Use the shell budget for four
 // closed rolls and three ribs, then thread a net between them.
@@ -431,7 +517,9 @@ function sewCatcher(geometry:THREE.BufferGeometry){
   const keep=new Set(cells);
   for(let i=0;i<index.count;i++)if(!keep.has(i-i%3) && found.has(index.getX(i)))return;
   const ids=[...found];
-  const white=[.768,.823,.791],tan=[.55,.411,.254],edge=[.032,.049,.079];
+  const white=[.768,.823,.791],hide=[.49,.465,.396],edge=[.06,.076,.094];
+  const HEEL=3,FINGER=4,THUMB=5,CUFF=6,STAY=7;
+  const cut=geometry.attributes._shell_cut;
   let cursor=0,count=0;
   // Joints, seams and profile coordinates are in millimetres of bind space.
   const vertex=(p:THREE.Vector3,n:THREE.Vector3,dye:number[],ao=1)=>{
@@ -455,14 +543,18 @@ function sewCatcher(geometry:THREE.BufferGeometry){
     if(front)triangle(centre,v,b);else triangle(centre,b,v);
   });
   const point=(v:number[])=>new THREE.Vector3().fromArray(v);
-  function panel(mid:number[],corners:number[][],depth:number,dye:number[],cuff=false){
+  function panel(mid:number[],corners:number[][],depth:number,dye:number[],part:number){
     const centre=point(mid);
-    const profile=corners.map(point);
+    // Trade hidden back rings for a rounder perimeter at the thumb and
+    // finger tips. 12*6 + 20*6 + 18*5 + 18*5 sections fit the shell budget.
+    const count=part===HEEL?12:part===FINGER?20:18;
+    const curve=new THREE.CatmullRomCurve3(corners.map(point),true);
+    const profile=Array.from({length:count},(_,i)=>curve.getPoint(i/count));
     const layers=[
-      [.51,0,.03],[.89,-1,.27],[.973,-5,.81],[1,-13,4.6],
-      [.997,-18,8],[.98,9-depth,1.8],[.85,2-depth,.26]
+      [.52,1,.08],[.865,0,.28],[.97,-6,.88],[1,-15,6],
+      [.98,12-depth,1.98],[.84,2-depth,.35]
     ];
-    if(cuff)layers.shift();
+    if(part===CUFF || part===THUMB)layers.shift();
     let before:number[]=[];
     for(const [size,z,slope] of layers){
       const atRadius=profile.map((p,i)=>{
@@ -474,38 +566,52 @@ function sewCatcher(geometry:THREE.BufferGeometry){
         at.z+=z;
         return {at,n};
       });
-      const rim=(leather:number[],shade:number)=>atRadius.map(({at,n})=>vertex(at,n,leather,shade));
-      const ring=z===-18?rim(edge,.78):rim(z<-18?white:dye,.97);
+      // The chart follows the stitched edge through both morph targets.
+      const rim=(leather:number[],shade:number)=>atRadius.map(({at,n})=>{
+        const i=vertex(at,n,leather,shade);
+        cut.setXYZ(i,size,z*.001,-part);
+        return i;
+      });
+      const ring=z===-15?rim(edge,.78):rim(z<-15?white:dye,.97);
       if(before.length)bridge(before,ring);
-      else cap(vertex(centre,new THREE.Vector3(0,0,1),dye),ring,true);
-      before=z===-13?rim(edge,.78):z===-18?rim(white,.88):ring;
+      else {
+        const i=vertex(centre,new THREE.Vector3(0,0,1),dye);
+        cut.setXYZ(i,0,0,-part);
+        cap(i,ring,true);
+      }
+      before=z===-15?rim(white,.88):ring;
     }
     centre.z-=depth;
-    cap(vertex(centre,new THREE.Vector3(0,0,-1),white),before,false);
+    const back=vertex(centre,new THREE.Vector3(0,0,-1),white);
+    cut.setXYZ(back,0,-depth*.001,-part);
+    cap(back,before,false);
   }
-  panel([478,1206,577],[
-    [396,1154,596],[430,1139,595],[465,1135,591],[508,1138,586],
-    [555,1153,580],[587,1180,575],[602,1213,574],[599,1247,574],
-    [570,1280,575],[524,1285,567],[492,1261,568],[455,1256,579],
-    [417,1265,594],[384,1252,604],[365,1229,612],[376,1185,606]
-  ],61,tan);
-  panel([606,1301,596],[
-    [503,1216,607],[531,1193,603],[574,1201,597],[623,1237,593],
-    [671,1294,583],[702,1347,591],[690,1383,599],[658,1413,611],
-    [626,1423,620],[603,1402,613],[584,1352,596],[547,1306,592],
-    [505,1267,599],[493,1233,606]
-  ],61,white);
-  panel([390,1261,642],[
-    [350,1214,635],[370,1183,612],[399,1176,613],[435,1204,615],
-    [461,1247,609],[440,1275,620],[426,1320,649],[404,1351,666],
-    [373,1339,665],[346,1312,654],[333,1276,651],[336,1240,646]
-  ],63,white);
-  panel([469,1141,569],[
-    [385,1150,574],[403,1118,567],[423,1100,562],[465,1094,556],
-    [498,1101,553],[535,1121,550],[561,1150,553],[562,1182,562],
-    [534,1201,565],[477,1203,574],[419,1191,580],[387,1177,582],[380,1163,579]
-  ],51,white,true);
+  // A single heel overlaps the cuff. The thumb and finger rolls scoop
+  // inward at the heel and open out toward the double-T bridge.
+  panel([476,1201,570],[
+    [396,1154,600],[430,1134,593],[465,1128,581],[508,1134,578],
+    [555,1144,581],[587,1176,595],[602,1213,607],[591,1254,610],
+    [566,1276,594],[525,1282,557],[494,1269,554],[455,1266,572],
+    [408,1276,609],[376,1252,614],[361,1214,613],[371,1177,611]
+  ],59,hide,HEEL);
+  panel([595,1294,613],[
+    [476,1199,611],[510,1162,613],[572,1172,616],[627,1216,627],
+    [674,1275,612],[694,1331,614],[684,1378,628],[656,1413,637],
+    [617,1427,645],[585,1402,630],[576,1353,616],[552,1306,601],
+    [506,1265,598],[482,1235,606]
+  ],63,white,FINGER);
+  panel([394,1262,634],[
+    [333,1208,629],[350,1170,622],[385,1148,618],[425,1155,618],
+    [466,1217,617],[457,1260,619],[430,1314,639],[401,1368,655],
+    [369,1364,657],[340,1336,657],[323,1283,643],[325,1241,636]
+  ],62,white,THUMB);
+  panel([472,1144,605],[
+    [366,1143,596],[388,1102,585],[421,1081,574],[470,1075,571],
+    [523,1083,573],[568,1104,582],[590,1150,598],[578,1181,604],
+    [530,1186,602],[477,1184,603],[430,1184,606],[385,1181,607],[363,1163,602]
+  ],94,white,CUFF);
   function rib(path:number[][],radius:number){
+    const start=cursor;
     const points=path.map(point);
     let last:number[]=[];
     const u=new THREE.Vector3(0,0,1);
@@ -524,10 +630,12 @@ function sewCatcher(geometry:THREE.BufferGeometry){
       if(i===points.length-1)cap(vertex(centre,tangent,white),ring,true);
       last=ring;
     }
+    for(let i=start;i<cursor;i++)cut.setXYZ(ids[i],0,0,-STAY);
   }
-  rib([[393,1339,642],[438,1370,619],[492,1402,593],[539,1416,580],[584,1413,583],[630,1396,603]],8);
-  rib([[466,1242,573],[455,1277,544],[456,1322,523],[465,1368,536],[480,1394,563],[499,1406,595]],6);
-  rib([[493,1246,572],[489,1282,526],[495,1320,518],[510,1368,534],[518,1392,559],[532,1412,587]],6);
+  rib(pocketLip,12);
+  for(const u of [.395,.595]){
+    rib(Array.from({length:6},(_,i)=>catchPocket(u,i/5).toArray()),9);
+  }
   laceCatcher(geometry);
   bindCatcherFold(geometry);
 }
@@ -561,15 +669,12 @@ function laceCatcher(g:THREE.BufferGeometry){
     const k=triangles[face++];
     index.setX(k,a);index.setX(k+1,b);index.setX(k+2,c);
   };
-  // A soft pocket suspended between the two sidewalls and the rolled T.
-  // Place its deepest point between the two vertical stays at z = 520 mm.
-  const bowl=(u:number,v:number)=>{
-    const bell=4*u*(1-u),dip=4*v*(1-v);
-    const left=454-62*v,right=503+127*v;
-    const rise=93+56*u+36*bell;
-    const atEdge=(616+24*v)*(1-u)+(577+23*v)*u;
-    return new THREE.Vector3(left+(right-left)*u,
-      1246+v*rise,atEdge-bell*(26+52*dip));
+  // Offset alternate crossovers to give the lacing a real over-under
+  // profile. The end points remain buried in the binding and the heel.
+  const bowl=(u:number,v:number,over:number)=>{
+    const at=catchPocket(u,v);
+    at.z+=over*2.7;
+    return at;
   };
   const weave=(spine:THREE.Vector3[])=>{
     let last:number[]=[];
@@ -579,7 +684,7 @@ function laceCatcher(g:THREE.BufferGeometry){
       const tangent=spine[Math.min(spine.length-1,i+1)].clone().sub(spine[Math.max(0,i-1)]).normalize();
       u.projectOnPlane(tangent).normalize();
       const v=tangent.clone().cross(u);
-      const ring=[u,v,u.clone().negate(),v.clone().negate()].map(n=>write(centre.clone().addScaledVector(n,2.25),n));
+      const ring=[u,v,u.clone().negate(),v.clone().negate()].map(n=>write(centre.clone().addScaledVector(n,3.35),n));
       if(i)for(let j=0;j<4;j++){
         const k=(j+1)%4;
         emit(last[j],last[k],ring[k]);emit(ring[k],ring[j],last[j]);
@@ -587,8 +692,10 @@ function laceCatcher(g:THREE.BufferGeometry){
       last=ring;
     }
   };
-  for(let row=1;row<=6;row++)weave(Array.from({length:10},(_,i)=>bowl(i/9,row/7)));
-  for(const u of [.15,.28,.4,.68,.83])weave(Array.from({length:11},(_,i)=>bowl(u,i/10)));
+  for(let row=1;row<=6;row++)weave(Array.from({length:10},(_,i)=>bowl(i/9,row/7,(i+row)%2?1:-1)));
+  for(const [col,u] of [.125,.265,.5,.728,.87].entries()){
+    weave(Array.from({length:11},(_,i)=>bowl(u+(.024*Math.sin(i*Math.PI*.7)),i/10,(i+col)%2?-1:1)));
+  }
   // Cull the five residual broken faces, without disturbing other gear.
   const unused=new Set(triangles.slice(face));
   g.setIndex(Array.from(index.array).filter((_,i)=>!unused.has(i-i%3)));

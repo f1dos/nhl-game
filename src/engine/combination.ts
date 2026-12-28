@@ -1,4 +1,4 @@
-import { closestOnPath, GOAL_HALF_WIDTH, netContact } from "./goalGeometry";
+import { closestOnPath, OPENING_WIDTH, netContact } from "./goalGeometry";
 import { clamp } from "./random";
 import { RINK, type Dot } from "./rink";
 
@@ -365,7 +365,7 @@ export function finishAim(
   const depth = Math.max(0.1, RINK.goalLine - d * origin.x);
   const travel = clamp(((keeper.x - origin.x) * d) / depth, 0, 1);
   const slide = keeper.z + clamp(keeper.vz * 0.09, -0.29, 0.29);
-  const corner = GOAL_HALF_WIDTH - 0.29;
+  const corner = OPENING_WIDTH / 2 - 0.29;
   const score = (z: number) => {
     const lane = origin.z + (z - origin.z) * travel;
     let gap = Math.abs(lane - slide);

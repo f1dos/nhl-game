@@ -1,6 +1,6 @@
 import type {Dot} from "./rink";
 import {clamp} from "./random";
-import {GOAL_HALF_WIDTH} from "./goalGeometry";
+import {OPENING_WIDTH} from "./goalGeometry";
 
 /** Signed sightline adjustment in the keeper's local frame (+ is catching side).
  * Score the open space on either edge of a screen, including friendly skaters.
@@ -103,7 +103,8 @@ export function creaseAngle(depth:number,z:number,preferred:number,nearPost:numb
   const hold=.69+.03*(1-turn);
   const rail=clamp((1-turn)*.38*nearPost+.79*Math.sign(z)*turn,-.79,.79);
   if(depth<=.3)return {out:hold,z:rail};
-  const left=Math.atan2(z+GOAL_HALF_WIDTH,depth),right=Math.atan2(z-GOAL_HALF_WIDTH,depth);
+  // Bisect the visible opening, excluding the steel on either side.
+  const left=Math.atan2(z+OPENING_WIDTH/2,depth),right=Math.atan2(z-OPENING_WIDTH/2,depth);
   const angle=(left+right)*.5;
   const seal=clamp((Math.abs(angle)-.82)/.51,0,1);
   const out=.69*seal+(.25+preferred*Math.cos(angle))*(1-seal);
