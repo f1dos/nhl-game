@@ -4,6 +4,7 @@ import { RNG } from "../src/engine/random";
 import { familyName } from "../src/engine/familyName";
 import { nationalHometown } from "../src/engine/names";
 import { createDraftState } from "../src/engine/draft";
+import { europeanClass } from "../src/engine/worldDatabase";
 import { KNOWN_NAME_NATIONS, normalizeNation, nationalName } from "../src/engine/names";
 import { regenSurnames } from "../src/engine/regenSurnames";
 import { NHL_ROSTERS } from "../src/data/nhl-2026-27";
@@ -39,6 +40,13 @@ test("five draft classes have distinct regen surnames within each class and stab
   let count=0;
   for(let year=2028;year<=2032;year++){
     const prospects=createDraftState(year,new RNG(year)).prospects.filter(p=>p.source==="generated");
+    // A name collision must not cause an established European junior
+    // to disappear from the draft or be renamed by the filler pool.
+    const byId=new Map(prospects.map(({player})=>[player.id,player.name]));
+    for(const {player} of europeanClass(year)){
+      if(player.identitySource==="generated")
+        assert.equal(byId.get(`draft-${year}-${player.id}`),player.name);
+    }
     const names=new Set<string>();
     for(const {player:p} of prospects){
       const surname=familyName(p.name);

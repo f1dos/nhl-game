@@ -5,6 +5,7 @@ import {europeSeason} from "./europe";
 import {evaluateField, relativeStrength} from "./europeanStrength";
 import { worldMarks } from "./worldMarks";
 import { nationalName } from "./names";
+import { familyName } from "./familyName";
 import raw from "../data/world-2026-27.json";
 import { autoLines, createPlayer, rankTeams } from "./database";
 import { askingSalary, registerRoster } from "./contracts";
@@ -339,14 +340,16 @@ export function europeanClass(year:number,g?:Game){
  const list=real.sort((a,b)=>b.player.ovr-a.player.ovr).slice(0,14);
  junior.sort((a,b)=>b.p.potential-a.p.potential||b.p.ovr-a.p.ovr);
  const represented=new Set<string>();
+ const families=new Set(list.map(({player})=>familyName(player.name)));
  for(const {p,c} of junior){
     if(list.length>=18)break;
-    if(represented.has(c.league))continue;
+    if(represented.has(c.league) || families.has(familyName(p.name)))continue;
     const player=createPlayer(new RNG(stableHash(p.id)),p.id,p.pos,p.ovr);
     Object.assign(player,{name:p.name,nation:p.nation,birthDate:p.birthDate,identitySource:"generated",trainedIn:p.nation});
     if(known(player))continue;
     setPlayerOverall(player,clampDraft(p.ovr-4));
     list.push({player,club:c.name+" U20",league:playingLeague(c.league)});
+    families.add(familyName(p.name));
     represented.add(c.league);
  }
  return list;

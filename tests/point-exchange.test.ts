@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {startAttack} from "./replay-setup";
 import {exchangeStats} from "../src/engine/gamePlan";
 import {startExchange,routeExchange,returnLane,wallOffer} from "../src/engine/pointExchange";
 import type {SkaterBody} from "../src/engine/spatialMatch";
@@ -68,24 +69,28 @@ for(const d of [1,-1])test("a point cut requires cover, space and an open return
 });
 
 test("dangerous moments include both strokes, the cut, the trap and the shot through traffic",()=>{
-  // Exercise the actual exchange order instead of depending on an AI coach
-  // picking a specific tactic in a game on automatic settings.
-  // Keep the earlier matchups, then check the new forecheck and slot coverage.
-  for(const index of [48,14,13]){
+  // Keep the free-play matchups. Also give the point man a covered blue
+  // line and an open wing, so we always exercise the actual replay path.
+  for(const scenario of [48,14,13,"set play"] as const){
+    const index=scenario==="set play"?13:scenario;
     const game=newGame("MTL",260027+7919*index);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
     const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});
     for(const order of match.benchOrders)order.points="exchange";
+    if(scenario==="set play")startAttack(match,
+      [[23,-3],[20,-7],[17,9],[12,-3],[17,2]],
+      [[14,-2],[15,-6],[13,0],[22,-4],[24,3]],4);
     const plays=new KeyPlays(match);
     plays.setFrequency(2);
     let cutter="",wall="",passes=0,catchTick=-1;
-    for(let i=0;i<16000;i++){
+    const limit=scenario==="set play"?45:16000;
+    for(let i=0;i<limit;i++){
       const s=plays.next(), f=s.frame;
       if(!s.show || f.stoppage){passes=0;continue}
       const p=f.passPlay;
       if(p?.age===0){
         if(passes===1 && f.cutting===cutter && p.id===wall && p.target===cutter) passes++;
-        else {cutter=p.id;wall=p.target;passes=1}
+        else {cutter=p.id;wall=p.target;passes=1;catchTick=-1}
       }
       if(passes===2 && f.carrierId===cutter && f.cues.some(c=>c.kind==="receive" && c.id===cutter))catchTick=f.tick;
       if(passes===2 && catchTick>=0 && f.tick-catchTick<10 && f.cues.some(c=>c.kind==="shot" && c.id===cutter)){
@@ -102,7 +107,8 @@ test("dangerous moments include both strokes, the cut, the trap and the shot thr
           review.returnPasses!>=review.catches && review.catches>=review.releases && review.releases>0);
         const shown=s.exchange![f.bodies.find(b=>b.id===cutter)!.side]!;
         assert.ok(shown.releases>0 && shown.releases<=review.releases);
-        return;
+        if(scenario==="set play")return;
+        break;
       }
     }
   }

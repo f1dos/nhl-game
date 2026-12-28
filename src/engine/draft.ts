@@ -1,4 +1,5 @@
 import { europeanClass } from "./worldDatabase";
+import { familyName } from "./familyName";
 import { tx } from "./text";
 import { createPlayer, setPlayerOverall } from "./database";
 import { RNG, clamp } from "./random";
@@ -263,7 +264,10 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     const j = tierRng.int(0, i);
     [generatedTiers[i], generatedTiers[j]] = [generatedTiers[j], generatedTiers[i]];
   }
-  const usedSurnames = new Set<string>();
+  // Academy players already have identities in their home leagues. Reserve their
+  // surnames before assigning names to the rest of the generated draft class.
+  const european = count >= 100 ? europeanClass(year, g) : [];
+  const usedSurnames = new Set(european.map(({player}) => familyName(player.name)));
   for (let i = prospects.length; i < count; i++) {
     const [nation, region] = GENERATED_NATIONS[i % GENERATED_NATIONS.length];
     const pos = positions[i % positions.length];
@@ -300,7 +304,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
   if(count>=100){
     const used=new Set(prospects.map(x=>x.player.name));
     let index=prospects.length-1;
-    for(const {player,club,league} of europeanClass(year,g)){
+    for(const {player,club,league} of european){
       if(index<realCount||used.has(player.name))continue;
       used.add(player.name);
       player.age=player.birthDate&&player.birthDate>(year-18)+"-06-30"?17:18;
