@@ -134,6 +134,26 @@ export function setPlayerOverall(player: Player, target: number) {
   player.ovr = overall(player.pos, player.attributes, player.archetype);
 }
 
+// Small roster corrections should only touch attributes that count toward OVR.
+// Start with the highest weights and stop as soon as the rounded rating changes.
+export function adjustRosterOverall(player: Player, target: number) {
+  const { pos, attributes, archetype } = player;
+  const { keys, values } = compileWeights(pos, archetype);
+  const skills = keys.map((key, i) => ({ key, weight: values[i] }))
+    .sort((a, b) => b.weight - a.weight);
+  player.ovr = overall(pos, attributes, archetype);
+  const step = Math.sign(target - player.ovr);
+  for (let pass = 0; player.ovr !== target && pass < 99 - 30; pass++) {
+    for (const { key } of skills) {
+      const next = clamp(attributes[key] + step, 30, 99);
+      if (next === attributes[key]) continue;
+      attributes[key] = next;
+      player.ovr = overall(pos, attributes, archetype);
+      if (player.ovr === target) return;
+    }
+  }
+}
+
 // Shift the live roster, never a historical season or an NHL signing.
 // Move the season baselines with OVR so the change isn't shown as training.
 export function migrateWorldRatings(g: Game) {

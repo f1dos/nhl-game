@@ -6,14 +6,14 @@ import { applyAnnualContract } from "./annualContract";
 import { addedTradePlayers, seasonTrades } from "../data/season-trades";
 import { regenPortraitIndex } from "./regenPortraitIndex";
 import { barzal, floridaRatings, openingRatings, revisionThreeRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionEightSnapshot, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
-import { revisionTwelveOveralls, revisionFifteenOveralls } from "../data/opening-ratings";
+import { revisionTwelveOveralls, revisionFifteenRatings } from "../data/opening-ratings";
 import { registerRoster } from "./contracts";
 import type { Locale } from "../i18n/locales";
 import { tx } from "./text";
 import { RULES } from "./rules";
 export { setPlayerOverall } from './ratings';
 export { teamOverall } from "./ratings";
-import { archetypes, rolesFor, overall, setPlayerOverall, shiftAttributes, syncGoalieRole, syncGoalieRoles, rosterAverage, teamOverall } from "./ratings";
+import { archetypes, rolesFor, overall, setPlayerOverall, adjustRosterOverall, shiftAttributes, syncGoalieRole, syncGoalieRoles, rosterAverage, teamOverall } from "./ratings";
 import { allPlayers, assignPotential, computePotential, ensurePotentialModel, stableHash } from "./potential";
 import { RNG, clamp } from "./random";
 import {
@@ -490,7 +490,8 @@ function applyOpeningRating(p: Player, seed: number, round = 0, fromRevision?: n
     const trainingGain = p.trainingStartOverall === undefined ? 0
       : Math.max(0, p.ovr - (p.formAdjustment ?? 0) - p.trainingStartOverall);
     if (p.trainingStartOverall !== undefined) p.trainingStartOverall = base;
-    setPlayerOverall(p, clamp(base + trainingGain + (p.formAdjustment ?? 0), 30, 99));
+    const update = fromRevision === undefined && revisionFifteenRatings[id] ? adjustRosterOverall : setPlayerOverall;
+    update(p, clamp(base + trainingGain + (p.formAdjustment ?? 0), 30, 99));
   }
   if (entry.potential && applyPotential) {
     const [low, high] = entry.potential;
@@ -564,7 +565,7 @@ export function migrateOpeningRatings(g: Game) {
       } else player.potential = clamp(player.potential + delta, player.ovr, 99);
       }
       const id = player.externalId ?? 0;
-      const updatedOverall = revision < 15 ? revisionFifteenOveralls[id] : undefined;
+      const updatedOverall = revision < 15 ? revisionFifteenRatings[id]?.overall : undefined;
       const previousUpdate = (revision < 11 && id === 8477946) ||
         (revision < 13 && id === 8481519) || (revision < 14 && id === 8475760);
       const target = updatedOverall ?? (previousUpdate ? openingRatings[id].overall
@@ -572,7 +573,8 @@ export function migrateOpeningRatings(g: Game) {
       if (target !== undefined) {
         const base = player.seasonOpeningOverall ?? player.trainingStartOverall ?? player.ovr - (player.formAdjustment ?? 0);
         const delta = target - base;
-        setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
+        const update = updatedOverall === undefined ? setPlayerOverall : adjustRosterOverall;
+        update(player, clamp(player.ovr + delta, 30, 99));
         player.seasonOpeningOverall = target;
         if (updatedOverall !== undefined) {
           // A temporary hot streak must not permanently raise the potential ceiling.
@@ -796,6 +798,10 @@ function applyPlayerRating(player: Player) {
   player.ovr = overall(player.pos, player.attributes, player.archetype);
   if (player.ovr !== target) player.ovr = target;
   if (player.externalId === 8476945) player.startingRatingOverride = 88;
+  // Build the pre-update skill profile once. Opening ratings may be applied again
+  // after line selection and must not undo the targeted attribute changes.
+  const prior = revisionFifteenRatings[player.externalId]?.previous;
+  if (prior !== undefined) setPlayerOverall(player, prior);
   player.ratingRank = rating.rank;
   assignPotential(player, { league: "NHL" });
   player.ratingSource = "nhl-stats-model";

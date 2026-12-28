@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openingRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../src/data/opening-ratings";
-import { newGame } from "../src/engine/database";
+import { applyOpeningRatings, newGame } from "../src/engine/database";
 import { allPlayers, scoutedPotentialFor, stableHash } from "../src/engine/potential";
 import { advance } from "../src/engine/season";
 import { overall, setPlayerOverall } from "../src/engine/ratings";
@@ -146,6 +146,9 @@ test("Hughes, Makar and MacKinnon keep their season progress across the 2026 ros
     [8477492, 93, 94, 2],
   ];
   const byId = (id: number) => allPlayers(game).find(p => p.externalId === id)!;
+  const beforeReapply = changes.map(([id]) => ({ ...byId(id).attributes }));
+  applyOpeningRatings(game, 272727);
+  assert.deepEqual(changes.map(([id]) => byId(id).attributes), beforeReapply);
   game.openingRatingsRevision = 14;
   for (const [id, before, after, progress] of changes) {
     const p = byId(id);
@@ -153,6 +156,10 @@ test("Hughes, Makar and MacKinnon keep their season progress across the 2026 ros
     p.seasonOpeningOverall = p.trainingStartOverall = before;
     setPlayerOverall(p, before + progress);
   }
+  const unchanged = changes.map(([id]) => {
+    const { acceleration, leadership, reflexes } = byId(id).attributes;
+    return { id, acceleration, leadership, reflexes };
+  });
   const mackinnon = byId(8477492);
   mackinnon.formAdjustment = 2;
   mackinnon.potentialBeforeForm = 93;
@@ -164,6 +171,10 @@ test("Hughes, Makar and MacKinnon keep their season progress across the 2026 ros
     assert.equal(game.openingRatingsRevision, 15);
     assert.equal(other.ovr, 69);
     assert.equal(mackinnon.potentialBeforeForm, 94);
+    for (const { id, ...expected } of unchanged) {
+      const { acceleration, leadership, reflexes } = byId(id).attributes;
+      assert.deepEqual({ acceleration, leadership, reflexes }, expected);
+    }
     for (const [id, , after, progress] of changes) {
       const p = byId(id);
       assert.equal(p.seasonOpeningOverall, after);
