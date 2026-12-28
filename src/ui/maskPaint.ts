@@ -17,7 +17,7 @@ export function paintMask(shader:WebGLProgramParametersWithUniforms,number:{valu
         vec2 sheetSize=pad?vec2(.25,1.):vec2(.25,.5);
         vec2 sheetAt=pad?vec2(.50,0.):vec2(.75,blocker?.5:0.);
         vec3 dyes=texture2D(keeperFilm,sheetAt+sheetSize*clamp(uvGuard,.011,.989)).rgb;
-        vec3 contrast=mix(maskAccent,edgeDye,step(.70,dot(maskAccent,vec3(.21,.72,.07)))*.57);
+        vec3 contrast=mix(guardAccent,edgeDye,step(.70,dot(guardAccent,vec3(.21,.72,.07)))*.57);
         // Avoid washing saturated colours out with white leather in linear light.
         // The unprinted margin stays available to the black binding and bevel.
         float inkSum=dyes.r+dyes.g+dyes.b;

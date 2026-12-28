@@ -37,6 +37,18 @@ test("each home and road kit has its own dye chart and legible thread colours",(
   assert.equal(distinct.size,64);
 });
 
+test("Rangers road sweaters keep the blue shoulder, scarlet piping and white cuffs",()=>{
+  const kit=kitFor(club("NYR"),true), road=patternFor(kit);
+  assert.equal(road.word,"RANGERS");
+  assert.equal(road.yoke,kit.trim);
+  assert.equal(road.piping,kit.accent);
+  assert.equal(road.cuff,kit.jersey);
+  assert.deepEqual([road.ink,road.outline],[kit.accent,kit.trim]);
+  assert.deepEqual([...new Set(road.hem)],[kit.trim,"#f3f5f4",kit.accent]);
+  assert.deepEqual(road.sleeve,road.hem);
+  assert.equal(patternFor(kitFor(club("NYR"),false)).yoke,kit.trim);
+});
+
 test("road and home charts preserve club marks and different sleeve and waist patterns",()=>{
   const sea=patternFor(kitFor(club("SEA"),true));
   assert.ok(sea.sleeve.includes("#c92c36"));

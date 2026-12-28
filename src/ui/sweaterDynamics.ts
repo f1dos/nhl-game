@@ -378,6 +378,14 @@ export class SweaterDynamics {
       tiltJ+=vec3(-.59*signJ,1.,0.)*rippleDepth*
         (3720.*fanLine*fanHigh-1332.*(fanLine+.045)*fanLow);
       // panel strain
+      // On the rigid chest guard the same surplus gathers at the
+      // armholes and waist, leaving the central twill under tension.
+      float shieldJ=sleeveGather.w*torsoWeight*smoothstep(.94,1.14,levelJ)*
+        (1.-smoothstep(.115,.224,abs(sideJ)))*smoothstep(.0,.13,clothPrint.y-.64*(levelJ-1.22));
+      drapeJ*=1.-.77*shieldJ;
+      tiltJ*=1.-.78*shieldJ;
+      seamRelief.z*=1.-.68*shieldJ;
+      jerseyPinch.x*=1.-.75*shieldJ;
       drapeJ*=inversesqrt(1.+drapeJ*drapeJ*454.);
       tiltJ-=objectNormal*dot(tiltJ,objectNormal);
       objectNormal=normalize(objectNormal+tiltJ*inversesqrt(1.+dot(tiltJ,tiltJ)*1.5));
@@ -677,7 +685,7 @@ export class SweaterDynamics {
           if(i==2)response=mix(pullOut,response,.85*taut);
           pullOut=max(pullOut,response);
         }
-        transformed+=escapeJ*apronJ*pullOut;
+        transformed+=escapeJ*apronJ*pullOut*(1.-.32*keeperJ);
         // A bent skater's lower back follows the padded seat. A pose with
         // both legs spread used to level the whole rear skirt with the
         // outermost thigh, leaving two large lobes under the number.
@@ -699,6 +707,77 @@ export class SweaterDynamics {
         // The folded binding turns beneath the lip. Give it depth even
         // at full stretch when it is projected onto the front of a thigh.
         transformed-=apronJ*_relief.w*(.018*escapeJ+vec3(0.,.007,0.));
+      }
+      // A goaltender wears one broad, padded chest unit. Bridge the two
+      // shoulder sockets to the belt in the *posed* frame. Neither the
+      // folded elbow nor a sliding thigh should drag a corner of the bib.
+      if(sleeveGather.w>.5 && dot(hipLine,hipLine)>.002 && levelJ>.78){
+        vec3 spanG=armAxes[0]-armAxes[2];
+        vec3 yokeG=.5*(armAxes[0]+armAxes[2]);
+        vec3 beltG=.5*(legAxes[0]+legAxes[2]);
+        float tG=smoothstep(.86,1.42,levelJ);
+        vec3 crossG=mix(hipLine,spanG,tG);
+        vec3 sideG=normalize(vec3(crossG.x+.00001,0.,crossG.z));
+        vec3 faceG=vec3(-sideG.z,0.,sideG.x);
+        float frontG=smoothstep(.006,.152,clothPrint.y-.64*(levelJ-1.22));
+        float bodyG=torsoWeight*frontG*(1.-smoothstep(.136,.232,abs(sideJ)));
+        float bridgeG=bodyG*(1.-smoothstep(1.36,1.485,levelJ));
+        float overG=clamp((levelJ-.92)/.505,0.,1.);
+        vec3 lineG=mix(beltG,yokeG,overG);
+        float depthG=.282-.056*overG-1.42*sideJ*sideJ;
+        float sagG=1.-smoothstep(.815,.975,levelJ);
+        float softG=.004*cos(31.*sideJ+19.*levelJ+impulseJ.y)+.002*loadJ;
+        vec3 bibG=lineG+sideG*(sideJ*1.24)+faceG*(depthG+softG+.012*sagG);
+        bibG.y+=mix(.017,-.014,overG)-.094*sagG+.012*pressJ;
+        transformed=mix(transformed,bibG,.87*bridgeG);
+        // The keeper's waistband runs around BOTH hip guards. A single
+        // polar chart keeps neighbouring vertices in order across the
+        // front instead of splitting at the nearer thigh. Lift the loaded
+        // side as that knee comes up and let the loose rear hem hang.
+        float skirtG=torsoWeight*(1.-smoothstep(.957,1.155,levelJ));
+        if(skirtG>.001){
+          vec3 hipG=normalize(vec3(hipLine.x+.00001,0.,hipLine.z));
+          vec3 foreG=vec3(-hipG.z,0.,hipG.x);
+          vec2 cutG=normalize(vec2((sideJ-.031)*.82,clothPrint.y+.085)+vec2(0.,.00001));
+          float faceLoad=smoothstep(-.68,.22,cutG.y);
+          float hipLoad=smoothstep(.22,.91,abs(cutG.x));
+          float riseG=mix(legAxes[3].y-legAxes[2].y,legAxes[1].y-legAxes[0].y,smoothstep(-.55,.55,cutG.x));
+          float bendG=smoothstep(-.419,-.195,riseG);
+          float weltG=smoothstep(.802,.986,levelJ);
+          float cuffG=1.-weltG;
+          float rollG=.005*sin(10.*cutG.x+5.*cutG.y+impulseJ.y)+.004*loadJ;
+          float widthG=.304+.032*cuffG+.016*hipLoad*bendG+rollG;
+          float heightG=.84*(levelJ-.81)-.119+.012*weltG;
+          heightG+=faceLoad*(.022+.03*hipLoad+.04*bendG+.33*sleeveGather.z);
+          float depthHemG=.222+.041*faceLoad+.035*cuffG+.005*loadJ;
+          vec3 skirtPos=beltG+hipG*(widthG*cutG.x)+foreG*(depthHemG*cutG.y+.034*faceLoad);
+          skirtPos.y+=heightG+rollG+.011*cutG.x*fabricForces.z;
+          float insetG=_relief.w;
+          skirtPos-=insetG*(.012*(skirtPos-beltG)+vec3(0.,.004,0.));
+          transformed=mix(transformed,skirtPos,.87*skirtG);
+          #ifndef FLAT_SHADED
+            vec3 foldN=hipG*cutG.x*.81+foreG*cutG.y+vec3(0.,.11+rollG*14.,0.);
+            vNormal=normalize(mix(vNormal,normalMatrix*foldN,.76*skirtG));
+          #endif
+        }
+        // Roll the upper corners into the shoulder cap instead of raising
+        // a second peak where the sleeve and protector overlap.
+        float capG=smoothstep(.056,.143,abs(sideJ))*(1.-smoothstep(.247,.357,abs(sideJ)))*
+          smoothstep(1.324,1.475,levelJ)*(1.-.83*raiseJ);
+        float roofG=yokeG.y+.155-.158*abs(sideJ);
+        float bumpG=max(0.,transformed.y-roofG+.012);
+        transformed.y-=capG*bumpG*bumpG/(bumpG+.028);
+        // Keep the raglan course level across the sleeve attachment.
+        // Fade the correction out before the elbow or a raised catch.
+        float seamG=frontG*smoothstep(.082,.18,abs(sideJ))*
+          (1.-smoothstep(.26,.344,abs(sideJ)))*smoothstep(1.30,1.372,levelJ)*
+          (1.-smoothstep(1.456,1.541,levelJ))*(1.-.84*raiseJ);
+        float seamY=yokeG.y+levelJ-1.433+.013*loadJ;
+        transformed.y+=clamp(seamY-transformed.y,-.073,.04)*seamG*.79;
+        #ifndef FLAT_SHADED
+          vec3 shellG=normalize(faceG+sideG*sideJ*2.52+vec3(0.,-.23+.11*tG,0.));
+          vNormal=normalize(mix(vNormal,normalMatrix*shellG,.83*bridgeG));
+        #endif
       }
       // surface contact
     `);

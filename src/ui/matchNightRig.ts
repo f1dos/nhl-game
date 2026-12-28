@@ -2,7 +2,7 @@ import { familyName } from "../engine/familyName";
 import {skipEmptyBones} from "./rigSkinning";
 import {deferBoneEuler} from "./poseMath";
 import {PadResponse} from "./padResponse";
-import {leadershipPatch,makeBands,patternFor} from "./uniformPattern";
+import {leadershipPatch,makeBands,patternFor,roadScript} from "./uniformPattern";
 import {bladeReach} from "./stickSample";
 import {BladeApproach, braceHandle, carryPocket, clearGrip, endGrip, releasePocket, seatGuide, slideStation, fitHandle, handleSpan, HandExchange, liveDrawGrip, settleBlade, sweepBearing, sweepPickup, wrapElbow, setHandleLane} from "./handLeverage";
 import {shotGrip,strikeFit,tapeOffset,tapeYaw} from "./strikeMotion";
@@ -88,7 +88,7 @@ function markSweaterPanels(mesh:THREE.SkinnedMesh){
   }
   geometry.setAttribute("torsoWeight",new THREE.BufferAttribute(weights,1));
 }
-function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{value:number},bands:THREE.Texture,maps:FinishMaps,crest?:THREE.Texture) {
+function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{value:number},bands:THREE.Texture,maps:FinishMaps,crest?:THREE.Texture,keeper=false) {
   const pattern=patternFor(kit);
   material.color.set(0xffffff);
   material.roughness=.91;
@@ -104,6 +104,8 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       clubYoke:{value:new THREE.Color(pattern.yoke)},
       clubEdge:{value:new THREE.Color(pattern.piping)},
       shoulderSlope:{value:pattern.shoulder},
+      roadYoke:{value:kit.abbr==="NYR" && pattern.road?1:0},
+      keeperScript:{value:keeper && pattern.word?1:0},
     });
     shader.vertexShader="attribute vec4 _relief; varying float sewnAO;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nsewnAO=mix(1.,_relief.x,.43);");
     shader.fragmentShader="varying float sewnAO;\n"+shader.fragmentShader.replace("#include <lights_fragment_end>",`
@@ -125,7 +127,7 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
     // Shoulder volume is recovered once, inside SweaterDynamics, in the
     // frame of the posed pad. A second expansion after the arm solve
     // pulls apart the underarm seam as soon as the elbow rises.
-    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubEdge,clubYoke;uniform sampler2D sweaterDyes;uniform float shoulderSlope;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
+    shader.fragmentShader="varying vec4 cut; varying float bodyPanel; varying vec3 patternPoint;uniform vec3 clubEdge,clubYoke;uniform sampler2D sweaterDyes;uniform float shoulderSlope,roadYoke,keeperScript;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       // Old vertex tints included tight shadows around both deltoids.
       // Preserve weave contrast without baking the previous fit into it.
@@ -151,8 +153,21 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       vec2 halfStep=vec2(bandAA*.47,0.);
       vec3 dye=texture2D(sweaterDyes,uvBand).rgb;
       dye=.5*dye+.25*(texture2D(sweaterDyes,uvBand-halfStep).rgb+texture2D(sweaterDyes,uvBand+halfStep).rgb);
-      dye=mix(dye,clubEdge,smoothstep(-.008-shoulderAA,-.008+shoulderAA,yokeLine));
-      dye=mix(dye,clubYoke,smoothstep(-shoulderAA,shoulderAA,yokeLine));
+      // The road yoke has a white / red / white insert above a
+      // blue lower rail. All courses use the same curved seam.
+      if(roadYoke>.5){
+        float rail=yokeLine+.033;
+        float a=smoothstep(-shoulderAA,shoulderAA,rail);
+        float b=smoothstep(.014-shoulderAA,.014+shoulderAA,rail);
+        float c=smoothstep(.022-shoulderAA,.022+shoulderAA,rail);
+        float d=smoothstep(.033-shoulderAA,.033+shoulderAA,rail);
+        float e=smoothstep(.041-shoulderAA,.041+shoulderAA,rail);
+        vec3 insert=mix(vec3(.92),clubEdge,c-d);
+        dye=mix(dye,mix(clubYoke,insert,b-e),a);
+      }else{
+        dye=mix(dye,clubEdge,smoothstep(-.008-shoulderAA,-.008+shoulderAA,yokeLine));
+        dye=mix(dye,clubYoke,smoothstep(-shoulderAA,shoulderAA,yokeLine));
+      }
       diffuseColor.rgb*=dye;
     `);
     shader.fragmentShader="uniform float knitFinish;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
@@ -272,6 +287,12 @@ function jerseyPanels(material:THREE.MeshStandardMaterial,kit:TeamKit,finish:{va
       shader.fragmentShader="uniform sampler2D clubCrest; varying vec2 badgePoint;\n"+shader.fragmentShader.replace("diffuseColor.rgb*=dye;",`
         diffuseColor.rgb*=dye;
         vec2 crestUV=.5+badgePoint*vec2(readDirection,1.);
+        // Use the keeper's broad front pattern rather than projecting a
+        // small circular crest across the bend in the protector.
+        if(keeperScript>.5){
+          float x=patternPoint.x+.035;
+          crestUV=.5+vec2(x*readDirection/.319,(patternPoint.y-1.208-.024*x)/.397);
+        }
         if(bodyPanel>.5 && patternPoint.z>.025+.68*(patternPoint.y-1.22) && all(greaterThan(crestUV,vec2(0.))) && all(lessThan(crestUV,vec2(1.)))){
           vec4 badge=texture2D(clubCrest,crestUV);
           float thread=(1.-smoothstep(.004,.019,length(fwidth(crestUV))))*sin(crestUV.x*503.+crestUV.y*232.);
@@ -611,7 +632,10 @@ export class MatchNightFactory {
       tex.colorSpace=THREE.SRGBColorSpace;
       this.crests.set(crestKey,tex);
       const print=patternFor(kit);
-      if(print.word){
+      if(kit.abbr==="NYR" && print.road && typeof Path2D!=="undefined"){
+        roadScript(canvas.getContext("2d")!,print.yoke,print.piping);
+        tex.needsUpdate=true;
+      }else if(print.word){
         const ctx=canvas.getContext("2d")!;
         const step=382/(print.word.length-1);
         ctx.font="900 "+Math.round(step*1.52)+"px Arial";
@@ -1604,7 +1628,7 @@ class MatchNightPlayer implements RigLike {
                     `);
                 };
               }
-              if(m.name.includes("Cloth ")) jerseyPanels(local,kit,knitFinish,fabric("Bands"),maps,crest);
+              if(m.name.includes("Cloth ")) jerseyPanels(local,kit,knitFinish,fabric("Bands"),maps,crest,role==="goalie");
               if(m.name.endsWith("Knit collar")){
                 local.side=THREE.DoubleSide;
                 local.onBeforeCompile=shader=>{
@@ -1614,9 +1638,10 @@ class MatchNightPlayer implements RigLike {
                     float yarn=atan(ribPos.x,ribPos.y)*155.;
                     diffuseColor.rgb*=.82+.14*cos(yarn)*(1.-smoothstep(.6,3.,fwidth(yarn)));
                   `);
-                  const {yoke}=patternFor(kit);
-                  shader.uniforms.neckBinding={value:new THREE.Color(yoke).multiplyScalar(.92)};
-                  shader.uniforms.neckPiping={value:new THREE.Color(yoke===kit.trim?kit.jersey:kit.trim)};
+                  const {yoke,piping,road}=patternFor(kit);
+                  const redCollar=kit.abbr==="NYR" && road;
+                  shader.uniforms.neckBinding={value:new THREE.Color(redCollar?piping:yoke).multiplyScalar(.92)};
+                  shader.uniforms.neckPiping={value:new THREE.Color(redCollar?yoke:yoke===kit.trim?kit.jersey:kit.trim)};
                   shader.vertexShader="uniform vec3 neckBinding,neckPiping;\n"+shader.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\nvColor.rgb=color.r<0.?vec3(.024,.027,.035):mix(neckBinding,neckPiping,step(.5,color.r));");
                 };
               }
@@ -1629,7 +1654,7 @@ class MatchNightPlayer implements RigLike {
                   shader.uniforms.helmetPaint = {value:new THREE.Color(kit.helmet)};
                   shader.uniforms.padTrim={value:new THREE.Color(kit.jersey).getHSL({h:0,s:0,l:0}).l>.65?new THREE.Color(kit.trim):new THREE.Color(kit.jersey)};
                   shader.vertexShader="attribute vec4 _relief;varying vec4 gearMap;varying vec3 bindPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\ngearMap=_relief;bindPoint=position;");
-                  shader.fragmentShader="varying vec4 gearMap; varying vec3 bindPoint;uniform vec3 padTrim;\n"+shader.fragmentShader
+                  shader.fragmentShader="varying vec4 gearMap; varying vec3 bindPoint;uniform vec3 padTrim,guardAccent;uniform float roadGuard;\n"+shader.fragmentShader
                     .replace("#include <lights_fragment_end>",`
                       #include <lights_fragment_end>
                       float cavity=mix(gearMap.x,1.,.34*step(.5,pantCut.z));
@@ -1708,7 +1733,12 @@ class MatchNightPlayer implements RigLike {
                         diffuseColor.rgb=.90*padTrim+.003;
                       if(abs(gearMap.w-8.)<.1 && distance(vColor.rgb,vec3(.823,.791,.651))<.004)
                         diffuseColor.rgb*=vec3(.95,.88,.79);
-                      if(gearMap.w>=4.9 && gearMap.w<9.1 && diffuseColor.b>.58 &&
+                      // Cover the stock diagonal inlays, not the rear straps.
+                      // The left pad sits farther forward in the rest pose.
+                      bool shinTape=bindPoint.y>.103 && bindPoint.y<.405 &&
+                        bindPoint.z>(bindPoint.x<0. ? .251 : .169);
+                      bool inlay=roadGuard>.5 && (gloveLeather>.15 || shinTape) && abs(gearMap.w-5.)<.1;
+                      if(gearMap.w>=4.9 && gearMap.w<9.1 && (diffuseColor.b>.58 || inlay) &&
                          (abs(gearMap.w-5.)<.1 || gearMap.w>7.9)){
                         float v=gearMap.z;
                         float u=gearMap.y;
@@ -1760,7 +1790,26 @@ class MatchNightPlayer implements RigLike {
                         vec3 edgeDye=mix(clubBreezers,vec3(.008,.015,.029),.44);
                         float darkEdge=max(welt,1.-smoothstep(.003,.005+aa,abs(edge+.004)));
                         diffuseColor.rgb=mix(diffuseColor.rgb,edgeDye,.78*darkEdge*face);
-                        ${maps.keeper?"/* keeper-panel */":"diffuseColor.rgb=mix(diffuseColor.rgb,padTrim,.93*max(gusset,max(fillet,trim))*face);"}
+                        // Team-coloured inlays across the flat leather, in the same
+                        // bind coordinates on the rolled knee and boot as on the thigh.
+                        if(roadGuard>.5 && (pad || blocker)){
+                          float t=pad?(.302-v)/.82:(.174-v)/.348;
+                          float x=pad?u/.234:u/.208;
+                          float feather=clamp(aa/.215,.004,.048);
+                          float a=x+.38-1.10*t;
+                          float b=x+.70-1.16*t;
+                          float point=abs(a)-.102*clamp(1.0-t/.76,0.,1.);
+                          float tail=abs(b)-.106*clamp((t-.21)/.79,0.,1.);
+                          float split=abs(x+.015+1.23*(t-.48))-.030;
+                          float strike=min(max(point,t-.76),max(tail,.21-t));
+                          float pin=min(abs(strike-.028)-.012,max(split,abs(t-.46)-.218));
+                          vec3 surface=vec3(.895,.897,.873);
+                          surface=mix(surface,guardAccent,1.-smoothstep(-feather,feather,pin));
+                          surface=mix(surface,padTrim,1.-smoothstep(-feather,feather,strike));
+                          diffuseColor.rgb=mix(diffuseColor.rgb,surface,face*(1.-binding));
+                        }else{
+                          ${maps.keeper?"/* keeper-panel */":"diffuseColor.rgb=mix(diffuseColor.rgb,padTrim,.93*max(gusset,max(fillet,trim))*face);"}
+                        }
                         // Bias grain and edge binding down at broadcast
                         // distance to prevent thin lines from sparkling.
                         diffuseColor.rgb*=1.-.34*binding-thread*grain*(.13+.21*dots)
@@ -1777,6 +1826,8 @@ class MatchNightPlayer implements RigLike {
                   shader.uniforms.gloveShell={value:brightness(primary)<brightness(trim)?primary:trim};
                   shader.uniforms.maskStripe={value:primary};
                   shader.uniforms.maskAccent={value:trim};
+                  shader.uniforms.guardAccent={value:new THREE.Color(kit.away?(kit.accent??kit.trim):kit.trim)};
+                  shader.uniforms.roadGuard={value:kit.away && kit.abbr==="NYR"?1:0};
                   shader.vertexShader = "uniform vec3 gloveShell,helmetPaint,maskStripe,maskAccent; attribute vec3 _shell_cut; varying vec3 pantCut; varying vec2 shellSurface; varying float gloveLeather;\n"+shader.vertexShader.replace("#include <color_vertex>",`
                     #include <color_vertex>
                     shellSurface=vec2(0.);
@@ -4726,8 +4777,11 @@ class MatchNightPlayer implements RigLike {
           .13+1.57*scoop+.17*s.settle*(1-s.low)-.15*s.high*active,
           -.23-.27*s.side*active+.25*turn,.14-.23*s.settle-.31*s.low*s.reach
         )).multiply(palm);
-        target.set(c.x+.433+.077*slide+.083*chase+.044*load-.125*post+leadHand,
-          c.y-.073+.037*load+.054*slide-.045*s.low*s.reach-.162*post+.074*rush,
+        // Carry the web outside the sweater in the upright stance.
+        // Release this offset before tracking the actual shot plane.
+        const relaxed=(1-load)*(1-this.butterflyWeight)*(1-s.load)*(1-this.postSeal);
+        target.set(c.x+.433+.029*relaxed+.077*slide+.083*chase+.044*load-.125*post+leadHand,
+          c.y-.073-.079*relaxed+.037*load+.054*slide-.045*s.low*s.reach-.162*post+.074*rush,
           c.z+.355+.079*slide+.076*load+.044*chase+.045*rush+.057*s.low*s.read);
         const web=this.catcherSocket?.clone().applyQuaternion(face)??new THREE.Vector3();
         target.lerp(new THREE.Vector3(across-web.x,height-web.y,depth-web.z-.064*s.absorb),active);
