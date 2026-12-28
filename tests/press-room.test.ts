@@ -245,12 +245,12 @@ test("a player who averages 25 minutes discusses workload, and $10M stays $10M",
   player.stats.gp = 10;
   player.stats.toi = 250;
   player.salary = 10;
-  assert.equal(conversationContext(player, own, g).salary, "10");
+  assert.equal(conversationContext(player, own, g).salary, "$10.00M");
   const talk = openConversation(g, player.id, "ice-time", "supportive");
   assert.match(talk.turns[0].text.en, /rest/);
   assert.ok(!conversationFollowUps(g, talk).some((q) => q.kind === "promise"));
   player.salary = 10.5;
-  assert.equal(conversationContext(player, own, g).salary, "10.5");
+  assert.equal(conversationContext(player, own, g).salary, "$10.50M");
 });
 test("a private apology is distinct from a promise and a recent scorer remembers a second goal", () => {
   const { g, own } = setup();
