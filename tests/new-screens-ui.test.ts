@@ -199,10 +199,15 @@ test("contract desk finds a Czech name without accents and keeps loan and transf
     assert.ok(state.game.teams.find(t=>t.id===state.game.user)!.players.some(p=>p.name.includes("Košťálek")));
     fireEvent.click(nav.getByText("Loans"));
     assert.equal(page.container.querySelectorAll(".dr-loan-pair strong").length,2);
+    const duration=page.container.querySelectorAll<HTMLSelectElement>(".eu-controls select")[2];
+    assert.deepEqual(Array.from(duration.options, o=>o.textContent),["Season end","1 month","2 months","3 months","6 months"]);
+    fireEvent.change(duration,{target:{value:"2"}});
+    assert.match(page.container.querySelector(".eu-feature")!.textContent!,/Nov 15, 2026/);
     fireEvent.click(screen.getByText("Confirm loan"));
     page.rerender(view());
     const loan=state.game.teams.find(t=>t.id===state.game.user)!.players.find(p=>p.loan)!;
-    assert.ok(loan.loan);
+    assert.equal(loan.loan?.returnDate,"2026-11-15");
+    assert.match(page.container.querySelector(".eu-item")!.textContent!,/Nov 15, 2026/);
     fireEvent.click(nav.getByText("Negotiations"));
     const options=(screen.getByLabelText("Contract player") as HTMLSelectElement).options;
     assert.ok(!Array.from(options).some(option=>option.value===loan.id));
@@ -220,10 +225,21 @@ test("draft rights tab signs a pick with a single identity and removes his unsig
   try{
     fireEvent.click(screen.getByText("Draft rights"));
     const before=page.container.querySelectorAll(".dr-list button").length;
-    const selected=page.container.querySelector(".dr-list button[aria-pressed=true]")!.textContent!;
-    const pick=state.game.teams.find(team=>team.id===state.game.user)!.prospects!.find(p=>selected.includes(p.name))!;
-    assert.ok(pick);
+    // The highest-rated unsigned player can be a CHL junior. Test both
+    // destinations explicitly instead of assuming row one can play in Iowa.
+    const {entryQuote,juniorRestriction}=await import("../src/engine/dealRules");
+    const club=state.game.teams.find(team=>team.id===state.game.user)!;
+    const pool=club.prospects!.filter(p=>p.draftOverall);
+    const junior=pool.find(p=>juniorRestriction(p,g.year));
+    const pick=pool.find(p=>!entryQuote(g,club,p,"AHL").issue);
+    assert.ok(junior && pick);
+    const list=within(page.container.querySelector<HTMLElement>(".dr-list")!);
+    fireEvent.click(list.getByText(junior.name));
     fireEvent.click(screen.getByText(/AHL · Iowa Wild/));
+    assert.ok(screen.getByText("NHL or junior team only before age 20"));
+    assert.equal(screen.getByText("Sign ELC").closest("button")!.disabled,true);
+    fireEvent.click(list.getByText(pick.name));
+    assert.equal(screen.getByText("Sign ELC").closest("button")!.disabled,false);
     fireEvent.click(screen.getByText("Sign ELC"));
     page.rerender(view());
     assert.equal(page.container.querySelectorAll(".dr-list button").length,before-1);
@@ -266,9 +282,19 @@ test("foreign scouting hides the price from the offer form and the skills from t
   assert.doesNotMatch(market.container.textContent!,/Minimum release fee|Appeal/);
   press(".sc-expert");
   assert.equal(market.container.querySelector(".im-grade strong")!.textContent,String(c.player.ovr));
-  assert.equal(market.container.querySelector<HTMLInputElement>('.im-terms input[type="number"]')!.value,String(c.desiredSalary));
+  const salary=market.container.querySelector<HTMLInputElement>('.im-terms input[type="number"]')!;
+  assert.equal(salary.valueAsNumber,Math.round(c.desiredSalary*1e6));
   const {internationalFee}=await import("../src/engine/international");
-  assert.equal(+fee().value,internationalFee(c));
+  const euros=Math.round(internationalFee(c)*1e6);
+  assert.equal(fee().valueAsNumber,euros);
+  const raise=salary.valueAsNumber+1000;
+  fireEvent.change(salary,{target:{value:String(raise)}});
+  fireEvent.change(fee(),{target:{value:String(euros+500)}});
+  press(".im-actions .primary");
+  const offer=state.game.internationalOffers?.find(o=>o.playerId===c.player.id);
+  assert.ok(offer);
+  assert.equal(offer.salary,raise/1e6);
+  assert.equal(offer.transferFee,(euros+500)/1e6);
   press(".im-tabs button:last-child");
   assert.equal(market.container.querySelectorAll(".im-row").length,1);
   assert.equal(market.container.querySelector(".im-row .im-ovr")!.textContent,String(c.player.ovr));

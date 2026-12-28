@@ -1,3 +1,4 @@
+import {funds} from "./europePay";
 import {tradeWindowOpen} from "./trades";
 import {expiredNotice} from "./agenda";
 /**
@@ -98,7 +99,7 @@ const isForward = (player: Player) => !["D", "G"].includes(player.pos);
 const fmtSv = (sv: number) => sv.toFixed(3).replace(/^0/, "");
 const ordinal = (n: number) =>
   `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
-const money = (value: number) => `$${value.toFixed(2)}M`;
+
 
 function userGameCount(g: Game, team: Team) {
   const playoffGames = g.bracket
@@ -305,8 +306,8 @@ function contractTalks(
         `${player.name}'s agent requests talks`,
       ),
       body: t(
-        `Контракт ${player.name} (OVR ${player.ovr}, ${money(player.salary)}) истекает после сезона${ufa ? " — игрок станет неограниченно свободным агентом" : ""}. Агент ориентирует на ${money(ask)} в год и ждёт предложения в течение двух недель.`,
-        `${player.name} (OVR ${player.ovr}, ${money(player.salary)}) is out of contract after this season${ufa ? " and will be an unrestricted free agent" : ""}. His agent is looking for about ${money(ask)} per year and expects an offer within two weeks.`,
+        `Контракт ${player.name} (OVR ${player.ovr}, ${funds(player.salary,g)}) истекает после сезона${ufa ? " — игрок станет неограниченно свободным агентом" : ""}. Агент ориентирует на ${funds(ask,g)} в год и ждёт предложения в течение двух недель.`,
+        `${player.name} (OVR ${player.ovr}, ${funds(player.salary,g)}) is out of contract after this season${ufa ? " and will be an unrestricted free agent" : ""}. His agent is looking for about ${funds(ask,g)} per year and expects an offer within two weeks.`,
       ),
       action: "contracts",
       teamId: g.user,
@@ -444,8 +445,8 @@ function tradeInquiry(
           `${club.id} enquire about ${target.name}`,
         ),
         body: t(
-          `Генеральный менеджер ${club.city} ${club.name} ищет усиление на позиции ${need} и спрашивает о ${target.name} (OVR ${target.ovr}, ${money(target.salary)}). Готовы обсуждать: ${offerRu}. Ответьте до ${addDays(date, 4)}.`,
-          `The ${club.city} ${club.name} GM is shopping for a ${need} and asked about ${target.name} (OVR ${target.ovr}, ${money(target.salary)}). They would discuss ${offerEn}. Respond by ${addDays(date, 4)}.`,
+          `Генеральный менеджер ${club.city} ${club.name} ищет усиление на позиции ${need} и спрашивает о ${target.name} (OVR ${target.ovr}, ${funds(target.salary,g)}). Готовы обсуждать: ${offerRu}. Ответьте до ${addDays(date, 4)}.`,
+          `The ${club.city} ${club.name} GM is shopping for a ${need} and asked about ${target.name} (OVR ${target.ovr}, ${funds(target.salary,g)}). They would discuss ${offerEn}. Respond by ${addDays(date, 4)}.`,
         ),
         action: "trades",
         teamId: g.user,
@@ -714,12 +715,12 @@ function capCheck(
       category: "contract",
       priority: openingCheck ? "critical" : "high",
       title: t(
-        `Превышен потолок зарплат на ${money(over)}`,
-        `Over the salary cap by ${money(over)}`,
+        `Превышен потолок зарплат на ${funds(over,g)}`,
+        `Over the salary cap by ${funds(over,g)}`,
       ),
       body: t(
-        `Платёжная ведомость ${money(total)} при потолке ${money(g.rules.cap)}. Лига потребует соответствия: отправьте контракт в AHL, обменяйте зарплату или переведите травмированного игрока в LTIR.`,
-        `Payroll is ${money(total)} against a ${money(g.rules.cap)} cap. The league will demand compliance: assign a contract to the AHL, trade salary or place an injured player on LTIR.`,
+        `Платёжная ведомость ${funds(total,g)} при потолке ${funds(g.rules.cap,g)}. Лига потребует соответствия: отправьте контракт в AHL, обменяйте зарплату или переведите травмированного игрока в LTIR.`,
+        `Payroll is ${funds(total,g)} against a ${funds(g.rules.cap,g)} cap. The league will demand compliance: assign a contract to the AHL, trade salary or place an injured player on LTIR.`,
       ),
       action: "finances",
       teamId: g.user,

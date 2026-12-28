@@ -1,3 +1,6 @@
+import {funds} from "./europePay";
+import { personalRoute, repeatsMessage, roundTable, type Decisions, type DiscussionRecord } from "./interviews/branching";
+import { playerReaction } from "./interviews/shared";
 import { lockerScene, lockerOpening, situationalOption, lockerBeat, type LockerScene } from "./lockerVoices";
 import { agreementReply, expectedMinutes } from "./careerDesk";
 import { tx } from "./text";
@@ -88,6 +91,7 @@ export interface ConversationTurn {
 }
 
 export interface ConversationState {
+  discussion?:DiscussionRecord;
   lockerScene?:LockerScene;
   pressAssessment?:"positive"|"negative";
   playerId: string;
@@ -344,7 +348,7 @@ export function conversationContext(
       ru: `ещё примерно ${games} ${ruPlural(games, "игра", "игры", "игр")}`,
       en: `about ${games} more ${enPlural(games, "game", "games")}`,
     },
-    salary: String(Number(player.salary.toFixed(2))),
+    salary: funds(player.salary,team??!!player.euroOpening),
     noGames: !source,
   };
 }
@@ -974,7 +978,7 @@ export function concludeConversation(
   if(role)registerTrial(game,player,role);
   const summary = role?joinL(roleNames[role],roleTerms(role)):outcomeSummary(game, state, abrupt);
   const lang = dialogueLang(game.language);
-  const managerLineI18n = state.turns[0].text;
+  const managerLineI18n = state.turns.find(t=>t.speaker==="manager")!.text;
   const responseI18n = [...state.turns]
     .reverse()
     .find((turn) => turn.speaker === "player")!.text;
@@ -992,7 +996,7 @@ export function concludeConversation(
   syncMoraleBonus(player);
   player.lastConversationRound = game.round;
   player.lastMeetingGame=game.last?.date??"";
-  if(state.topic==="morale"){
+  if(state.topic==="morale" && !state.discussion){
     const entry=recentRemark(game,player);
     if(entry){
       entry.discussed=true;
@@ -1011,6 +1015,7 @@ export function concludeConversation(
     year: game.year,
     round: game.round,
     topic: state.topic,
+    ...(state.discussion?{discussion:state.discussion}:{}),
     ...(state.lockerScene?{lockerScene:state.lockerScene}:{}),
     tone: state.tone,
     managerLine: managerLineI18n[lang],
@@ -1042,6 +1047,38 @@ export function concludeConversation(
     transcript: state.turns,
     exchanges: state.exchanges,
   };
+}
+
+// An employee-led discussion uses the usual meeting lock and relationship
+// ledger. A discussion alone cannot settle an ice-time agreement or trade.
+export function playerDiscussion(g:Game,id:string,topic:ConversationTopic,choices:Decisions):ConversationState {
+  const found=findPlayer(g,id);
+  if(!found || found.team.id!==g.user)throw Error("Player unavailable");
+  const p=found.player;
+  const route=personalRoute(g,p,topic);
+  const {lines}=roundTable("locker",route,choices);
+  if(lines.length!==6)throw Error("Unfinished conversation");
+  const [approach,response,close]=choices;
+  const ctx=conversationContext(p,found.team,g);
+  const tone=(["calm","supportive","challenge","direct"] as const)[approach];
+  const repeated=p.conversationHistory?.slice(0,3).some(h=>repeatsMessage("locker",lines,h.discussion));
+  const fragile=p.injury>0||p.morale<45||(p.relationship??50)<40;
+  const fit=[
+    ctx.star||topic==="contract"?8:2,
+    ctx.veteran||topic==="morale"?9:3,
+    ctx.young||topic==="development"?10:ctx.heavyUsage?-4:1,
+    fragile?-12:ctx.veteran?4:0
+  ][approach];
+  const responseFit=[fragile?7:2,topic==="form"||topic==="ice-time"?7:1,(p.relationship??50)<40?-4:5][response];
+  const closingFit=[fragile?6:1,ctx.young?6:2,ctx.veteran?5:1,topic==="injury"||p.fatigue>60?6:-9][close];
+  const score=clamp(openingFit(p,ctx,topic,tone)+fit+responseFit+closingFit-(repeated?14:0),0,100);
+  const mood=moodFor(score);
+  const index=close*6+(mood==="positive"?0:mood==="neutral"?2:4)+route.pivot%2;
+  const turns:ConversationTurn[]=lines.map((text,i)=>({speaker:i%2?"manager":"player",text}));
+  turns.push({speaker:"player",text:playerReaction[index],mood});
+  return {playerId:id,topic,tone,year:g.year,round:g.round,discussion:{...route,choices},turns,score,mood,exchanges:3,
+    used:[],finished:true,modifiers:{relationship:repeated?-2:response===0?1:0,
+      morale:fragile&&approach===3?-2:0,motivation:response===1?2:close===3?-1:0}};
 }
 
 /** One-shot meeting (opening exchange only), kept for existing callers. */

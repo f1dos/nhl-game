@@ -61,3 +61,15 @@ and sound designs are artistic interpretations. Font licenses in Licenses.
 https://www.nhl.com/stats/
 https://records.nhl.com/
 
+EUROPEAN SALARY DATA · 2026/27
+
+Adapted EuroCap compilation and estimates, https://eurocaphockey.com/
+Methodology: https://eurocaphockey.com/methodology.html
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Reported KHL wages: Sport-Express. Swedish team payrolls: Expressen.
+The game matches amounts to its own rosters and models missing deals.
+Individual salaries based on team filings or estimates remain estimates.
+European offers are entered in whole euros per season. North American
+offers remain in USD millions. Club budgets and staff pay are simulated.
+Existing European careers convert finances once on loading. Keep a
+backup of your original save if you want to keep its previous finances.

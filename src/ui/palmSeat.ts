@@ -21,11 +21,17 @@ export class PalmSeat {
     const axis=this.shaft.copy(handle).normalize().applyQuaternion(this.swing.copy(rest).invert()).applyQuaternion(slide.quaternion);
     const delta=this.across.copy(thumb).sub(this.socket.copy(tape).applyQuaternion(slide.quaternion).multiplyScalar(slide.scale.x)).sub(slide.position);
     delta.addScaledVector(axis,-delta.dot(axis));
-    if(delta.lengthSq()<.00000025)return;
-    const span=handle.length()*slide.scale.x+slide.position.dot(axis);
-    slide.position.add(delta);
-    const aim=this.to.copy(axis).multiplyScalar(span).sub(delta).normalize();
-    slide.quaternion.premultiply(this.swing.setFromUnitVectors(axis,aim));
+    if(delta.lengthSq()>1e-10){
+      const span=handle.length()*slide.scale.x+slide.position.dot(axis);
+      const aim=this.to.copy(axis).multiplyScalar(span).sub(delta).normalize();
+      slide.quaternion.premultiply(this.swing.setFromUnitVectors(axis,aim));
+      axis.copy(aim);
+    }
+    // Rotate about the heel, then seat the tape in the NEW palm plane.
+    // Leaving even the small axial component of the old offset here
+    // feeds the taped end through the glove as it rolls over.
+    slide.position.copy(thumb).sub(this.socket.copy(tape).applyQuaternion(slide.quaternion).multiplyScalar(slide.scale.x));
+    slide.position.addScaledVector(axis,-slide.position.dot(axis));
   }
   fit(hand:Object3D,slide:Object3D,offset:Vector3,handle:Vector3,rest:Quaternion,grip:number){
     const fore=hand.parent,upper=fore?.parent,frame=upper?.parent;

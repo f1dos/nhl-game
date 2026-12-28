@@ -1,4 +1,5 @@
-import {juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
+import {roundMoney} from "./europePay";
+import {wageFloor,juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
 import {recordContract} from "./contractLedger";
 import {capCharge} from "./cap";
 /**
@@ -654,7 +655,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
       const up = findOrgPlayer(team, riser.playerId);
       const down = faller && team.players.find((p) => p.id === faller.playerId);
       const salary =
-        riser.source === "prospect" && up ? rookieTerms(up,g.year).salary : Math.max(up?.salary ?? 0, nhlMinimum(g.year));
+        g.competition ? Math.max(up?.salary??0,wageFloor(g)) : riser.source === "prospect" && up ? rookieTerms(up,g.year).salary : Math.max(up?.salary ?? 0, nhlMinimum(g.year));
       if (
         !up ||
         !down || juniorRestriction(down,g.year) ||
@@ -684,7 +685,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
         up.contractSource = "generated";
         up.contractExpiryYear = g.year + up.years;
         up.contractStatus = up.age < 27 ? "RFA" : "UFA";
-        up.contractRemainingValue = Math.round(up.salary * up.years * 100) / 100;
+        up.contractRemainingValue = roundMoney(up.salary * up.years);
         recordContract(g,team.id,up,"sign");
       }
       up.league = "NHL";

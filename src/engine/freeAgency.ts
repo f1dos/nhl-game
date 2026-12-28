@@ -1,3 +1,5 @@
+import {wageRound} from "./europePay";
+import {canBudgetDeal} from "./payrollPlan";
 import {tx} from "./text";
 import {signingCap,base,depthRank,wageFloor,termLimit} from "./dealRules";
 import { blockedRegistration,tradeDeadlineDate } from "./leagueMarket";
@@ -80,7 +82,7 @@ export interface FreeAgentOffer {
 }
 
 export const OFFER_ROLES: PromisedRole[] = ["depth", "middle-six", "top-six", "star"];
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const round2 = (g:Game,n: number) => wageRound(n,g.competition);
 const hash = (s: string) => {
   let v = 2166136261;
   for (const c of s) v = Math.imul(v ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -125,11 +127,12 @@ function competingTeam(g: Game, p: Player, user: Team): {team: Team; salary: num
   if (chance >= 45) return null;
   const options = g.teams.filter((team) => team.id !== user.id && !blockedRegistration(g,team,p) &&
     team.players.length < CONTRACT_RULES.maxRoster &&
-    signingPayroll(g,team) + Math.min(maxContractSalary(g.rules.cap), askingSalary(p, g, team.id) * 1.2) <= signingCap(g));
+    signingPayroll(g,team) + Math.min(maxContractSalary(g.rules.cap), askingSalary(p, g, team.id) * 1.2) <= signingCap(g,team) &&
+    canBudgetDeal(g,team,p,Math.min(maxContractSalary(g.rules.cap),askingSalary(p,g,team.id)*1.2),desiredFreeAgentYears(p)));
   if (!options.length) return null;
   options.sort((a,b) => freeAgentInterest(g,p,b) - freeAgentInterest(g,p,a) || a.id.localeCompare(b.id));
   const team = options[0];
-  const salary = round2(askingSalary(p,g,team.id)*(1.04+(hash(p.id + team.id) % 16)/100));
+  const salary = round2(g,askingSalary(p,g,team.id)*(1.04+(hash(p.id + team.id) % 16)/100));
   return {team,salary:Math.min(maxContractSalary(g.rules.cap),salary),years:desiredFreeAgentYears(p)};
 }
 
@@ -141,7 +144,7 @@ function assertOfferTerms(g: Game, team: Team, player: Player, years: number, sa
     throw Error("Invalid free-agent offer terms");
   if (team.players.length >= CONTRACT_RULES.maxRoster)
     throw Error("Roster is full");
-  if (signingPayroll(g,team) + salary > signingCap(g) + 1e-8)
+  if (signingPayroll(g,team) + salary > signingCap(g,team) + 1e-8)
     throw Error("Salary cap exceeded");
   if (!g.freeAgents?.some(p => p.id === player.id))
     throw Error("Player is no longer a free agent");
@@ -174,7 +177,7 @@ export function offerAssessment(g:Game,team:Team,p:Player,role:PromisedRole,year
   const crowded=rank>(p.pos==="G"?2:p.pos==="D"?6:4);
   const value=ask*(1+Math.max(0,55-interest)/160+premium+(crowded?.04:0));
   return {interest,ask,rank,desired,crowded,roleGap:roleRank(desired)-roleRank(role),
-    target:Math.min(maxContractSalary(g.rules.cap),round2(value))};
+    target:Math.min(maxContractSalary(g.rules.cap),round2(g,value))};
 }
 
 export function proposeFreeAgentContract(g: Game, playerId: string, years: number, salary: number, role: PromisedRole) {
@@ -197,7 +200,7 @@ export function proposeFreeAgentContract(g: Game, playerId: string, years: numbe
   const attempts = (prior?.status==="countered" ? prior.attempts : 0) + 1;
   const offer: FreeAgentOffer = {
     id: `fa-${g.year}-${g.freeAgentOffers.length + 1}-${playerId}`,
-    playerId,teamId:g.user,salary:round2(salary),years,role,
+    playerId,teamId:g.user,salary:round2(g,salary),years,role,
     submittedDate:current,
     decisionDate:datePlus(current,2+(hash(playerId+":"+attempts) % 3)),
     status:"pending",agentResponse:"reviewing",attempts,
@@ -244,7 +247,7 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     if(blockedRegistration(g,team,p) || offer.years>termLimit(g) || offer.salary<wageFloor(g)){
       offer.status="expired";offer.agentResponse="expired";done.push(offer);continue;
     }
-    if (signingPayroll(g,team)+offer.salary>signingCap(g)+1e-8 || team.players.length>=CONTRACT_RULES.maxRoster) {
+    if (signingPayroll(g,team)+offer.salary>signingCap(g,team)+1e-8 || team.players.length>=CONTRACT_RULES.maxRoster) {
       offer.status="rejected";offer.agentResponse="cap";done.push(offer);continue;
     }
     if (cannotJoin(g,p,team)) {
@@ -255,7 +258,7 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     const yearsNeeded=desiredFreeAgentYears(p);
     const prior=(g.freeAgentOffers??[]).find(o=>o.id===offer.replyTo&&o.teamId===team.id&&o.playerId===p.id&&o.status==="withdrawn"&&o.counterSalary!==undefined&&o.attempts===offer.attempts-1&&o.decisionDate<=offer.submittedDate&&datePlus(o.decisionDate,7)>=offer.submittedDate);
     const matched=prior && offer.salary>=prior.counterSalary! && offer.years===prior.counterYears && roleGap<=0;
-    const score = (offer.salary/Math.max(ask,.1))*76 +
+    const score = (offer.salary/Math.max(ask,wageFloor(g)))*76 +
       (offer.years >= yearsNeeded ? 8 : -8) -
       Math.max(0,roleGap)*14 + (interest-50)*.35 +
       scoutPersuasion(team);
@@ -293,7 +296,7 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     } else {
       offer.status="countered";
       offer.agentResponse=roleGap>0?"role":offer.years<yearsNeeded?"term":"salary";
-      offer.counterSalary=Math.min(maximum,round2(Math.max(needed,roleGap>0 || offer.years<yearsNeeded?offer.salary:offer.salary*1.05)));
+      offer.counterSalary=Math.min(maximum,round2(g,Math.max(needed,roleGap>0 || offer.years<yearsNeeded?offer.salary:offer.salary*1.05)));
       offer.counterYears=Math.max(offer.years,yearsNeeded);
       offer.counterRole=desiredFreeAgentRole(p,team);
     }

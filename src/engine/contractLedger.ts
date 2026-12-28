@@ -1,8 +1,8 @@
 import type { Game, Player } from "./types";
 
-export function recordContract(g: Game, team: string, p: Player, action: "sign" | "extend") {
+export function recordContract(g: Game, team: string, p: Player, action: "sign" | "extend", date=g.calendar?.date) {
   (g.contractHistory ??= []).push({
-    year: g.year, date: g.calendar?.date, team, player: p.name, playerId: p.id,
+    year: g.year, date, team, player: p.name, playerId: p.id,
     years: p.years, salary: p.salary, action,
   });
 }

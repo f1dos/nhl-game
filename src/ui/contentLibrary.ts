@@ -1,4 +1,4 @@
-export type OptionalPack = "Gear" | "Motion" | "History" | "Rinks" | "Sound" | "Media" | "Alumni" | "Ice";
+export type OptionalPack = "Gear" | "Motion" | "History" | "Rinks" | "Sound" | "Media" | "Alumni" | "Ice" | "Banners";
 declare global {
   interface Window { readonly hmPacks?: readonly string[]; readonly hmPackSizes?:Readonly<Record<string,number>> }
 }

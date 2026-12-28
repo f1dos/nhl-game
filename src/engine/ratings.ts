@@ -1,6 +1,7 @@
+import {northReference} from "./database";
 import {clamp} from './random';
-import {leagueIds, leagues, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift} from './worldRules';
-import type {Game, Player, Position, Team} from './types';
+import {leagues} from './worldRules';
+import type {Player, Position, Team} from './types';
 export const archetypes = {
  Sniper:['accuracy','shooting','offensivePosition'],
  Playmaker:['passing','puckControl','decisions'],
@@ -95,10 +96,13 @@ export function syncGoalieRoles(team: Team) {
 
 export const rosterAverage = (team: Team) =>
   team.players.reduce((sum, player) => sum + player.ovr, 0) / Math.max(1, team.players.length);
-export const europeanClubCeiling = 76;
+let ceiling: number | undefined;
+export function europeanClubCeiling(): number {
+  return ceiling ??= Math.min(...northReference().teams.map(teamOverall)) - 1;
+}
 export function clubOverall(average: number, competition?: Team["competition"]) {
   const value = Math.round(average) + 8;
-  return competition ? Math.min(europeanClubCeiling, value) : value;
+  return competition ? Math.min(europeanClubCeiling(), value) : value;
 }
 export const teamOverall = (team: Team) => clubOverall(
   rosterAverage(team) + (team.competition ? team.leagueRatingOffset ?? 0 : 0), team.competition,
@@ -134,34 +138,24 @@ export function setPlayerOverall(player: Player, target: number) {
   player.ovr = overall(player.pos, player.attributes, player.archetype);
 }
 
-// Shift the live roster, never a historical season or an NHL signing.
-// Move the season baselines with OVR so the change isn't shown as training.
-export function migrateWorldRatings(g: Game) {
-  if ((g.worldRatingsRevision ?? 0) >= worldRatingsRevision) return;
-  const adjust = (p: Player, shift: number) => {
-    const before = p.ovr;
-    setPlayerOverall(p, clamp(before + shift, 30, 99));
-    const delta = p.ovr - before;
-    if (p.trainingStartOverall !== undefined) p.trainingStartOverall += delta;
-    if (p.seasonOpeningOverall !== undefined) p.seasonOpeningOverall += delta;
-    if (p.potentialBeforeForm !== undefined) p.potentialBeforeForm = clamp(p.potentialBeforeForm + delta, 30, 99);
-    p.potential = clamp(p.potential + delta, p.ovr, 99);
-  };
-  if (g.competition && g.dataSource?.ratingModel === "World 2026/27 v2") {
-    const shift = worldRatingShift(g.competition);
-    for (const team of g.teams) {
-      for (const p of [...team.players, ...(team.farm ?? []), ...(team.prospects ?? [])]) adjust(p, shift);
+// Small roster corrections should only touch attributes that count toward OVR.
+// Start with the highest weights and stop as soon as the rounded rating changes.
+export function adjustRosterOverall(player: Player, target: number) {
+  const { pos, attributes, archetype } = player;
+  const { keys, values } = compileWeights(pos, archetype);
+  const skills = keys.map((key, i) => ({ key, weight: values[i] }))
+    .sort((a, b) => b.weight - a.weight);
+  player.ovr = overall(pos, attributes, archetype);
+  const step = Math.sign(target - player.ovr);
+  for (let pass = 0; player.ovr !== target && pass < 99 - 30; pass++) {
+    for (const { key } of skills) {
+      const next = clamp(attributes[key] + step, 30, 99);
+      if (next === attributes[key]) continue;
+      attributes[key] = next;
+      player.ovr = overall(pos, attributes, archetype);
+      if (player.ovr === target) return;
     }
-    for (const p of g.freeAgents ?? []) {
-      if (p.league === playingLeague(g.competition)) adjust(p, shift);
-    }
-    g.dataSource.ratingModel = worldRatingModel;
   }
-  for (const entry of g.internationalMarket ?? []) {
-    const league = leagueIds.find(id => playingLeague(id) === entry.league);
-    if (league) adjust(entry.player, worldRatingShift(league));
-  }
-  g.worldRatingsRevision = worldRatingsRevision;
 }
 
 export function resolveOpeningInjury(player: Player) {

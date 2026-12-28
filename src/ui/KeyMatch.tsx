@@ -1,3 +1,4 @@
+import {embeddedMarks} from '../engine/worldMarks';
 import {useEffect,useLayoutEffect,useMemo,useState,useRef} from "react";
 import {flushSync} from "react-dom";
 import {Clapperboard, ChevronDown, Check, SlidersHorizontal, Pause, Play, SkipForward, RotateCcw, Maximize, Minimize, ArrowRight} from "lucide-react";
@@ -18,7 +19,7 @@ import type {TransitionPlan} from "../engine/transition";
 import {ArenaLoading,useArenaLoading} from "./ArenaLoading";
 import {RINK} from "../engine/rink";
 
-const mark=(team:Team)=>logos[team.id as keyof typeof logos]??team.logoUrl;
+const mark=(team:Team)=>logos[team.id as keyof typeof logos]??embeddedMarks[team.id]??team.logoUrl;
 
 // Keep the game and its result if the optional WebGL chunk cannot load.
 class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{

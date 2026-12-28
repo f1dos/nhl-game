@@ -1,9 +1,11 @@
+import {funds} from "./europePay";
+import {localPay, roundMoney} from "./europePay";
 import type { Game, Player, Team, Position } from "./types";
 import { clubs, createPlayer } from "./database";
 import { nationalName, seeded } from "./names";
 import { RNG, clamp } from "./random";
 import { homeNation } from "./registration";
-import { leagues, playingLeague } from "./worldRules";
+import { leagues, playingLeague, ratingShift } from "./worldRules";
 import { setPlayerOverall } from "./ratings";
 import { assignPotential } from "./potential";
 import { recordContract } from "./contractLedger";
@@ -71,7 +73,9 @@ export function intake(
   seed: number,
 ) {
   const nation = homeNation(t);
-  const base = leagues[t.competition!].level;
+  const league = t.competition!;
+  const base = leagues[league].level - ratingShift(league);
+  const shift = ratingShift(league,t.id);
   const used = new Set<string>();
   return roster.map((pos, i): Junior => {
     const id = "school-" + t.id + "-" + (year - age) + "-" + i;
@@ -92,8 +96,8 @@ export function intake(
       age,
       birthDate: year - age + "-" + r2(r.int(1, 12)) + "-" + r2(r.int(1, 28)),
       level: band(age),
-      ovr,
-      potential,
+      ovr: ovr + shift,
+      potential: potential + shift,
       gp: 0,
       g: 0,
       a: 0,
@@ -229,9 +233,7 @@ export function youthAction(
       p.name +
         " · " +
         tx(g, "Первый контракт, резерв", "First contract, reserves") +
-        " · 3 × $" +
-        player.salary +
-        "M",
+        " · 3 × " + funds(player.salary,g),
     );
     return;
   }
@@ -269,8 +271,8 @@ export function youthAction(
     p.focus = action;
   }
 }
-export const firstWage = (j: Junior) =>
-  Math.max(0.8, Math.round((j.ovr - 51) * 6) / 100);
+export const firstWage = (j: Junior,id:NonNullable<Team["competition"]>) =>
+  localPay(id,j.ovr-leagues[id].level,j.age,.72);
 export function promote(t: Team, j: Junior, year: number) {
   const p = createPlayer(new RNG(seeded(j.id)), j.id, j.pos, j.ovr);
   Object.assign(p, {
@@ -284,11 +286,11 @@ export function promote(t: Team, j: Junior, year: number) {
     identitySource: "generated",
     contractType: "international",
     contractSource: "generated",
-    salary: firstWage(j),
+    salary: firstWage(j,t.competition!),
     years: 3,
     firstPaidSeason: year,
     contractExpiryYear: year + 3,
-    contractRemainingValue: +(firstWage(j) * 3).toFixed(2),
+    contractRemainingValue: roundMoney(firstWage(j,t.competition!) * 3),
     contractStatus: "UFA",
     nhlRights: j.nhlRights,
     draftOverall: j.nhlRights?.pick,

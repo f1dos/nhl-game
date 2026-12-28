@@ -1,3 +1,5 @@
+import {clubCost,payrollLimit} from "./europePay";
+import { leagueOutlook } from "./leagueOutlook";
 import {expiredNotice} from "./agenda";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge, fixedCharge } from "./cap";
@@ -280,8 +282,9 @@ export function marketBrief(g: Game, t: Team) {
   const need = calculateTeamNeeds(g, t)[0],
     age =
       t.players.reduce((n, p) => n + p.age, 0) / Math.max(1, t.players.length);
-  const youth = age >= 28 || (t.record.gp >= 10 && t.record.pts < t.record.gp);
-  return { need, age, youth, space: g.rules.cap - payroll(t.players) };
+  const outlook = leagueOutlook(g).get(t.id)!;
+  const youth = outlook.direction === "sell" || (outlook.direction === "hold" && age >= 28);
+  return { outlook, need, age, youth, space: payrollLimit(g,t) - payroll(t.players) - fixedCharge(t) };
 }
 export function counterOffer(
   g: Game,
@@ -347,7 +350,7 @@ export function projectedPayroll(
       (n, p) =>
         n +
         (p.id === extend ? (t.competition || years > 1 ? aav : 0) :
-          p.extension?.salary ?? (p.years > 1 || (season!==undefined && p.firstPaidSeason===season+1) ? p.salary : 0)),
+          p.extension?.salary ?? (p.years > 1 || (season!==undefined && p.firstPaidSeason===season+1) ? clubCost(p) : 0)),
       season===undefined ? 0 : chargeFor(t,season+1)+(t.returningCharge??0),
     ),
   };

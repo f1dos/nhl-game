@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import catalog from "../data/world-2026-27.json";
+import more from '../assets/clubhouse/additional-crests.json';
 import vectors from "../assets/clubhouse/vector-crests.json";
 
 // Local club marks for offline play and texture uploads on hosts that
@@ -10,6 +11,7 @@ const shields=[
   "M50 5A45 45 0 1 1 49.99 5Z",
   "M50 4L97 48L50 96L3 48Z",
 ];
+export const embeddedMarks: Record<string,string>={};
 export const localMarks: Record<string,string>={};
 export const worldMarks: Record<string,string>={};
 // Canvas needs anonymous CORS permission even when HTML images display.
@@ -41,9 +43,14 @@ for(const {id,color,accent,logo} of catalog) {
   // The raster Media pack skips SVG. Keep these catalog crests as isolated
   // image URLs, including on the press wall when playing offline.
   const svgMark=vectors[id as keyof typeof vectors];
-  worldMarks[id]=svgMark ? "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svgMark) : logo||localMarks[id];
-  if(logo)fallback.set(logo,svgMark ? worldMarks[id] : localMarks[id]);
-  if(svgMark)fallback.set(worldMarks[id],localMarks[id]);
+  const source=svgMark ? "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svgMark) : more[id as keyof typeof more];
+  if(source){
+    embeddedMarks[id]=source;
+    localMarks[id]=source;
+  }
+  worldMarks[id]=source||logo||localMarks[id];
+  if(logo && logo!==source)fallback.set(logo,localMarks[id]);
+  if(source)fallback.set(source,"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg));
 }
 export function imageBackup(url:string,backup:string){
   fallback.set(url,backup);

@@ -52,7 +52,7 @@ export default function ClubOperations({
   const fans = g.fans?.[g.user];
   const locale = intlLocale(g.language),
     num = (v: number) => Math.round(v).toLocaleString(locale);
-  const cash = (v: number) => "$" + num(v);
+  const cash = (v: number) => (g.competition?"€":"$") + num(v);
   const next = upcomingClubFixtures(g, 30).find(
     (m) => m.home === g.user && m.kind !== "preseason",
   );

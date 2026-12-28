@@ -1,11 +1,15 @@
-import {scoutTiers, scoutServices} from "./scouting";
+import {migrateWorldPay} from "./worldPayMigration";
+import {validClubYear} from "./honours";
+import {validDiscussion} from "./interviews/branching";
+import {scoutTiers, reportPrice} from "./scouting";
 import {identify} from "./registration";
 import {rebuildLoans} from "./loans";
 import {validateSchools} from "./academy";
 import {validClosingPlan} from "./closingPlan";
 import {validOperations} from "./clubOperations";
 import { validTransition } from "./transition";
-import { calibrateLeague, migrateWorldRatings, syncGoalieRoles, syncGoalieRole } from "./ratings";
+import { migrateWorldRatings } from "./worldRatingMigration";
+import { calibrateLeague, syncGoalieRoles, syncGoalieRole } from "./ratings";
 import { reconcileFinishedSeason } from "./seasonReview";
 import {registerRoster,salaryTotal} from "./contracts";
 import {validateEurope} from "./europe";
@@ -344,6 +348,16 @@ export function validateSave(value: unknown): Game {
     throw Error("Неподдерживаемое или повреждённое сохранение");
   g.language = language;
   const ids = new Set(g.teams.map((t) => t.id));
+  if(g.transactions!==undefined && (!Array.isArray(g.transactions)||g.transactions.some(t=>{
+    const relief=t?.capRelief;
+    return relief!==undefined&&(!relief||t.kind!=="trade"||!Number.isFinite(relief.saved)||
+      relief.saved<=0||!Array.isArray(t.moves)||!t.moves.some(m=>m?.from===relief.club&&m.to!==relief.club));
+  })))throw Error("Invalid cap relief transaction");
+  if(g.coverLog!==undefined && (!Array.isArray(g.coverLog) || g.coverLog.some(s=>
+    !s || s.year!==g.year || !ids.has(s.team) || typeof s.date!=="string" ||
+    (s.sentDown!==undefined && typeof s.sentDown!=="string") ||
+    !["G","D","LW","RW","C"].includes(s.pos) || (s.returned!==undefined&&typeof s.returned!=="string") ||
+    [s.player,s.name,s.forId,s.forName].some(x=>typeof x!=="string"||!x))))throw Error("Invalid injury cover");
   validateCoaching(g,ids);
   if (g.internationalReports !== undefined) {
     const files = g.internationalReports;
@@ -354,7 +368,7 @@ export function validateSave(value: unknown): Game {
         || typeof file.playerId!=="string" || !file.playerId || typeof file.league!=="string"
         || key !== file.year + ":" + file.club + ":" + file.playerId
         || !Number.isInteger(file.precision) || file.precision < 0 || file.precision > 2
-        || !Number.isFinite(file.spent) || file.spent < scoutServices[file.service].price || file.spent > .12)
+        || !Number.isFinite(file.spent) || file.spent<=0 || file.year===g.year&&file.spent+1e-8 < reportPrice(g,file.service) || file.spent > .12)
         throw Error("Invalid scouting report");
     }
   }
@@ -364,7 +378,7 @@ export function validateSave(value: unknown): Game {
     !Array.isArray(g.schedule) ||
     !validLeagueCalendar(g) ||
     !validOperations(g) ||
-    !Array.isArray(g.history) ||
+    !Array.isArray(g.history) || !g.history.every(validClubYear) ||
     !Array.isArray(g.news)
   )
     throw Error("Неполные данные лиги");
@@ -647,6 +661,7 @@ export function validateSave(value: unknown): Game {
   if (
     g.pressHistory &&
     (!Array.isArray(g.pressHistory) ||
+      g.pressHistory.some(a=>a?.discussion!==undefined&&!validDiscussion(a.discussion)) ||
       g.pressHistory.some(
         (appearance) =>
           !appearance ||
@@ -924,8 +939,13 @@ export function validateSave(value: unknown): Game {
     migrateAnnualContracts(g);
   }
   g.teams.forEach(syncGoalieRoles);
-  for (const p of allPlayers(g)) syncGoalieRole(p);
+  for (const p of allPlayers(g)) {
+    if(p.conversationHistory && (!Array.isArray(p.conversationHistory)||p.conversationHistory.some(h=>h?.discussion!==undefined&&!validDiscussion(h.discussion))))
+      throw Error("Invalid private discussion");
+    syncGoalieRole(p);
+  }
   migrateWorldRatings(g);
+  migrateWorldPay(g);
   reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??

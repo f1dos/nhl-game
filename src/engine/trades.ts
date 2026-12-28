@@ -1,3 +1,5 @@
+import {reservePressure} from "./payrollPlan";
+import { buyerWeight, leagueOutlook, sellerWeight } from "./leagueOutlook";
 import {waiverWindow} from "./leagueMarket";
 import {groupBlock,noteMove} from "./registration";
 import {fixedCharge} from "./cap";
@@ -146,28 +148,30 @@ export function evaluateTrade(
       `A ${rating} OVR star requires a comparable star or a ${floor}+ NHL player and at least ${required} first-round pick(s).`));
     firsts -= required;
   }
-  const value = (ps: Player[], t: Team) =>
-    ps.reduce(
-      (n, p) =>
-        n +
-        tradeValue(p) * (t.record.pts > t.record.gp && p.ovr >= 80 ? 1.15 : 1),
-      0,
-    );
+  const plan = leagueOutlook(g).get(b.id)!;
+  // A club pays for a current need and protects its own core. Keep the
+  // hard star-package checks above, regardless of its position in the table.
+  const value = (ps: Player[], acquiring: boolean) =>
+    ps.reduce((n,p) => {
+      const fit=acquiring ? buyerWeight(plan,b,p) : -sellerWeight(plan,b,p);
+      const premium=acquiring ? Math.max(-.1,Math.min(.08,fit*.006)) : Math.max(-.04,fit*.006);
+      return n+tradeValue(p)*(1+premium);
+    },0);
   // Buyers know a player who asked out has to be moved: they pay less.
   const listed = new Set(
     (g.playerRequests?.listed ?? []).map((item) => item.playerId),
   );
   const outgoingValue =
-    value(outgoing, b) -
+    value(outgoing, true) -
     outgoing
       .filter((p) => listed.has(p.id))
       .reduce((sum, p) => sum + tradeValue(p) * 0.1, 0) +
     givePicks.reduce((sum, pick) => sum + pick.value, 0);
   const incomingValue =
-    value(incoming, b) + takePicks.reduce((sum, pick) => sum + pick.value, 0);
+    value(incoming, false) + takePicks.reduce((sum, pick) => sum + pick.value, 0);
   const ratio = outgoingValue / Math.max(1, incomingValue);
   const rivalry = rivalryBetween(g, g.user, other);
-  const threshold = 1.08 + (rivalry?.heat ?? 0) / 500;
+  const threshold = 1.08 + (rivalry?.heat ?? 0) / 500 + .12 * reservePressure(g,b,nextB);
   return {
     accepted: ratio >= threshold,
     reason:

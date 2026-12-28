@@ -1,3 +1,4 @@
+import {payrollLimit,roundMoney} from "./europePay";
 import {fixedCharge} from "./cap";
 import { rosterCharge } from "./cap";
 import { clamp } from "./random";
@@ -129,22 +130,28 @@ function unitAverage(team: Team, position: Position) {
 export function calculateTeamNeeds(game: Game, team: Team): TeamNeed[] {
   const positions: Position[] = ["C", "LW", "RW", "D", "G"];
   const payroll = rosterCharge(team.players) + fixedCharge(team);
-  const capSpace = Math.max(0, game.rules.cap - payroll);
+  const capSpace = Math.max(0, payrollLimit(game,team) - payroll);
   const average = team.competition ? leagues[team.competition].level : 74;
-  const budgetScale = team.competition ? game.rules.cap / 104 : 1;
+  const budgetScale = team.competition ? payrollLimit(game,team) / 104 : 1;
   return positions
-    .map((position) => ({ position, rating: unitAverage(team, position) }))
-    .sort((a, b) => a.rating - b.rating)
+    .map((position) => {
+      const pool = team.players.filter(p=>p.pos===position);
+      const quota = position==="D" ? 6 : position==="G" ? 2 : 4;
+      const shortage = Math.min(pool.filter(p=>p.injury>=5).length,
+        Math.max(0,quota-pool.filter(p=>!p.injury).length));
+      return { position, rating: unitAverage(team, position), shortage };
+    })
+    .sort((a, b) => (a.rating-a.shortage*9) - (b.rating-b.shortage*9))
     .slice(0, 2)
-    .map(({ position, rating }, index) => ({
+    .map(({ position, rating, shortage }, index) => ({
       position,
-      priority: rating < average-2 ? "critical" : index === 0 ? "high" : "medium",
+      priority: shortage || rating < average-2 ? "critical" : index === 0 ? "high" : "medium",
       reason: tx(
         game,
         `${position}: средняя сила ротации ${rating.toFixed(1)} OVR`,
         `${position}: average rotation strength ${rating.toFixed(1)} OVR`,
       ),
-      budget: Number(Math.min(capSpace, (rating < average ? 6.5 : 3.5)*budgetScale).toFixed(2)),
+      budget: roundMoney(Math.min(capSpace, (rating < average ? 6.5 : 3.5)*budgetScale)),
     }));
 }
 

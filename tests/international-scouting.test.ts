@@ -1,3 +1,4 @@
+import {reportPrice} from "../src/engine/scouting";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { newGame, refreshInternationalMarket } from "../src/engine/database";
@@ -77,15 +78,16 @@ test("unobserved players disclose no attributes, terms or potential and scouting
   assert.equal(local.pot, undefined);
   assert.ok(local.salary);
   assert.equal(g.seed, seed);
-  assert.equal(funds(g).available, +(balance - 0.01).toFixed(2));
+  const cost=reportPrice(g,"local"),full=+(cost+reportPrice(g,"regional")+reportPrice(g,"expert")).toFixed(6);
+  assert.equal(funds(g).available, +(balance - cost).toFixed(6));
   assert.equal(internationalPoints(g), 8);
   const saved = validateSave(JSON.parse(JSON.stringify(g)));
   const loaded = target(saved);
   assert.deepEqual(scoutReport(saved, loaded.player, loaded), local);
-  assert.equal(funds(saved).scouting, 0.01);
+  assert.equal(funds(saved).scouting, cost);
   assert.throws(() => scoutInternationalPlayer(g, p.id, "local"));
   assert.equal(internationalPoints(g), 8);
-  assert.equal(funds(g).scouting, 0.01);
+  assert.equal(funds(g).scouting, cost);
   scoutInternationalPlayer(g, p.id, "regional");
   const regional = scoutReport(g, p, c);
   assert.equal(regional.level, 70);
@@ -109,11 +111,11 @@ test("unobserved players disclose no attributes, terms or potential and scouting
   for (const [k, v] of Object.entries(expert.skills))
     assert.equal(p.attributes[k], v);
   assert.equal(internationalPoints(g), 0);
-  assert.equal(funds(g).scouting, 0.12);
+  assert.equal(funds(g).scouting, full);
   assert.deepEqual(original, p);
   assert.equal(
     funds(validateSave(JSON.parse(JSON.stringify(g)))).scouting,
-    0.12,
+    full,
   );
 });
 

@@ -1,3 +1,4 @@
+import {payrollLimit} from "../src/engine/europePay";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
@@ -51,17 +52,17 @@ test("AI skips the best renewal candidate when his contract belongs to the loan 
   for (const t of g.teams)
     for (const p of t.players) {
       p.years = 2;
-      p.salary = 1;
+      p.salary = 0.05;
     }
   const p = [...from.players, ...from.farm!].find(
-    (x) => !loanQuote(g, from, to, x, 100, 5).issue,
+    (x) => !loanQuote(g, from, to, x, 100, 1).issue,
   )!;
   assert.ok(p);
   p.years = 1;
   p.age = 21;
   p.ovr = 80;
   p.potential = 88;
-  agreeLoan(g, from.id, to.id, p.id, 100, 5);
+  agreeLoan(g, from.id, to.id, p.id, 100, 1);
   const own = to.players.find((x) => x !== p && !x.tradeRequest)!;
   own.age = 25;
   own.years = 1;
@@ -196,7 +197,7 @@ test("international and domestic league free agents face different wage and term
           g,
           p.id,
           2,
-          g.competition ? 0.79 : 0.84,
+          g.competition ? 0.009 : 0.84,
           "depth",
         ),
       /Invalid/,
@@ -205,7 +206,7 @@ test("international and domestic league free agents face different wage and term
       g,
       p.id,
       2,
-      g.competition ? 0.8 : 0.85,
+      g.competition ? 0.01 : 0.85,
       "depth",
     );
     g.calendar!.date = o.decisionDate;
@@ -252,20 +253,20 @@ test("European bonus can bridge a small payroll gap but cash and salary are stil
   const seller = g.teams.find(
     (x) =>
       x.id !== t.id &&
-      x.players.some((p) => !domesticQuote(g, x, t, p).issue && p.salary > 1),
+      x.players.some((p) => !domesticQuote(g, x, t, p).issue && p.salary > 0.1),
   )!;
   const p = seller.players.find(
-    (x) => !domesticQuote(g, seller, t, x).issue && x.salary > 1,
+    (x) => !domesticQuote(g, seller, t, x).issue && x.salary > 0.1,
   )!;
   const q = domesticQuote(g, seller, t, p);
-  // Fill the buying club's payroll to within $50k of the asking price.
-  t.players[0].salary += g.rules.cap - signingPayroll(g, t) - q.salary + 0.05;
+  // Fill the buying club's payroll to within €5k of the asking price.
+  t.players.find(x=>x.nation==="CZE")!.salary += payrollLimit(g,t) - signingPayroll(g, t) - q.salary + 0.005;
   assert.ok(domesticQuote(g, seller, t, p).issue);
   assert.equal(
     domesticQuote(g, seller, t, p, g.calendar?.date, true).issue,
     "",
   );
-  const bonus = q.years * 0.06;
+  const bonus = q.years * 0.006;
   const terms = transferTerms(
     g,
     seller,
@@ -273,7 +274,7 @@ test("European bonus can bridge a small payroll gap but cash and salary are stil
     p,
     q.fee,
     q.years,
-    q.salary - 0.06,
+    q.salary - 0.006,
     undefined,
     bonus,
   );

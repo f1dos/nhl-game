@@ -1,3 +1,4 @@
+import {payrollLimit} from "./europePay";
 import {licenceBlock,localBlock} from "./registration";
 import { juniorRestriction } from "./dealRules";
 import { teamOverall } from "./ratings";
@@ -18,7 +19,7 @@ const legalActiveRoster = (players: Player[]) =>
   players.filter((p) => unit(p) === "G").length >= 2;
 
 export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player) {
-  const available = g.rules.cap - salaryTotal(team) + (out ? capCharge(out) : 0) - (incoming ? capCharge(incoming) : 0);
+  const available = payrollLimit(g,team) - salaryTotal(team) + (out ? capCharge(out) : 0) - (incoming ? capCharge(incoming) : 0);
   const next=team.players.filter(p=>p!==out);
   if(incoming) next.push(incoming);
   let issue="";

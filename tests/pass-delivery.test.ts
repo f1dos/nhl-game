@@ -1,7 +1,9 @@
+import {setZoneDelivery} from "./zone-delivery";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {newGame} from "../src/engine/database";
 import {SpatialMatch, type SpatialFrame} from "../src/engine/spatialMatch";
+import {startAttack} from "./replay-setup";
 import {samplePass} from "../src/ui/stickSample";
 
 const launch = { id:"passer", target:"receiver", age:0, vx:0, vz:14, dx:.6, dz:.53 };
@@ -42,13 +44,16 @@ test("lateral delivery mirrors without moving the puck or waiting for the next r
 
 // The score and tick of an assist can change with defensive routes. Check
 // the whole delivery, arrival and goal tape rather than assuming a tick.
-// Retain the former PP scenarios as well. The new rotation produces
-// the complete load, reception and goal in the additional matchup.
+// Keep the full faceoff runs and exercise a settled 5-on-4 separately.
+// Whether the random faceoff turns into a PP goal depends on skating physics.
 const powerPlayTape=15;
-for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,38,powerPlayTape]){
-  test(`VAN vs ANA: release, period boundary and power-play replay (run ${index})`,()=>{
-    const seed=260027+7919*index;
-    const startOnPowerPlay=index===76 || index===38 || index===powerPlayTape;
+for(const scenario of [11,31,27,212,3,132,425,221,147,5,118,76,38,powerPlayTape,19,34,"cross-ice","switch"] as const){
+  const settled=scenario==="cross-ice";
+  const switched=scenario==="switch";
+  const index=scenario==="cross-ice"||scenario==="switch"?powerPlayTape:scenario;
+  test(`VAN vs ANA: release, period boundary and power-play replay (run ${scenario})`,()=>{
+    const seed=switched?2:260027+7919*index;
+    const startOnPowerPlay=index===76 || index===38 || index===powerPlayTape || index===19 || index===34;
     const game=newGame("VAN",startOnPowerPlay?260027:seed);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
     const match=new SpatialMatch(team("VAN"),team("ANA"),startOnPowerPlay?seed:game.seed,false,
@@ -56,8 +61,18 @@ for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,38,powerPlayTape]){
     if(startOnPowerPlay){
       const offender=match.frame.bodies.find(b=>b.side===1 && !b.goalie)!;
       match["penalties"].push({id:offender.id,side:1,until:120});
-      match["stopPlay"]("penalty",1,offender.id,match["zoneDot"](1));
+      if(settled){
+        match["changeShift"]();
+        const [,receiver,passer]=startAttack(match,
+          [[21,3],[21,-5],[20,6],[12,-5],[13,5]],
+          [[13,-2],[14,2],[18,1],[17,-3]],2);
+        // Queue only the pass. The receiver must get there, control the puck
+        // and beat the goalie before the penalty expires.
+        match["pendingPass"]={passer:passer.id,target:receiver.id,aim:{x:receiver.x,z:receiver.z},speed:12,at:.4};
+        match["decision"]=.4;
+      }else match["stopPlay"]("penalty",1,offender.id,match["zoneDot"](1));
     }
+    if(switched)setZoneDelivery(match,"switch");
     const history:SpatialFrame["passPlay"][]=[];
     let feeds=0,breaks=0,verified=false;
     let feed:{release:NonNullable<SpatialFrame["passPlay"]>;tick:number;arrived:boolean;power:boolean}|undefined;
@@ -94,11 +109,20 @@ for(const index of [11,31,27,212,3,132,425,221,147,5,118,76,38,powerPlayTape]){
         assert.deepEqual(sequence.map(p=>p && Math.round(10*p.age)),[-3,-2,-1,0,1,2,undefined]);
         const recorded=f.stoppage.replay?.find(s=>s.passPlay?.age===0 && s.passPlay.id===feed!.release.id);
         assert.deepEqual(recorded?.passPlay,feed.release);
+        if(settled||switched){
+          if(settled)assert.equal(feeds,1);
+          if(settled)assert.equal(match.result.pp[0],1);
+          const tape=f.stoppage.replay!;
+          const releaseTick=tape.indexOf(recorded!);
+          assert.deepEqual(tape.slice(releaseTick-3,releaseTick+4).map(r=>r.passPlay),sequence);
+          assert.ok(tape.some(r=>r.carrierId===feed!.release.target));
+        }
         verified=true;
       }
       if(f.stoppage)feed=undefined;
     }
     assert.ok(feeds>100 && breaks>=1);
-    if(index===powerPlayTape)assert.ok(verified,"expected a full three-tick power-play delivery and a goal replay");
+    // Run 34 is an unassisted setup from the faceoff, with the current opening roster.
+    if(settled||switched||index===34)assert.ok(verified,"expected a full three-tick power-play delivery and a goal replay");
   });
 }

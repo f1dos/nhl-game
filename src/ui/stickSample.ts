@@ -33,7 +33,9 @@ export function samplePass(pass:NonNullable<SpatialFrame["passPlay"]>,progress:n
   const phase={age,x,z,wind,drive};
   const rim=.047; // puck radius plus the thickness to the blade centreline
   if(age<=0){
-    const behind=rim+.113*wind;
+    // Compact touch passes use a short draw. On a cross-ice feed load
+    // the blade behind the heel before driving through the passing lane.
+    const behind=rim+(.108+.097*smooth((speed-5)/8))*wind;
     return {phase,blade:{x:puck.x-x*behind,z:puck.z-z*behind,lift:0}};
   }
   // Release from the same spot even if the receiver has already tipped
@@ -58,7 +60,11 @@ export function bladeReach(heel:Point,toe:Point,disc:Point & {impact:number},tar
   if(gap>.41)return;
   const stroke=Math.hypot(target.x-disc.x,target.z-disc.z);
   // Leave room for a high crossover, less for a short flat dribble.
-  const coast=Math.min(.040,.012+.56*Math.max(0,stroke-.043)+.31*target.lift);
+  // Between taps the physical blade can be several puck widths behind
+  // the coasting disc. Respect that stroke instead of towing the heel
+  // after the puck every time the two paths diverge.
+  const coast=Math.max(Math.min(.040,.012+.56*Math.max(0,stroke-.043)+.31*target.lift),
+    Math.min(.32,stroke-.058));
   const reach=.046+(1-disc.impact)*coast;
   // A low blade should also meet the outside of the disc rather than run
   // through its centre. Ease the normal through zero on a side change.

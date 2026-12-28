@@ -49,7 +49,7 @@ test("European career can sign an AHL player through scouting, agent, and a sing
   const points=internationalPoints(game);
   scoutInternationalPlayer(game,id);
   assert.equal(internationalPoints(game),points-4);
-  const terms={role:"top-six" as const,developmentPlan:true,salary:c.desiredSalary*1.35,years:c.desiredYears,signingBonus:.8,transferFee:internationalFee(c)};
+  const terms={role:"top-six" as const,developmentPlan:true,salary:c.desiredSalary*1.35,years:c.desiredYears,signingBonus:c.desiredSalary*.35,transferFee:internationalFee(c)};
   assert.throws(()=>submitInternationalOffer(game,id,terms));
   contactInternationalPlayer(game,id);
   assert.equal(submitInternationalOffer(game,id,terms).status,"pending");

@@ -228,7 +228,66 @@ class RunnerGuide {
   }
 }
 
+// The first stride off the boards is asymmetric. A short shoulder brush
+// must not arm a full push, and a still-pinned skater must not take it.
+// Remember the pad direction in rink space while the player turns out.
+export class BoardRelease {
+  private duration=0;
+  private nx=0;
+  private nz=0;
+  private age=1;
+  private strength=0;
+  drive=0;
+  hip=0;
+  shoulder=0;
+  reset(){
+    this.duration=this.nx=this.nz=this.strength=0;
+    this.drive=this.hip=this.shoulder=0;
+    this.age=1;
+  }
+  advance(dt:number,load:number,dx:number,dz:number,checking:boolean,
+          yaw:number,grip:number,speed:number,effort:number,available:number){
+    if(dt<=0)return;
+    if(dt>.14){this.reset();return;}
+    if(load>.16){
+      const size=Math.hypot(dx,dz);
+      if(size>.04){
+        // The player against the glass steps back into the rink. The
+        // checker shifts back onto the trailing leg to disengage.
+        const sign=checking?-1:1;
+        if(this.duration===0||this.nx*dx*sign+this.nz*dz*sign<0){
+          this.duration=0;
+          this.nx=sign*dx/size;this.nz=sign*dz/size;
+        }
+        this.nx=damp(this.nx,sign*dx/size,12,dt);
+        this.nz=damp(this.nz,sign*dz/size,12,dt);
+        this.duration=Math.min(.35,this.duration+dt*smooth(load,.16,.68)*(checking?.67:1));
+      }
+      this.age=1;
+    }else if(this.duration>0){
+      this.age=0;
+      this.strength=smooth(this.duration,.055,.23);
+      this.duration=0;
+    }
+    this.age+=dt;
+    if(this.age>=.95 || (this.age>=.72 && Math.abs(this.shoulder)+Math.abs(this.hip)+this.drive<.0001)){
+      this.drive=this.hip=this.shoulder=0;
+      return;
+    }
+    const burst=Math.max(smooth(speed,.04,1.3),smooth(effort,.05,.57));
+    const power=available*this.strength*burst*(1-smooth(speed,3.8,6.6));
+    const push=power*pulse(this.age,.012,.16,.49);
+    const side=grip*(this.nx*Math.cos(yaw)-this.nz*Math.sin(yaw));
+    this.drive=damp(this.drive,push,28,dt);
+    this.hip=damp(this.hip,push*side,25,dt);
+    // Keep the outside shoulder behind the hip, then let it lead as
+    // the recovering skate comes back underneath the body.
+    this.shoulder=damp(this.shoulder,this.hip,10,dt);
+  }
+}
+
 export class SkatingStroke {
+  readonly release=new BoardRelease();
   private readonly left=new RunnerGuide();
   private readonly right=new RunnerGuide();
   phase=0;
@@ -259,6 +318,7 @@ export class SkatingStroke {
   private liftLeft=0;
   private liftRight=0;
   reset(offset=0){
+    this.release.reset();
     this.left.valid=this.right.valid=false;
     this.skid=this.balance=0;
     this.phase=this.bias=offset;
@@ -322,7 +382,7 @@ export class SkatingStroke {
     // The pelvis crosses the planted runner before the other toe leaves
     // the ice. Linger over that edge, then transfer during double support.
     this.support*=1+.34*(1-this.support*this.support);
-    const lateral=(.111+.032*sprint)*this.drive*this.support*(1-.39*this.reverse)+.082*this.bank+.083*this.shift+
+    const lateral=.062*this.release.hip+(.111+.032*sprint)*this.drive*this.support*(1-.39*this.reverse)+.082*this.bank+.083*this.shift+
       .048*this.skid+.052*(this.liftRight-this.liftLeft);
     this.balance=damp(this.balance,lateral,33,dt);
     this.sweep=Math.cos(turn*(this.phase-.116));
@@ -402,6 +462,18 @@ export class SkatingStroke {
       .23*bank+.16*drift+.19*this.skid;
     // Move the knee pole and stance around the hip axis, not just the
     // toe angle. This keeps a loaded leg stacked over its working edge.
+    // Keep the loaded runner down while the inboard skate reaches
+    // forward. Apply before paired grounding and steering rate limits.
+    const step=this.release.hip*sign*(1-this.plant)*(1-this.set);
+    if(Math.abs(step)>.0001){
+      const support=Math.max(0,-step);
+      out.z+=.103*step;
+      out.x+=sign*.042*support;
+      out.roll-=sign*.113*support;
+      out.lift*=1-.88*support;
+      out.yaw+=sign*.151*support;
+      out.knee+=.13*this.release.hip;
+    }
     const c=Math.cos(this.rotation),s=Math.sin(this.rotation);
     const x=out.x,z=out.z+sign*.116*this.plant;
     out.x=c*x+s*z;

@@ -247,7 +247,14 @@ sealed class GameWindow : Form {
         await WaitFor(core,"document.querySelector('.pack-expander') && (document.querySelector('.pack-expander').click(),true)",8);
         await core.ExecuteScriptAsync("chrome.webview.addEventListener('message',e=>{if(e.data.kind==='packs')window.scan=e.data})");
         await WaitFor(core,"document.querySelector('.pack-check button') && (document.querySelector('.pack-check button').click(),true)",8);
-        string scan=await WaitFor(core,"window.scan?.percent===100 && window.scan",100);
+        // Full packs can take longer than 100 seconds on slower storage.
+        // Time out only when progress stops; still require a complete scan.
+        int lastPercent=-1;
+        while(lastPercent<100) {
+            var progress=await WaitFor(core,"window.scan?.percent>"+lastPercent+" && window.scan.percent",100);
+            lastPercent=Int32.Parse(progress);
+        }
+        string scan=await core.ExecuteScriptAsync("window.scan");
         if(await core.ExecuteScriptAsync("window.scan.errors?.length===0 && window.hmPackIssues.length===0")!="true")
             throw new InvalidDataException(scan);
         await WaitFor(core,"document.querySelector('.pack-check span[role=status]:not(.damaged)')?.innerText.length>0",6);

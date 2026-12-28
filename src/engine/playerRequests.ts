@@ -1,3 +1,5 @@
+import {funds} from "./europePay";
+import {wageMarkets} from "./europePay";
 import { leagues,clubGames } from "./worldRules";
 import { domesticLevel } from "./domesticBalance";
 import { askingSalary } from "./contracts";
@@ -1111,8 +1113,8 @@ function createRequest(g: Game, team: Team, candidate: Candidate) {
   if (s.requests.some((item) => item.id === id)) return undefined;
   const seed = `${g.seed}:${id}`;
   const letter = context.askingAav ? t(
-    `Я стал сильнее и хочу пересмотреть зарплату. Сейчас я получаю $${player.salary.toFixed(2)} млн. Агент оценивает мою игру в $${context.askingAav.toFixed(2)} млн за сезон.`,
-    `My game has improved. I'm earning $${player.salary.toFixed(2)}M and my agent values my play at $${context.askingAav.toFixed(2)}M per season. Can we revisit my deal?`) : composeLetter(g, player, team, type, context, seed);
+    `Я стал сильнее и хочу пересмотреть зарплату. Сейчас я получаю ${funds(player.salary,g)}. Агент оценивает мою игру в ${funds(context.askingAav,g)} за сезон.`,
+    `My game has improved. I'm earning ${funds(player.salary,g)} and my agent values my play at ${funds(context.askingAav,g)} per season. Can we revisit my deal?`) : composeLetter(g, player, team, type, context, seed);
   const title = context.askingAav ? t(`${player.name} просит повышения зарплаты`,`${player.name} requests a raise`) : TITLES[coreKey(type, context)](player.name, context);
   const due = addDays(date, REPLY_WINDOW);
   const request: PlayerRequest = {
@@ -1297,7 +1299,7 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
       const base = player.ovr - (player.formAdjustment ?? 0);
       const growth = base - Math.min(player.seasonOpeningOverall ?? base, player.developmentLog?.[0]?.ovrBefore ?? base);
       const ask = askingSalary(player,g,team.id);
-      if (growth >= 2 && ask >= player.salary * 1.3 && ask - player.salary >= 0.75) {
+      if (growth >= 2 && ask >= player.salary * 1.3 && ask - player.salary >= (g.competition?wageMarkets[g.competition][1]/5000:0.75)) {
         out.push({type:"contract",player,context:{group:groupOf(player),askingAav:ask},weight:7});
         continue;
       }
@@ -1581,7 +1583,7 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
         kept = !onFarm && due;
         break;
       case "contract":
-        kept = promise.target > 0 ? Math.round((player.extension?.salary ?? player.salary)*100) >= Math.round(promise.target*100) :
+        kept = promise.target > 0 ? Math.round((player.extension?.salary ?? player.salary)*1e6) >= Math.round(promise.target*1e6) :
           !!player.extension || player.years > Math.max(1, promise.baseline.years);
         break;
       case "trade":

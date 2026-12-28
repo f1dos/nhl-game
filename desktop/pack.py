@@ -29,7 +29,7 @@ for f in sorted((o.dist/'assets').iterdir()):
     if f.suffix=='.js' and len(f.name.split('-')[0])==2:pack='Languages'
     put(pack,'assets/'+f.name,f)
 if o.library:
-    for folder in ('History','Media','Sound','Rinks','Motion','Gear','Alumni','Ice'):
+    for folder in ('History','Media','Sound','Rinks','Motion','Gear','Alumni','Ice','Banners'):
         d=o.library/folder
         if not d.exists():continue
         allowed=None

@@ -1,3 +1,5 @@
+import {clubCost, payrollLimit} from "./europePay";
+import { dateForRound, defaultCalendarDate } from "./seasonCalendar";
 import { waiverWindow } from "./leagueMarket";
 import { localBlock, noteMove } from "./registration";
 import type { Game, Player, Team } from "./types";
@@ -20,12 +22,52 @@ export type Loan = {
   club: string;
   year: number;
   start: number;
+  /** Only old saves use a positive end round. */
   end: number;
+  startedOn?: string;
+  returnDate?: string;
   share: number;
   reserve: boolean;
   number: number;
   gp: number;
 };
+export const loanMonths = [1, 2, 3, 6] as const;
+
+// Dates are ISO calendar days. Clamp the original day once, so e.g.
+// Jan 31 + 1 month lands on Feb 28/29 and Jan 31 + 2 on Mar 31.
+export function loanReturnDate(start: string, months: number) {
+  if (!loanMonths.some(n => n === months) || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return;
+  const d = new Date(start + "T00:00:00Z");
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== start) return;
+  const day = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + months + 1, 0);
+  d.setUTCDate(Math.min(day, d.getUTCDate()));
+  return d.toISOString().slice(0, 10);
+}
+
+function lastRegularDate(g: Game) {
+  return dateForRound(g, g.schedule.at(-1)!.round).toISOString().slice(0, 10);
+}
+
+function validLoanTerm(g: Game, d: Loan) {
+  if (d.startedOn === undefined && d.returnDate === undefined)
+    return d.end === 0 || (Number.isInteger(d.end) && d.end > d.start && d.end <= g.schedule.at(-1)!.round + 1);
+  const { startedOn, returnDate } = d;
+  return d.end === 0 && typeof startedOn === "string" && typeof returnDate === "string" &&
+    startedOn >= g.year + "-09-01" && returnDate <= lastRegularDate(g) &&
+    loanMonths.some(n => loanReturnDate(startedOn, n) === returnDate);
+}
+
+export function loanLabel(g: Game, deal: { returnDate?: string; end?: number }) {
+  if (deal.returnDate) {
+    const day = new Date(deal.returnDate + "T00:00:00Z");
+    return tx(g, "Возврат · ", "Returns · ") +
+      day.toLocaleDateString(g.language ?? "ru", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+  }
+  if (deal.end) return tx(g, "До конца тура ", "Through round ") + deal.end;
+  return tx(g, "До конца сезона", "Season end");
+}
+
 const money = (n: number) => Math.round(n * 1e6) / 1e6;
 const all = (t: Team) => [...t.players, ...(t.farm ?? [])];
 export function currentLoans(g: Game) {
@@ -49,9 +91,7 @@ export function rebuildLoans(g: Game) {
       !Number.isInteger(d.start) ||
       d.start < 0 ||
       d.start > g.round ||
-      !Number.isInteger(d.end) ||
-      (d.end !== 0 &&
-        (d.end <= d.start || d.end > g.schedule.at(-1)!.round + 1)) ||
+      !validLoanTerm(g, d) ||
       ![50, 75, 100].includes(d.share) ||
       typeof d.reserve !== "boolean" ||
       !Number.isInteger(d.number) ||
@@ -63,9 +103,9 @@ export function rebuildLoans(g: Game) {
     )
       throw Error("Invalid loan contract");
     if (!d.reserve && p.years > 1)
-      owner.returningCharge = money((owner.returningCharge ?? 0) + p.salary);
+      owner.returningCharge = money((owner.returningCharge ?? 0) + clubCost(p));
     owner.loanCharge = money(
-      (owner.loanCharge ?? 0) + (p.salary * (100 - d.share)) / 100,
+      (owner.loanCharge ?? 0) + (clubCost(p) * (100 - d.share)) / 100,
     );
   }
 }
@@ -82,7 +122,8 @@ export function loanQuote(
   const cover = active
     ? coverFor(from, p)
     : { required: false, replacement: undefined };
-  const due = term ? g.round + term : 0;
+  const startedOn = date ?? defaultCalendarDate(g);
+  const returnDate = loanReturnDate(startedOn, term);
   const base = p.ovr - (p.formAdjustment ?? 0);
   const group = to.players
     .filter((x) => x.pos === p.pos && !x.injury)
@@ -97,8 +138,8 @@ export function loanQuote(
     !!p.tradeRequest ||
     !!g.playerRequests?.listed.some((x) => x.playerId === p.id);
   const minimum = senior || p.age > 27 ? 100 : active && involved ? 75 : 50;
-  const borrower = money((p.salary * share) / 100),
-    owner = money(p.salary - borrower);
+  const borrower = money((clubCost(p) * share) / 100),
+    owner = money(clubCost(p) - borrower);
   let issue = "";
   if (
     !g.competition ||
@@ -155,8 +196,7 @@ export function loanQuote(
   )
     issue = tx(g, "Нет места для аренды", "No loan slot available");
   else if (
-    ![0, 5, 10].includes(term) ||
-    due > (g.schedule.at(-1)?.round ?? 0) + 1
+    term !== 0 && (!returnDate || returnDate > lastRegularDate(g) || startedOn < g.year + "-09-01")
   )
     issue = tx(
       g,
@@ -186,7 +226,7 @@ export function loanQuote(
       "No need at this position",
     );
   else if (
-    salaryTotal(to) + borrower > g.rules.cap + 1e-8 ||
+    salaryTotal(to) + borrower > payrollLimit(g,to) + 1e-8 ||
     salaryTotal(from) -
       (active ? capCharge(p) : 0) +
       owner +
@@ -202,7 +242,8 @@ export function loanQuote(
     issue,
     borrower,
     owner,
-    due,
+    startedOn,
+    returnDate,
     minimum,
     cover: cover.replacement,
     active,
@@ -240,7 +281,7 @@ function announce(
     from.id +
     " → " +
     to.id +
-    (p.loan ? " · " + p.loan.share + "%" : "");
+    (p.loan ? " · " + p.loan.share + "% · " + loanLabel(g, p.loan) : "");
   g.news.unshift(message);
   (g.transactions ??= []).push({
     year: g.year,
@@ -267,15 +308,16 @@ export function agreeLoan(
   if (!from || !to || !p) throw Error("Player unavailable");
   const q = loanQuote(g, from, to, p, share, term, date);
   if (q.issue) throw Error(q.issue);
-  noteMove(g, from, [p], [], date);
-  noteMove(g, to, [], [p], date);
+  noteMove(g, from, [p], [], q.startedOn);
+  noteMove(g, to, [], [p], q.startedOn);
   detachPlayer(g, from, p, q.cover);
   p.loan = {
     parent: from.id,
     club: to.id,
     year: g.year,
     start: g.round,
-    end: q.due,
+    end: 0,
+    ...(q.returnDate && { startedOn: q.startedOn, returnDate: q.returnDate }),
     share,
     reserve: !q.active,
     number: p.number,
@@ -287,7 +329,7 @@ export function agreeLoan(
   rebuildLoans(g);
   autoLines(to);
   rankTeams(g);
-  announce(g, p, from, to, false, date);
+  announce(g, p, from, to, false, q.startedOn);
 }
 export function loanGames(p:Player){
   const deal=p.loan;
@@ -306,14 +348,14 @@ export function recallAllowed(g: Game, p: Player) {
     loanGames(p) < (g.round - d.start) * 0.5
   );
 }
-function returnOne(g: Game, t: Team, p: Player, final: boolean) {
+function returnOne(g: Game, t: Team, p: Player, final: boolean, date = g.calendar?.date) {
   const d = p.loan!,
     owner = g.teams.find((x) => x.id === d.parent)!;
   const cover = coverFor(t, p);
   if (cover.required && !cover.replacement && !final)
     throw Error("No replacement for loanee");
-  noteMove(g, t, [p], []);
-  noteMove(g, owner, [], [p]);
+  noteMove(g, t, [p], [], date);
+  noteMove(g, owner, [], [p], date);
   detachPlayer(g, t, p, cover.replacement);
   delete p.loan;
   p.lastLoanYear = g.year;
@@ -328,7 +370,7 @@ function returnOne(g: Game, t: Team, p: Player, final: boolean) {
     owner.players.push(p);
   else (owner.farm ??= []).push(p);
   autoLines(owner);
-  announce(g, p, t, owner, true);
+  announce(g, p, t, owner, true, date);
 }
 export function recallLoan(g: Game, id: string) {
   const entry = currentLoans(g).find((x) => x.p.id === id);
@@ -339,12 +381,15 @@ export function recallLoan(g: Game, id: string) {
   returnOne(g, entry.t, entry.p, false);
   rankTeams(g);
 }
-export function settleLoans(g: Game, final = false) {
+export function settleLoans(g: Game, final = false, date = g.calendar?.date) {
   if (!g.competition) return;
   const list = currentLoans(g).filter(
-    ({ deal }) => final || (deal.end && deal.end <= g.round),
+    ({ deal }) => final || (deal.returnDate ? !!date && deal.returnDate <= date : deal.end > 0 && deal.end <= g.round),
   );
-  for (const { t, p } of list) returnOne(g, t, p, final);
+  for (const { t, p, deal } of list) {
+    const due = deal.returnDate;
+    returnOne(g, t, p, final, due && date && due <= date ? due : date);
+  }
   if (list.length) rankTeams(g);
 }
 export function loanDay(g: Game, date: string) {

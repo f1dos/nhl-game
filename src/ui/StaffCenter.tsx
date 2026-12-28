@@ -1,3 +1,4 @@
+import {funds} from "../engine/europePay";
 import { PlayerLink } from "./links";
 import { useState } from "react";
 import { BadgeCheck, HeartPulse, Search, Stethoscope, Target, UserMinus, Dumbbell, Shield, Crosshair, Sparkles, Users } from "lucide-react";
@@ -6,7 +7,7 @@ import {
   ensureStaff,
   fireStaff,
   hireStaff,
-  STAFF_BUDGET,
+  staffBudget,
   STAFF_EFFECT,
   STAFF_ROLE_LABEL,
   STAFF_ROLES,
@@ -58,7 +59,7 @@ function boostText(m: StaffMember, ru: boolean) {
   }
 }
 
-function StaffCard({ member, ru, action }: { member: StaffMember; ru: boolean; action?: React.ReactNode }) {
+function StaffCard({ game,member, ru, action }: { game:Game; member: StaffMember; ru: boolean; action?: React.ReactNode }) {
   return (
     <article className={`staff-card ${tier(member.rating)}`}>
       <div className="staff-avatar" aria-hidden>
@@ -81,7 +82,7 @@ function StaffCard({ member, ru, action }: { member: StaffMember; ru: boolean; a
         <strong className="staff-rating">{member.rating}</strong>
         <Stars rating={member.rating} />
         <small>
-          ${member.salary.toFixed(2)}M × {member.years}
+          {funds(member.salary,game)} × {member.years}
           {ru ? " г." : "y"}
         </small>
         {action}
@@ -126,12 +127,12 @@ export default function StaffCenter({ game, edit }: { game: Game; edit: Edit }) 
       <div className="staff-metrics">
         <div>
           <small>{ru ? "БЮДЖЕТ ШТАБА" : "STAFF BUDGET"}</small>
-          <b>${payroll.toFixed(2)}M</b>
+          <b>{funds(payroll,game)}</b>
           <span>
-            {ru ? "из" : "of"} ${STAFF_BUDGET}M · {ru ? "вне потолка зарплат" : "outside the cap"}
+            {ru ? "из" : "of"} {funds(staffBudget(game),game)} · {ru ? "вне потолка зарплат" : "outside the cap"}
           </span>
           <i className="staff-meter">
-            <em style={{ width: `${Math.min(100, (payroll / STAFF_BUDGET) * 100)}%` }} />
+            <em style={{ width: `${Math.min(100, (payroll / staffBudget(game)) * 100)}%` }} />
           </i>
         </div>
         <div>
@@ -172,7 +173,7 @@ export default function StaffCenter({ game, edit }: { game: Game; edit: Edit }) 
           </header>
           <h3>{ru ? "Сейчас в клубе" : "Current"}</h3>
           {current ? (
-            <StaffCard
+            <StaffCard game={game}
               member={current}
               ru={ru}
               action={
@@ -193,12 +194,12 @@ export default function StaffCenter({ game, edit }: { game: Game; edit: Edit }) 
               market.map((m) => {
                 const after = payroll - (current?.salary ?? 0) + m.salary;
                 return (
-                  <StaffCard
+                  <StaffCard game={game}
                     key={m.id}
                     member={m}
                     ru={ru}
                     action={
-                      <button className="primary compact" disabled={after > STAFF_BUDGET + 1e-9} onClick={() => run((g) => hireStaff(g, m.id))}>
+                      <button className="primary compact" disabled={after > staffBudget(game) + 1e-9} onClick={() => run((g) => hireStaff(g, m.id))}>
                         {ru ? "Нанять" : "Hire"}
                       </button>
                     }

@@ -15,6 +15,7 @@ import {
   slotCost,
 } from "../src/engine/registration";
 import {
+  advanceDay,
   ensureManagementState,
   selectFranchiseStrategy,
 } from "../src/engine/management";
@@ -26,6 +27,8 @@ import {
 import {
   agreeLoan,
   loanQuote,
+  loanReturnDate,
+  loanLabel,
   settleLoans,
   recallAllowed,
   recallLoan,
@@ -48,7 +51,7 @@ import {
   completeTransfer,
   transferTerms,
 } from "../src/engine/domesticTransfers";
-import { advance, nextSeason } from "../src/engine/season";
+import { advance, dateForRound, nextSeason } from "../src/engine/season";
 import { ensureDraft } from "../src/engine/draft";
 import { applyClubMatch } from "../src/engine/careerMatch";
 import type { Game } from "../src/engine/types";
@@ -169,8 +172,58 @@ function deal(term: number) {
   }
   throw Error("No suitable loan");
 }
+test("loan months stay on the original day, capped by the target month", () => {
+  assert.equal(loanReturnDate("2027-01-31", 1), "2027-02-28");
+  assert.equal(loanReturnDate("2028-01-31", 1), "2028-02-29");
+  assert.equal(loanReturnDate("2027-01-31", 2), "2027-03-31");
+  assert.equal(loanReturnDate("2026-12-30", 3), "2027-03-30");
+  assert.equal(loanReturnDate("2026-02-29", 1), undefined);
+  for (const n of [5, 10, -1, 1.5]) assert.equal(loanReturnDate("2026-09-15", n), undefined);
+  const g = start();
+  const to = g.teams.find(t => t.id === g.user)!;
+  const from = g.teams.find(t => t !== to && [...t.players, ...t.farm!].some(p => !loanQuote(g, t, to, p, 75, 1).issue))!;
+  const p = [...from.players, ...from.farm!].find(p => !loanQuote(g, from, to, p, 75, 1).issue)!;
+  for (const [term, due] of [[1,"2026-10-15"], [2,"2026-11-15"], [3,"2026-12-15"], [6,"2027-03-15"]] as const) {
+    const q = loanQuote(g, from, to, p, 75, term);
+    assert(!q.issue, q.issue);
+    assert.equal(q.returnDate, due);
+  }
+  assert(loanQuote(g, from, to, p, 75, 6, "2026-12-01").issue);
+  assert.throws(() => agreeLoan(g, from.id, to.id, p.id, 75, 10));
+});
+test("daily calendar returns a loanee once on the due date after a save", () => {
+  const { g, p, from } = deal(2);
+  assert.match(loanLabel(g, p.loan!), /Nov 15, 2026/);
+  const invalid = structuredClone(g);
+  currentLoans(invalid)[0].deal.returnDate = "2026-11-16";
+  assert.throws(() => reload(invalid));
+  const saved = reload(g);
+  while (saved.calendar!.date < "2026-11-14") advanceDay(saved);
+  assert(currentLoans(saved).some(x => x.p.id === p.id));
+  advanceDay(saved);
+  assert.equal(saved.calendar!.date, "2026-11-15");
+  assert(!currentLoans(saved).some(x => x.p.id === p.id));
+  const owner = saved.teams.find(t => t.id === from.id)!;
+  assert([...owner.players, ...owner.farm!].some(x => x.id === p.id));
+  advanceDay(saved);
+  assert.deepEqual(saved.transactions!.filter(x => x.mechanism === "return" && x.playerIds?.includes(p.id)).map(x => x.date), ["2026-11-15"]);
+});
+test("round-based agreements from existing saves retain their old expiry", () => {
+  for (const end of [5, 10]) {
+    const {g, p} = deal(0);
+    p.loan!.end = end;
+    const saved = reload(g);
+    saved.round = end - 1;
+    settleLoans(saved);
+    assert.equal(loanLabel(saved, currentLoans(saved)[0].deal), "Through round " + end);
+    saved.round++;
+    settleLoans(saved);
+    assert.equal(currentLoans(saved).length, 0);
+  }
+});
 test("loan holds parent rights, wage split, locks, save migration and automatic return", () => {
-  const { g, p, to, from, salary } = deal(5);
+  const { g, p, to, from, salary } = deal(1);
+  assert.equal(p.loan!.returnDate, "2026-10-15");
   assert.equal(capCharge(p) + from.loanCharge!, salary);
   assert(quoteBuyout(g, to, p).reason);
   assert(!canRenew(p, g));
@@ -181,7 +234,10 @@ test("loan holds parent rights, wage split, locks, save migration and automatic 
   currentLoans(invalid)[0].deal.share = -1;
   assert.throws(() => reload(invalid));
   const saved = reload(g);
-  for (let i = 0; i < 5; i++) advance(saved);
+  while (dateForRound(saved).toISOString().slice(0, 10) < "2026-10-15") advance(saved);
+  assert(currentLoans(saved).some(x => x.p.id === p.id));
+  advance(saved);
+  assert.equal(saved.transactions!.find(x=>x.mechanism==="return" && x.playerIds?.includes(p.id))?.date, "2026-10-15");
   assert.equal(
     currentLoans(saved).some((x) => x.p.id === p.id),
     false,
@@ -283,7 +339,7 @@ test("signing bonus is charged once from cash, never credited to the selling clu
   for (const team of g.teams.filter((t) => t !== to))
     for (const p of team.players) {
       const q = domesticQuote(g, team, to, p);
-      if (q.issue || q.salary < 0.9) continue;
+      if (q.issue || q.salary < 0.05) continue;
       const a = transferAccount(g, team).available,
         b = transferAccount(g, to).available;
       const offer = transferTerms(
@@ -295,7 +351,7 @@ test("signing bonus is charged once from cash, never credited to the selling clu
         q.years,
         q.salary,
         undefined,
-        0.1,
+        0.005,
       );
       if (offer.issue) continue;
       assert(offer.ask < q.salary);
@@ -303,18 +359,18 @@ test("signing bonus is charged once from cash, never credited to the selling clu
         completeTransfer(g, team, to, p, q.fee, undefined, {
           years: q.years,
           salary: q.salary,
-          bonus: -0.1,
+          bonus: -0.005,
         }),
       );
       completeTransfer(g, team, to, p, q.fee, undefined, {
         years: q.years,
         salary: offer.ask,
-        bonus: 0.1,
+        bonus: 0.005,
       });
-      assert.equal(transferAccount(g, team).available, +(a + q.fee).toFixed(2));
+      assert.equal(transferAccount(g, team).available, +(a + q.fee).toFixed(6));
       assert.equal(
         transferAccount(g, to).available,
-        +(b - q.fee - 0.1).toFixed(2),
+        +(b - q.fee - 0.005).toFixed(6),
       );
       reload(g);
       return;

@@ -1,3 +1,4 @@
+import {funds} from "./europePay";
 import { AWARDS } from "./awards";
 import type { Game, Result } from "./types";
 
@@ -238,8 +239,8 @@ function edition(g: Game, date: string, games: Result[]): MediaStory[] {
           "What comes next for " + expiring.name + "?",
         ),
         body: pair(
-          `У игрока ${t.id} последний год договора с окладом $${expiring.salary.toFixed(2)} млн. Для клуба вопрос в цене следующего контракта: продление по нынешней ставке и выход на рынок дают разные возможности. О договорённости пока говорить рано.`,
-          `The ${t.id} player is in the final year at $${expiring.salary.toFixed(2)}M. Matching that salary and exploring the market leave the club with different options. An agreement is still speculation.`,
+          `У игрока ${t.id} последний год договора с окладом ${funds(expiring.salary,g)}. Для клуба вопрос в цене следующего контракта: продление по нынешней ставке и выход на рынок дают разные возможности. О договорённости пока говорить рано.`,
+          `The ${t.id} player is in the final year at ${funds(expiring.salary,g)}. Matching that salary and exploring the market leave the club with different options. An agreement is still speculation.`,
         ),
       });
     if (need)
@@ -252,8 +253,8 @@ function edition(g: Game, date: string, games: Result[]): MediaStory[] {
           t.id + " and the market: where is the fit?",
         ),
         body: pair(
-          `Позиция ${need.position} стоит первой в списке потребностей клуба. Бюджет под эту задачу — $${need.budget.toFixed(2)} млн. Отсюда и разговоры об усилении; конкретный партнёр по сделке пока не известен.`,
-          `${need.position} tops the club's needs with a $${need.budget.toFixed(2)}M budget. That makes it a position to watch, although no trade partner has been identified.`,
+          `Позиция ${need.position} стоит первой в списке потребностей клуба. Бюджет под эту задачу — ${funds(need.budget,g)}. Отсюда и разговоры об усилении; конкретный партнёр по сделке пока не известен.`,
+          `${need.position} tops the club's needs with a ${funds(need.budget,g)} budget. That makes it a position to watch, although no trade partner has been identified.`,
         ),
       });
     const injured = t.players

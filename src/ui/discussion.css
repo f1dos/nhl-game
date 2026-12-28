@@ -1,0 +1,43 @@
+.deep-talk {
+  container-type:inline-size; margin: 14px 0 18px; border: 1px solid #625972; border-radius: 14px;
+  background: linear-gradient(120deg,#383049,#272632 76%); color: #f5f2fa;
+  font-size: 15px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.deep-talk summary {display:block;cursor:pointer;list-style:none;padding:17px 19px}
+.deep-talk summary::-webkit-details-marker {display:none}
+.deep-talk[open] summary {border-bottom:1px solid #ffffff15}
+.deep-talk summary:focus-visible,.deep-talk button:focus-visible {outline:2px solid #dac3fa;outline-offset:2px}
+.deep-heading,.deep-step {display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;color:#decdf5}
+.deep-heading span {margin-left:auto;color:#f1eef7}
+.deep-talk summary strong {display:block;font-size:clamp(15px,1vw,18px);font-weight:550;line-height:1.45;margin-top:8px}
+.deep-talk[open] summary svg:last-child {transform:rotate(180deg)}
+.deep-step {justify-content:space-between;margin:16px 19px 8px}
+.deep-step b {font-variant-numeric:tabular-nums}
+.deep-thread {padding:0 19px}
+.deep-thread p {margin:12px 0;line-height:1.5}
+.deep-answer {padding-left:12px;border-left:2px solid #bba8da;color:#d4cbdf;font-size:14px}
+.deep-answer svg {vertical-align:middle;margin-right:6px}
+.deep-question b {display:block;font-size:12px;color:#cebbe6}
+.deep-choices {display:grid;grid-template-columns:1fr;align-items:stretch;gap:9px;padding:0 16px 17px}
+@container (min-width: 555px) {
+  .deep-choices {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .deep-choices button:nth-child(3):last-child {grid-column:1/-1}
+}
+@container (min-width: 800px) {
+  .deep-choices:has(button:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .deep-choices button:nth-child(3):last-child {grid-column:auto}
+}
+@container (min-width: 1060px) {
+  .deep-choices:has(button:nth-child(4)) {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.deep-talk .deep-choices button {
+  display:flex;align-items:flex-start;justify-content:flex-start;white-space:normal;gap:10px;text-align:left;
+  color:#f3eefb;border:1px solid #ffffff22;border-radius:10px;padding:13px;
+  font-size:14px;line-height:1.5;font-weight:500;min-height:60px;height:auto;
+  background:#1e1d28;letter-spacing:normal;text-transform:none;
+}
+.deep-talk .deep-choices button:hover {border-color:#c5aedf;background:#3e344e}
+.deep-choices small {flex:none;white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums;color:#bfa5e2;font-weight:700;font-size:12px;line-height:1.75}
+.deep-talk[open] ~ .talk-opening {display:none}
+.mic-record .deep-log {margin-block:10px;color:#c6bdd6}
+.deep-log strong {color:#f1eff4}

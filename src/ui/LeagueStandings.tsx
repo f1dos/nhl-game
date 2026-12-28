@@ -1,3 +1,4 @@
+import {embeddedMarks} from '../engine/worldMarks';
 import { useState, type ReactNode, type CSSProperties } from "react";
 import { GitBranch, ListOrdered, Trophy } from "lucide-react";
 import { Crest } from "./components";
@@ -113,7 +114,7 @@ export default function LeagueStandings({
           className="league-mast"
           style={{ "--club": own.color } as CSSProperties}
         >
-          <img className="league-watermark" src={clubMarks[own.id]??own.logoUrl} alt="" />
+          <img className="league-watermark" src={clubMarks[own.id]??embeddedMarks[own.id]??own.logoUrl} alt="" />
           <div>
             <small>{domesticName(g,false)} · {year}</small>
             <h1>{t("Лига и плей-офф", "League & playoffs")}</h1>

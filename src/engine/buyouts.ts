@@ -1,3 +1,4 @@
+import {funds} from "./europePay";
 import {localBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
 import { annualContracts } from "../data/annual-contracts";
@@ -249,9 +250,7 @@ export function buyOut(g: Game, playerId: string) {
     p.name +
     " · " +
     tx(g, "Выкуп контракта", "Contract buyout") +
-    " · $" +
-    cents(total).toFixed(2) +
-    "M";
+    " · " + funds(cents(total),g);
   (g.transactions ??= []).push({
     year: g.year,
     round: g.round,

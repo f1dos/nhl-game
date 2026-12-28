@@ -1,3 +1,4 @@
+import {payrollLimit} from "../src/engine/europePay";
 import {internationalFee,resolveInternationalOffers,submitInternationalOffer} from "../src/engine/international";
 import {foreignClubList} from "../src/engine/worldDatabase";
 import {raceSnapshot} from "../src/engine/domesticRace";
@@ -69,7 +70,7 @@ test("Brno can preview a recall and swap without reshuffling the remaining lineu
   assert.ok(team.players.includes(reserve)&&team.farm!.includes(out));
   assert.deepEqual(team.defense,pairs);
   assert.equal(team.strengthRating,quote.overall);
-  assert.ok(Math.abs((cap-salaryTotal(team))-quote.available)<1e-6);
+  assert.ok(Math.abs((payrollLimit(g,team)-salaryTotal(team))-quote.available)<1e-6);
 });
 
 test("race projection follows Dutch crossovers, KHL conferences and Swiss play-ins; byes have no projected opponent",()=>{
@@ -98,12 +99,12 @@ test("a local star negotiates against the destination league and the selling clu
   const c=foreignClubList(g,"EBB").find(c=>c.transferStatus==="release-required")!;
   c.contactedBy=g.user;c.scouted=100;
   const fee=internationalFee(c);
-  assert.ok(fee>.5);
+  assert.ok(fee>0 && fee<=c.player.salary*1.3+1e-6);
   assert.equal(internationalFee({...c,transferStatus:"free"}),0);
   c.player.ovr=domesticLevel(club)+7;
   c.desiredSalary=askingSalary(c.player,g);
   g.internationalMarket=[c];
-  const offer=submitInternationalOffer(g,c.player.id,{salary:.8,years:c.desiredYears,signingBonus:.8,role:"top-six",developmentPlan:true,transferFee:internationalFee(c)});
+  const offer=submitInternationalOffer(g,c.player.id,{salary:.02,years:c.desiredYears,signingBonus:.01,role:"top-six",developmentPlan:true,transferFee:internationalFee(c)});
   offer.score=90;
   g.round=offer.decisionRound;
   resolveInternationalOffers(g);

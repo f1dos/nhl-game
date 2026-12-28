@@ -1,3 +1,6 @@
+import {archiveFinal} from "./honours";
+import { dateForRound } from "./seasonCalendar";
+export { dateForRound } from "./seasonCalendar";
 import {nextCap,entrySlides} from "./dealRules";
 import {reviewSigning} from "./freeAgency";
 import {settleLoans,loanDay} from "./loans";
@@ -9,7 +12,8 @@ import {moveDivisions,preparePromotion} from "./promotion";
 import {advanceEurope,europeSeason} from "./europe";
 import { firstHome, leagueCalendar, leagueFirstRound, leagueNextRound, leagues, registerSeriesResult, trophy } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
-import { processRoundTrades, pushEvent } from "./management";
+import {arrangeCover} from "./reserveCover";
+import { processRoundTrades, pushEvent, reviewContracts } from "./management";
 import { registerRoster, salaryTotal } from "./contracts";
 import { autoLines, advanceOpeningAgeing, rankTeams } from "./database";
 import { tx } from "./text";
@@ -179,16 +183,19 @@ export function advance(
   onMatch?: (result: Result) => void,
 ) {
   if (g.phase === "offseason") return;
+  const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
+  // A direct round simulation may jump over the loan's return date.
+  settleLoans(g, false, date);
   const previousResult = g.last;
   const r = new RNG(g.seed);
+  for(const t of g.teams)trainTeam(t,g.phase === "playoffs" ? g.year : undefined,t.id===g.user?g.operations?.levels.medical:0);
+  arrangeCover(g,date);
   g.teams.forEach((t) => {
-    trainTeam(t,g.phase === "playoffs" ? g.year : undefined,t.id===g.user?g.operations?.levels.medical:0);
     if (salaryTotal(t) > g.rules.cap) {
       registerRoster(t, g.rules.cap);
       autoLines(t);
     }
   });
-  const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
   const play = (home: string, away: string, po: boolean) => {
     const homeTeam = g.teams.find(t => t.id === home)!;
     const awayTeam = g.teams.find(t => t.id === away)!;
@@ -228,9 +235,11 @@ export function advance(
         dateForRound(g, f.round).toISOString().slice(0, 10),
       );
     }
-    processRoundTrades(g, dateForRound(g).toISOString().slice(0, 10));
+    arrangeCover(g,date);
+    reviewContracts(g,date,g.round===0);
+    processRoundTrades(g,date);
     youthRound(g);loanDay(g,date);
-    g.round++;settleLoans(g);
+    g.round++;settleLoans(g, false, date);
     advanceOpeningAgeing(g);
     resolveInternationalOffers(g,dateForRound(g,g.round-1).toISOString().slice(0,10));
     if(!g.competition)progressScouting(g);
@@ -252,7 +261,7 @@ export function advance(
       );
       decideRegularSeasonAwards(g);
       g.teams.forEach((t) =>
-        t.players.forEach((p) => {
+        [...t.players,...(t.farm??[]).filter(p=>p.stats.gp>0)].forEach((p) => {
           if (belowScoringRole(p,p.stats,t) && !g.awards?.some(a => a.year === g.year && a.playerId === p.id)) {
             const opening = p.seasonOpeningOverall ?? baseOverall(p);
             if (baseOverall(p) > opening)
@@ -278,6 +287,7 @@ export function advance(
       if (own) g.last = res;
       registerSeriesResult(g,s,winner,()=>r.next());
     }
+    arrangeCover(g,date);
     if (series.every((s) => s.winner)) {
       const next = g.competition ? leagueNextRound(g.competition,standings(g.teams),g.bracket) : undefined;
       if(next){
@@ -285,11 +295,7 @@ export function advance(
         g.playoffRound++;
       } else if (series.length === 1) {
         g.phase = "offseason";
-        g.history.push({
-          year: g.year,
-          champion: series[0].winner!,
-          points: g.teams.find((t) => t.id === g.user)!.record.pts,
-        });
+        g.history.push(archiveFinal(g,series[0]));
         reviewSeasonStrategy(g);
         g.news.unshift(
           tx(
@@ -304,6 +310,7 @@ export function advance(
           series[0].winner === series[0].a ? series[0].b : series[0].a,
         );
         reconcileFinishedSeason(g);
+        arrangeCover(g,date,true);
         settleLoans(g,true);europeanDraft(g);
         preparePromotion(g);
         if (!g.competition) {
@@ -361,6 +368,7 @@ function rollover(g: Game) {
   g.rules.cap=nextCap(g);
   g.year++;
   g.clubBids=undefined;
+  g.coverLog=undefined;
   for(const rivalry of g.rivalries??[]){
     const {teamA,teamB}=rivalry;
     rivalry.seasonWins={[teamA]:0,[teamB]:0};
@@ -431,20 +439,4 @@ function rollover(g: Game) {
       `The ${g.year}/${String(g.year + 1).slice(2)} season begins. Expired contracts have ended; minimum rosters were filled automatically.`,
     ),
   );
-}
-
-export function dateForRound(g: Game, round = g.round) {
-  const d = new Date(Date.UTC(g.year, 9, 7));
-  d.setUTCDate(d.getUTCDate() + (g.competition ? Math.round(round*159/Math.max(1,g.schedule.at(-1)!.round)) : round * 2));
-  // The mid-season international break pushes every later round back.
-  const b = g.internationalSeason;
-  if (
-    b &&
-    b.year === g.year &&
-    b.breakStart &&
-    b.breakDays &&
-    d.toISOString().slice(0, 10) >= b.breakStart
-  )
-    d.setUTCDate(d.getUTCDate() + b.breakDays);
-  return d;
 }

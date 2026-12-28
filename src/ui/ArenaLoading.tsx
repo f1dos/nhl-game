@@ -1,3 +1,4 @@
+import {embeddedMarks} from '../engine/worldMarks';
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { Team } from "../engine/types";
 import {homeRink} from "./homeRinks";
@@ -55,7 +56,7 @@ export function ArenaLoading({home,away,ru,percent}:Props){
       <div className="al-brand"><span>{home.id}</span> {homeRink(home.id).name}</div>
       <div className="al-pair">
         {[away,home].map(team=>{
-          const crest=logos[team.id as keyof typeof logos]??team.logoUrl;
+          const crest=logos[team.id as keyof typeof logos]??embeddedMarks[team.id]??team.logoUrl;
           return <div key={team.id} className="al-side">
             <ArenaBadge url={crest} code={team.id}/>
             <div>

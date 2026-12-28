@@ -1,3 +1,4 @@
+import {funds} from "../engine/europePay";
 import { draftEstimate, isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { PlayerPortrait } from "./PlayerCard";
 import Select from "./Select";
@@ -71,7 +72,7 @@ export default function PlayerDirectory({ game, onNegotiate }: {
     {market && <div className="agent-shortlist">{filtered.slice(0,limit).map(({player:p})=><article className="agent-profile" key={p.id}>
       <PlayerPortrait player={p} size={58}/><div><small>{p.pos} · {p.age} {tr("лет","yrs")} · {p.nation}</small><strong><PlayerLink player={p}/></strong></div>
       <div className="agent-ovr"><b>{baseOverall(p)}</b><small>OVR</small></div>
-      <footer><span><small>{tr("Запрос за сезон","Asking AAV")}</small><b>${cost(p).toFixed(2)}M</b></span><button onClick={()=>onNegotiate?.(p)}>{tr("Переговоры","Negotiate")} ↗</button></footer>
+      <footer><span><small>{tr("Запрос за сезон","Asking AAV")}</small><b>{funds(cost(p),game)}</b></span><button onClick={()=>onNegotiate?.(p)}>{tr("Переговоры","Negotiate")} ↗</button></footer>
     </article>)}</div>}
     {!market && !!filtered.length && <div className="table-scroll"><table><thead><tr><th>{tr("Хоккеист","Player")}</th><th>{tr("Возраст","Age")}</th><th>OVR</th><th>{tr("Потенциал","Potential")}</th><th>{tr("Клуб / статус","Club / status")}</th></tr></thead><tbody>
       {filtered.slice(0,limit).map(({player:p,club,level,grade})=><tr key={p.id}><td><small>{p.pos}</small> <PlayerLink player={p}/></td><td>{p.age}</td><td>{grade?.ovr??<AbilityRating player={p} ru={ru}/>}</td><td>{grade?.potential??formatPotential(scoutedPotentialFor(game,p))}</td><td>{[club,level==="RET"?tr("Завершил карьеру","Retired"):level].filter(Boolean).join(" · ")}</td></tr>)}

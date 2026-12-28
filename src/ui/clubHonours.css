@@ -1,0 +1,46 @@
+.club-cabinet{margin:auto;padding:0;width:min(940px,94vw);max-height:92dvh;border:1px solid #554f64;border-radius:20px;overflow:auto;background:#201f28;color:#f5f2fb;box-shadow:0 40px 130px #000b}
+.club-cabinet::backdrop{background:#090911c7;backdrop-filter:blur(7px)}
+.club-cabinet>div{display:grid;grid-template-columns:42% 1fr}
+.club-fabric{position:relative;display:grid;place-items:start center;padding:8% 7% 13%;background:radial-gradient(ellipse at 50% 0%,#575765,transparent 71%),repeating-linear-gradient(90deg,transparent 0 42px,#18171e 42px 44px),#15151b;box-shadow:inset -12px 0 32px #0004}
+.club-fabric:before{content:"";position:absolute;top:7%;height:10px;width:100%;background:linear-gradient(#727173,#bdbbc1,#43424a 55%,#24232d);box-shadow:0 7px 16px #0008}
+
+.club-fabric button.pennant{display:block;position:relative;isolation:isolate;width:100%;aspect-ratio:5/7;padding:0;border:0;border-radius:0;background:transparent;cursor:zoom-in}
+.club-fabric button.pennant:focus-visible{outline:2px solid #dfd3f9;outline-offset:6px}
+.pennant-base{width:100%;height:auto;display:block;clip-path:polygon(0 0,100% 0,100% 90%,50% 100%,0 90%);background:var(--fabric);opacity:1;transition:opacity .12s}
+.pennant-base[data-ready=false]{opacity:0}
+.club-fabric button.pennant:not(.is-expanded){filter:drop-shadow(0 10px 12px #0009)}
+.club-fabric button.pennant.is-expanded{position:absolute;inset:0;z-index:3;display:grid;place-items:center;cursor:zoom-out;width:100%;height:100%;aspect-ratio:auto;background:#0d0e15f7}
+.club-fabric:has(.is-expanded){position:static}
+.club-cabinet:has(.is-expanded){height:min(90dvh,1190px);max-width:95vw}
+.club-cabinet:has(.is-expanded)>div{height:100%}
+.pennant.is-expanded .pennant-base{width:min(60dvh,89vw,790px)}
+.club-chronicle{display:flex;flex-direction:column;min-width:0;padding:24px 28px;background:linear-gradient(135deg,#302e3a,#212029 65%)}
+.club-chronicle header,.club-chronicle nav,.pennant-facts p{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.club-chronicle header{justify-content:space-between;color:#c9bddc;font-size:12px;letter-spacing:.09em;text-transform:uppercase}
+.club-chronicle h2{font-size:clamp(23px,2.4vw,36px);line-height:1.09;letter-spacing:-.03em;margin:5px 0 20px}
+.pennant-facts{min-height:110px;padding:13px 0;border-block:1px solid #ffffff20;font-size:13px;color:#c9c4d5}
+.pennant-facts strong{display:block;color:white;font-size:19px;line-height:1.5;margin:5px 0 0}
+.pennant-facts p{margin:4px 0 0}.pennant-facts p b{color:#f5d399;font-size:16px}
+.club-chronicle nav{margin:19px 0 13px}
+.club-chronicle button{display:inline-flex;align-items:center;justify-content:center;gap:5px;background:#ffffff06;padding:9px 10px;border:1px solid #ffffff20;border-radius:8px;color:#e3def0;cursor:pointer;font-size:13px;font-weight:550;min-height:38px;letter-spacing:0;text-transform:none}
+.club-chronicle button:hover{border-color:#b1a3cd}.club-chronicle button[aria-pressed=true]{background:#dfd3f9;color:#242030}
+.cabinet-years{display:grid;grid-template-columns:repeat(auto-fit,minmax(101px,1fr));align-content:start;max-height:215px;overflow:auto;scrollbar-color:#746b86 transparent;scrollbar-width:thin;gap:7px}
+.cabinet-years p{grid-column:1/-1;color:#ddd5ec;font-size:14px}
+.cabinet-years button:has(svg){color:#f1ce8e;border-color:#e3c58766}.cabinet-years button[aria-pressed=true]:has(svg){background:#f7dca8;color:#292330}
+@media(max-width:730px){.club-cabinet>div{grid-template-columns:1fr}.club-fabric{padding:10px 0 16px}.club-fabric button.pennant{width:164px}.club-chronicle{padding:16px}.club-chronicle h2{margin-bottom:10px}.pennant-facts{min-height:0}.cabinet-years{max-height:185px}}
+
+.pennant-run{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px;margin-top:12px}
+.pennant-run>div{display:grid;place-items:center;gap:3px;background:#ffffff06;padding:9px 3px;border-radius:7px}
+.pennant-run small{overflow-wrap:anywhere;text-align:center;text-transform:uppercase;letter-spacing:.04em;color:#cec7db;font-size:10px}
+.pennant-run span{display:flex;align-items:center;font-size:13px;font-weight:650;gap:4px}
+.pennant-run b{font-size:17px;font-variant-numeric:tabular-nums}
+.pennant-run b.won{color:#f7d697}
+.club-cabinet:has(.pennant-run) .pennant-facts{min-height:0}
+.club-cabinet:has(.is-expanded){overflow:hidden}
+.club-cabinet:has(.is-expanded) .club-chronicle{display:none}
+.cabinet-years{grid-template-columns:repeat(auto-fill,minmax(101px,1fr))}
+
+.honour-goals{white-space:nowrap}
+.honour-goals small{font-size:.64em;color:#cbc4d9}
+.pennant-run>div,.pennant-run>div>span{min-width:0;max-width:100%}
+.pennant-run .series-code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

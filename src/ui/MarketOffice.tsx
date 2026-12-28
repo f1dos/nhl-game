@@ -1,3 +1,5 @@
+import {funds,payrollLimit} from "../engine/europePay";
+import {amountProps} from "./PaySource";
 import { Balance, DepthStrip } from "./DealRoom";
 import {base} from "../engine/dealRules";
 
@@ -28,14 +30,14 @@ import {
 import { leagues } from "../engine/worldRules";
 
 type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
-const cash = (n: number) =>
-  (n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2) + "M";
+
 const season = (y: number) => y + "/" + String(y + 1).slice(-2);
 const tr = (g: Game) => (ru: string, en: string) =>
   g.language === "ru" ? ru : en;
 const own = (g: Game) => g.teams.find((t) => t.id === g.user)!;
 
 function Account({ game: g }: { game: Game }) {
+  const cash=(n:number)=>funds(n,g);
   const t = own(g),
     s = transferAccount(g, t),
     l = tr(g);
@@ -68,6 +70,7 @@ function Account({ game: g }: { game: Game }) {
 }
 
 export function ContractOffice({ game: g, edit }: Props) {
+  const cash=(n:number)=>funds(n,g);
   const t = own(g),
     l = tr(g);
   const roster = [...t.players, ...(t.farm ?? [])].sort(
@@ -259,6 +262,7 @@ function FeeTerms({
   from,
   p,
 }: { from: Team; p: Player } & Props) {
+  const cash=(n:number)=>funds(n,g);
   const l = tr(g),
     t = own(g),
     q = domesticQuote(g, from, t, p, g.calendar?.date, true);
@@ -321,23 +325,16 @@ function FeeTerms({
               </select>
             </label>
             <label>
-              {l("За сезон, $М", "AAV, $M")}
+              {l("За сезон, €", "AAV, €")}
               <input
-                type="number"
-                step=".01"
-                min=".8"
-                disabled={q.waiver} value={salary || ""}
-                onChange={(e) => {
-                  wage(+e.target.value);
-                  ask(false);
-                }}
+                disabled={q.waiver} {...amountProps(g,salary,n=>{wage(n);ask(false)})}
               />
             </label>
-            <Balance label={l("Место после перехода","Payroll room")} limit={g.rules.cap} used={signingPayroll(g,t)} change={salary}/>
-            <Balance label={l("Трансферный остаток","Transfer funds left")} limit={transferAccount(g,t).available} used={0} change={q.fee+bonus}/>
+            <Balance game={g} label={l("Место после перехода","Payroll room")} limit={payrollLimit(g,t)} used={signingPayroll(g,t)} change={salary}/>
+            <Balance game={g} label={l("Трансферный остаток","Transfer funds left")} limit={transferAccount(g,t).available} used={0} change={q.fee+bonus}/>
           </div>
           {check.maxBonus>0&&<label className="eu-bonus">{l("Подписной бонус","Signing bonus")} · {cash(bonus)}
-            <input type="range" min="0" max={check.maxBonus} step=".01" value={bonus} onChange={e=>{
+            <input type="range" min="0" max={check.maxBonus} step={.000001} value={bonus} onChange={e=>{
               const b=+e.target.value;setBonus(b);ask(false);
               wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,b).ask)
             }}/>
@@ -397,6 +394,7 @@ function FeeTerms({
 }
 
 export function DomesticMarket({ game: g, edit }: Props) {
+  const cash=(n:number)=>funds(n,g);
   const t = own(g),
     l = tr(g);
   const [club, choose] = useState(""),

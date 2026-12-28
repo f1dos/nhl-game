@@ -1,3 +1,5 @@
+import {funds as displayFunds} from "../engine/europePay";
+import {amountProps} from "./PaySource";
 import {transferAccount} from "../engine/leagueMarket";
 import { useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ArrowRight, BadgeCheck, Binoculars, BookMarked, Check, ChevronRight, Coins, Globe2, LockKeyhole, MessageSquare, Search, Send, Wallet } from "lucide-react";
@@ -15,7 +17,7 @@ import Select from "./Select";
 
 type Props={game:Game;edit:(fn:(g:Game)=>void)=>void};
 const ageRu=new Intl.NumberFormat("ru",{style:"unit",unit:"year",unitDisplay:"long"});
-const money=(v:number)=>"$"+v.toFixed(2)+"M";
+
 const key=(s:string)=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[. ’'-]/g,"");
 const label=(c:Candidate,ru:boolean)=>c.transferStatus==="free"?(ru?"Свободен":"Free agent"):
   c.transferStatus==="rights-restricted"?(ru?"Права клуба":"Rights held"):(ru?"Выкуп":"Release fee");
@@ -26,6 +28,7 @@ function Photo({p}:{p:Player}){
   return <span className={"im-photo"+(url?.startsWith("https://assets.leaguestat.com/")?" im-portrait":"")}>{url&&!failed?<img src={url} alt="" loading="lazy" onError={()=>setFailed(true)}/>:<b>{p.name.split(" ").map(w=>w[0]).slice(0,2).join("")}</b>}</span>;
 }
 export default function InternationalMarket({game,edit}:Props){
+  const money=(n:number)=>displayFunds(n,game);
   const ru=game.language==="ru";
   const tr=(a:string,b:string)=>ru?a:b;
   const [page,setPage]=useState<"search"|"shortlist"|"reports">("search");
@@ -69,7 +72,7 @@ export default function InternationalMarket({game,edit}:Props){
     if(top<0||top+row.offsetHeight>box.clientHeight)box.scrollTop+=top-box.clientHeight/2+row.offsetHeight/2;
   },[selected,level,index,limit]);
   const budget=internationalPoints(game);
-  const cap=signingCap(game)-signingPayroll(game,game.teams.find(t=>t.id===game.user)!);
+  const cap=signingCap(game,game.teams.find(t=>t.id===game.user))-signingPayroll(game,game.teams.find(t=>t.id===game.user)!);
   const source=active&&list?marketLeague(active.league):league;
   const club=active&&(list?marketClubs(game,source):clubs).find(c=>c.name===active.club);
   const listed=prospects.some(c=>c.player.id===active?.player.id);
@@ -157,6 +160,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   c:Candidate; budget:number;listed:boolean;league:MarketLeague;
   club?:ReturnType<typeof marketClubs>[number];cap:number;
 }){
+  const money=(n:number)=>displayFunds(n,game);
   const ru=game.language==="ru";
   const tr=(a:string,b:string)=>ru?a:b;
   const p=c.player, id=p.id;
@@ -166,7 +170,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   const pending=offer?.status==="pending";
   const [salary,pay]=useState(offer?.salary??Math.max(wageFloor(game),report.salary??0));
   const [years,term]=useState(offer?.years??report.years??1);
-  const [bonus,sign]=useState(offer?.signingBonus??.25);
+  const [bonus,sign]=useState(offer?.signingBonus??(game.competition?0:.25));
   const [transferFee,release]=useState(offer?.transferFee??report.fee??0);
   const [role,promise]=useState<InternationalRole>(offer?.role??report.role??"rotation");
   const [developmentPlan,develop]=useState(offer?.developmentPlan??true);
@@ -206,8 +210,8 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
       </div>
       <span className="im-grade"><strong>{report.ovr}</strong>OVR</span>
     </div>
-    <ScoutIntel report={report} ru={ru} restricted={locked}/>
-    {!report.exact&&!pending&&<ScoutOrders ru={ru} restricted={locked} points={budget} funds={funds} level={report.level}
+    <ScoutIntel game={game} report={report} ru={ru} restricted={locked}/>
+    {!report.exact&&!pending&&<ScoutOrders game={game} ru={ru} restricted={locked} points={budget} funds={funds} level={report.level}
       buy={service=>act(g=>scoutInternationalPlayer(g,id,service,locked?p:undefined))}/>}
     {locked?<div className="im-lock"><LockKeyhole/><div><b>{label(c,ru)}{c.contractUntil>game.year?" · "+c.contractUntil:""}</b><p>{why}</p></div></div>:<>
     <div className="im-steps">{[tr("Скаутинг","Scout"),tr("Агент","Agent"),tr("Условия","Offer"),tr("Ответ","Decision")].map((s,i)=><span key={s} className={i===step?"current":i<step?"done":""}>{s}</span>)}</div>
@@ -215,10 +219,10 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
       <p>{tr("Бонус","Bonus")} {money(offer.signingBonus)} · {tr("Выкуп","Fee")} {money(offer.transferFee)}</p></div>:
       <div className="im-terms">
         {offer&&<p role="status">{offer.message}</p>}
-        <label>{tr("Зарплата","AAV")} · $M<input value={salary} min={wageFloor(game)} type="number" step={.01} onChange={e=>pay(+e.target.value)}/></label>
+        <label>{tr("Зарплата","AAV")} · {game.competition?"€":"$M"}<input {...amountProps(game,salary,pay,wageFloor(game))}/></label>
         <label>{tr("Срок","Years")}<span className="im-years">{[1,2,3].map(n=><button key={n} aria-pressed={years===n} onClick={()=>term(n)}>{n}</button>)}</span></label>
-        <label>{tr("Бонус","Bonus")} · $M<input type="number" min={0} step={.05} value={bonus} onChange={e=>sign(+e.target.value)}/></label>
-        <label>{tr("Выкуп","Release fee")} · $M<input type="number" min={0} step={.01} disabled={c.transferStatus!=="release-required"} value={transferFee} onChange={e=>release(+e.target.value)}/></label>
+        <label>{tr("Бонус","Bonus")} · {game.competition?"€":"$M"}<input {...amountProps(game,bonus,sign,0,.05)}/></label>
+        <label>{tr("Выкуп","Release fee")} · {game.competition?"€":"$M"}<input disabled={c.transferStatus!=="release-required"} {...amountProps(game,transferFee,release)}/></label>
         <label>{tr("Роль","Role")}<Select value={role} onChange={e=>promise(e.target.value as InternationalRole)}>{(Object.keys(roleNames) as InternationalRole[]).map(k=><option key={k} value={k}>{roleNames[k]}</option>)}</Select></label>
         <label className="im-check"><input type="checkbox" checked={developmentPlan} onChange={e=>develop(e.target.checked)}/>{tr("План развития","Development plan")}</label>
         {problem?<p role="alert">{problem}</p>:<div className="im-balance">{report.exact&&<span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span>}<span>{tr("Вся сделка","Total outlay")} <b>{money(salary*years+bonus+transferFee)}</b></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}

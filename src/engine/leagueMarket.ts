@@ -1,3 +1,4 @@
+import {roundMoney, payrollLimit} from "./europePay";
 import {licenceBlock,movementBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
 import type { LeagueId } from "./worldRules";
@@ -78,7 +79,7 @@ export interface ClubBid {
   playerId: string;
   fee: number;
 }
-export const cents = (n: number) => Math.round(n * 100) / 100;
+export const cents = roundMoney;
 export const chargeFor = (t: Team, year: number) =>
   (t.terminations ?? []).reduce(
     (sum, item) => sum + (item.payments.find((p) => p.year === year)?.cap ?? 0),
@@ -89,7 +90,7 @@ export function transferAccount(g: Game, t: Team, year = g.year) {
   // Cash for registration, signing bonuses and negotiated exits. This is a
   // separate owner allocation, not payroll space or the stadium account.
   const opening = cents(
-    g.rules.cap * (0.105 + Math.min(0.055, (t.arenaCapacity ?? 7000) / 350000)),
+    payrollLimit(g,t) * (0.105 + Math.min(0.055, (t.arenaCapacity ?? 7000) / 350000)),
   );
   let scouting = 0;
   for (const file of Object.values(g.internationalReports ?? {}))
@@ -214,7 +215,7 @@ export function validateMarket(g: Game) {
         (!ext ||
           !validYear(ext.start) ||
           !valid(ext.salary) ||
-          ext.salary < 0.8 ||
+          (g.competition ? ext.salary<=0 : ext.salary < 0.8) ||
           !Number.isInteger(ext.years) ||
           ext.years < 1 ||
           ext.years > 7)

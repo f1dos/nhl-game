@@ -1,3 +1,4 @@
+import {funds,payrollLimit} from "../engine/europePay";
 import { useState } from "react";
 import { ArrowRight, BadgeCheck, ShieldAlert, PenLine } from "lucide-react";
 import { PlayerPortrait } from "./PlayerCard";
@@ -31,16 +32,17 @@ import { scoutedPotentialFor, formatPotential } from "../engine/potential";
 import { registrationSummary } from "./EuropeanOffice";
 
 type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
-const money = (n: number) =>
-  (n < -0.00001 ? "−" : "") + "$" + Math.abs(n).toFixed(2) + "M";
+
 const season = (year: number) => year + "/" + String(year + 1).slice(-2);
 
 export function Balance({
+  game,
   label,
   used,
   change,
   limit,
 }: {
+  game:Game;
   label: string;
   used: number;
   change: number;
@@ -52,7 +54,7 @@ export function Balance({
   return (
     <div className={"dr-balance" + (remaining < -0.00001 ? " dr-over" : "")}>
       <span>{label}</span>
-      <b>{money(remaining)}</b>
+      <b>{funds(remaining,game)}</b>
       <div aria-hidden="true">
         <i style={{ width: pct(used + Math.min(0, change)) }} />
         <em style={{ width: pct(Math.abs(change)) }} />
@@ -96,7 +98,7 @@ export function Impact({
       : salary + 0.00001 < target
         ? tr("До запроса агента", "Below the agent’s target") +
           " · " +
-          money(target - salary)
+          funds(target - salary,g)
         : !renewal && projection.crowded
           ? tr(
               "На этой позиции высокая конкуренция.",
@@ -113,7 +115,7 @@ export function Impact({
               );
   return (
     <div className="dr-impact">
-      <Balance
+      <Balance game={g}
         label={
           tr("Свободно после сделки", "Room after deal") +
           " · " +
@@ -121,7 +123,7 @@ export function Impact({
         }
         used={deferred ? committedNextSeason(g, t) : salaryTotal(t)}
         change={salary - (renewal && !deferred ? capCharge(p) : 0)}
-        limit={deferred ? nextCap(g) : g.rules.cap}
+        limit={g.competition?payrollLimit(g,t):deferred ? nextCap(g) : g.rules.cap}
       />
       <div className="dr-signal" aria-live="polite">
         {met && salary >= target && (renewal || projection.roleGap <= 0) ? (
@@ -280,7 +282,7 @@ export function DraftRights({ game: g, edit }: Props) {
                 </button>
               ))}
             </div>
-            <Balance
+            <Balance game={g}
               label={l("Место под потолком", "Cap room")}
               used={salaryTotal(t)}
               change={target === "NHL" ? q.salary : 0}

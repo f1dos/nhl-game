@@ -1,3 +1,6 @@
+import {reporters as rinkReporters} from "./interviews/pressTopics";
+import { reporterRoute, repeatsMessage, roundTable, type Decisions } from "./interviews/branching";
+import { pressReaction, ui } from "./interviews/shared";
 import { tx } from "./text";
 import {addMatchStory} from "./mediaStories";
 import {askAboutSystem} from "./pressOvertime";
@@ -2025,6 +2028,22 @@ function benchDecisionQuestion({team,result}:PressCtx):Draft|undefined{
     ]};
 }
 
+// Low-event games can have no standout scorer, injury or special-teams story.
+// Complete the scrum with a coaching decision grounded in the final score.
+function nextPractice(ctx:PressCtx):Draft{
+  const side=ctx.result?.raw.home===ctx.team.id?0:1;
+  const defend=(ctx.result?.raw.goals[1-side]??0)>=3;
+  const responses=rinkReporters[defend?1:2].slice(9);
+  return {topic:"message",priority:0,
+    text:defend?{ru:"Как сократите число добиваний у своих ворот?",en:"How will you limit second chances around your net?"}:
+      {ru:"Как в следующем матче чаще выходить на бросок с пятака?",en:"How will you get more shots from close range next game?"},
+    answers:[
+      a("balanced",{ru:"Говорить о деталях",en:"Focus on details"},responses[0],pressReaction[5],0,1,0),
+      a("protective",{ru:"Доверять игрокам",en:"Trust their read"},responses[1],pressReaction[1],0,0,1),
+      a("ambitious",{ru:"Объяснить решение",en:"Explain the call"},responses[2],pressReaction[12],1,0,0),
+    ]};
+}
+
 const POST_GENERATORS = [
   benchDecisionQuestion,
   resultQuestion,
@@ -2062,6 +2081,7 @@ export function buildPressConference(
     (draft) => !seen.has(draft.topic) && seen.add(draft.topic),
   );
   if (type === "pre-match" && unique.length < 3) unique.push(messageQuestion());
+  if(type==="post-match" && ctx.result && unique.length<4)unique.push(nextPractice(ctx));
   const count = type === "pre-match" ? 3 : 4;
   // Don't fill consecutive interviews with the very same secondary topics.
   // Never move a question mid-interview, even if a reply changes morale.
@@ -2246,6 +2266,40 @@ export function answerPressQuestion(
     syncMoraleBonus(player);
   }
   return appearance;
+}
+
+/** Optional follow-up once all mandatory questions have been answered. */
+export function interviewSlot(g:Game,c:PressConference){
+  const entries=pressAppearances(g,c.date,c.type);
+  if(!entries.length||!pressConferenceComplete(g,c)||entries.some(e=>e.skipped||!e.questionId||e.discussion))return;
+  const journalist=c.questions.find(q=>q.id===entries[0].questionId)?.journalist??c.questions[0]?.journalist;
+  if(!journalist)return;
+  return {journalist,path:reporterRoute(g,c.type,c.date,journalist.id)};
+}
+
+export function completeInterview(g:Game,c:PressConference,choices:Decisions){
+  const slot=interviewSlot(g,c);
+  if(!slot)return;
+  const {path,journalist}=slot;
+  const {lines}=roundTable("press",path,choices);
+  if(lines.length!==6)throw Error("Incomplete interview");
+  const recent=(g.pressHistory??[]).filter(e=>e.club===g.user&&e.discussion).slice(0,3);
+  const [approach,reply,finish]=choices;
+  const tired=recent.some(e=>repeatsMessage("press",lines,e.discussion));
+  const tone:PressTone=finish===0?"protective":finish===2?"ambitious":"balanced";
+  const team=g.teams.find(t=>t.id===g.user)!;
+  const pressure=team.record.form.filter(x=>x==="L").length>=3;
+  const fan=[1,1,2,-1][finish]+(pressure&&reply===2?1:0);
+  const board=(approach===0||reply===1?1:0)+(finish===3?-1:0);
+  const morale=(approach===1||finish===0?1:0)-(approach===3&&pressure?1:0);
+  const reaction=pressReaction[finish*4+(tired?3:path.probe%3)];
+  const id=c.type+":in-depth";
+  const a:PressAnswer={id:"interview-"+choices.join("-"),style:ui[1],tone,line:lines[5],reaction,
+    fan:tired?Math.min(0,fan):fan,board:tired?Math.min(0,board):board,morale:tired?Math.min(0,morale):morale};
+  const item:PressQuestion={id,journalist,topic:"in-depth",text:lines[4],answers:[a]};
+  const entry=answerPressQuestion(g,{...c,questions:[...c.questions,item]},id,a.id);
+  if(entry)entry.discussion={...path,choices};
+  return entry;
 }
 
 /** Text of a stored appearance in the requested language (old saves: Russian). */

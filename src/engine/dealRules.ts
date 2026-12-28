@@ -1,3 +1,4 @@
+import {wageMin, payrollLimit} from "./europePay";
 import type { Game, Player, Team } from "./types";
 import { fixedCharge, rosterCharge } from "./cap";
 import { recordContract } from "./contractLedger";
@@ -9,14 +10,15 @@ export const nhlMinimum = (year: number) =>
   (85 + 5 * Math.min(3, Math.max(0, year - 2026))) / 100;
 export const wageFloor = (g: Game, next = false) =>
   g.competition
-    ? 0.8
+    ? wageMin(g.competition)
     : nhlMinimum(g.year + Number(next || g.phase === "offseason"));
 // Project only the published 2027/28 increase. Preserve custom caps and league budgets.
 export const nextCap = (g: Game) =>
   !g.competition && g.year === 2026 && g.rules.cap === 104
     ? 113.5
     : g.rules.cap;
-export const signingCap = (g: Game) =>
+export const signingCap = (g: Game, team?:Team) =>
+  team&&g.competition ? payrollLimit(g,team) :
   g.phase === "offseason" ? nextCap(g) : g.rules.cap;
 export const termLimit = (g: Game, owned = false) =>
   g.competition ? 4 : owned ? 7 : 6;

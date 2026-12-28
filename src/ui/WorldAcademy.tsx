@@ -1,3 +1,4 @@
+import {funds,payrollLimit} from "../engine/europePay";
 import {YouthHub} from "./EuropeanOffice";
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, GraduationCap, Check } from "lucide-react";
@@ -12,7 +13,7 @@ import type { Game, Player } from "../engine/types";
 import { Crest } from "./components";
 import { portraitUrl } from "./portrait";
 
-const money=(n:number)=> (n<-.001?"−":"")+"$"+Math.abs(n).toFixed(2)+"M";
+const money=(n:number)=>funds(n,true);
 const group=(p:Player)=>p.pos==="D"||p.pos==="G"?p.pos:"F";
 type Props={game:Game;edit:(fn:(g:Game)=>void)=>void;onPlayer:(p:Player)=>void;onClub:()=>void};
 export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
@@ -30,7 +31,7 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
     .sort((a,b)=>order(b)-order(a)||b.ovr-a.ovr||a.age-b.age);
   const state=operations(g,team),target=state.target??academyTarget(g);
   const seats=state.levels.academy;
-  const space=g.rules.cap-salaryTotal(team);
+  const space=payrollLimit(g,team)-salaryTotal(team);
   const level=domesticLevel(team);
   const overall=teamOverall(team);
   const reset=()=>setPair({in:"",out:""});

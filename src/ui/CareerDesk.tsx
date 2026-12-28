@@ -1,3 +1,5 @@
+import {funds,payrollLimit,wageMin,wageMarkets} from "../engine/europePay";
+import {amountProps} from "./PaySource";
 import { nextClubFixture } from "../engine/careerMatch";
 import { autoLines } from "../engine/database";
 import { useState } from "react";
@@ -459,7 +461,7 @@ export function CapStudio({ game: g }: { game: Game }) {
     [inId, setIn] = useState(""),
     [out, setOut] = useState(""),
     [ext, setExt] = useState(""),
-    [aav, setAav] = useState(2),
+    [aav, setAav] = useState(g.competition?wageMarkets[g.competition][1]/1000:2),
     [years, setYears] = useState(2),
     [returnId, setReturn] = useState("");
   const returning = t.players.find((p) => p.id === returnId && p.injury > 0);
@@ -474,7 +476,7 @@ export function CapStudio({ game: g }: { game: Game }) {
   const options = (ps: Player[]) =>
     ps.map((p) => (
       <option key={p.id} value={p.id}>
-        {p.name} · {p.pos} · ${p.salary.toFixed(2)}M
+        {p.name} · {p.pos} · {funds(p.salary,g)}
       </option>
     ));
   return (
@@ -497,16 +499,16 @@ export function CapStudio({ game: g }: { game: Game }) {
                   ? "Запас летом"
                   : "Summer room"}
             </small>
-            <strong className={next[k] > g.rules.cap ? "desk-negative" : ""}>
-              ${(g.rules.cap - next[k]).toFixed(2)}
+            <strong className={next[k] > payrollLimit(g,t) ? "desk-negative" : ""}>
+              {funds(payrollLimit(g,t)-next[k],g)}
               <em>M</em>
             </strong>
             <progress
-              max={g.rules.cap}
-              value={Math.min(g.rules.cap, next[k])}
+              max={payrollLimit(g,t)}
+              value={Math.min(payrollLimit(g,t), next[k])}
             />
             <span>
-              {ru ? "Лимит" : "Cap"} ${g.rules.cap}M
+              {ru ? "Лимит" : "Cap"} {funds(payrollLimit(g,t),g)}
             </span>
           </div>
         ))}
@@ -568,13 +570,9 @@ export function CapStudio({ game: g }: { game: Game }) {
                 </option>
               ))}
             </select>
-            AAV · $M
+            AAV · {g.competition?"€":"$M"}
             <input
-              type="number"
-              min=".8"
-              step=".1"
-              value={aav}
-              onChange={(e) => setAav(Math.max(0.8, Number(e.target.value)))}
+              {...amountProps(g,aav,setAav,g.competition?wageMin(g.competition):.8,.1)}
             />
           </label>
         )}
@@ -590,7 +588,7 @@ export function CapStudio({ game: g }: { game: Game }) {
             setOut("");
             setExt("");
             setReturn("");
-            setAav(2);
+            setAav(g.competition?wageMarkets[g.competition][1]/1000:2);
             setYears(2);
           }}
         >
@@ -641,7 +639,7 @@ export function CapStudio({ game: g }: { game: Game }) {
               </th>
               <td>{base[k].toFixed(2)}</td>
               <td>{next[k].toFixed(2)}</td>
-              <td>{(g.rules.cap - next[k]).toFixed(2)}</td>
+              <td>{funds(payrollLimit(g,t)-next[k],g)}</td>
             </tr>
           ))}
         </tbody>
@@ -669,7 +667,7 @@ export function CapStudio({ game: g }: { game: Game }) {
           {returning && (
             <>
               <p>
-                {returning.name} · ${returning.salary.toFixed(2)}M ·{" "}
+                {returning.name} · {funds(returning.salary,g)} ·{" "}
                 {returning.injuryStatus==="LTIR"?(ru?"При возвращении льгота LTIR снимается.":"LTIR relief ends on activation."):ru
                   ? "Уже учтён под потолком. Варианты освобождения места на его позиции"
                   : "Already counts against the cap. Positional options to free a spot"}
@@ -689,7 +687,7 @@ export function CapStudio({ game: g }: { game: Game }) {
                       if (ext === x.id) setExt("");
                     }}
                   >
-                    {x.name} · +${x.salary.toFixed(2)}M
+                    {x.name} · +{funds(x.salary,g)}
                   </button>
                 ))}
             </>
@@ -761,7 +759,7 @@ export function InboxWork({
                     ? "NHL"
                     : x.contractType === "AHL"
                       ? "AHL"
-                      : salaryTotal(t) + x.salary > g.rules.cap
+                      : salaryTotal(t) + x.salary > payrollLimit(g,t)
                         ? ru
                           ? "Выше потолка"
                           : "Over cap"

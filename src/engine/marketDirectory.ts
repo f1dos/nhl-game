@@ -1,5 +1,6 @@
+import {roundMoney,wageRound,foreignDemand,usdPerEuro} from "./europePay";
 import type { Game, Player, InternationalCandidate as Candidate } from "./types";
-import { createPlayer, newGame, setPlayerOverall } from "./database";
+import { createPlayer, northReference, setPlayerOverall } from "./database";
 import { foreignClubList, approachForeignClub, knownPlayers, directoryClubs } from "./worldDatabase";
 import { leagueIds, playingLeague, type LeagueId } from "./worldRules";
 import { normalizeExternalRating } from "./franchiseWorld";
@@ -16,9 +17,6 @@ export const isNorth=(league:MarketLeague):league is North=>!leagueIds.includes(
 export type Destination={id:string;name:string;logo?:string;color?:string};
 type Club=Destination & {players:Player[]};
 
-// The NHL save owns the actual rosters. Abroad, read the same opening data
-// lazily and never expose a mutable reference to that snapshot in a save.
-let proSnapshot:Pick<Game,"teams"|"juniorPlayers"> | undefined;
 const youth=new Map<"WHL"|"USHL",Player[]>();
 function juniorRoster(league:"WHL"|"USHL"){
   if(!youth.has(league)){
@@ -41,7 +39,7 @@ function juniorRoster(league:"WHL"|"USHL"){
 
 function northClubs(g:Game,league:North):Club[]{
   if(league==="USHL"||league==="WHL"||league==="OHL"){
-    const junior=league==="OHL" ? (g.competition ? (proSnapshot??=newGame("TOR")).juniorPlayers:g.juniorPlayers)??[] : juniorRoster(league);
+    const junior=league==="OHL" ? (g.competition ? northReference().juniorPlayers:g.juniorPlayers)??[] : juniorRoster(league);
     const clubs=new Map<string,Club>();
     for(const player of junior){
       const name=player.currentClub||league;
@@ -50,7 +48,7 @@ function northClubs(g:Game,league:North):Club[]{
     }
     return [...clubs.values()];
   }
-  const teams=g.competition?(proSnapshot??=newGame("TOR")).teams:g.teams;
+  const teams=g.competition?northReference().teams:g.teams;
   return teams.map(t=>league==="NHL"?
     {id:"NHL-"+t.id,name:t.city+" "+t.name,logo:t.logoUrl,color:t.color,players:t.players}:
     {id:"AHL-"+t.id,name:t.ahlAffiliate||t.city+" II",logo:t.ahlLogoUrl,color:t.color,players:t.farm??[]});
@@ -76,9 +74,9 @@ function fromNorth(g:Game,league:North,club:Club,p:Player):Candidate{
   const locked=local||protectedDeal||age<18||(!g.competition && junior && age<20);
   const transferStatus=locked?"rights-restricted":contractUntil>g.year?"release-required":"free";
   const seed=stableHash(p.id);
-  const salary=Math.max(.8,askingSalary(player,g),league==="NHL"?p.salary*.83:0);
+  const salary=Math.max(askingSalary(player,g),!g.competition&&league==="NHL"?p.salary*.83:0);
   return {player,club:club.name,league,contractUntil,transferStatus,
-    desiredSalary:Math.round(salary*100)/100,desiredYears:1+seed%3,
+    desiredSalary:foreignDemand(g,player,wageRound(salary,g.competition),junior?0:p.salary/usdPerEuro,contractUntil<=g.year),releaseRate:g.competition?1/usdPerEuro:1,desiredYears:1+seed%3,
     desiredRole:p.ovr>=(g.competition?69:80)?"top-six":p.ovr>=(g.competition?62:72)?"rotation":"depth",
     adaptationRisk:20+seed%55,agentLeverage:30+stableHash(p.name)%60,
     competingOffers:seed%5,scouted:local&&(league==='NHL'||club.id==='AHL-'+g.user)?100:15};
@@ -115,7 +113,7 @@ export function addMarketTarget(g:Game,league:MarketLeague,clubId:string,id:stri
   if(!g.internationalMarket?.some(c=>c.player.id===id)){
     const candidate=structuredClone(entry);
     candidate.player.years=Math.max(0,candidate.contractUntil-g.year);
-    candidate.player.contractRemainingValue=+(candidate.player.salary*candidate.player.years).toFixed(2);
+    candidate.player.contractRemainingValue=roundMoney(candidate.player.salary*candidate.player.years);
     (g.internationalMarket??=[]).unshift(candidate);
   }
 }

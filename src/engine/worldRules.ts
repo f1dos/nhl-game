@@ -1,34 +1,51 @@
+import {leagueBudget} from "./europePay";
+import {czechPlayerLevel as referenceLevel} from "./czechReference";
 import type { Fixture, Game, InternationalCandidate, Series, Team } from "./types";
 
-// level is the opening mean OVR of first-team players. Clubs add eight
-// once, after averaging the roster. See docs/world-leagues.md.
+const europeanBoost = 1;
+const khlAdjustment = -2;
+
+// v5 adjusts the v4 scale after integer roster allocation. The two SHL
+// clubs already at 76 in that snapshot keep their grades. In a running
+// career use the actual pre-migration team rating instead of club identity.
+export function ratingShift(id:LeagueId,club?:string,before?:number) {
+  if(id==="KHL")return khlAdjustment;
+  const protectedClub=before===undefined
+    ? id==="SHL" && (club==="FBK" || club==="SAI")
+    : before===76;
+  return protectedClub?0:europeanBoost;
+}
+
+// Nominal player level for recruitment and annual calibration. Exceptions
+// above affect real rosters without redistributing the skipped points.
+const czechPlayerLevel=referenceLevel+europeanBoost;
 const firstDivisions = {
-  KHL:   { name:"КХЛ", en:"KHL", region:"Eurasia", trophy:"Gagarin Cup", ru:"Кубок Гагарина", games:68, points:2, seeds:16, direct:0, clubs:22, nation:"RUS", level:64, cap:81 },
-  SHL:   { name:"SHL", en:"SHL", region:"Sverige", trophy:"Le Mat Trophy", ru:"Кубок Ле Мата", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:65, cap:68 },
-  LIIGA: { name:"Liiga", en:"Liiga", region:"Suomi", trophy:"Kanada-malja", ru:"Канадская чаша", games:64, points:3, seeds:12, direct:4, clubs:17, nation:"FIN", level:63, cap:62 },
-  ELH:   { name:"Экстралига Чехии", en:"Czech Extraliga", region:"Česko", trophy:"Masaryk Cup", ru:"Кубок Масарика", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:63, cap:62 },
-  NL:    { name:"National League", en:"National League", region:"Schweiz", trophy:"National League", ru:"Чемпионат Швейцарии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SUI", level:64, cap:74 },
-  DEL:   { name:"DEL", en:"DEL", region:"Deutschland", trophy:"DEL", ru:"Чемпионат Германии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:62, cap:58 },
-  ICE:   { name:"ICE Hockey League", en:"ICE Hockey League", region:"AT · IT · SI · HU", trophy:"ICE Hockey League", ru:"ICE Hockey League", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"AUT", level:59, cap:52 },
-  SVK:   { name:"Экстралига Словакии", en:"Slovak Extraliga", region:"Slovensko", trophy:"Vladimír Dzurilla Trophy", ru:"Кубок Владимира Дзуриллы", games:54, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:58, cap:51 },
-  EIHL:  { name:"EIHL", en:"EIHL", region:"United Kingdom", trophy:"Playoff Championship", ru:"Плей-офф EIHL", games:54, points:2, seeds:8, direct:8, clubs:10, nation:"GBR", level:57, cap:50 },
-  METAL: { name:"Metal Ligaen", en:"Metal Ligaen", region:"Danmark", trophy:"Danish Championship", ru:"Чемпионат Дании", games:48, points:3, seeds:8, direct:8, clubs:9, nation:"DEN", level:56, cap:50 },
-  NED:   { name:"Эредивизи", en:"Eredivisie", region:"Nederland", trophy:"Dutch Championship", ru:"Чемпионат Нидерландов", games:24, points:3, seeds:8, direct:8, clubs:13, nation:"NED", level:50, cap:50 },
+  KHL:   { name:"КХЛ", en:"KHL", region:"Eurasia", trophy:"Gagarin Cup", ru:"Кубок Гагарина", games:68, points:2, seeds:16, direct:0, clubs:22, nation:"RUS", level:referenceLevel+2+khlAdjustment, cap:leagueBudget("KHL") },
+  SHL:   { name:"SHL", en:"SHL", region:"Sverige", trophy:"Le Mat Trophy", ru:"Кубок Ле Мата", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:czechPlayerLevel+2, cap:leagueBudget("SHL") },
+  LIIGA: { name:"Liiga", en:"Liiga", region:"Suomi", trophy:"Kanada-malja", ru:"Канадская чаша", games:64, points:3, seeds:12, direct:4, clubs:17, nation:"FIN", level:czechPlayerLevel, cap:leagueBudget("LIIGA") },
+  ELH:   { name:"Экстралига Чехии", en:"Czech Extraliga", region:"Česko", trophy:"Masaryk Cup", ru:"Кубок Масарика", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:czechPlayerLevel, cap:leagueBudget("ELH") },
+  NL:    { name:"National League", en:"National League", region:"Schweiz", trophy:"National League", ru:"Чемпионат Швейцарии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SUI", level:czechPlayerLevel+1, cap:leagueBudget("NL") },
+  DEL:   { name:"DEL", en:"DEL", region:"Deutschland", trophy:"DEL", ru:"Чемпионат Германии", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:czechPlayerLevel-2, cap:leagueBudget("DEL") },
+  ICE:   { name:"ICE Hockey League", en:"ICE Hockey League", region:"AT · IT · SI · HU", trophy:"ICE Hockey League", ru:"ICE Hockey League", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"AUT", level:czechPlayerLevel-5, cap:leagueBudget("ICE") },
+  SVK:   { name:"Экстралига Словакии", en:"Slovak Extraliga", region:"Slovensko", trophy:"Vladimír Dzurilla Trophy", ru:"Кубок Владимира Дзуриллы", games:54, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:czechPlayerLevel-5, cap:leagueBudget("SVK") },
+  EIHL:  { name:"EIHL", en:"EIHL", region:"United Kingdom", trophy:"Playoff Championship", ru:"Плей-офф EIHL", games:54, points:2, seeds:8, direct:8, clubs:10, nation:"GBR", level:czechPlayerLevel-7, cap:leagueBudget("EIHL") },
+  METAL: { name:"Metal Ligaen", en:"Metal Ligaen", region:"Danmark", trophy:"Danish Championship", ru:"Чемпионат Дании", games:48, points:3, seeds:8, direct:8, clubs:9, nation:"DEN", level:czechPlayerLevel-8, cap:leagueBudget("METAL") },
+  NED:   { name:"Эредивизи", en:"Eredivisie", region:"Nederland", trophy:"Dutch Championship", ru:"Чемпионат Нидерландов", games:24, points:3, seeds:8, direct:8, clubs:13, nation:"NED", level:czechPlayerLevel-14, cap:leagueBudget("NED") },
 } as const;
 // Each competition has its own calendar, playoff field and rating baseline.
 // Parent identifies the higher competition, not a farm-club affiliation.
 const secondDivisions = {
-  VHL: { parent:"KHL", name:"ВХЛ", en:"VHL", region:"Россия", trophy:"Petrov Cup", ru:"Кубок Петрова", games:58, points:2, seeds:16, direct:16, clubs:30, nation:"RUS", level:57, cap:54 },
-  HA: { parent:"SHL", name:"Хоккейаллсвенскан", en:"HockeyAllsvenskan", region:"Sverige", trophy:"HockeyAllsvenskan", ru:"Хоккейаллсвенскан", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:59, cap:55 },
-  MESTIS: { parent:"LIIGA", name:"Местис", en:"Mestis", region:"Suomi", trophy:"Mestis", ru:"Местис", games:48, points:3, seeds:4, direct:4, clubs:9, nation:"FIN", level:54, cap:50 },
-  MAXA: { parent:"ELH", name:"Maxa liga", en:"Maxa liga", region:"Česko", trophy:"Maxa liga", ru:"Maxa liga", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"CZE", level:55, cap:52 },
-  SL: { parent:"NL", name:"Swiss League", en:"Swiss League", region:"Schweiz", trophy:"Swiss League", ru:"Swiss League", games:45, points:3, seeds:8, direct:8, clubs:10, nation:"SUI", level:56, cap:54 },
-  DEL2: { parent:"DEL", name:"DEL2", en:"DEL2", region:"Deutschland", trophy:"DEL2", ru:"DEL2", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:55, cap:53 },
-  ALPS: { parent:"ICE", name:"Альпийская лига", en:"Alps Hockey League", region:"AT · IT · SI · HR", trophy:"Alps Hockey League", ru:"Альпийская лига", games:36, points:3, seeds:11, direct:5, clubs:13, nation:"AUT", level:52, cap:50 },
-  SHL2: { parent:"SVK", name:"Первая лига Словакии", en:"TIPOS SHL", region:"Slovensko", trophy:"TIPOS SHL", ru:"Первая лига Словакии", games:44, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:51, cap:50 },
-  NIHL: { parent:"EIHL", name:"NIHL National", en:"NIHL National", region:"United Kingdom", trophy:"NIHL National Playoffs", ru:"Плей-офф NIHL National", games:54, points:2, seeds:8, direct:8, clubs:11, nation:"GBR", level:49, cap:50 },
-  DIV1: { parent:"METAL", name:"Первый дивизион Дании", en:"Divisionen", region:"Danmark", trophy:"Divisionen", ru:"Первый дивизион Дании", games:33, points:3, seeds:8, direct:8, clubs:12, nation:"DEN", level:47, cap:50 },
-  NED2: { parent:"NED", name:"Второй дивизион Нидерландов", en:"Tweede divisie", region:"Nederland", trophy:"Tweede divisie", ru:"Второй дивизион Нидерландов", games:12, points:2, seeds:4, direct:4, clubs:13, nation:"NED", level:44, cap:50 },
+  VHL: { parent:"KHL", name:"ВХЛ", en:"VHL", region:"Россия", trophy:"Petrov Cup", ru:"Кубок Петрова", games:58, points:2, seeds:16, direct:16, clubs:30, nation:"RUS", level:czechPlayerLevel-5, cap:leagueBudget("VHL") },
+  HA: { parent:"SHL", name:"Хоккейаллсвенскан", en:"HockeyAllsvenskan", region:"Sverige", trophy:"HockeyAllsvenskan", ru:"Хоккейаллсвенскан", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:czechPlayerLevel-4, cap:leagueBudget("HA") },
+  MESTIS: { parent:"LIIGA", name:"Местис", en:"Mestis", region:"Suomi", trophy:"Mestis", ru:"Местис", games:48, points:3, seeds:4, direct:4, clubs:9, nation:"FIN", level:czechPlayerLevel-10, cap:leagueBudget("MESTIS") },
+  MAXA: { parent:"ELH", name:"Maxa liga", en:"Maxa liga", region:"Česko", trophy:"Maxa liga", ru:"Maxa liga", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"CZE", level:czechPlayerLevel-7, cap:leagueBudget("MAXA") },
+  SL: { parent:"NL", name:"Swiss League", en:"Swiss League", region:"Schweiz", trophy:"Swiss League", ru:"Swiss League", games:45, points:3, seeds:8, direct:8, clubs:10, nation:"SUI", level:czechPlayerLevel-9, cap:leagueBudget("SL") },
+  DEL2: { parent:"DEL", name:"DEL2", en:"DEL2", region:"Deutschland", trophy:"DEL2", ru:"DEL2", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:czechPlayerLevel-8, cap:leagueBudget("DEL2") },
+  ALPS: { parent:"ICE", name:"Альпийская лига", en:"Alps Hockey League", region:"AT · IT · SI · HR", trophy:"Alps Hockey League", ru:"Альпийская лига", games:36, points:3, seeds:11, direct:5, clubs:13, nation:"AUT", level:czechPlayerLevel-12, cap:leagueBudget("ALPS") },
+  SHL2: { parent:"SVK", name:"Первая лига Словакии", en:"TIPOS SHL", region:"Slovensko", trophy:"TIPOS SHL", ru:"Первая лига Словакии", games:44, points:3, seeds:10, direct:6, clubs:12, nation:"SVK", level:czechPlayerLevel-13, cap:leagueBudget("SHL2") },
+  NIHL: { parent:"EIHL", name:"NIHL National", en:"NIHL National", region:"United Kingdom", trophy:"NIHL National Playoffs", ru:"Плей-офф NIHL National", games:54, points:2, seeds:8, direct:8, clubs:11, nation:"GBR", level:czechPlayerLevel-15, cap:leagueBudget("NIHL") },
+  DIV1: { parent:"METAL", name:"Первый дивизион Дании", en:"Divisionen", region:"Danmark", trophy:"Divisionen", ru:"Первый дивизион Дании", games:33, points:3, seeds:8, direct:8, clubs:12, nation:"DEN", level:czechPlayerLevel-17, cap:leagueBudget("DIV1") },
+  NED2: { parent:"NED", name:"Второй дивизион Нидерландов", en:"Tweede divisie", region:"Nederland", trophy:"Tweede divisie", ru:"Второй дивизион Нидерландов", games:12, points:2, seeds:4, direct:4, clubs:13, nation:"NED", level:czechPlayerLevel-20, cap:leagueBudget("NED2") },
 } as const;
 export const leagues = {...firstDivisions,...secondDivisions};
 export type LeagueId = keyof typeof leagues;
@@ -42,9 +59,8 @@ export function clubGames(id:LeagueId,team:Pick<Team,"division"|"domesticGames">
 export function playoffPlaces(id:LeagueId){
   return id==="KHL"?8:id==="NED2"?2:leagues[id].seeds;
 }
-export const worldRatingsRevision = 3;
+export const worldRatingsRevision = 5;
 export const worldRatingModel = `World 2026/27 v${worldRatingsRevision}`;
-export const worldRatingShift = (id: LeagueId) => isSecondDivision(id) ? 0 : id==="KHL" ? -2 : 2;
 export function clubTitle(t:Pick<Team,"name"|"city"|"competition">) {
   return t.competition && t.name.toLowerCase().includes(t.city.toLowerCase())?t.name:t.city+" "+t.name;
 }

@@ -1,7 +1,7 @@
 import { revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
 import type { Game, Player, Position } from "./types";
 import { clamp } from "./random";
-import { europeanPlayerMean } from "./worldRules";
+import { europeanPlayerMean, leagues, playingLeague, ratingShift, type LeagueId } from "./worldRules";
 
 /**
  * Potential model. `player.potential` is the hidden true ceiling the engine
@@ -108,9 +108,21 @@ export function computePotential(player: Player, inputs: PotentialInputs = {}) {
   const age = player.age;
   const youth = clamp((25 - developmentAge(age, player.pos)) / 7, 0, 1);
   let headroom = expectedHeadroom(age, player.pos);
-  const mean = tierMean(inputs.league ?? player.league);
+  const league = inputs.league ?? player.league;
+  let mean = tierMean(league);
+  // A roster-wide OVR correction should not change the player's growth
+  // room. Use the pre-adjustment scale for both the age bonus and taper.
+  let reference = ovr;
+  if (player.id.startsWith("world-")) {
+    const [,source,club] = player.id.split("-");
+    const id = source as LeagueId;
+    if (Object.hasOwn(leagues,id) && playingLeague(id) === league) {
+      reference -= ratingShift(id,club);
+      mean -= ratingShift(id);
+    }
+  }
   // Strong for the level at a young age means a higher ceiling.
-  headroom += clamp((ovr - mean) * 0.2, -3, 3) * youth;
+  headroom += clamp((reference - mean) * 0.2, -3, 3) * youth;
   headroom += pedigreeBonus(player.draftOverall) * youth;
   const rank = inputs.ratingRank ?? player.ratingRank;
   if (rank && rank <= 60) headroom += 1.5 * youth;
@@ -121,7 +133,7 @@ export function computePotential(player: Player, inputs: PotentialInputs = {}) {
   if (youth > 0.4 && hashUnit(`pot-tail:${player.id}`) < 0.06)
     headroom += 4 + Math.round(hashUnit(`pot-tail2:${player.id}`) * 3);
   // Room shrinks near the top of the scale.
-  headroom *= clamp((99 - ovr) / 30, 0.2, 1);
+  headroom *= clamp((99 - reference) / 30, 0.2, 1);
   const floor = developmentAge(age, player.pos) <= 21 ? 2 : 0;
   headroom = clamp(headroom, floor, maxHeadroom(age, player.pos));
   return clamp(Math.round(ovr + headroom), Math.min(99, player.ovr), 99);

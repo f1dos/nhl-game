@@ -126,7 +126,7 @@ test("European exit is paid in cash, respects the minimum squad, and reloading k
     club = own(loaded);
   assert.equal(
     transferAccount(loaded, club).available,
-    +(original.available - offer.settlement.payments[0].cash).toFixed(2),
+    +(original.available - offer.settlement.payments[0].cash).toFixed(6),
   );
   assert.ok(Math.abs(cap - offer.room - salaryTotal(club)) < 1e-6);
   assert.equal(loaded.freeAgents!.filter((x) => x.id === p.id).length, 1);
@@ -164,7 +164,7 @@ test("contract extension takes effect on rollover, paid once and preserved after
   h.year++;
   expireContracts(h);
   const member = own(h).players.find((x) => x.id === p.id)!;
-  assert.equal(member.salary, +wage.toFixed(2));
+  assert.equal(member.salary, +wage.toFixed(6));
   assert.equal(member.years, 3);
   assert.equal(member.extension, undefined);
   assert.equal(h.contractHistory?.filter((x) => x.playerId === p.id).length, 1);
@@ -217,9 +217,9 @@ test("bonus and international fee draw on the same limited cash account at decis
   )!;
   entry.contactedBy = t.id;
   const terms = {
-    salary: 5,
+    salary: .51,
     years: 2,
-    signingBonus: 0.8,
+    signingBonus: .055,
     transferFee: internationalFee(entry),
     role: "top-six" as const,
     developmentPlan: true,
@@ -237,7 +237,7 @@ test("bonus and international fee draw on the same limited cash account at decis
   g.round = 2;
   resolveInternationalOffers(g);
   assert.equal(a.status, "accepted");
-  assert.equal(transferAccount(g, t).bonus, 0.8);
+  assert.equal(transferAccount(g, t).bonus, terms.signingBonus);
   assert.equal(transferAccount(g, t).fees, terms.transferFee);
   resolveInternationalOffers(g);
   assert.equal(g.transferBook?.length, 1);

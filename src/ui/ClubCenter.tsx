@@ -1,3 +1,6 @@
+import {salaryTotal} from "../engine/contracts";
+import {funds,payrollLimit} from "../engine/europePay";
+import {ClubHonours} from "./ClubHonours";
 import { isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { venueCapacity } from "../engine/clubOperations";
 import { ClubRoom } from "./ClubRoom";
@@ -91,8 +94,8 @@ export default function ClubCenter({
     team.id === game.user && game.franchiseStrategy
       ? game.franchiseStrategy
       : (team.aiProfile?.strategy ?? likelyStrategy(team));
-  const payroll = rosterCharge(team.players);
-  const capSpace = game.rules.cap - payroll;
+  const payroll = salaryTotal(team);
+  const capSpace = payrollLimit(game,team) - payroll;
   const byId = new Map(
     [...team.players, ...(team.farm ?? [])].map((p) => [p.id, p]),
   );
@@ -222,6 +225,7 @@ export default function ClubCenter({
             )}
             <ClubRoom key={team.id} team={team} language={game.language} title={clubTitle(team)} capacity={capacity}
               onPlayer={onPlayer} onTalk={team.id===game.user?onTalk:undefined}/>
+            <ClubHonours key={"honours-"+team.id} team={team} game={game}/>
             <ClubKit key={"kit-"+team.id} team={team} language={game.language}/>
           </div>
         </div>
@@ -327,7 +331,7 @@ export default function ClubCenter({
                       {p.pos === "G"
                         ? `${p.stats.wins} W`
                         : `${p.stats.g + p.stats.a} PTS`}{" "}
-                      · ${p.salary.toFixed(1)}M
+                      · {funds(p.salary,game)}
                     </em>
                   </span>
                   <Rating value={effectiveOverall(p)} />
@@ -433,7 +437,7 @@ export default function ClubCenter({
                           <RatingBadge value={averageRating(player.stats)} />
                         </td>
                         <td className="cc-contract">
-                          {grade(player)&&!grade(player)?.exact?"—":<>${player.salary.toFixed(2)}M · {player.years}{tr("г", "y")}</>}
+                          {grade(player)&&!grade(player)?.exact?"—":<>{funds(player.salary,game)} · {player.years}{tr("г", "y")}</>}
                         </td>
                         <td>
                           <span
@@ -558,7 +562,7 @@ export default function ClubCenter({
                     <b>{PRIORITY[need.priority]?.[ru ? 0 : 1] ?? need.priority}</b>
                     <small>{need.reason}</small>
                   </span>
-                  {need.budget > 0 && <em>${need.budget.toFixed(1)}M</em>}
+                  {need.budget > 0 && <em>{funds(need.budget,game)}</em>}
                 </p>
               ))
             ) : (
@@ -575,12 +579,12 @@ export default function ClubCenter({
             </h3>
             <div className="cc-cap">
               <div>
-                <b>${payroll.toFixed(1)}M</b>
+                <b>{funds(payroll,game)}</b>
                 <small>{tr("ведомость", "payroll")}</small>
               </div>
               <div>
                 <b className={capSpace >= 0 ? "up" : "down"}>
-                  {capSpace < 0 ? "-" : ""}${Math.abs(capSpace).toFixed(1)}M
+                  {funds(capSpace,game)}
                 </b>
                 <small>{tr("свободно", "cap space")}</small>
               </div>
@@ -588,7 +592,7 @@ export default function ClubCenter({
             <i className="cc-cap-bar">
               <em
                 style={{
-                  width: `${Math.min(100, (payroll / game.rules.cap) * 100)}%`,
+                  width: `${Math.min(100, (payroll / payrollLimit(game,team)) * 100)}%`,
                 }}
               />
             </i>
@@ -597,7 +601,7 @@ export default function ClubCenter({
                 <li key={p.id}>
                   <PlayerLink player={p} />
                   <span>
-                    ${p.salary.toFixed(2)}M · {p.years}
+                    {funds(p.salary,game)} · {p.years}
                     {tr("г", "y")}
                   </span>
                 </li>

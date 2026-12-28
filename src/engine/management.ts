@@ -1,3 +1,8 @@
+import {funds} from "./europePay";
+import {payrollLimit} from "./europePay";
+import {fitsPlan, canBudgetDeal, nhlAI, recallFund, payrollYear} from "./payrollPlan";
+import { defaultCalendarDate, preseasonStart } from "./seasonCalendar";
+import { settleLoans } from "./loans";
 import {waiverWindow} from "./leagueMarket";
 import {localBlock,noteMove,netBlock} from "./registration";
 import {blockedRegistration} from "./leagueMarket";
@@ -13,7 +18,9 @@ import {isStrategyEvent} from "./agenda";
 
 import { archiveMatch } from "./season";
 import { penaltyLog } from "./discipline";
-import {nextCap} from "./dealRules";
+import {nextCap,wageFloor} from "./dealRules";
+import {leagueOutlook,sellerWeight,buyerWeight} from "./leagueOutlook";
+import {arrangeCover} from "./reserveCover";
 import {negotiationAsk,canRenew,committedNextSeason,rosterFit,askingSalary,signContract,registerRoster,salaryTotal} from "./contracts";
 import { pledgedDraftPick } from "./pledgedDraftPick";
 import { capCharge } from "./cap";
@@ -245,16 +252,16 @@ export function ensureManagementState(g: Game) {
   ensureStaff(g);
   const start = `${g.year}-10-07`;
   g.calendar ??= {
-    date: g.round === 0 ? (g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`) : iso(dateForRound(g, g.round)),
+    date: defaultCalendarDate(g),
     seasonStart: start,
-    preseasonStart: g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`,
+    preseasonStart: preseasonStart(g),
     day: Math.max(0, g.round * 2),
     lastProcessedDate:
       g.round === 0
         ? (g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`)
         : addDays(iso(dateForRound(g, g.round)), -1),
   };
-  g.calendar.preseasonStart ??= g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`;
+  g.calendar.preseasonStart ??= preseasonStart(g);
   ensureInternationalSeason(g);
   seedPreseasonCamp(g);
   g.events ??= [];
@@ -386,45 +393,72 @@ function adaptAiStrategies(g: Game) {
   }
 }
 
-function aiContractDay(g: Game) {
-  if (g.calendar!.day % 11) return;
-  const candidates = g.teams
-    .filter((team) => team.id !== g.user)
-    .flatMap((team) =>
-      team.players
-        .filter((player) => player.years === 1 && player.age < 34 && canRenew(player, g))
-        .map((player) => ({ team, player })),
-    )
-    .sort((a, b) => rosterFit(b.team,b.player) - rosterFit(a.team,a.player));
-  const candidate = candidates.find(({team,player})=>{
-    if(player.tradeRequest)return false;
-    const wage=negotiationAsk(g,team,player);
-    return wage<=g.rules.cap*.2+1e-8 && committedNextSeason(g,team)+wage<=nextCap(g)+1e-8;
+// The same review dates are reached by the live calendar and by advancing
+// rounds directly. Distribute talks through the season and across clubs.
+export function reviewContracts(g:Game,date:string,opening=false) {
+  if(g.phase!=="regular")return;
+  // One camp deal league-wide, even when skipping the preseason.
+  if(opening && g.contractHistory?.some(h=>h.year===g.year && h.team!==g.user && h.action==="extend"))return;
+  const rounds=(g.schedule.at(-1)?.round??81)+1;
+  const candidates=g.teams.filter(t=>{
+    if(t.id===g.user)return false;
+    if(opening)return true;
+    if(t.record.gp<2)return false;
+    if(g.contractHistory?.some(h=>h.team===t.id && h.action==="extend" && h.date===date))return false;
+    const start=numberFrom(t.id+"/"+g.year+"/"+(g.marketSeed??0));
+    const count=Math.max(1,Math.min(3,Math.floor(rounds/8)));
+    const phase=(start%100)/100;
+    for(let i=0;i<count;i++){
+      if(g.round===Math.floor(rounds*(.12+.80*(i+phase)/count)))return true;
+    }
+    return false;
   });
-  if (!candidate) return;
-  const { team, player } = candidate;
-  const years=g.competition?(player.age>=31?1:player.age<=23?3:2):player.age<27?4:2;
-  const salary = negotiationAsk(g,team,player);
-  signContract(g,team.id,player.id,years,salary);
-  pushEvent(g, {
-    date: g.calendar!.date,
-    category: "contract",
-    priority: (team.competition?domesticRole(team,player.ovr)==="star":player.ovr >= 84) ? "high" : "normal",
-    publicNewsClubs:[team.id],
-    title: textFor(g)(
-      `${team.id} продлил контракт с ${player.name}`,
-      `${team.id} extended ${player.name}`,
-    ),
-    body: textFor(g)(
-      `${years} года, $${salary.toFixed(2)}M за сезон. Решение принято с учётом роли и потолка зарплат.`,
-      `${years} years, $${salary.toFixed(2)}M per season. The decision reflects role and cap considerations.`,
-    ),
-    teamId: team.id,
-    playerId: player.id,
+  if(!candidates.length)return;
+  const outlook=leagueOutlook(g);
+  const reviews=candidates.flatMap(team=>{
+    const future=(g.competition?payrollLimit(g,team):nextCap(g))-committedNextSeason(g,team);
+    const plan=outlook.get(team.id)!;
+    const level=domesticLevel(team);
+    const covered=new Set((g.coverLog??[]).filter(s=>!s.returned&&s.team===team.id).map(s=>s.player));
+    // Keep room for a legal lineup next season even with several expiring
+    // starters in the same position. Borrowed players aren't ours to extend.
+    const retained=team.players.filter(p=>!p.loan&&(p.extension||p.years>1||p.firstPaidSeason===g.year+1));
+    const unit=(p:Skater)=>p.pos==="D"||p.pos==="G"?p.pos:"F";
+    const holes={F:12,D:6,G:2};
+    for(const p of retained)holes[unit(p)]--;
+    const shortlist=team.players.filter(p=>p.years===1 && !p.tradeRequest && canRenew(p,g) &&
+      !covered.has(p.id) && p.age<37 && (!p.holdoutUntil || p.holdoutUntil<=g.year) &&
+      !(plan.direction==="sell" && p.age>=29 && p.id!==team.captainId))
+      .map(p=>{
+        const wage=negotiationAsk(g,team,p);
+        const reserve=(["F","D","G"] as const).reduce((s,u)=>s+Math.max(0,holes[u]-Number(u===unit(p))),0)*wageFloor(g,true);
+        const relative=baseRating(p)-level;
+        const production=(p.stats.rated??0)>5 ? Math.max(-2,Math.min(2,((p.stats.ratingSum??0)/p.stats.rated!-6.5)*2)) : 0;
+        const score=rosterFit(team,p)+relative*.6+production+(p.id===team.captainId?5:0)-
+          Math.max(0,p.age-31)*1.5+(p.age<25?2:0)-(p.injury>=10?1.5:0);
+        return {p,wage,score,reserve};
+      }).filter(x=>(x.score>=1 || (opening && x.p.age<=26)) && x.wage<=g.rules.cap*.2+1e-8 && x.wage+x.reserve<=future+1e-8)
+      .sort((a,b)=>b.score-a.score);
+    const best=shortlist[0];
+    return best ? [{team,...best}] : [];
   });
+  const selected=opening ? reviews.sort((a,b)=>b.score-a.score).slice(0,1) : reviews;
+  for(const {team,p,wage} of selected){
+    const star=domesticRole(team,baseRating(p))==="star";
+    const years=p.age>=33?1:p.age>=30?2:g.competition?(p.age<=23||star?3:2):star?(p.age<27?6:4):p.age<26?3:2;
+    if(!canBudgetDeal(g,team,p,wage,years,p,true))continue;
+    signContract(g,team.id,p.id,years,wage,false,date);
+    const duration=years===1?"год":years<=4?"года":"лет";
+    pushEvent(g,{date,category:"contract",priority:star?"high":"normal",publicNewsClubs:[team.id],
+      title:textFor(g)(team.id+" продлил контракт с "+p.name,team.id+" extended "+p.name),
+      body:textFor(g)("С сезона "+(g.year+1)+" · "+years+" "+duration+" · "+funds(wage,g)+" за сезон",
+        "Starting in "+(g.year+1)+" · "+years+(years===1?" year":" years")+" · "+funds(wage,g)+" per season"),
+      teamId:team.id,playerId:p.id});
+  }
 }
 
 function legalSwap(
+  g: Game,
   a: Team,
   b: Team,
   aPlayerId: string,
@@ -435,7 +469,8 @@ function legalSwap(
   const pb = b.players.find((player) => player.id === bPlayerId)!;
   return (
     (payroll(a.players) + fixedCharge(a)) - capCharge(pa) + capCharge(pb) <= cap &&
-    (payroll(b.players) + fixedCharge(b)) - capCharge(pb) + capCharge(pa) <= cap
+    (payroll(b.players) + fixedCharge(b)) - capCharge(pb) + capCharge(pa) <= cap &&
+    (!!g.competition || (fitsPlan(g,a,a.players.map(p=>p===pa?pb:p)) && fitsPlan(g,b,b.players.map(p=>p===pb?pa:p))))
   );
 }
 
@@ -510,8 +545,9 @@ function processVacancies(g:Game,date:string){
   let best:Choice|undefined;
   for(const team of g.teams){
     if(team.id===g.user||team.players.length>=26)continue;
-    const space=g.rules.cap-salaryTotal(team);
-    if(space<.8)continue;
+    const space=payrollLimit(g,team)-salaryTotal(team);
+    const cushion=nhlAI(g,team)?recallFund(g,team):0;
+    if(space<wageFloor(g))continue;
     const rebuild=team.aiProfile?.strategy==="draft-lottery";
     for(const pos of ["G","D","C","LW","RW"] as const){
       const size=pos==="G"?2:pos==="D"?6:4;
@@ -524,20 +560,21 @@ function processVacancies(g:Game,date:string){
       const reserve=team.farm?.some(p=>p.pos===pos&&p.injury<=0&&p.contractType!=="AHL"&&baseRating(p)>=baseline&&p.salary<=space);
       if(reserve)continue;
       const player=options.find(p=>p.pos===pos && !blockedRegistration(g,team,p) &&
-        baseRating(p)>=baseline+(cover?-4:2) && (!rebuild||p.age<=27||cover) && askingSalary(p,g,team.id)<=space);
+        baseRating(p)>=baseline+(cover?-4:2) && (!rebuild||p.age<=27||cover) && askingSalary(p,g,team.id)<=space-(cover?0:cushion));
       if(!player)continue;
       const wage=askingSalary(player,g,team.id);
+      if(!cover&&!canBudgetDeal(g,team,player,wage,player.age>=32?1:2))continue;
       const score=baseRating(player)-baseline+(cover?12:0)+(rebuild?Math.max(0,26-player.age):0)-wage*.25;
       if(!best||score>best.score)best={team,player,wage,score,cover};
     }
   }
   if(!best)return;
   const {team,player,wage,cover}=best;
-  signContract(g,team.id,player.id,cover||player.age>=32?1:2,wage);
+  signContract(g,team.id,player.id,cover||player.age>=32?1:2,wage,false,date);
   autoLines(team);
   rankTeams(g);
   pushEvent(g,{date,category:"contract",action:"contracts",priority:"normal",teamId:team.id,playerId:player.id,
-    publicNewsClubs:[team.id],title:team.id+" · "+player.name+" · $"+wage.toFixed(2)+"M",
+    publicNewsClubs:[team.id],title:team.id+" · "+player.name+" · "+funds(wage,g),
     body:cover?textFor(g)("Клуб нашёл замену травмированному игроку.","The club signed cover for an injured player."):
       textFor(g)("Свободный агент усилил состав.","A free agent filled a gap in the lineup.")});
 }
@@ -552,7 +589,7 @@ export function processRoundTrades(g: Game, date: string) {
       simulateDeadline(g,true);
     return;
   }
-  if(tradeWindowOpen(g,date))processVacancies(g,date);
+  if(tradeWindowOpen(g,date)){seekCapRelief(g,date);processVacancies(g,date);}
   if(g.competition){
     const bid=solicitClubBid(g,date);
     if(bid)pushEvent(g,{date,category:"trade",action:"trades",priority:"high",
@@ -560,6 +597,71 @@ export function processRoundTrades(g: Game, date: string) {
   }
   if (tradeWindowOpen(g,date))
     runMarket(g,date,0,new RNG(g.seed ^ Math.imul(g.round+1,0x9e3779b1) ^ g.year));
+}
+
+// A club with expiring LTIR relief must price its roster as if everyone
+// returned today. Offer a late pick for taking on a short, expensive deal.
+// Counterparties must have three-year room and a use for the incoming player.
+export function seekCapRelief(g:Game,date:string){
+  if(g.competition||g.phase!=="regular"||g.round>28||g.round%3!==1||
+    !tradeWindowOpen(g,date)||date>=tradeDeadlineDate(g.year))return false;
+  const moved=new Set<string>(),dealt=new Set<string>(),absorbed=new Map<string,number>();
+  const rng=new RNG((g.marketSeed??g.seed) ^ Math.imul(g.round+1,74287) ^ g.year);
+  for(const tx of g.transactions??[]){
+    if(tx.year!==g.year||tx.historical||tx.kind!=="trade")continue;
+    for(const id of tx.playerIds??[])moved.add(id);
+    if(tx.capRelief){
+      dealt.add(tx.capRelief.club);
+      const receiver=tx.moves?.find(m=>m.from===tx.capRelief!.club)?.to;
+      if(receiver)absorbed.set(receiver,(absorbed.get(receiver)??0)+1);
+    }
+    if(tx.capRelief&&tx.date===date)return false;
+  }
+  const calls=new Set((g.coverLog??[]).filter(s=>!s.returned).map(s=>s.player));
+  for(const id of calls)moved.add(id);
+  const eligible=(t:Team,p:Skater)=>p.age>=25&&p.years>0&&!p.injury&&!p.loan&&!p.extension&&
+    !p.roleCommitment&&p.contractType!=="AHL"&&p.id!==t.captainId&&!t.alternateCaptainIds?.includes(p.id)&&
+    !moved.has(p.id)&&baseRating(p)<77;
+  const pool=g.teams.filter(t=>nhlAI(g,t)).map(t=>({t,plan:payrollYear(g,t,0,t.players.filter(p=>!calls.has(p.id)))}))
+    .sort((a,b)=>a.plan.room-b.plan.room);
+  for(const {t,plan} of pool){
+    if(plan.room>-.75)break;
+    if(dealt.has(t.id))continue;
+    const picks=availablePicks(g,t,date).filter(p=>p.round>=3&&p.year<=g.year+3);
+    if(!picks.length)continue;
+    const offer=t.players.filter(p=>eligible(t,p)&&p.years<=3&&capCharge(p)>=1.9&&
+      capCharge(p)>askingSalary(p,g,t.id)+.45);
+    let best:{buyer:Team;veteran:Skater;replacement:Skater;pick:DraftAsset;score:number;gain:number}|undefined;
+    for(const veteran of offer){
+      for(const {t:buyer,plan:other} of pool){
+        if(buyer===t||(absorbed.get(buyer.id)??0)>=2||other.room<4||blockedRegistration(g,buyer,veteran))continue;
+        for(const replacement of buyer.players){
+          if(!eligible(buyer,replacement)||replacement.pos!==veteran.pos||replacement.years>3)continue;
+          const gain=capCharge(veteran)-capCharge(replacement);
+          const drop=baseRating(veteran)-baseRating(replacement);
+          if(gain<.95||drop<0||drop>6||other.room<gain+2||
+             replacement.pos==="G"&&(drop>6||buyer.goalie===replacement.id||t.goalie===veteran.id)||blockedRegistration(g,t,replacement))continue;
+          const burden=gain*veteran.years-drop*(veteran.pos==="G" ? .22 : .32);
+          if(burden<.3||burden>7.5)continue;
+          const round=burden>4.5?3:burden>2?4:burden>1.3?5:6;
+          const pick=picks.filter(q=>q.round<=round+1&&q.round>=round-1&&q.round>=3)
+            .sort((a,b)=>Math.abs(a.round-round)-Math.abs(b.round-round)||a.year-b.year)[0];
+          if(!pick)continue;
+          const score=6*Math.min(-plan.room,gain)-drop*.65-burden*.37+pick.round*.2+
+            Math.min(20,other.room)*.06+Number(buyer.aiProfile?.strategy==="draft-lottery")+
+            rng.next()*1.25-(absorbed.get(buyer.id)??0)*1.5;
+          if(best&&score<=best.score)continue;
+          if(!legalSwap(g,buyer,t,replacement.id,veteran.id,g.rules.cap))continue;
+          best={buyer,veteran,replacement,pick,score,gain};
+        }
+      }
+    }
+    if(!best)continue;
+    const {buyer,veteran,replacement,pick,gain}=best;
+    if(completeSwap(g,date,buyer,t,replacement,veteran,[pick],undefined,
+        {club:t.id,saved:Math.round(gain*1e6)/1e6}))return true;
+  }
+  return false;
 }
 
 function deadlineEligible(g: Game, team: Team, player: Team["players"][number], allowCore: boolean) {
@@ -589,6 +691,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
   const moved = new Set((g.transactions ?? []).filter(t => t.year === g.year && !t.historical)
     .flatMap(t => t.playerIds ?? []));
   if(g.competition)for(const tx of g.transferBook??[])if(tx.year===g.year)moved.add(tx.playerId);
+  const plans=leagueOutlook(g);
   const clubs = g.teams.filter(t => t.id !== g.user).map(team => {
     const eligible = (p:Skater) => !p.loan && !p.extension && p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
       !team.alternateCaptainIds?.includes(p.id);
@@ -600,7 +703,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
     ? baseRating(p) >= 86 && p.ovr >= 86
     : tierFor(baseRating(p)) === tier).map(p => ({
       club,p, priority:rng.next()*18 - rosterFit(club.team,p) + (p.tradeRequest ? 10 : 0) + (p.years === 1 ? 4 : 0)
-        + (club.team.record.pts < club.team.record.gp ? 4 : 0) - Math.max(0,baseRating(p)-89)*4
+        + sellerWeight(plans.get(club.team.id)!,club.team,p) - Math.max(0,baseRating(p)-89)*4
     }))).sort((a,b)=>b.priority-a.priority);
   // Look for a buyer who actually needs the player before settling for
   // a swap with the first club on the list. Never send two deals between
@@ -615,7 +718,8 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
   }
   function shortlist(club:typeof clubs[number],pa:Skater) {
     return clubs.map(buyer => ({buyer,score:rosterFit(buyer.team,pa)+rng.next()*7
-      - (buyer.team.aiProfile?.strategy === "draft-lottery" && pa.age >= 27 ? 12 : 0)}))
+      + buyerWeight(plans.get(buyer.team.id)!,buyer.team,pa)
+      - (plans.get(buyer.team.id)!.direction==="hold" && buyer.team.aiProfile?.strategy === "draft-lottery" && pa.age >= 27 ? 12 : 0)}))
       .filter(({buyer})=>buyer!==club && !paired.has(club.team.id+"/"+buyer.team.id) && !blockedRegistration(g,buyer.team,pa))
       .sort((a,b)=>b.score-a.score);
   }
@@ -641,7 +745,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
       const returns = buyer.players.filter(p=>!p.loan&&!p.extension&&p.pos === pa.pos && baseRating(p)<=85)
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
       for (const pb of returns) {
-        if (localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(a,b,pa.id,pb.id,g.rules.cap)) continue;
+        if (localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(g,a,b,pa.id,pb.id,g.rules.cap)) continue;
         if(g.competition){
           // No draft pick currency in these leagues. Both rosters must benefit
           // from a positional swap or be receiving a suitable reserve.
@@ -702,7 +806,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
   return false;
 }
 
-function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,picks:DraftAsset[],extra?:Skater) {
+function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,picks:DraftAsset[],extra?:Skater,capRelief?:{club:string;saved:number}) {
   const incoming = extra ? [pb,extra] : [pb];
   if(netBlock(g,a,[pa],incoming,date)||netBlock(g,b,incoming,[pa],date))return false;
   noteMove(g,a,[pa],incoming,date);noteMove(g,b,incoming,[pa],date);
@@ -727,7 +831,7 @@ function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,pick
   const message = `${a.id} → ${b.id}: ${pa.name}; ${b.id} → ${a.id}: ${assets}`;
   const moves = [{id:pa.id,from:a.id,to:b.id,ovr:baseRating(pa)},
     ...incoming.map(p=>({id:p.id,from:b.id,to:a.id,ovr:baseRating(p)}))];
-  (g.transactions ??= []).push({year:g.year,round:g.round,date,kind:"trade",moves,
+  (g.transactions ??= []).push({year:g.year,round:g.round,date,kind:"trade",moves,...(capRelief ? {capRelief} : {}),
     playerIds:moves.map(p=>p.id),pickIds:picks.map(p=>p.id),message});
   pushEvent(g, {
     date,
@@ -735,7 +839,7 @@ function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,pick
     priority: (g.competition?domesticRole(a,Math.max(pa.ovr,pb.ovr))==="star":Math.max(pa.ovr, pb.ovr) >= 84) ? "high" : "normal",
     publicNewsClubs:[a.id,b.id],
     title: t(`Сделка между ${a.id} и ${b.id}`, `Trade between ${a.id} and ${b.id}`),
-    body: `${message}. ${t(
+    body: capRelief ? message+" · "+capRelief.club+" "+t("освобождает под потолком","frees up")+" $"+capRelief.saved.toFixed(2)+"M" : `${message}. ${t(
       "Оба клуба сохранили допустимую зарплатную ведомость.",
       "Both clubs remain cap compliant.",
     )}`,
@@ -748,6 +852,7 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
   const state = g.deadlineMarket!;
   const user = g.teams.find(team => team.id === g.user)!;
   const partners = g.teams.filter(t => t !== user && !state.offers.some(o => o.team === t.id));
+  const plans = leagueOutlook(g);
   const start = rng.int(0, partners.length - 1);
   for (let i = 0; i < partners.length; i++) {
     const partner = partners[(start + i) % partners.length];
@@ -758,7 +863,7 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
     const group = rng.next() < 0.75 ? "players" : "farm";
     const targets = (user[group] ?? []).filter(p => deadlineEligible(g,user,p,allowCore) && !state.offers.some(o => o.give === p.id));
     if (!targets.length) continue;
-    const give = targets.map(p=>({p,score:rosterFit(partner,p)+rng.next()*8}))
+    const give = targets.map(p=>({p,score:rosterFit(partner,p)+buyerWeight(plans.get(partner.id)!,partner,p)+rng.next()*8}))
       .sort((a,b)=>b.score-a.score)[0].p;
     const returns = (partner[group] ?? []).filter(p => p.pos === give.pos && deadlineEligible(g,partner,p,allowCore))
       .sort((a,b) => Math.abs(tradeValue(a)-tradeValue(give)) - Math.abs(tradeValue(b)-tradeValue(give)));
@@ -844,8 +949,8 @@ function settleAgentMail(g:Game,date:string) {
     const until=counterDeadline(g,o);
     const role=p&&o.counterRole?roleLabel(g,p,o.counterRole):o.counterRole;
     const body=counter
-      ? tr("Агент просит $"+o.counterSalary?.toFixed(2)+" млн за сезон на "+o.counterYears+" г. Роль — "+role+". Ответ до "+until+".",
-           "Agent asks for $"+o.counterSalary?.toFixed(2)+"M per year for "+o.counterYears+" years. Role — "+role+". Reply by "+until+".")
+      ? tr("Агент просит "+funds(o.counterSalary??o.salary,g)+" за сезон на "+o.counterYears+" г. Роль — "+role+". Ответ до "+until+".",
+           "Agent asks for "+funds(o.counterSalary??o.salary,g)+" per year for "+o.counterYears+" years. Role — "+role+". Reply by "+until+".")
       : o.status==="accepted"?tr("Контракт зарегистрирован. Выполнение обещанной роли проверим за 10 матчей.","Deal registered. The player will review his role after 10 games.")
       : o.status==="signed-elsewhere"?tr("Игрок подписал контракт с другим клубом.","Player signed elsewhere.")+" "+(o.competingTeamId??"")
       : o.status==="expired"?tr("Срок предложения истёк.","The offer has expired.")
@@ -895,7 +1000,8 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
   settleAgentMail(g,date);
   adaptAiStrategies(g);
   if (g.calendar!.day % 7 === 0) applyWeeklyMood(g);
-  aiContractDay(g);
+  if (!hasGames && g.calendar!.day===11 && !g.round) reviewContracts(g,date,true);
+  if (!hasGames && g.coverLog?.some(s=>!s.returned)) arrangeCover(g,date);
 
   generateInboxEvents(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
@@ -958,6 +1064,8 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   closeIncompleteTrials(g);
   g.calendar!.date = addDays(g.calendar!.date, 1);
   g.calendar!.day++;
+  // Update the roster as the calendar turns, even on a rest day or before a match.
+  settleLoans(g, false, g.calendar!.date);
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, g.calendar!.date);
 }
 
@@ -1126,14 +1234,14 @@ export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
       )}`,
       action: "contracts",
     });
-  if (g.rules.cap - salary < 3)
+  if (payrollLimit(g,team) - salary < (g.competition?payrollLimit(g,team)*.045:3))
     recommendations.push({
       id: "cap-risk",
       priority: "high",
       title: t("Опасно мало места под потолком", "Dangerously low cap space"),
       detail: t(
-        `Свободно $${(g.rules.cap - salary).toFixed(2)}M. Любое усиление потребует расчистить ведомость.`,
-        `$${(g.rules.cap - salary).toFixed(2)}M available. Any addition will require clearing payroll.`,
+        `Свободно ${funds(payrollLimit(g,team)-salary,g)}. Любое усиление потребует расчистить ведомость.`,
+        `${funds(payrollLimit(g,team)-salary,g)} available. Any addition will require clearing payroll.`,
       ),
       action: "finances",
     });

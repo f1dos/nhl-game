@@ -1,3 +1,7 @@
+import {funds} from "./europePay";
+import {wageFloor} from "./dealRules";
+import {payrollLimit, transferScale} from "./europePay";
+import { leagueOutlook, buyerWeight } from "./leagueOutlook";
 import {waiverWindow} from "./leagueMarket";
 import {localBlock,noteMove} from "./registration";
 import type { Game, Player, Team } from "./types";
@@ -60,7 +64,7 @@ export function domesticQuote(
     (expiry ? 0.78 : 1 + 0.16 * Math.min(4, p.years - 1)) *
     (leaving ? 0.65 : buried ? 0.8 : competing ? 1.26 : 1);
   const waiver=waiverWindow(g,date);
-  const fee = waiver?0:cents(price);
+  const fee = waiver?0:cents(price*transferScale(g.competition));
   const years = waiver?p.years:expiry ? (p.age >= 33 ? 1 : 2) : p.years;
   const salary = waiver?p.salary:cents(
     Math.max(p.salary, askingSalary(p, g, to.id)) * (crowded ? 1.13 : 1),
@@ -68,7 +72,7 @@ export function domesticQuote(
   // A transfer can still fit if a cash bonus replaces part of the annual demand.
   // Keep the default quote strict for AI clubs that never adjust the offer.
   const cashRoom = bonusNegotiable && !waiver ? Math.max(0,transferAccount(g,to).available-fee) : 0;
-  const lowest = cents(salary-Math.min(cashRoom/Math.max(1,years),salary*.15,Math.max(0,salary-.8)));
+  const lowest = cents(salary-Math.min(cashRoom/Math.max(1,years),salary*.15,Math.max(0,salary-wageFloor(g))));
   let issue = "";
   if (
     !g.competition ||
@@ -108,7 +112,7 @@ export function domesticQuote(
     issue = tx(g, "Основной состав заполнен", "Active roster is full");
   else if (
     lowest > g.rules.cap * 0.2 + 1e-8 ||
-    signingPayroll(g,to) + lowest > g.rules.cap + 1e-8 ||
+    signingPayroll(g,to) + lowest > payrollLimit(g,to) + 1e-8 ||
     (replacement &&
       salaryTotal(from) - capCharge(p) + capCharge(replacement) >
         g.rules.cap + 1e-8)
@@ -154,8 +158,8 @@ export function transferTerms(
         ? 0.12
         : 0.05;
   const guaranteed=cents(q.salary*(1+premium));
-  const maxBonus=q.waiver?0:cents(Math.min(guaranteed*.15,Math.max(0,guaranteed-.8))*years);
-  const ask=Math.max(.8,cents(guaranteed-bonus/Math.max(1,years)));
+  const maxBonus=q.waiver?0:cents(Math.min(guaranteed*.15,Math.max(0,guaranteed-wageFloor(g)))*years);
+  const ask=Math.max(wageFloor(g),cents(guaranteed-bonus/Math.max(1,years)));
   let issue=q.issue;
   if(!issue&&q.waiver&&(salary!==p.salary||years!==p.years||fee!==0))issue=tx(g,"Сохраните условия контракта","Claim the existing contract");
   if(!issue&&(!Number.isFinite(bonus)||bonus<0||bonus>maxBonus))issue=tx(g,"Слишком большой подписной бонус","Signing bonus too high");
@@ -174,7 +178,7 @@ export function transferTerms(
       !Number.isFinite(salary) ||
       salary < ask ||
       salary > g.rules.cap * 0.2 + 1e-8 ||
-      signingPayroll(g,to) + salary > g.rules.cap + 1e-8)
+      signingPayroll(g,to) + salary > payrollLimit(g,to) + 1e-8)
   )
     issue = tx(g, "Проверьте срок и зарплату", "Check the term and salary");
   return { issue, ask, maxBonus };
@@ -200,6 +204,7 @@ export function completeTransfer(
   delete p.roleCommitment;
   if(!q.waiver){
   p.firstPaidSeason = g.year + Number(g.phase === "offseason");
+  delete p.euroOpening;
   p.salary = cents(salary);
   p.years = years;
   p.contractExpiryYear = p.firstPaidSeason + years;
@@ -226,9 +231,7 @@ export function completeTransfer(
     to.id +
     " · " +
     p.name +
-    " · $" +
-    cents(fee).toFixed(2) +
-    "M"+(q.waiver?" · Waivers":bonus?tx(g," · бонус $"," · bonus $")+bonus.toFixed(2)+"M":"");
+    " · " + funds(cents(fee),g)+(q.waiver?" · Waivers":bonus?tx(g," · бонус "," · bonus ")+funds(bonus,g):"");
   (g.transactions ??= []).push({
     year: g.year,
     round: g.round,
@@ -279,11 +282,14 @@ export function solicitClubBid(g: Game, date: string) {
   // Shortlist a different club each time. Youth, performance and a vacant
   // position matter more than a random choice from the full team sheet.
   const rivals = g.teams.filter((t) => t.id !== g.user);
-  const buyer = rivals[(Math.floor(g.round / 5) + g.year) % rivals.length];
-  if (!buyer) return;
-  const bid = bestClubBid(g, from, buyer, date);
-  if (!bid) return;
-  const { best, fee } = bid;
+  const start = (Math.floor(g.round / 5) + g.year) % rivals.length;
+  const bids = [...rivals.slice(start), ...rivals.slice(0,start)].slice(0,3)
+    .flatMap(buyer=>{
+      const bid=bestClubBid(g,from,buyer,date);
+      return bid ? [{buyer,...bid}] : [];
+    }).sort((a,b)=>b.best.score-a.best.score);
+  if (!bids.length) return;
+  const { buyer, best, fee } = bids[0];
   g.clubBids.push({
     year: g.year,
     round: g.round,
@@ -292,7 +298,7 @@ export function solicitClubBid(g: Game, date: string) {
     fee,
   });
   const message =
-    buyer.name + " · " + best.p.name + " · $" + fee.toFixed(2) + "M";
+    buyer.name + " · " + best.p.name + " · " + funds(fee,g);
   g.news.unshift(message);
   return message;
 }
@@ -306,12 +312,13 @@ function bestClubBid(
   eligible: (p: Player) => boolean = () => true,
   premium = 1.1,
 ) {
+  const plan = leagueOutlook(g).get(buyer.id)!;
   const targets = from.players
     .filter((p) => !core(from, p) && p.injury <= 0 && eligible(p))
     .map((p) => {
       const q = domesticQuote(g, from, buyer, p, date);
       const score =
-        q.upgrade +
+        q.upgrade + buyerWeight(plan,buyer,p)*.45 +
         Math.max(0, 25 - p.age) * 0.25 +
         (q.leaving ? 5 : 0) +
         (q.buried ? 2 : 0) -
@@ -355,7 +362,7 @@ export function approachOnDeadline(
     team: buyer.id,
     give: best.p.id,
     fee,
-    incoming: "$" + fee.toFixed(2) + "M",
+    incoming: funds(fee,g),
     outgoing: best.p.name,
     status: "pending",
   });

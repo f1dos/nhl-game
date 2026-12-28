@@ -1,3 +1,6 @@
+import {funds,payrollLimit,importedPay,clubCost} from "../engine/europePay";
+import {amountProps,PaySource,payWords} from "./PaySource";
+import { loanLabel } from "../engine/loans";
 import { Impact, DraftRights, DepthStrip } from "./DealRoom";
 import { LoanOffice } from "./EuropeanOffice";
 import { roleLabel, counterDeadline } from "../engine/freeAgency";
@@ -43,7 +46,7 @@ export default function ContractCenter({
   const own=(p:Player)=>team.players.some(x=>x.id===p.id);
   const talks=(p:Player)=>own(p)?negotiationAsk(game,team,p):askingSalary(p,game,game.user);
   const [years, setYears] = useState(opening?Math.max(desiredFreeAgentYears(opening),opening.years):2);
-  const [salary, setSalary] = useState(opening?talks(opening):1);
+  const [salary, setSalary] = useState(opening?talks(opening):wageFloor(game));
   const [message, setMessage] = useState("");
   const [role, setRole] = useState<PromisedRole>("middle-six");
   const ru = game.language === "ru";
@@ -81,7 +84,7 @@ export default function ContractCenter({
     depth:ru?"Игрок ротации":"Rotation", "middle-six":ru?"Второе–третье звено":"Middle six",
     "top-six":ru?"Ведущие звенья":"Top six", star:ru?"Лидер команды":"Franchise player",
   })[value];
-  const cash = (n:number) => "$"+n.toLocaleString(intlLocale(game.language),{minimumFractionDigits:2,maximumFractionDigits:2})+(ru?" млн":"M");
+  const cash = (n:number) => game.competition ? funds(n,game) : "$"+n.toLocaleString(intlLocale(game.language),{minimumFractionDigits:2,maximumFractionDigits:2})+(ru?" млн":"M");
   const shortDate = (date:string) => new Date(date+"T12:00:00Z").toLocaleDateString(intlLocale(game.language),{day:"numeric",month:"long",timeZone:"UTC"});
   const ruStatus: Record<FreeAgentOffer["status"], [string,string]> = {
     pending:["На рассмотрении","Under review"],countered:["Встречное предложение","Counteroffer"],
@@ -120,7 +123,7 @@ export default function ContractCenter({
   ];
   const pendingCost=offers.filter(o=>o.status==="pending").reduce((n,o)=>n+o.salary,0);
   const yearsMax=termLimit(game,renewing);
-  const cap=game.rules.cap;
+  const cap=payrollLimit(game,team);
   const expiring=team.players.filter(p=>canRenew(p,game)).sort((a,b)=>base(b)-base(a));
   return (
     <div className="contract-desk dr-desk">
@@ -128,11 +131,12 @@ export default function ContractCenter({
         <Crest team={team} size={66}/>
         <div><small>{team.name.toLowerCase().includes(team.city.toLowerCase())?team.name:team.city+" "+team.name} · {game.year}/{String(game.year+1).slice(-2)}</small><h1>{l("Контракты и рынок","Contracts & free agency")}</h1></div>
         <div className="dr-stats">
-          <div><small>{l("Зарплаты","Payroll")}</small><b>{cash(salaryTotal(team))}</b></div>
-          <div><small>{l("Свободно","Cap space")}</small><b>{cash(cap-salaryTotal(team))}</b></div>
-          <div><small>{l("Свободно в","Room in")} {game.year+1}/{String(game.year+2).slice(-2)}</small><b title={l("Потолок","Salary cap")+" · "+cash(nextCap(game))}>{cash(nextCap(game)-committedNextSeason(game,team))}</b></div>
+          <div><small>{game.competition?payWords(game)[8]:l("Зарплаты","Payroll")}</small><b>{cash(salaryTotal(team))}</b></div>
+          <div><small>{game.competition?l("Остаток бюджета","Budget left"):l("Свободно","Cap space")}</small><b>{cash(cap-salaryTotal(team))}</b></div>
+          <div><small>{l("Свободно в","Room in")} {game.year+1}/{String(game.year+2).slice(-2)}</small><b title={l("Потолок","Salary cap")+" · "+cash((game.competition?cap:nextCap(game)))}>{cash((game.competition?cap:nextCap(game))-committedNextSeason(game,team))}</b></div>
         </div>
       </header>
+      {game.competition&&<PaySource game={game}/>}
       <nav className="dr-nav">{tabs.map(([key,label])=><button key={key} aria-pressed={section===key} onClick={()=>go(key)}>{label}</button>)}</nav>
       {section==="books"&&<ContractOffice game={game} edit={edit}/>}
       {section==="free"&&<PlayerDirectory game={game} onNegotiate={p=>{
@@ -187,7 +191,7 @@ export default function ContractCenter({
           <div className="neg-sheet">
             <div className="neg-sheet-title"><h3>{pending ? (ru?"Отправленное предложение":"Submitted offer") : (ru?"Ваше предложение":"Your offer")}</h3><Crest team={team} size={32}/></div>
             <div className="neg-terms">
-              <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" type="number" min={wageFloor(game,renewing&&player.years===1)} max={game.rules.cap*.2} step="0.01" value={salary} onChange={e=>setSalary(+e.target.value)}/>}</label>
+              <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {game.competition?"€":ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" {...amountProps(game,salary,setSalary,wageFloor(game,renewing&&player.years===1),.01,game.rules.cap*.2)}/>}</label>
               <label><small>{ru?"Срок, лет":"Term, years"}</small>{pending?<strong>{pending.years}</strong>:<input aria-label="Contract years" type="number" min="1" max={yearsMax} value={years} onChange={e=>setYears(+e.target.value)}/>}</label>
             </div>
             {!pending&&<div className="dr-switch">{Array.from({length:yearsMax},(_,i)=><button key={i} aria-pressed={years===i+1} onClick={()=>setYears(i+1)}>{i+1}</button>)}</div>}
@@ -199,7 +203,7 @@ export default function ContractCenter({
           {!pending && <p>{agentExplanation(latest)}</p>}
           {latest.status==="pending" && <p>{ru ? "Ожидаемый ответ" : "Expected decision"}: {shortDate(latest.decisionDate)}</p>}
           {latest.status==="countered" && <div className="free-agent-counter"><b>{l("До","Until")} {shortDate(counterDeadline(game,latest))}</b>
-            <span>${latest.counterSalary?.toFixed(2)}M · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole && roleName(latest.counterRole)}</span>
+            <span>{cash(latest.counterSalary??salary)} · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole && roleName(latest.counterRole)}</span>
             <button onClick={()=>{
               setSalary(latest.counterSalary ?? salary);
               setYears(latest.counterYears ?? years);
@@ -260,7 +264,7 @@ export default function ContractCenter({
               <strong>
                 <PlayerLink id={offer.playerId} name={offerName(offer)} />
               </strong>
-              <small>{offer.submittedDate} · ${offer.salary.toFixed(2)}M / {offer.years} {ru?"г.":"yrs"} · {offerPlayer(offer)?roleLabel(game,offerPlayer(offer)!,offer.role):offer.role}</small>
+              <small>{offer.submittedDate} · {cash(offer.salary)} / {offer.years} {ru?"г.":"yrs"} · {offerPlayer(offer)?roleLabel(game,offerPlayer(offer)!,offer.role):offer.role}</small>
               <p>{agentExplanation(offer)}</p>
               {offer.competingTeamId && <small>{ru?"Выбрал клуб":"Joined"}: <ClubLink id={offer.competingTeamId} label="id" /></small>}
             </div>
@@ -284,9 +288,10 @@ export default function ContractCenter({
           <table>
             <thead>
               <tr>
-                <th>PLAYER</th>
-                <th>POS</th>
-                <th>AAV</th>
+                <th>{l("ИГРОК","PLAYER")}</th>
+                <th>{l("ПОЗ","POS")}</th>
+                <th>{game.competition?payWords(game)[6]:"AAV"}</th>
+                  {game.competition&&<th>{payWords(game)[4]}</th>}
                 <th>{ru ? "ОСТАЛОСЬ" : "LEFT"}</th>
                 <th>{ru ? "ОСТАТОК" : "REMAINING"}</th>
                 <th>{ru ? "ИСТЕКАЕТ" : "EXPIRY"}</th>
@@ -299,26 +304,21 @@ export default function ContractCenter({
                 .map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <PlayerLink player={p} />{!!p.elcSlidesLeft&&<small> · ELC · {Math.min(10,rookieGames(p,game.year))}/10 · {rookieGames(p,game.year)<10?l("Возможен перенос на год","Slide eligible"):l("Первый год засчитан","First year counted")}</small>}{p.loan&&<small> · {l("Аренда из","On loan from")} {p.loan.parent} · {p.loan.share}%</small>}{p.roleCommitment?.club===team.id&&<small> · {roleLabel(game,p,p.roleCommitment.role)} · {l("В роли","In role")} {p.roleCommitment.met} · {l("Матчи","Games")} {p.roleCommitment.games}/10</small>}
+                      <PlayerLink player={p} />{!!p.elcSlidesLeft&&<small> · ELC · {Math.min(10,rookieGames(p,game.year))}/10 · {rookieGames(p,game.year)<10?l("Возможен перенос на год","Slide eligible"):l("Первый год засчитан","First year counted")}</small>}{p.loan&&<small> · {l("Аренда из","On loan from")} {p.loan.parent} · {p.loan.share}% · {loanLabel(game, p.loan)}</small>}{p.roleCommitment?.club===team.id&&<small> · {roleLabel(game,p,p.roleCommitment.role)} · {l("В роли","In role")} {p.roleCommitment.met} · {l("Матчи","Games")} {p.roleCommitment.games}/10</small>}
                     </td>
                     <td>{p.pos}</td>
-                    <td>${p.salary.toFixed(2)}M</td>
+                    <td>{cash(p.salary)}{game.competition&&clubCost(p)!==p.salary&&<small>{payWords(game)[5]}</small>}</td>
+                    {game.competition&&<td>{cash(clubCost(p))}</td>}
                     <td>{p.years}</td>
                     <td>
-                      $
-                      {(p.contractRemainingValue ?? p.salary * p.years).toFixed(
-                        2,
-                      )}
-                      M
+                      {funds(p.contractRemainingValue ?? p.salary*p.years,game)}
                     </td>
                     <td>
                       {p.contractExpiryYear ?? game.year + p.years}{" "}
-                      {p.extension ? "→ "+p.extension.years+" × $"+p.extension.salary.toFixed(2)+"M" : game.competition?"":p.contractStatus ?? "—"}
+                      {p.extension ? "→ "+p.extension.years+" × "+funds(p.extension.salary,game) : game.competition?"":p.contractStatus ?? "—"}
                     </td>
                     <td>
-                      <span
-                        className={
-                          (p.contractSource === "capwages" || p.contractSource === "puckpedia")
+                      {game.competition&&p.contractSource!=="generated"?<span className="source-badge">{importedPay(p)?"EuroCap · "+payWords(game)[importedPay(p)?.basis==="Reported"?1:0]:payWords(game)[3]}</span>:<span className={ (p.contractSource === "capwages" || p.contractSource === "puckpedia")
                             ? "source-badge verified"
                             : "source-badge"
                         }
@@ -327,8 +327,7 @@ export default function ContractCenter({
                           ? p.contractSource?.toUpperCase()
                           : ru
                             ? "ИГРОВОЙ"
-                            : "GAME"}
-                      </span>
+                            : "GAME"}</span>}
                     </td>
                   </tr>
                 ))}
@@ -344,7 +343,7 @@ export default function ContractCenter({
           .map((h, i) => (
             <p key={i}>
               {h.year} · <ClubLink id={h.team} label="id" /> · {h.player} ·{" "}
-              {h.years} yr / ${h.salary}M AAV
+              {h.years} yr / {cash(h.salary)} AAV
             </p>
           ))}
       </Panel>}

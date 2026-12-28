@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {newGame} from "../src/engine/database";
+import {ensureManagementState, seekCapRelief} from "../src/engine/management";
+import {salaryTotal} from "../src/engine/contracts";
+import {validateSave} from "../src/engine/saves";
+import {archiveFinal,clubSeasons,validClubYear} from "../src/engine/honours";
+import {LOCALES} from "../src/i18n/locales";
+import {bannerWords} from "../src/ui/bannerWords";
+const game=()=>ensureManagementState(newGame("TOR",44211,"en"));
+const clone=<T>(g:T):T=>JSON.parse(JSON.stringify(g));
+
+test("opening cap trades are compensated, affordable and excluded during the freeze and in Europe",()=>{
+  const g=game();
+  g.round=1;
+  const before=g.teams.map(t=>[t.id,salaryTotal(t)] as const);
+  const old=new Map(before);
+  const roster=g.teams.find(t=>t.id===g.user)!.players.map(p=>p.id);
+  const contracts=()=>g.teams.flatMap(t=>t.players.map(p=>[p.id,p.salary,p.years].join('/'))).sort();
+  const money=contracts();
+  assert.ok(!seekCapRelief(g,"2026-12-24"));
+  assert.ok(seekCapRelief(g,"2026-10-10"));
+  const tx=g.transactions!.at(-1)!;
+  const {club,saved}=tx.capRelief!;
+  assert.ok(saved>=.95);
+  assert.ok(Math.abs(old.get(club)!-salaryTotal(g.teams.find(t=>t.id===club)!)-saved)<1e-5);
+  assert.equal(tx.pickIds?.length,1);
+  const pick=g.draftAssets!.find(p=>p.id===tx.pickIds![0])!;
+  assert.ok(pick.round>=3);
+  assert.equal(pick.history.at(-1)?.from,club);
+  assert.equal(pick.currentTeam,tx.moves!.find(x=>x.from===club)!.to);
+  assert.ok(g.teams.every(t=>salaryTotal(t)<=g.rules.cap+1e-6));
+  assert.deepEqual(contracts(),money);
+  assert.deepEqual(g.teams.find(t=>t.id===g.user)!.players.map(p=>p.id),roster);
+  assert.equal(seekCapRelief(g,"2026-10-10"),false);
+  validateSave(clone(g));
+  tx.capRelief!.saved=-5;
+  assert.throws(()=>validateSave(clone(g)),/cap relief/);
+  const euro=ensureManagementState(newGame("KOM",44211,"en"));
+  euro.round=1;
+  assert.equal(seekCapRelief(euro,"2026-10-10"),false);
+});
+
+test("current, archived and saved club seasons use separate results and show the final from either side",()=>{
+  const g=game(),a=g.teams[0],b=g.teams[1];
+  a.record.pts=93;
+  b.record.pts=112;
+  const entry=archiveFinal(g,{a:a.id,b:b.id,winner:b.id,games:[],wins:[1,4]});
+  assert.ok(validClubYear(entry));
+  g.history.push(entry);
+  a.record.pts=0;
+  assert.equal(clubSeasons(g,a,[]).length,1);
+  assert.deepEqual(clubSeasons(g,a,[])[0].series?.score,[1,4]);
+  assert.equal(clubSeasons(g,a,[])[0].record?.pts,93);
+  assert.equal(clubSeasons(g,b,[])[0].won,true);
+  assert.deepEqual(clubSeasons(g,b,[])[0].series?.score,[4,1]);
+  assert.equal(clubSeasons(g,b,[])[0].record?.pts,112);
+  assert.ok(!validClubYear({...entry,champion:a.id}));
+  g.history=[{year:g.year-1,champion:b.id,points:45}];
+  const old=clubSeasons(g,b,[]);
+  assert.equal(old[0].source,"current");
+  assert.equal(old[1].record,undefined);
+  assert.equal(old[1].won,true);
+  assert.ok(LOCALES.every(l=>bannerWords(l).length===15));
+});
+
+test("league archive follows renamed franchises without merging different clubs sharing a city",()=>{
+  const g=game(),team=(id:string)=>g.teams.find(t=>t.id===id)!;
+  const season=(y:number,code:string)=>({y,champ:code,clubs:[{code,gp:22,w:13,l:9,ot:0,pts:26,rank:1}]});
+  const archive=[season(1917,"TAN"),season(1921,"TSP"),season(1966,"TOR"),season(1985,"WIN"),season(2002,"ATL"),season(2027,"TOR")];
+  const tor=clubSeasons(g,team("TOR"),archive);
+  assert.deepEqual(tor.filter(r=>r.won).map(r=>r.year),[1966,1921,1917]);
+  assert.deepEqual(clubSeasons(g,team("WPG"),archive).map(r=>r.year),[2026,2002]);
+});

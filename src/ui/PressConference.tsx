@@ -1,3 +1,6 @@
+import Discussion from "./Discussion";
+import {roundTable} from "../engine/interviews/branching";
+import {interviewSlot,completeInterview} from "../engine/press";
 import { ClubStudio } from "./ClubStudio";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -131,6 +134,8 @@ export function RecordLine({
           <small translate="no">
             {x.journalist} · {x.outlet}
           </small>
+          {e.discussion && <div className="deep-log">{roundTable("press",e.discussion,e.discussion.choices).lines.slice(0,4)
+            .map((l,i)=>i%2?<p key={i}>{l[dialogueLang(game.language)]}</p>:<strong key={i}>{l[dialogueLang(game.language)]}</strong>)}</div>}
           <strong>{x.question}</strong>
         </>
       )}
@@ -245,6 +250,7 @@ export default function PressConference({
     </div>
   ) : null;
   const skipped = entries.some((e) => e.skipped);
+  const interview=done&&!skipped?interviewSlot(game,c):undefined;
   return (
     <div className="mic-stage">
       <ClubStudio press team={team} />
@@ -448,6 +454,12 @@ export default function PressConference({
           </div>
         )}
       </div>
+      {interview && <Discussion key={slot+interview.journalist.id+interview.path.scene} room="press"
+        speaker={interview.journalist.name[lang]} lang={lang} path={interview.path}
+        onFinish={choices=>edit(draft=>{
+          const conference=buildPressConference(draft,type,date);
+          completeInterview(draft,conference,choices);
+        })}/>}
       {done&&extra&&<button type="button" className="mic-visit" onClick={()=>{sent.current=true;setExtended(slot)}}>
         <Mic2 size={18}/><b translate="no">{extra.journalist.name[lang]}</b>
         {ru?"Ещё один вопрос":"Take one more question"}<ArrowUpRight size={16}/>

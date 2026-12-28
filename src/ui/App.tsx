@@ -1,3 +1,5 @@
+import {funds,payrollLimit} from "../engine/europePay";
+import {PaySource} from "./PaySource";
 import {fixedCharge} from "../engine/cap";
 import { familyName } from "../engine/familyName";
 import { LaunchMenu, ClubChooser } from "./StartScreens";
@@ -667,6 +669,7 @@ export default function App() {
     return [n];
   }) : baseNav;
   const title = nav.find((n) => n.key === page)!;
+  const clubBudget = payrollLimit(g,team);
   const salary = rosterCharge(team.players)+fixedCharge(team);
   const roster = team.players.filter(
     (p) =>
@@ -822,9 +825,9 @@ export default function App() {
           />
           <Metric
             label={tr("МЕСТО ПОД ПОТОЛКОМ", "CAP SPACE")}
-            value={`$${(g.rules.cap - salary).toFixed(1)}`}
+            value={funds(clubBudget-salary,g)}
             suffix="M"
-            detail={`${tr("Потолок", "Cap")} $${g.rules.cap.toFixed(1)}M · ${tr("демо-правила", "demo rules")}`}
+            detail={(g.competition?tr("Бюджет","Budget"):tr("Потолок","Cap"))+" · "+funds(clubBudget,g)}
           />
         </div>
         {g.competition && <EuroNext game={g} open={()=>go("europe")}/>}
@@ -926,7 +929,7 @@ export default function App() {
           title={g.competition?tr("ОСНОВНОЙ СОСТАВ","FIRST TEAM"):tr("ОСНОВНОЙ СОСТАВ NHL", "NHL FIRST TEAM")}
           extra={<span className="tag">{leagueName} · {team.players.length}</span>}
         >
-          <PlayerTable
+          <PlayerTable european={!!g.competition}
             players={roster}
             onSelect={setProfile}
             lang={g.language}
@@ -1165,7 +1168,7 @@ export default function App() {
           </div>
         </Panel>
         <Panel title={tr("БОМБАРДИРЫ · TOP 50", "SCORING · TOP 50")}>
-          <PlayerTable
+          <PlayerTable european={!!g.competition}
             players={players.slice(0, 50)}
             onSelect={setProfile}
             lang={g.language}
@@ -1228,31 +1231,30 @@ export default function App() {
       <>
         <PageTitle
           title={tr("Финансы клуба", "Club finances")}
-          sub={tr(
-            "Проверенные AAV и оставшиеся обязательства · миллионы долларов США",
+          sub={g.competition?tr("Основной состав · суммы в евро","Active roster · amounts in euros"):tr(
+                "Проверенные AAV и оставшиеся обязательства · миллионы долларов США",
             "Verified AAV and remaining commitments · USD millions",
           )}
         />
         <div className="metrics">
           <Metric
             label={tr("ЗАРПЛАТНАЯ ВЕДОМОСТЬ", "PAYROLL")}
-            value={`$${salary.toFixed(2)}M`}
+            value={funds(salary,g)}
           />
           <Metric
-            label={tr("ПОТОЛОК ЗАРПЛАТ", "SALARY CAP")}
-            value={`$${g.rules.cap}M`}
+            label={g.competition?tr("БЮДЖЕТ КЛУБА","CLUB BUDGET"):tr("ПОТОЛОК ЗАРПЛАТ", "SALARY CAP")}
+            value={funds(clubBudget,g)}
           />
           <Metric
             label={tr("СВОБОДНО", "AVAILABLE")}
-            value={`$${(g.rules.cap - salary).toFixed(2)}M`}
+            value={funds(clubBudget-salary,g)}
           />
         </div>
         <CapStudio game={g}/>
         <Panel
           title={tr("КОНТРАКТЫ", "CONTRACTS")}
-          extra={
-            <label>
-              {tr("Демо-потолок, $M", "Demo cap, $M")}{" "}
+          extra={g.competition?<PaySource game={g}/>:<label>
+                {tr("Демо-потолок, $M", "Demo cap, $M")}{" "}
               <input
                 className="cap-input"
                 type="number"
@@ -1291,14 +1293,10 @@ export default function App() {
                       <PlayerLink player={p} />
                     </td>
                     <td>{p.pos}</td>
-                    <td>${p.salary.toFixed(2)}M</td>
+                    <td>{funds(p.salary,g)}</td>
                     <td>{p.years}</td>
                     <td>
-                      $
-                      {(p.contractRemainingValue ?? p.salary * p.years).toFixed(
-                        2,
-                      )}
-                      M
+                      {funds(p.contractRemainingValue ?? p.salary*p.years,g)}
                     </td>
                     <td>
                       {p.contractExpiryYear ?? g.year + p.years}{" "}

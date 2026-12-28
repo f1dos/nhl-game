@@ -1,10 +1,12 @@
+import {funds} from "./europePay";
+import {roundMoney} from "./europePay";
 import {internationalClosed} from "./leagueMarket";
 import {licenceBlock,movementBlock,noteMove} from "./registration";
 import { recordTransfer,transferAccount } from "./leagueMarket";
 import {recordContract} from "./contractLedger";
 import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
-import { coverage, fileKey, internationalFee, isOutsideLeague, scoutServices, scoutTiers, type ScoutService } from "./scouting";
+import { reportPrice, coverage, fileKey, internationalFee, isOutsideLeague, scoutServices, scoutTiers, type ScoutService } from "./scouting";
 export { internationalFee } from "./scouting";
 import { playingLeague } from "./worldDatabase";
 import { promiseRole } from "./freeAgency";
@@ -51,7 +53,8 @@ export function scoutInternationalPlayer(
   const points = internationalPoints(g);
   if (points < 4) throw Error(tx(g,"Нужно 4 очка международного скаутинга","You need 4 international scouting points"));
   const team = g.teams.find(t=>t.id===g.user)!;
-  const {price,coverage:level}=scoutServices[tier];
+  const {coverage:level}=scoutServices[tier];
+  const price=reportPrice(g,tier);
   if (transferAccount(g,team).available < price)
     throw Error(tx(g,"Недостаточно денег на скаутинг","Insufficient funds for scouting"));
 
@@ -61,13 +64,13 @@ export function scoutInternationalPlayer(
   if(g.competition)g.internationalScouting=points-4;
   else g.draft!.scoutingPoints -= 4;
   (g.internationalReports??={})[key]={
-    playerId,league:listed?.league??player.league!,service:tier,year:g.year,club:g.user,precision,spent:Math.round(spent*100)/100
+    playerId,league:listed?.league??player.league!,service:tier,year:g.year,club:g.user,precision,spent:roundMoney(spent)
   };
   if(listed){
     listed.scouted=level;
     listed.scoutedBy=g.user;
   }
-  g.news.unshift(tx(g,"Отчёт скаута","Scouting report")+" · "+player.name+" · "+level+"% · −$"+price.toFixed(2)+"M");
+  g.news.unshift(tx(g,"Отчёт скаута","Scouting report")+" · "+player.name+" · "+level+"% · −"+funds(price,g));
 }
 
 export function contactInternationalPlayer(g: Game, playerId: string) {
@@ -148,7 +151,7 @@ export function evaluateInternationalOffer(
         "The signing bonus must be between 0 and one AAV",
       ),
     );
-  if (signingPayroll(g,team) + terms.salary > signingCap(g) + 1e-8)
+  if (signingPayroll(g,team) + terms.salary > signingCap(g,team) + 1e-8)
     throw Error(
       tx(g, "Предложение превышает потолок зарплат", "The offer exceeds the salary cap"),
     );
@@ -177,7 +180,7 @@ export function evaluateInternationalOffer(
       contender +
       feeFit +
       (terms.developmentPlan ? 8 : 0) +
-      clamp(terms.signingBonus / Math.max(0.1, terms.salary), 0, 1) * 8 +
+      clamp(terms.signingBonus / Math.max(0.000001, terms.salary), 0, 1) * 8 +
       candidate.scouted * 0.08 -
       candidate.adaptationRisk * 0.08 -
       candidate.agentLeverage * 0.07 -
@@ -197,7 +200,7 @@ export function submitInternationalOffer(
   // An unverified bid gets a real response at decision time, not a live price oracle.
   if(evaluation.requiredFee > terms.transferFee) {
     if(coverage(g,playerId)===100)
-      throw Error(tx(g, "Клуб требует компенсацию от ", "The club requires a transfer fee of at least ")+"$"+evaluation.requiredFee.toFixed(2)+"M");
+      throw Error(tx(g, "Клуб требует компенсацию от ", "The club requires a transfer fee of at least ")+funds(evaluation.requiredFee,g));
     if(!terms.transferFee) throw Error(tx(g,"Укажите сумму выкупа","Include a release fee"));
   }
   const candidate = g.internationalMarket!.find(
@@ -262,7 +265,7 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       g.news.unshift(candidate.player.name+" · "+offer.message);
       continue;
     }
-    if (offer.salary < wageFloor(g) || signingPayroll(g,team) + offer.salary > signingCap(g) + 1e-8) {
+    if (offer.salary < wageFloor(g) || signingPayroll(g,team) + offer.salary > signingCap(g,team) + 1e-8) {
       offer.status="rejected";
       offer.message=tx(g,"Бюджет клуба изменился, контракт не зарегистрирован.","No room left in the club budget to register this deal.");
       g.news.unshift(candidate.player.name+" · "+offer.message);
@@ -272,8 +275,9 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
     const floor=askingSalary(candidate.player,g,team.id);
     // Compare the wage with the price visible in negotiations. If the club
     // strategy subsequently changes, honour the agent's original quote.
-    const minimum=team.competition ? Math.min(candidate.desiredSalary,floor) : floor;
-    if (offer.score >= 65 && (candidate.player.ovr < premium || offer.salary >= minimum)) {
+    const minimum=team.competition ? candidate.desiredSalary : floor;
+    const realistic=team.competition ? offer.salary>=minimum*(candidate.player.ovr>=premium?1:.86) : candidate.player.ovr<premium||offer.salary>=minimum;
+    if (offer.score >= 65 && realistic) {
       offer.status = "accepted";
       offer.message = tx(
         g,
@@ -281,10 +285,11 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
         "Contract accepted after the transfer documents were checked.",
       );
       const player = candidate.player;
+      delete player.euroOpening;
       player.salary = offer.salary;
       player.years = offer.years;
       player.contractRemainingValue =
-        Math.round(offer.salary * offer.years * 100) / 100;
+        roundMoney(offer.salary * offer.years);
       player.firstPaidSeason=g.year+Number(g.phase==="offseason");
       player.contractExpiryYear = player.firstPaidSeason + offer.years;
       player.contractStatus = !g.competition && player.age + offer.years + Number(g.phase==="offseason") < 27 ? "RFA" : "UFA";
@@ -298,7 +303,7 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       recordContract(g,team.id,player,"sign");
       if (
         team.players.length < 30 &&
-        signingPayroll(g,team) + player.salary <= signingCap(g)
+        signingPayroll(g,team) + player.salary <= signingCap(g,team)
       )
         team.players.push(player);
       else (team.farm ??= []).push(player);
@@ -310,16 +315,16 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       g.news.unshift(
         tx(
           g,
-          `${team.id}: международный контракт подписан — ${player.name}, ${offer.years} г. / $${offer.salary}M AAV.`,
-          `${team.id}: international contract signed — ${player.name}, ${offer.years} yr / $${offer.salary}M AAV.`,
+          `${team.id}: международный контракт подписан — ${player.name}, ${offer.years} г. / ${funds(offer.salary,g)} AAV.`,
+          `${team.id}: international contract signed — ${player.name}, ${offer.years} yr / ${funds(offer.salary,g)} AAV.`,
         ),
       );
     } else if (offer.score >= 52) {
       offer.status = "countered";
       offer.message = tx(
         g,
-        `Контрпредложение агента: минимум $${candidate.desiredSalary.toFixed(2)}M, роль ${candidate.desiredRole}, бонус и план адаптации.`,
-        `Agent's counteroffer: at least $${candidate.desiredSalary.toFixed(2)}M, a ${candidate.desiredRole} role, a bonus and an adaptation plan.`,
+        `Контрпредложение агента: минимум ${funds(candidate.desiredSalary,g)}, роль ${candidate.desiredRole}, бонус и план адаптации.`,
+        `Agent's counteroffer: at least ${funds(candidate.desiredSalary,g)}, a ${candidate.desiredRole} role, a bonus and an adaptation plan.`,
       );
       g.news.unshift(
         tx(

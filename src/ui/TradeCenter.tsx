@@ -1,3 +1,6 @@
+import {funds,payrollLimit} from "../engine/europePay";
+import {embeddedMarks} from '../engine/worldMarks';
+import { leagueWords } from "./leagueWords";
 import { isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import {LoanOffice} from "./EuropeanOffice";
 import {DomesticMarket} from "./MarketOffice";
@@ -102,8 +105,7 @@ export default function TradeCenter({
               <ClubLink team={team} />
             </b>
             <small>
-              ${salaryTotal(team).toFixed(1)}M / $
-              {game.rules.cap.toFixed(1)}M
+              {funds(salaryTotal(team),game)} / {funds(payrollLimit(game,team),game)}
             </small>
           </div>
         </header>
@@ -169,7 +171,7 @@ export default function TradeCenter({
                       </PlayerLink>
                     </b>
                     <small>
-                      {player.pos} · {player.age} {tr("лет", "yrs")}{(!grade||grade.exact)&&<> · ${player.salary}M</>}
+                      {player.pos} · {player.age} {tr("лет", "yrs")}{(!grade||grade.exact)&&<> · {funds(player.salary,game)}</>}
                       <RequestBadge game={game} playerId={player.id} />
                     </small>
                   </span>
@@ -239,20 +241,20 @@ export default function TradeCenter({
       </div>
       <section className="partner-sheet" style={{"--partner":partner.color} as CSSProperties}>
         <header className="partner-club">
-          <img alt="" src={(clubMarks as Record<string,string>)[partner.id] ?? partner.logoUrl} width={72} height={72}/>
+          <img alt="" src={(clubMarks as Record<string,string>)[partner.id] ?? embeddedMarks[partner.id]??partner.logoUrl} width={72} height={72}/>
           <div><small>{tr("Партнёр по обмену","Trade partner")}</small>
             <h2><ClubLink team={partner}/></h2>
             <span>{partner.record.pts} {tr("очк.","PTS")} · {partner.record.gp} {tr("матч.","GP")} · {tr("Средний возраст","Average age")} {brief.age.toFixed(1)}</span>
           </div>
         </header>
-        <div className="partner-priority"><small>{tr("Приоритет усиления","Target position")}</small>
+        <div className="partner-priority"><small data-no-translate="true">{leagueWords(game.language)[brief.outlook.direction]}</small>
           <h3><b>{brief.need.position}</b>{brief.youth ? tr("Молодой игрок","Developing player") : tr("Игрок основы","Immediate contributor")}</h3>
           <p>{brief.need.reason}</p>
           {(game.teamNeeds?.[other] ?? []).length > 1 && <p>{tr("Также ищут","Also seeking")} · {(game.teamNeeds?.[other] ?? []).filter(v=>v.position!==brief.need.position).map(v=>v.position).join(", ")}</p>}
         </div>
-        <div className="partner-budget"><small>{tr("Свободно под потолком","Available cap space")}</small><strong>${brief.space.toFixed(2)}<em>M</em></strong>
-          <meter aria-label={tr("Использовано под потолком","Cap used")} min={0} max={game.rules.cap} value={game.rules.cap-brief.space}/>
-          <p>{tr("Потолок зарплат","Salary cap")} · ${game.rules.cap.toFixed(1)}M</p>
+        <div className="partner-budget"><small>{tr("Свободно под потолком","Available cap space")}</small><strong>{funds(brief.space,game)}</strong>
+          <meter aria-label={tr("Использовано под потолком","Cap used")} min={0} max={payrollLimit(game,partner)} value={payrollLimit(game,partner)-brief.space}/>
+          <p>{tr("Потолок зарплат","Salary cap")} · {funds(payrollLimit(game,partner),game)}</p>
         </div>
         {rival && <p className="partner-rival">{rival.label} · {tr("Соперник потребует премию за обмен.","A rival will demand a premium.")}</p>}
           {(game.gmDiscussions ?? []).some((v) => v.club === other) && (

@@ -1,3 +1,6 @@
+import {funds,importedPay,clubCost} from "../engine/europePay";
+import {PaySource,payWords} from "./PaySource";
+import { loanLabel } from "../engine/loans";
 import { ScoutIntel, ScoutOrders } from "./ScoutDossier";
 import { draftEstimate, isOutsideLeague, scoutReport } from "../engine/scouting";
 import { internationalPoints, scoutInternationalPlayer } from "../engine/international";
@@ -394,8 +397,8 @@ export default function PlayerCard({
           <h2>{p.name}</h2><b>{limited.ovr} OVR</b>
         </div></div>
         {draft&&<div className="sc-intel"><b>{tr("Отчёт перед драфтом","Draft report")} · {draft.level}%</b><p>POT · {draft.potential}</p><p>{tr("Продолжить изучение можно в центре драфта.","Continue scouting in the draft center.")}</p></div>}
-        {report&&<ScoutIntel ru={ru} report={report} restricted={!target||target.transferStatus==="rights-restricted"}/>}
-        {edit&&report&&<ScoutOrders ru={ru} restricted={!target||target.transferStatus==="rights-restricted"} points={internationalPoints(game)} level={report.level}
+        {report&&<ScoutIntel game={game} ru={ru} report={report} restricted={!target||target.transferStatus==="rights-restricted"}/>}
+        {edit&&report&&<ScoutOrders game={game} ru={ru} restricted={!target||target.transferStatus==="rights-restricted"} points={internationalPoints(game)} level={report.level}
           funds={transferAccount(game,game.teams.find(t=>t.id===game.user)!).available}
           buy={service=>edit(g=>scoutInternationalPlayer(g,p.id,service,p))}/>}
       </section>
@@ -438,7 +441,7 @@ export default function PlayerCard({
             </span>
             <h1>{p.name}</h1>
             {p.nhlRights&&<div>NHL Draft {p.nhlRights.year} · #{p.nhlRights.pick} · {p.nhlRights.nhl}</div>}
-            {p.loan&&<div>{tr("Аренда","Loan")} · {p.loan.parent} → {p.loan.club} · {p.loan.share}%</div>}
+            {p.loan&&<div>{tr("Аренда","Loan")} · {p.loan.parent} → {p.loan.club} · {p.loan.share}% · {loanLabel(game, p.loan)}</div>}
             <div className="pc-chips">
               <span className="pc-chip pos">
                 {p.pos} · {posName[p.pos][ru ? 0 : 1]}
@@ -544,11 +547,11 @@ export default function PlayerCard({
           />
           <div className="pc-vital">
             <small>{tr("КОНТРАКТ", "CONTRACT")}</small>
-            <b>${p.salary.toFixed(2)}M</b>
+            <b>{funds(p.salary,game)}</b>
             <span>
               {p.years} {tr("г.", "yr")} ·{" "}
               {p.contractExpiryYear ?? game.year + p.years}{" "}
-              {p.extension ? "→ "+p.extension.years+" × $"+p.extension.salary.toFixed(2)+"M" : p.contractStatus ?? ""}
+              {p.extension ? "→ "+p.extension.years+" × "+funds(p.extension.salary,game) : p.contractStatus ?? ""}
             </span>
           </div>
           <div className="pc-vital">
@@ -613,8 +616,13 @@ export default function PlayerCard({
                 const contracts = (game.contractHistory ?? []).filter(h => h.playerId ? h.playerId === p.id : h.player === p.name);
                 const trades = playerTrades(game,p);
                 const rows = [
-                  ...contracts.map(h => ({route:undefined,club:h.team,date:h.date ?? String(h.year),title:h.action === "extend" ? tr("Продление","Extension") : tr("Контракт","Contract"), detail:`${h.team} · ${h.years} ${tr("г.","yr")} · $${h.salary.toFixed(2)}M AAV · $${(h.years*h.salary).toFixed(2)}M ${tr("всего","total")}`})),
-                  ...trades.map(h => ({route:tradeRoute(h,p),club:undefined,date:h.date ?? String(h.year),title:h.mechanism==="buyout"?tr("Выкуп контракта","Contract buyout"):h.mechanism==="fee"?tr("Денежный трансфер","Cash transfer"):tr("Обмен","Trade"),detail:h.message})),
+                  ...contracts.map(h => ({route:undefined,club:h.team,date:h.date ?? String(h.year),title:h.action === "extend" ? tr("Продление","Extension") : tr("Контракт","Contract"), detail:`${h.team} · ${h.years} ${tr("г.","yr")} · ${funds(h.salary,game)} AAV · ${funds(h.years*h.salary,game)} ${tr("всего","total")}`})),
+                  ...trades.map(h => ({route:tradeRoute(h,p),club:undefined,date:h.date ?? String(h.year),title:
+                    h.mechanism==="loan" ? tr("Аренда","Loan") :
+                    h.mechanism==="return" ? tr("Возврат из аренды","Loan return") :
+                    h.mechanism==="buyout" ? tr("Выкуп контракта","Contract buyout") :
+                    h.mechanism==="fee" ? tr("Денежный трансфер","Cash transfer") : tr("Обмен","Trade"),
+                    detail:h.message})),
                 ].reverse().sort((a,b)=>b.date.localeCompare(a.date));
                 const badge = (id:string) => {
                   const team = game.teams.find(t => t.id === id);
@@ -917,8 +925,8 @@ export default function PlayerCard({
               <h3>{tr("СТАТУС И КОНТРАКТ", "STATUS & CONTRACT")}</h3>
               <dl>
                 <div>
-                  <dt>{tr("Зарплата (AAV)", "Cap hit")}</dt>
-                  <dd>${p.salary.toFixed(2)}M</dd>
+                  <dt>{game.competition?payWords(game)[importedPay(p)&&importedPay(p)?.cost!==p.salary?5:6]:tr("Зарплата (AAV)", "Cap hit")}</dt>
+                  <dd>{funds(p.salary,game)}{game.competition&&importedPay(p)&&clubCost(p)!==p.salary&&<small style={{display:"block"}}>{payWords(game)[4]} · {funds(clubCost(p),game)}</small>}</dd>
                 </div>
                 {p.contractSource === "capwages" && p.annualContractKey && (() => {
                   const [, caps, cash] = annualContracts[p.annualContractKey];
@@ -940,9 +948,7 @@ export default function PlayerCard({
                 <div>
                   <dt>{tr("Остаток", "Remaining value")}</dt>
                   <dd>
-                    $
-                    {(p.contractRemainingValue ?? p.salary * p.years).toFixed(2)}
-                    M
+                    {funds(p.contractRemainingValue ?? p.salary*p.years,game)}
                   </dd>
                 </div>
                 <div>
@@ -955,7 +961,7 @@ export default function PlayerCard({
                 <div>
                   <dt>{tr("Источник", "Source")}</dt>
                   <dd>
-                    {p.contractSource === "capwages" ? "CapWages" : p.contractSource === "puckpedia"
+                    {game.competition&&p.contractSource!=="generated"&&p.salary>0?<PaySource game={game} player={p}/>:p.contractSource === "capwages" ? "CapWages" : p.contractSource === "puckpedia"
                       ? "PuckPedia"
                       : tr("Игровой", "Game")}
                   </dd>

@@ -1,9 +1,12 @@
+import {localCover,foreignDemand,usdPerEuro} from "./europePay";
+import {priceOpeningClub} from "./europePay";
+import {czechOpening} from "./czechReference";
+import {familyName} from "./familyName";
 import {identify,rosterIdentity} from "./registration";
 import {ensureSchools,intake} from "./academy";
 import { domesticSystem, intakeOverall, domesticLevel } from "./domesticBalance";
 import {europeSeason} from "./europe";
 import {evaluateField, relativeStrength} from "./europeanStrength";
-import { worldMarks } from "./worldMarks";
 import { nationalName } from "./names";
 import raw from "../data/world-2026-27.json";
 import { autoLines, createPlayer, rankTeams } from "./database";
@@ -13,7 +16,7 @@ import { calibrateLeague, clubOverall, europeanClubCeiling, setPlayerOverall } f
 import { RNG } from "./random";
 import { emptyRecord, type Game, type InternationalCandidate, type Team, type Player, type Position } from "./types";
 import { ensureUserIceTime } from "./iceTime";
-import { clubGames, isSecondDivision, leagueCalendar, leagues, matchNounRu, playingLeague, worldRatingModel, worldRatingsRevision, worldRatingShift, type LeagueId } from "./worldRules";
+import { clubGames, isSecondDivision, leagueCalendar, leagues, ratingShift, matchNounRu, playingLeague, worldRatingModel, worldRatingsRevision, type LeagueId } from "./worldRules";
 import type { Locale } from "../i18n/locales";
 
 type PlayerRow = [name:string, pos:Position|"F", number?:number, age?:number, nation?:string,
@@ -52,25 +55,19 @@ function scoutClub(c:ClubRow, field:ReturnType<typeof evaluateField>) {
 }
 
 const opening=new Map<string,ReturnType<typeof scoutClub>>();
-// Club targets apply to the 2026/27 roster only. Results, transfers and
-// development in a continuing career are always calculated from its players.
-const czechOpening: Readonly<Record<string, number>> = {
-  PAR:74, TRI:74, KVA:71, KLA:72, LIT:70, VIT:68, PLZ:73,
-  LIB:71, MLB:69, MHK:71, KOM:71, SPA:72, CEB:72, OLO:69,
-};
 function prepareLeague(id:LeagueId){
-  // Do the largest-remainder pass on the original 2026/27 scale. Moving the
-  // floating-point estimates first would break ties between teammates.
-  const shift=worldRatingShift(id);
-  const baseline=leagues[id].level;
-  const level=baseline-shift;
+  const maxLevel=europeanClubCeiling()-8;
+  // Run the previous allocation first. Recentring after a cap would also
+  // change unaffected teammates and redistribute points to other clubs.
+  const level=Math.min(maxLevel,leagues[id].level-ratingShift(id));
   const clubs=worldClubs.filter(c=>c.league===id);
   const field=evaluateField(clubs);
   const squads=clubs.map(c=>scoutClub(c,field));
   const sum=(ps:{ovr:number}[])=>ps.reduce((n,p)=>n+p.ovr,0);
   const starters=squads.flatMap(t=>t.players);
   const target=level*starters.length;
-  const relative=relativeStrength(squads.map(s=>field.team(s.club,s.players)),europeanClubCeiling-8-baseline);
+  const games=clubs.reduce((sum,c)=>sum+c.sample[0],0)/clubs.length;
+  const relative=relativeStrength(squads.map(s=>field.team(s.club,s.players)),maxLevel-level,games);
   // Rounding the mean of each roster can move the club average. Give the
   // extra point to the largest remainders without a second club OVR bonus.
   const sides=squads.map((s,i)=>{
@@ -96,17 +93,19 @@ function prepareLeague(id:LeagueId){
     remaining-=step;
   }
   for(const {s,total,n} of sides){
-    const change=(total-sum(s.players))/n;
+    // Set Czech grades directly in the roster. Every other club receives a
+    // share of its league total. Apply the same adjustment to the reserves.
+    const budget=id==="ELH" ? n*Math.min(maxLevel,czechOpening[s.club.id]-8) : total;
+    const change=(budget-sum(s.players))/n;
     const order=s.players.map(p=>{
       const ideal=p.ovr+change;
       p.ovr=Math.floor(ideal);
       return {p,remainder:ideal-p.ovr};
     }).sort((a,b)=>b.remainder-a.remainder);
-    for(const {p} of order.slice(0,total-sum(s.players)))p.ovr++;
+    for(const {p} of order.slice(0,budget-sum(s.players)))p.ovr++;
     for(const p of s.bench)p.ovr=Math.round(p.ovr+change);
-    const requested=id==="ELH" ? czechOpening[s.club.id] : undefined;
-    const adjustment=requested===undefined ? shift : requested-8-Math.round(total/n);
-    for(const p of s.roster)p.ovr+=adjustment;
+    const shift=ratingShift(id,s.club.id,Math.round(budget/n)+8);
+    for(const p of s.roster)p.ovr+=shift;
     opening.set(s.club.id,s);
   }
 }
@@ -114,6 +113,13 @@ function prepareLeague(id:LeagueId){
 function openingSquad(c:ClubRow) {
   if(!opening.has(c.id))prepareLeague(c.league);
   return opening.get(c.id)!;
+}
+export function openingPlayerOverall(id:string) {
+  const [,league,club,index]=id.split("-");
+  const row=worldClub(club);
+  if(!row || row.league!==league)return;
+  const player=openingSquad(row).roster[Number(index)];
+  return player?.id===id?player.ovr:undefined;
 }
 // Fast, read-only path for fixtures outside the active league.
 export function openingClubOverall(id:string) {
@@ -146,8 +152,7 @@ function makeClub(c:ClubRow):Team {
     const expires=c.terms?.[index];
     p.years=expires?expires-2026:r.int(1,years>34?2:4);
     p.contractExpiryYear=2026+p.years;
-    p.salary=askingSalary(p,undefined,undefined,league.cap,c.league);
-    p.contractRemainingValue=+(p.salary*p.years).toFixed(2);
+
     p.contractStatus="UFA";
     p.contractType="international";
     return p;
@@ -158,10 +163,11 @@ function makeClub(c:ClubRow):Team {
   const club:Team={
     id:c.id,competition:c.league,city:c.city,name:c.name,
     conference:c.league==="NED2"?c.division!:c.league==="KHL"?(["Bobrov","Tarasov"].includes(c.division!)?"West":"East"):league.en,
-    division:c.division||league.en, color:c.color,accent:c.accent,logoUrl:worldMarks[c.id],
+    division:c.division||league.en, color:c.color,accent:c.accent,logoUrl:c.logo || undefined,
     arenaCapacity:c.capacity,ahlAffiliate:c.name+" II",players,farm:bench,prospects:[],lines:[],defense:[],goalie:"",
     tactics:{forecheck:"1-2-2",pace:50,physical:50,shooting:50},record:emptyRecord(),
   };
+  priceOpeningClub(club,league.level);
   registerRoster(club,league.cap);autoLines(club);
   club.tactics=domesticSystem(club);
   return club;
@@ -201,6 +207,7 @@ export function visitingClub(g:Game,id:string){
     if(sub>=0)kept.push(...reserve.splice(sub,1));
     else{
       const cover=createPlayer(rng,id+"-cup-"+player.number,player.pos,Math.max(46,player.ovr-6));
+      localCover(cover,t.competition!,leagues[t.competition!].level);
       cover.number=player.number;
       kept.push(cover);
     }
@@ -225,11 +232,12 @@ function candidate(g:Game,c:ClubRow,player:Player,term:number,free:boolean):Inte
   player.currentClub=c.name;
   player.years=free?0:1;
   player.contractExpiryYear=g.year+player.years;
+  const demand=foreignDemand(g,player,askingSalary(player,g),player.salary,free);
   if(free)player.salary=0;
   player.contractRemainingValue=player.salary*player.years;
   const level=g.competition?domesticLevel(g.teams[0]):74;
   return {player,league:playingLeague(c.league),club:c.name,contractUntil:g.year+player.years,
-    transferStatus:free?"free":"release-required",desiredSalary:Math.max(.8,askingSalary(player,g)),desiredYears:term,
+    transferStatus:free?"free":"release-required",desiredSalary:demand,releaseRate:g.competition?1:usdPerEuro,desiredYears:term,
     desiredRole:g.competition ? player.ovr>=level+3?"top-six":player.ovr>=level-2?"rotation":"depth" :
       player.ovr>78?"top-six":term===3?"depth":"rotation",
     adaptationRisk:20+stableHash(player.id)%55,agentLeverage:30+stableHash(player.name)%60,
@@ -278,7 +286,7 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
   const lg=leagues[id];
   const games=clubGames(id,teams.find(t=>t.id===user)!);
   const game:Game={
-    competition:id,version:1,worldRatingsRevision,id:`career-${id}-${Date.now()}`,user,language,seed,marketSeed:seed,year:2026,
+    competition:id,version:1,worldPayRevision:1,worldRatingsRevision,id:`career-${id}-${Date.now()}`,user,language,seed,marketSeed:seed,year:2026,
     teams,round:0,phase:"regular",schedule:leagueCalendar(id,teams,2026),bracket:[],playoffRound:0,
     draftAssets:[],history:[],rules:{cap:lg.cap},juniorPlayers:[],
     dataSource:{kind:"official-identities-modeled-ratings",season:"2026/27",source:worldClub(user)!.source,
@@ -339,14 +347,16 @@ export function europeanClass(year:number,g?:Game){
  const list=real.sort((a,b)=>b.player.ovr-a.player.ovr).slice(0,14);
  junior.sort((a,b)=>b.p.potential-a.p.potential||b.p.ovr-a.p.ovr);
  const represented=new Set<string>();
+ const families=new Set(list.map(x=>familyName(x.player.name)));
  for(const {p,c} of junior){
     if(list.length>=18)break;
-    if(represented.has(c.league))continue;
+    if(represented.has(c.league)||families.has(familyName(p.name)))continue;
     const player=createPlayer(new RNG(stableHash(p.id)),p.id,p.pos,p.ovr);
     Object.assign(player,{name:p.name,nation:p.nation,birthDate:p.birthDate,identitySource:"generated",trainedIn:p.nation});
     if(known(player))continue;
     setPlayerOverall(player,clampDraft(p.ovr-4));
     list.push({player,club:c.name+" U20",league:playingLeague(c.league)});
+    families.add(familyName(p.name));
     represented.add(c.league);
  }
  return list;

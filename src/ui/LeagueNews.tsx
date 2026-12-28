@@ -1,3 +1,5 @@
+import {funds} from "../engine/europePay";
+import LeaguePulse from "./LeaguePulse";
 import { intlLocale } from "../i18n/locales";
 import { clubTitle } from "../engine/worldRules";
 import {translateEnglish as englishText} from "../i18n/englishMatch";
@@ -98,9 +100,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
           " · " +
           x.years +
           tr(" г.", " yr") +
-          " / $" +
-          x.salary.toFixed(2) +
-          "M",
+          " / " + funds(x.salary,g),
       ),
   ];
   const fixtures = stories.filter((f) => !f.result).slice(0, 5);
@@ -115,6 +115,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
         </div>
         <time>{g.calendar?.date && date(g.calendar.date)}</time>
       </header>
+      <LeaguePulse game={g}/>
       <MediaDesk game={g}/>
       <h2>{tr("Матч-центр","Match centre")}</h2>
       <div className="desk-switch">

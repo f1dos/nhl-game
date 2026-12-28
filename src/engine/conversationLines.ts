@@ -252,8 +252,8 @@ export const MANAGER_OPENINGS: Record<
         en: "Let's honestly compare expectations on term, role and money before any official offer.",
       },
       (c) => ({
-        ru: `Сейчас ты получаешь ${c.salary} млн в год. Давай честно: что для тебя важнее — срок, роль или деньги?`,
-        en: `You're earning $${c.salary}M a year right now. Honestly — what matters most to you: term, role or money?`,
+        ru: `Сейчас ты получаешь ${c.salary} в год. Давай честно: что для тебя важнее — срок, роль или деньги?`,
+        en: `You're earning ${c.salary} a year right now. Honestly — what matters most to you: term, role or money?`,
       }),
     ],
     direct: [
@@ -264,12 +264,12 @@ export const MANAGER_OPENINGS: Record<
       (c) =>
         c.noGames
           ? {
-              ru: `Под потолком у нас мало места. За ${c.salary} млн мы ждём от тебя очень многого.`,
-              en: `We're tight against the cap. At $${c.salary}M we expect a great deal from you.`,
+              ru: `Под потолком у нас мало места. За ${c.salary} мы ждём от тебя очень многого.`,
+              en: `We're tight against the cap. At ${c.salary} we expect a great deal from you.`,
             }
           : {
-              ru: `Под потолком у нас мало места. За ${c.salary} млн мы ждём больше, чем ${c.stat.ru}.`,
-              en: `We're tight against the cap. At $${c.salary}M we expect more than ${c.stat.en}.`,
+              ru: `Под потолком у нас мало места. За ${c.salary} мы ждём больше, чем ${c.stat.ru}.`,
+              en: `We're tight against the cap. At ${c.salary} we expect more than ${c.stat.en}.`,
             },
     ],
     demanding: [
@@ -847,8 +847,8 @@ export const REPLY_CORES: Record<
         en: `Let my agent handle the numbers. I've got ${c.contract.en} and I'm in no rush.`,
       }),
       (c) => ({
-        ru: `Я получаю ${c.salary} млн в год и знаю, что говорит рынок. Посмотрим, совпадут ли ожидания.`,
-        en: `I'm at $${c.salary}M a year and I know what the market says. We'll see if the expectations meet.`,
+        ru: `Я получаю ${c.salary} в год и знаю, что говорит рынок. Посмотрим, совпадут ли ожидания.`,
+        en: `I'm at ${c.salary} a year and I know what the market says. We'll see if the expectations meet.`,
       }),
       {
         ru: "Не со всем согласен, но понимаю, что у клуба есть потолок зарплат.",

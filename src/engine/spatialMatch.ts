@@ -4546,7 +4546,9 @@ export class SpatialMatch {
       this.thirdArrival=slipping ? {runner:option.mate.id,passer:owner.id,until:this.skatingTime+travel+1.04}:undefined;
       this.pendingPass = {
         passer: owner.id, target: option.mate.id, aim,
-        offer:slipping || (callExchange && point && !play && adv<=19.1 &&
+        // On the return the cutter may already face the net. Present the
+        // blade to the wing before release so the feed clears the skates.
+        offer:slipping || (play?.called && option===giveBack) || (callExchange && point && !play && adv<=19.1 &&
           Math.abs(option.mate.z)>3.7 && option.mate.x*dir>11.8 && this.player(option.mate.id).pos!=="D")
           ? wallOffer(origin,option.mate,this.stickSides.get(option.mate.id)!) : undefined,
         speed: option.speed+ICE_DRAG*travel*.5, at: this.skatingTime+.2,

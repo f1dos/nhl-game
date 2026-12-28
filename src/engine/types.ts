@@ -81,6 +81,7 @@ export interface Player {
   contractSalaryYear?: number;
   contractExpiryYear?: number;
   contractStatus?: "UFA" | "RFA";
+  euroOpening?: boolean;
   contractRemainingValue?: number;
   performanceForm?: number;
   formAdjustment?: number;
@@ -97,6 +98,7 @@ export interface Player {
   lastConversationRound?: number;
   lastMeetingGame?:string;
   conversationHistory?: {
+    discussion?: import("./interviews/branching").DiscussionRecord;
     lockerScene?:string;
     year: number;
     round: number;
@@ -285,6 +287,7 @@ export interface InternationalCandidate {
   contractUntil: number;
   transferStatus: "free" | "release-required" | "rights-restricted";
   desiredSalary: number;
+  releaseRate?:number;
   desiredYears: number;
   desiredRole: InternationalRole;
   adaptationRisk: number;
@@ -452,6 +455,7 @@ export interface PreseasonFixture {
   neutral?: boolean;
 }
 export interface PressAppearance {
+  discussion?: import("./interviews/branching").DiscussionRecord;
   club?:string;
   opponentId?:string;
   playerName?:string;
@@ -727,6 +731,7 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  coverLog?: import("./reserveCover").CoverSpell[];
   europeanDraft?: import("./academy").Selection[];
   transferBook?: import("./leagueMarket").TransferEntry[];
   clubBids?: import("./leagueMarket").ClubBid[];
@@ -790,7 +795,7 @@ export interface Game {
     salary: number;
   }[];
   realTradeSnapshot?: boolean;
-  transactions?: { pickIds?: string[]; moves?: {id:string; from:string; to:string; ovr:number}[]; historical?: boolean; year: number; date?: string; kind?: "trade"; mechanism?:"buyout"|"fee"|"loan"|"return"; playerIds?: string[]; round: number; message: string }[];
+  transactions?: { capRelief?:{club:string;saved:number}; pickIds?: string[]; moves?: {id:string; from:string; to:string; ovr:number}[]; historical?: boolean; year: number; date?: string; kind?: "trade"; mechanism?:"buyout"|"fee"|"loan"|"return"; playerIds?: string[]; round: number; message: string }[];
   draft?: DraftState;
   draftHistory?: DraftHistory[];
   /** Specialists available for hire this season. */
@@ -821,6 +826,7 @@ export interface Game {
   openingRatingsSeed?: number;
   openingRatingsRevision?: number;
   /** European roster and international market scale, including NHL saves. */
+  worldPayRevision?: number;
   worldRatingsRevision?: number;
   id: string;
   seed: number;
@@ -835,7 +841,7 @@ export interface Game {
   last?: Result;
   clubMatchHistory?: ClubMatch[];
   news: string[];
-  history: { year: number; champion: string; points: number }[];
+  history: import("./honours").ClubYear[];
   awards?: import("./awards").SeasonAward[];
   rules: { cap: number };
   language: Locale;

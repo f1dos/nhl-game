@@ -1,3 +1,4 @@
+import {funds as money} from "../engine/europePay";
 import {
   BadgeCheck,
   Binoculars,
@@ -5,24 +6,27 @@ import {
   LockKeyhole,
 } from "lucide-react";
 import {
-  scoutServices,
+  scoutServices,reportPrice,
   scoutTiers,
   type ScoutReport,
   type ScoutService,
 } from "../engine/scouting";
 import { ATTRIBUTE_NAMES } from "./attributeNames";
 
-const cash = (v: number) => "$" + v.toFixed(2) + "M";
+import type {Game} from "../engine/types";
 
 export function ScoutIntel({
+  game,
   report: r,
   ru,
   restricted = false,
 }: {
+  game: Game;
   report: ScoutReport;
   ru: boolean;
   restricted?: boolean;
 }) {
+  const cash=(v:number)=>money(v,game);
   const tr = (a: string, b: string) => (ru ? a : b);
   const skills = Object.entries(r.skills);
   const approx = r.exact ? "" : "≈";
@@ -91,7 +95,7 @@ export function ScoutIntel({
                 <div>
                   <dt>{tr("Выкуп", "Release fee")}</dt>
                   <dd>
-                    {r.fee == null ? "—" : r.fee ? approx + cash(r.fee) : "$0"}
+                    {r.fee == null ? "—" : r.fee ? approx + cash(r.fee) : cash(0)}
                   </dd>
                 </div>
                 <div>
@@ -145,6 +149,7 @@ export function ScoutIntel({
 }
 
 export function ScoutOrders({
+  game,
   ru,
   points,
   funds,
@@ -152,6 +157,7 @@ export function ScoutOrders({
   buy,
   restricted = false,
 }: {
+  game: Game;
   restricted?: boolean;
   ru: boolean;
   points: number;
@@ -159,6 +165,7 @@ export function ScoutOrders({
   level: number;
   buy: (service: ScoutService) => void;
 }) {
+  const cash=(v:number)=>money(v,game);
   const tr = (a: string, b: string) => (ru ? a : b);
   const copy = {
     local: [
@@ -210,7 +217,7 @@ export function ScoutOrders({
       {scoutTiers
         .filter((k) => scoutServices[k].coverage > level)
         .map((k) => {
-          const { price, coverage } = scoutServices[k];
+          const { coverage } = scoutServices[k],price=reportPrice(game,k);
           return (
             <button
               type="button"
@@ -224,7 +231,7 @@ export function ScoutOrders({
                 <b>{copy[k][0]}</b>
                 <small>{copy[k][1]}</small>
               </span>
-              <strong>${price * 1000}k</strong>
+              <strong>{game.competition?cash(price):"$"+price*1000+"k"}</strong>
               <ChevronRight />
             </button>
           );

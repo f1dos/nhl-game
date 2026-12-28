@@ -1,3 +1,4 @@
+import {funds} from "../engine/europePay";
 import { useState } from "react";
 import { ArrowRightLeft, GraduationCap, Globe2 } from "lucide-react";
 import {
@@ -11,6 +12,8 @@ import {
   agreeLoan,
   currentLoans,
   loanQuote,
+  loanLabel,
+  loanMonths,
   loanGames,
   recallAllowed,
   recallLoan,
@@ -28,7 +31,7 @@ import { PlayerPortrait } from "./PlayerCard";
 import { Crest } from "./components";
 type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
 const tr = (g: Game) => (a: string, b: string) => tx(g, a, b);
-const cash = (n: number) => "$" + n.toFixed(2) + "M";
+const cash = (n: number) => funds(n,true);
 export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
   const l = tr(g),
     s = sheetFor(t, g.year),
@@ -187,6 +190,7 @@ export function LoanOffice({ game: g, edit }: Props) {
     [term, setTerm] = useState(0);
   const teams = g.teams.filter((x) => x !== t);
   const partner = teams.find((x) => x.id === club) ?? teams[0];
+  const duration = new Intl.NumberFormat(g.language ?? "ru", { style: "unit", unit: "month", unitDisplay: "long" });
   const [from, to] = out ? [t, partner] : [partner, t];
   const list = [...from.players, ...(from.farm ?? [])]
     .map((p) => ({ p, q: loanQuote(g, from, to, p, share, term) }))
@@ -249,9 +253,9 @@ export function LoanOffice({ game: g, edit }: Props) {
           {l("Срок", "Duration")}
           <select value={term} onChange={(e) => setTerm(+e.target.value)}>
             <option value="0">{l("До конца сезона", "Season end")}</option>
-            {[5, 10].map((x) => (
+            {loanMonths.map((x) => (
               <option key={x} value={x}>
-                {x} {l("туров", "rounds")}
+                {duration.format(x)}
               </option>
             ))}
           </select>
@@ -281,7 +285,7 @@ export function LoanOffice({ game: g, edit }: Props) {
             {p.age} · {p.ovr} OVR · {to.id} · {l("В очереди на позицию","Depth rank")} {p.pos} #{q.depth+1} ·{" "}
             {registrationSummary(g, to, p)}
           </small>
-          <small>{q.due?l("До тура ","Until round ")+q.due:l("До конца сезона","Season end")} · {l("Минимальная доля","Minimum share")} {q.minimum}% {q.cover&&" · "+l("Замена","Cover")+" · "+q.cover.name}</small>
+          <small>{loanLabel(g, q)} · {l("Минимальная доля","Minimum share")} {q.minimum}% {q.cover&&" · "+l("Замена","Cover")+" · "+q.cover.name}</small>
           <small className={q.issue ? "eu-warning" : ""}>
             {q.issue ||
               l(
@@ -308,8 +312,8 @@ export function LoanOffice({ game: g, edit }: Props) {
         </summary>
         <p>
           {l(
-            "Отзыв доступен после трёх туров до дедлайна, если игрок сыграл меньше половины матчей.",
-            "Recall before the deadline after three rounds with fewer than half played.",
+            "До дедлайна игрока можно отозвать после трёх туров, если он сыграл меньше половины матчей.",
+            "Before the deadline, the parent club can recall a player after three league rounds if he played fewer than half the games.",
           )}
         </p>
         {active.map(({ p: x, t: b, deal: d }) => (
@@ -320,9 +324,7 @@ export function LoanOffice({ game: g, edit }: Props) {
             </span>
             <span>
               {loanGames(x)} GP ·{" "}
-              {d.end
-                ? l("до тура ", "through round ") + d.end
-                : l("до конца сезона", "season end")}
+              {loanLabel(g, d)}
             </span>
             {d.parent === g.user && (
               <button
@@ -535,7 +537,7 @@ export function YouthHub({ game: g, edit }: Props) {
                 : confirm
                   ? l("Подписать в резерв", "Confirm reserve signing")
                   : l("Первый контракт", "First contract")}{" "}
-              · 3 × {cash(firstWage(p))}
+              · 3 × {cash(firstWage(p,g.competition!))}
             </button>
             {confirm && (
               <button onClick={() => setConfirm(false)}>

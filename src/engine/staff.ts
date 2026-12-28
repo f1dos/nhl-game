@@ -1,3 +1,4 @@
+import {funds,roundMoney,wageMarkets} from "./europePay";
 import type { Game, Team, TrainingSession } from "./types";
 import { nationalName, seeded } from "./names";
 import { tx } from "./text";
@@ -180,6 +181,17 @@ function marketFor(g: Game) {
 }
 
 /** Creates staff for all clubs and refreshes the market once per season. */
+export function staffBudget(g:Game){
+  return g.competition?roundMoney(wageMarkets[g.competition][3]*.00015):STAFF_BUDGET;
+}
+function domesticStaff(g:Game){
+  if(!g.competition)return;
+  const scale=staffBudget(g)/STAFF_BUDGET;
+  const set=(m:StaffMember)=>{m.salary=roundMoney(staffSalary(m.role,m.rating)*scale)};
+  for(const t of g.teams)for(const m of Object.values(t.staff??{}))if(m)set(m);
+  for(const m of g.staffMarket??[])set(m);
+}
+
 export function ensureStaff(g: Game) {
   for (const team of g.teams) team.staff ??= openingStaff(team, g.seed);
   const retiredCount = g.retired?.length ?? 0;
@@ -189,6 +201,7 @@ export function ensureStaff(g: Game) {
       g.staffMarket.push(...alumniCandidates(g).filter(m => !listed.has(m.id)));
       g.alumniProcessedCount = retiredCount;
     }
+    domesticStaff(g);
     return;
   }
   const firstSeason = g.staffYear === undefined;
@@ -217,6 +230,7 @@ export function ensureStaff(g: Game) {
     }
   }
   g.staffMarket = [...alumniCandidates(g), ...marketFor(g)];
+  domesticStaff(g);
   g.alumniProcessedCount = retiredCount;
 }
 
@@ -235,8 +249,8 @@ export function hireStaff(g: Game, candidateId: string) {
   if (!candidate) throw Error(tx(g, "Специалист недоступен", "Specialist unavailable"));
   const current = team.staff?.[candidate.role];
   const budget = staffPayroll(team) - (current?.salary ?? 0) + candidate.salary;
-  if (budget > STAFF_BUDGET + 1e-9)
-    throw Error(tx(g, `Бюджет штаба превышен: $${budget.toFixed(2)}M из $${STAFF_BUDGET}M`, `Staff budget exceeded: $${budget.toFixed(2)}M of $${STAFF_BUDGET}M`));
+  if (budget > staffBudget(g) + 1e-9)
+    throw Error(tx(g, `Бюджет штаба превышен: ${funds(budget,g)} из ${funds(staffBudget(g),g)}`, `Staff budget exceeded: ${funds(budget,g)} of ${funds(staffBudget(g),g)}`));
   team.staff ??= {};
   team.staff[candidate.role] = { ...candidate, years: Math.max(2, candidate.years) };
   g.staffMarket = g.staffMarket!.filter((m) => m.id !== candidateId);

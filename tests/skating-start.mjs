@@ -73,6 +73,10 @@ for (const hz of [30, 60, 120])
     let previous,
       firstLift = Infinity,
       changes = 0,
+      release = 0,
+      hipPeak = 0,
+      shoulderPeak = 0,
+      shoulder = 0,
       edge = 0;
     const dt = 1 / hz;
     for (let i = -6; i < 23; i++) {
@@ -95,6 +99,7 @@ for (const hz of [30, 60, 120])
           face: 0,
           puckX: 0,
           puckZ: z + 2,
+          nearBoards: t < 0.5,
           pressure: t < 0.5 ? 0.84 : 4,
           hasPuck: false,
           padContact:
@@ -112,6 +117,16 @@ for (const hz of [30, 60, 120])
         const ice = Math.abs(Math.min(...feet));
         maxIce = Math.max(maxIce, ice);
         assert(ice < 0.003, "no floating or submerged skater");
+        const exit = p.stroke.release;
+        if (t < 0.5) assert.equal(exit.drive, 0, "started a push against the pin");
+        if (exit.hip > release) {
+          release = exit.hip;
+          hipPeak = t;
+        }
+        if (exit.shoulder > shoulder) {
+          shoulder = exit.shoulder;
+          shoulderPeak = t;
+        }
         if (t <= 0.51) continue;
         const diff = feet[0] - feet[1];
         if (Math.abs(diff) > 0.022) {
@@ -121,7 +136,10 @@ for (const hz of [30, 60, 120])
         }
       }
     }
-    console.log({ hz, hand, firstLift, changes });
+    console.log({ hz, hand, firstLift, changes, release, hipPeak, shoulderPeak });
+    assert(release > 0.29 && hipPeak > 0.53 && hipPeak < 0.86);
+    assert(shoulderPeak > hipPeak && shoulderPeak < 1.03);
+    assert.equal(p.stroke.release.drive, 0, "release carried into the next stride");
     assert(firstLift < 0.56);
     assert(changes >= 3);
   }

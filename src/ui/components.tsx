@@ -1,3 +1,5 @@
+import {funds} from "../engine/europePay";
+import {embeddedMarks} from '../engine/worldMarks';
 import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
 import crests from "../assets/scoreboard-crests.json";
@@ -13,7 +15,7 @@ import { PotentialCell, PotentialLegend, potentialSortValue } from "./Potential"
 import Select from "./Select";
 export function Crest({ team, size = 44 }: { team: Team; size?: number }) {
   const [logoFailed, setLogoFailed] = useState(false);
-  const logo = crests[team.id as keyof typeof crests] ?? team.logoUrl;
+  const logo = crests[team.id as keyof typeof crests] ?? embeddedMarks[team.id]??team.logoUrl;
   const official = Boolean(logo && !logoFailed);
   return (
     <span
@@ -101,12 +103,14 @@ export function SeasonRating({ player }: { player: Player }) {
   return <RatingBadge value={averageRating(player.stats)} />;
 }
 export function PlayerTable({
+  european=false,
   players,
   onSelect,
   lang,
   onAssign,
   showClub,
 }: {
+  european?: boolean;
   players: Player[];
   onSelect: (p: Player) => void;
   lang: string;
@@ -255,7 +259,7 @@ export function PlayerTable({
                 </span>
                 <small>{Math.round(100 - p.fatigue)}%</small>
               </td>
-              <td>${p.salary.toFixed(2)}M</td>
+              <td>{funds(p.salary,european)}</td>
               {onAssign && (
                 <td>
                   <button

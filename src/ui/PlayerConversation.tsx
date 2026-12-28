@@ -1,3 +1,7 @@
+import {funds} from "../engine/europePay";
+import Discussion from "./Discussion";
+import {personalRoute} from "../engine/interviews/branching";
+import {playerDiscussion} from "../engine/conversations";
 import { draftEstimate, isOutsideLeague, scoutingGrade } from "../engine/scouting";
 import { clubTitle } from "../engine/worldRules";
 import { portraitUrl } from "./portrait";
@@ -350,7 +354,7 @@ export default function PlayerConversation({
                 <div>
                   <small>AAV</small>
                   <strong>
-                    ${askingSalary(player, game, game.user).toFixed(2)}M
+                    {funds(askingSalary(player, game, game.user),game)}
                   </strong>
                 </div>
                 <div>
@@ -686,6 +690,14 @@ export default function PlayerConversation({
                 ),
               )}
             </div>
+          )}
+          {!session && !completed && !(mention&&topic==="morale") && (
+            <Discussion key={player.id+topic} room="locker" speaker={player.name} lang={lang}
+              path={personalRoute(game,player,topic)} onFinish={answers=>{
+                const next=playerDiscussion(game,player.id,topic,answers);
+                setSession(next);
+                conclude(next);
+              }}/>
           )}
           {!session && !completed && (
             <section className="dialogue-choices talk-opening">

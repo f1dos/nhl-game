@@ -29,8 +29,8 @@ internal static class ContentPacks {
     internal static void Mount() {
         using(var reader=new StreamReader(Launcher.Resource("game/manifest.json")))
             Expected=new JavaScriptSerializer().Deserialize<Dictionary<string,ManifestRow>>(reader.ReadToEnd());
-        foreach(string pack in new[]{"Core","Database","Languages","Models","Textures","Uniforms","Audio","Fonts","Gear","Motion","History","Rinks","Sound","Media","Alumni","Ice"}){
-            bool optional=pack=="Gear" || pack=="Motion" || pack=="History" || pack=="Rinks" || pack=="Sound" || pack=="Media" || pack=="Alumni" || pack=="Ice";
+        foreach(string pack in new[]{"Core","Database","Languages","Models","Textures","Uniforms","Audio","Fonts","Gear","Motion","History","Rinks","Sound","Media","Alumni","Ice","Banners"}){
+            bool optional=pack=="Gear" || pack=="Motion" || pack=="History" || pack=="Rinks" || pack=="Sound" || pack=="Media" || pack=="Alumni" || pack=="Ice" || pack=="Banners";
             string path=Path.Combine(Folder,pack+".hmp");
             if(optional&&!Expected.ContainsKey(pack)&&!File.Exists(path))continue;
             try{

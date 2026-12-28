@@ -1,3 +1,4 @@
+import {roundMoney,transferScale} from "./europePay";
 import type { Game, InternationalCandidate, Player } from "./types";
 import { stableHash, formatPotential, reportPotential } from "./potential";
 import { europeanPlayerMean, playingLeague } from "./worldRules";
@@ -7,6 +8,10 @@ export const scoutServices = {
   regional: { price: 0.03, coverage: 70 },
   expert: { price: 0.08, coverage: 100 },
 } as const;
+export function reportPrice(g: Game, tier: keyof typeof scoutServices){
+  const base=scoutServices[tier].price;
+  return g.competition ? roundMoney(base*transferScale(g.competition)):base;
+}
 export type ScoutService = keyof typeof scoutServices;
 export const scoutTiers = Object.keys(scoutServices) as ScoutService[];
 export interface ScoutFile {
@@ -24,7 +29,11 @@ export function fileKey(g: Game, id: string) {
 export function internationalFee(c: InternationalCandidate) {
   if (c.transferStatus !== "release-required") return 0;
   const level = europeanPlayerMean(c.league) ?? 70;
-  return Math.round(50 + Math.max(0, c.player.ovr - level) * 12) / 100;
+  if(c.player.id.startsWith("world-")&&c.player.salary>0){
+    const fee=c.player.salary*Math.min(1.3,.24+Math.max(0,c.player.ovr-level+2)*.064);
+    return roundMoney(fee*(c.releaseRate??1));
+  }
+  return roundMoney((c.releaseRate??1)*(c.player.salary>0?c.player.salary*.4:(.5+Math.max(0,c.player.ovr-level)*.12)));
 }
 
 type Subject = Pick<Player, "id" | "ovr" | "potential">;
@@ -120,10 +129,7 @@ export function scoutReport(g: Game, p: Player, c?: InternationalCandidate) {
   const quote = (field: string, value: number) =>
     exact
       ? value
-      : Math.max(
-          0.01,
-          Math.round(value * (100 + noise(field, regional ? 12 : 35))) / 100,
-        );
+      : roundMoney(value*(1+noise(field, regional ? 12 : 35)/100));
   const goalie = [
     "reflexes",
     "goaliePosition",

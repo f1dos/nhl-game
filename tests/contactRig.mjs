@@ -6,6 +6,7 @@ import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {readFileSync as file} from "node:fs";
 import {MatchNightFactory} from "../src/ui/matchNightRig.ts";
+import {StickTraffic} from "../src/ui/stickTraffic.ts";
 import {PadSeparation} from "../src/ui/padSeparation.ts";
 import {RINK} from "../src/engine/rink.ts";
 import {samplePass} from "../src/ui/stickSample.ts";
@@ -26,7 +27,7 @@ const clearance=(p)=>p.runners.map(({bone,points})=>{
 });
 const head=(p)=>point(p,"Head");
 // Measure the rendered endpoints after all IK and contact passes. The
-// top glove can slide on the handle, so it is not the end of the shaft.
+// cuff pivot is offset from the upper palm socket on the GLB.
 let shortest=Infinity,longest=0,poses=0;
 function measureStick(p,heel,toe){
   assert(p.bladeEnds(heel,toe));
@@ -97,8 +98,7 @@ const snapshot=p=>{
   for(const [line,radius] of arms)sleeves.push([line.getCenter(new T.Vector3()),radius]);
   const heel=new T.Vector3(),toe=new T.Vector3();
   assert(p.bladeEnds(heel,toe));
-  const top=joint("Hand.R");
-  const knob=top.clone().addScaledVector(top.clone().sub(heel).normalize(),p.lastSlide+.046);
+  const knob=joint("StickKnob");
   return {arms,sleeves,body,feet:stance(p),stick:[[new T.Line3(knob,heel),.012],[new T.Line3(heel,toe),.035]]};
 };
 const closestPoint=new T.Vector3();
@@ -116,6 +116,7 @@ const encounters=[
 ];
 let samples=0;
 for(const [zone,left,right] of encounters)for(const hand of [1,-1])for(const other of [1,-1]){
+  const traffic=new StickTraffic();
   const hit=zone==="hit"||zone==="pin",pair=[a,b];
   for(const [k,p] of pair.entries()){
     p.place((k?1:-1)*.42,0,k?right:left);p.setState("play");p.driver.hs=k?other:hand;
@@ -140,6 +141,9 @@ for(const [zone,left,right] of encounters)for(const hand of [1,-1])for(const oth
     if(i<0)continue;
     separate.resolve(players);
     for(const p of players)p.rig.root.position.x=p.x;
+    // Measure the exact pose displayed by the match after contact resolution.
+    for(const body of players)body.rig.refitStrike?.();
+    traffic.resolve(players,undefined,1/60);
     const pose=pair.map(snapshot);
     for(const k of [0,1]){
       const p=pose[k],q=pose[1-k],label=[zone,left,right,hand,other,k,i].join("/");
@@ -190,7 +194,7 @@ console.log(shifts,"line changes, lowest helmet/hip (m)",lowestHead.toFixed(3),l
 // the skater. Check the actual shaft against the full length of each
 // shin and the curved blade against both kick plates as he pivots.
 const shaftGap=p=>{
-  const knob=point(p,"Hand.R");
+  const knob=point(p,"StickKnob");
   const axis=p.shaftRest.clone().applyQuaternion(p.palmRest.clone().invert());
   const ray=new T.Ray(knob,p.bones.get("StickSlide").localToWorld(axis).sub(knob).normalize());
   let closest=Infinity;
@@ -234,7 +238,7 @@ const bladeDistance=(heel,toe,x,z)=>{
   return wanted.addScaledVector(ray,-f).length();
 };
 const quantile=(arr,f)=>arr.sort((a,b)=>a-b)[Math.round(f*(arr.length-1))];
-for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
+for(const live of [false,true])for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
   p.driver.hs=hand;p.place(0,0,0);p.setState("play");
   let prev,dragGap=Infinity,dragSpeed=0;
   const miss=[],glide=[],gaps=[];
@@ -244,7 +248,9 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
     const x=hand*.62*Math.cos(5.1*t),ahead=z+.28+.18*Math.sin(t*2.73);
     const puckZ=ahead+.24*Math.max(0,Math.sin(t*5.1));
     p.update(dt,dt,{x:0,z,vx:0,vz:2.5,tracked:true,face:0,
-      hasPuck:true,puckX:x,puckZ,bladeAim:{x,z:ahead,lift:0}});
+      hasPuck:true,puckX:x,puckZ,bladeAim:{x,z:ahead,lift:0},
+      liveDisc:live?{x,z:puckZ,impact:1-T.MathUtils.smoothstep(puckZ-ahead,.01,.07)}:undefined});
+    p.refitStrike?.();
     if(i<0)continue;
     const heel=new T.Vector3(),toe=new T.Vector3();
     measureStick(p,heel,toe);
@@ -259,7 +265,7 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
     const diff=point(p,"Hand.L").sub(grip);
     gaps.push(diff.addScaledVector(shaft,-diff.dot(shaft)).length());
   }
-  const label=`toe drag ${hz} Hz, grip ${hand}`;
+  const label=`${live?"live ":""}toe drag ${hz} Hz, grip ${hand}`;
   console.log(label,"shin / peak speed / stroke p90 / glove p90 / glide median",
     [dragGap,dragSpeed,quantile(miss,.9),quantile(gaps,.9),quantile(glide,.5)].map(v=>v.toFixed(3)));
   assert(dragGap>.107 && dragSpeed<13,label+" crossed the pad or snapped across the body");
@@ -281,8 +287,9 @@ for(const hz of [30,60,120])for(const [hand,p] of [[1,a],[-1,b]]){
     const puck={x:pass.dx+(t<=0?x:pass.vx*t),z:pass.dz+(t<=0?0:pass.vz*t)};
     const sampled=samplePass({...pass,age},1-(age-t)*10,puck,{x,z,vx:6,vz:0});
     p.update(1/hz,1/hz,{x,z,vx:6,vz:0,tracked:true,hasPuck:age<0,
-      puckX:puck.x,puckZ:puck.z,passDelivery:sampled?.phase,
+      puckX:puck.x,puckZ:puck.z,passDelivery:sampled?.phase,liveDisc:age<0?{...puck,impact:0}:undefined,
       bladeAim:sampled?.blade??(t<0?{...puck,lift:0}:undefined)});
+    p.refitStrike?.();
     if(i===-hz/10 || i===0 || i===hz/10){
       const heel=new T.Vector3(),toe=new T.Vector3();
       measureStick(p,heel,toe);
@@ -311,7 +318,7 @@ for(const hz of [30,60,120])for(const hs of [-1,1])for(const dir of [-1,1]){
     if(i>hz*1.35)continue;
     const heel=new T.Vector3(),toe=new T.Vector3();
     measureStick(a,heel,toe);
-    const top=point(a,"Hand.R"),knob=top.clone().addScaledVector(top.clone().sub(heel).normalize(),a.lastSlide+.046);
+    const knob=point(a,"StickKnob");
     const line=new T.Line3(heel,knob);
     const gap=n=>line.closestPointToPoint(point(a,n),true,new T.Vector3()).distanceTo(point(a,n));
     lineClear=Math.min(lineClear,-dir*heel.x,-dir*toe.x);
@@ -350,7 +357,12 @@ for(const [hand,p] of [[1,a],[-1,b]]){
       angles.push(socket.angleTo(shaft));
     }
     assert(top.y>low.y && hand*(low.x-top.x)>0,"mirrored carrying grip");
-    assert(point(p,"StickKnob").distanceTo(top)<.0001,"tape slipped from top hand");
+    const stick=p.bones.get("StickSlide");
+    const axis=p.shaftRest.clone().normalize().applyQuaternion(p.palmRest.clone().invert()).applyQuaternion(stick.quaternion);
+    assert(Math.abs(stick.position.dot(axis))<.0001,"tape slipped along the handle");
+    const tape=p.tapeCentre.clone().multiplyScalar(stick.scale.x).applyQuaternion(stick.quaternion).add(stick.position);
+    assert(tape.sub(p.buttSocket).cross(axis).length()<.0001,"stick slipped across the palm");
+    assert(point(p,"StickKnob").distanceTo(top)<.045,"taped end escaped top hand");
     spacing.push(top.distanceTo(low));
     length.push(top.distanceTo(heel));
   }

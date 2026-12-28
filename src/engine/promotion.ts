@@ -1,3 +1,4 @@
+import {divisionWages, localCover, roundMoney} from "./europePay";
 import {
   emptyStats,
   emptyRecord,
@@ -234,6 +235,7 @@ function reconcilePartner(g: Game, other: Team[]) {
       q.number = p.number;
       q.identitySource = "generated";
       q.league = playingLeague(t.competition!);
+      localCover(q,t.competition!,leagues[t.competition!].level);
       q.contractExpiryYear = g.year + q.years;
       return q;
     });
@@ -454,17 +456,19 @@ function refreshPartner(g: Game, team: Team) {
         sub.number = q.number;
         sub.nation = leagues[team.competition!].nation;
         sub.league = playingLeague(team.competition!);
-        sub.contractExpiryYear = g.year + 1 + sub.years;
+        localCover(sub,team.competition!,leagues[team.competition!].level);
+          sub.contractExpiryYear = g.year + 1 + sub.years;
         list[i] = sub;
       } else {
         if(q.extension && q.extension.start===g.year+1){
           q.years=q.extension.years;
+          delete q.euroOpening;
           q.salary=q.extension.salary;
           q.firstPaidSeason=g.year+1;
           delete q.extension;
         }else if(q.firstPaidSeason!==g.year+1) q.years = q.years > 1 ? q.years - 1 : r.int(1, 3);
         q.contractExpiryYear = g.year + 1 + q.years;
-        q.contractRemainingValue = +(q.salary * q.years).toFixed(2);
+        q.contractRemainingValue = roundMoney(q.salary * q.years);
       }
     }
   }
@@ -500,6 +504,7 @@ export function moveDivisions(g: Game) {
     const list = order.filter((c) => nextDivision(p, c) === league);
     return list.map((c) => {
       const t = clubs.get(c)!;
+      divisionWages(t,league);
       t.competition = league;
       t.conference = t.division =
         league === "MESTIS" ? "Liiga II" : leagues[league].en;

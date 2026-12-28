@@ -1,3 +1,4 @@
+import {bannerWords} from "./bannerWords";
 import {useEffect,useReducer,useState} from "react";
 import {Boxes,Check,LockKeyhole,FileCheck2,ChevronDown,TriangleAlert} from "lucide-react";
 import type {Locale} from "../i18n/locales";
@@ -25,7 +26,7 @@ const ice:Record<Locale,string>={
  en:"Ice surface",ru:"Рельеф льда",de:"Eisfläche",fr:"Surface de glace",es:"Superficie del hielo",it:"Superficie del ghiaccio",pt:"Superfície do gelo",
  cs:"Povrch ledu",sk:"Povrch ľadu",sv:"Isyta",no:"Isflate",da:"Isflade",fi:"Jään pinta",lv:"Ledus virsma",zh:"冰面细节"
 };
-const options:OptionalPack[]=["Gear","Motion","Sound","Rinks","History","Alumni","Media","Ice"];
+const options:OptionalPack[]=["Gear","Motion","Sound","Rinks","History","Alumni","Media","Ice","Banners"];
 const integrity:Record<Locale,string>={
  en:"Verify files|Stop|All files verified|Restore from the ZIP and restart the game|Could not verify files",
  ru:"Проверить файлы|Остановить|Все файлы в порядке|Восстановите из ZIP и перезапустите игру|Не удалось проверить файлы",
@@ -92,7 +93,7 @@ export function ResourceSettings({language,compact=false}:{language:Locale;compa
       {options.map((key,i)=>{
         if(!bytes[key])return null;
         const enabled=mounted(key),related=key==="Alumni"&&!mounted("History");
-        const label=<><span>{key==="Ice"?ice[language]+" · 4K":t[i+1]}<small>{key}.hmp</small></span><b>{size(bytes[key])}</b></>;
+        const label=<><span>{key==="Banners"?bannerWords(language)[0]:key==="Ice"?ice[language]+" · 4K":t[i+1]}<small>{key}.hmp</small></span><b>{size(bytes[key])}</b></>;
         return key==="Media"?<div key={key}>{label}<LockKeyhole size={15}/></div>:
           <button key={key} role="switch" aria-checked={enabled&&!related} disabled={related}
             onClick={()=>{togglePack(key);refresh()}}>
