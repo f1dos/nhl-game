@@ -1206,7 +1206,7 @@ class MatchNightPlayer implements RigLike {
   private saveAcross=0;
   private saveForward=.36;
   private butterflyWeight=0;
-  private readonly legPads:{bone:THREE.Bone;points:THREE.Vector3[]}[]=[];
+  private readonly legPads:{bone:THREE.Bone;points:THREE.Vector3[];rest:THREE.Vector3}[]=[];
   private readonly compressible:{mesh:THREE.SkinnedMesh;index:number;side:number}[]=[];
   private catcher?:{mesh:THREE.SkinnedMesh;index:number;curve?:number};
   private catchClosed=false;
@@ -1457,7 +1457,10 @@ class MatchNightPlayer implements RigLike {
                 }
                 gearContacts.set(o.geometry,cached);
               }
-              for(const [j,points] of cached)this.legPads.push({bone:o.skeleton.bones[j],points});
+              for(const [j,points] of cached){
+                const bone=o.skeleton.bones[j];
+                this.legPads.push({bone,points,rest:bone.position.clone()});
+              }
             }
           }
           if(o instanceof THREE.SkinnedMesh && !Array.isArray(o.material) && o.material.name.includes("Cloth ")){
@@ -4859,8 +4862,10 @@ class MatchNightPlayer implements RigLike {
       // Outside edge powers the push, inside skate opens first. Do not
       // carry a standing skate's pitch through a butterfly.
       const roll=sign*blend(.10+.068*load+.084*leading,1.35,rise);
-      const turn=sign*blend(.14+.24*leading+.11*Math.abs(this.seamDrive),.63+.14*inside-.092*outside+.11*kick-.48*Math.max(0,sign*post),rise);
-      const blade=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,turn,roll,"YXZ")).multiply(boot);
+      // Roll onto the medial edge, keeping the ankle cuff facing the
+      // knee. Let the toe settle onto the ice behind the boot roll.
+      const turn=sign*blend(.14+.24*leading+.11*Math.abs(this.seamDrive),.07+.042*inside-.03*outside+.044*kick-.046*Math.max(0,sign*post),rise);
+      const blade=new THREE.Quaternion().setFromEuler(new THREE.Euler(.234*rise,turn,roll,"YXZ")).multiply(boot);
       const sole=this.runners.find(r=>r.side===side);
       const min=sole?lowestContact(sole.points,new THREE.Matrix4().makeRotationFromQuaternion(blade)):-.19;
       const ice=-min+.014*leading*set;
@@ -4884,6 +4889,22 @@ class MatchNightPlayer implements RigLike {
       }
       orient(knee,face);
       orient(ankle,blade);
+      // The boot strap slides up the shin in a crouch. Seat the roll
+      // above the actual runner, then let the inside rail take the ice
+      // during the drop. Keep the pad rigid throughout.
+      const pad=this.legPads.find(p=>p.bone.parent===knee);
+      if(pad){
+        const {bone,points}=pad;
+        const free=1-THREE.MathUtils.smoothstep(rise,.12,.87);
+        if(free>0 && along.y<-.12){
+          bone.position.z+=free*(side==="L"?.011:.052);
+          const offset=out.y*bone.position.x+along.y*bone.position.y+front.y*bone.position.z;
+          basis.makeBasis(out.multiplyScalar(bone.scale.x),along,front);
+          const bottom=hinge.y+offset+lowestContact(points,basis);
+          const lift=clamp((.048-bottom)/(-along.y),0,.255);
+          bone.position.y-=lift*free;
+        }
+      }
     }
   }
   private readonly seatHip=new THREE.Vector3();
@@ -5870,8 +5891,10 @@ class MatchNightPlayer implements RigLike {
     for(const {bone,offset} of this.armLinks)bone.position.copy(offset);
     // A heavier goaltender still wears the same width pad. Keep the
     // length tied to the leg and let post clearance see the fitted pads.
-    if(this.role==="goalie")for(const {bone} of this.legPads)
+    if(this.role==="goalie")for(const {bone,rest} of this.legPads){
+      bone.position.copy(rest);
       bone.scale.x=1/Math.max(1,this.visual!.scale.x);
+    }
     if(this.headOffset){
       this.bones.get("Head")!.position.copy(this.headOffset).multiplyScalar(this.role==="goalie"?.921:.952);
     }

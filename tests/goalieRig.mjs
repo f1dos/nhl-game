@@ -29,6 +29,15 @@ const low=({bone,points},axis=1,sign=1)=>{
   return m;
 }
 
+// Support in the crease camera's lateral axis, measured on the actual
+// skinned kit, including the holder. A boot visible from behind is normal.
+// A toe sticking out beyond the outside of its pad from the front is not.
+const boots=a.runners.map(boot=>{
+  const pad=a.legPads.find(p=>p.bone.parent===boot.bone.parent);
+  assert(pad,"missing pad on "+boot.side);
+  return {boot,pad,axis:boot.side==="L"?-1:1};
+});
+assert.equal(boots.length,2);
 const step=(dt,x=0,z=0)=>a.update(dt,dt,{x,z,tracked:true,vx:0,vz:0,puckX:0,puckZ:4,face:0,hasPuck:false});
 const bench={frames:0,tests:0,sunk:0,minBlade:Infinity,iceDrift:0,padSeparation:Infinity,
   lowSeal:Infinity,wristSpeed:0,kneeSpeed:0,headSpeed:0,reset:0,missHigh:0};
@@ -97,6 +106,10 @@ for(const hz of [30,60,120]){
   warm(dt);
   const event={x,z:.24};
   a.prepareForShot();for(let i=0;i<.2*hz;i++)step(dt);
+  for(const {boot,pad} of boots){
+    assert(low(boot)<.008,"skate hanging in the ready stance");
+    assert(low(pad)>.012,"boot roll dragging on the ice");
+  }
   a.trigger('save',event,h);
   bench.tests++;
   const previous=new Map();
@@ -112,6 +125,10 @@ for(const hz of [30,60,120]){
     bench.minBlade=Math.min(bench.minBlade,blade);
     const contact=Math.min(...a.legPads.map(p=>low(p)),...a.runners.map(p=>low(p)));
     bench.iceDrift=Math.max(bench.iceDrift,Math.abs(contact-.002));
+    for(const {pad,boot,axis} of boots){
+      const cover=low(boot,0,axis)-low(pad,0,axis);
+      assert(cover>=0,`exposed ${boot.side} skate at ${hz} Hz, frame ${i} (${cover} m)`);
+    }
     if(a.butterflyWeight>.985){
       const sep=low(a.legPads[0],0,1)+low(a.legPads[1],0,-1);
       bench.padSeparation=Math.min(bench.padSeparation,sep);

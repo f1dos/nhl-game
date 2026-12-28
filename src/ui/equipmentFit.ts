@@ -409,6 +409,47 @@ function seatHipPanels(g:THREE.BufferGeometry,thighs:Set<number>){
   g.setIndex(new THREE.BufferAttribute(index.slice(0,write),1));
 }
 
+/** Lengthen the boot roll in pad space, leaving the knee block and the
+ * inner seal untouched. The two authored pads have different bind axes
+ * and toe lengths. Preserve the outside piping, UVs and stitched seams. */
+function fitPadBoots(mesh:THREE.SkinnedMesh){
+  const {position,normal,skinIndex,skinWeight}=mesh.geometry.attributes;
+  const p=new THREE.Vector3(),n=new THREE.Vector3();
+  for(const [joint,bone] of mesh.skeleton.bones.entries()){
+    if(!/^Pad\.?[LR]$/.test(bone.userData.name??bone.name))continue;
+    const local=mesh.skeleton.boneInverses[joint].clone().multiply(mesh.bindMatrix);
+    const model=local.clone().invert();
+    let tip=0;
+    for(let i=0;i<position.count;i++){
+      if(skinIndex.getX(i)!==joint)continue;
+      tip=Math.max(tip,p.fromBufferAttribute(position,i).applyMatrix4(local).y);
+    }
+    // Offset from each knee pivot to its ankle, plus the holder.
+    const start=.076,extend=(bone.name.endsWith("L")?.613:.609)-tip;
+    const crest=.047;
+    if(tip<=start || extend<=0)continue;
+    for(let i=0;i<position.count;i++){
+      if(skinIndex.getX(i)!==joint)continue;
+      p.fromBufferAttribute(position,i).applyMatrix4(local);
+      const u=THREE.MathUtils.clamp((p.y-start)/(tip-start),0,1);
+      const v=THREE.MathUtils.clamp((p.y+.06)/.345,0,1);
+      if(!v)continue;
+      // Smooth at both ends so the lacing and toe binding stay round.
+      const w=skinWeight.getX(i),fall=w*u*u*(3-2*u),slope=w*6*u*(1-u)/(tip-start);
+      p.y+=extend*fall;
+      // Build depth before the toe turn so the shin cup can't poke
+      // through the landing face when the straps slide under load.
+      p.z-=crest*w*v*v*(3-2*v);
+      p.applyMatrix4(model);
+      position.setXYZ(i,p.x,p.y,p.z);
+      n.fromBufferAttribute(normal,i).transformDirection(local);
+      n.y=(n.y+crest*w*6*v*(1-v)/.345*n.z)/(1+extend*slope);
+      n.transformDirection(model);
+      normal.setXYZ(i,n.x,n.y,n.z);
+    }
+  }
+}
+
 /**
  * Fit the shared meshes once before cloning. Expand each padded region about
  * its own skeletal axis. Rigid items, glove sockets, leg lengths, skate
@@ -781,7 +822,7 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
     }
   }
   if(gear && !keeper)fitGauntlets(g,joints);
-  if(gear && keeper)closeBlocker(g);
+  if(gear && keeper){closeBlocker(g);fitPadBoots(mesh);}
   if(shinChart)g.setAttribute("shinChart",new THREE.BufferAttribute(shinChart,3));
   if(clothPrint){
     g.setAttribute("clothPrint",new THREE.BufferAttribute(clothPrint,2));
