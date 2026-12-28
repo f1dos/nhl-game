@@ -168,6 +168,8 @@ export function ageWorld(g: Game, r: RNG) {
     for (const p of [...t.prospects].sort((a,b)=>b.ovr-a.ovr)) {
       const rights=unsignedRights(p);
       if((rights && rights.through<=g.year) || (!rights && p.age>=23)){
+        delete p.releaseClause;
+        delete p.tradeProtection;
         p.salary=p.years=p.contractRemainingValue=0;
         delete p.rightsThrough;
         delete p.holdoutUntil;
@@ -217,6 +219,8 @@ export function ageWorld(g: Game, r: RNG) {
       assignPotential(p);
     }else p.age = r.int(20, 25);
     assignPotential(p);
+    delete p.releaseClause;
+    delete p.tradeProtection;
     p.years = 0;
     p.salary = 0;
     p.contractRemainingValue = 0;

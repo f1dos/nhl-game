@@ -1,0 +1,15 @@
+.rc-editor,.rc-note{grid-column:1/-1;color:inherit;font-size:13px;min-width:0}
+.rc-editor{margin:10px 0;padding:12px;border:1px solid #a798c334;border-radius:10px;background:#14121c45}
+.rc-editor.is-open{border-color:#b9a2db70;background:linear-gradient(112deg,#9b75c61c,#17151f55)}
+.rc-top,.rc-controls,.rc-readout,.rc-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rc-top{margin:0 0 9px;color:#e3daf5}
+.rc-top small{margin-left:auto;color:#b9b1c8}
+.rc-editor .rc-controls>select,.rc-editor .rc-controls>.rc-fee{flex:1 1 124px;width:0;min-width:110px;display:flex;align-items:center;background:#17161f;color:#f1eff4;border:1px solid #b69bd24a;border-radius:6px;padding:0 9px;min-height:36px;font:inherit;letter-spacing:normal}
+.rc-editor .rc-controls>.rc-fee{gap:5px;color:#cbb6e9;flex-direction:row}
+.rc-editor .rc-controls>.rc-fee input{width:100%;padding:0 4px;min-width:0;border:none;background:transparent;color:#fff;font:inherit;font-variant-numeric:tabular-nums}
+.rc-readout{justify-content:space-between;margin-top:8px;font-size:12px;color:#d4c6ee}
+.rc-readout span{color:#8edbc3}
+.rc-note{margin:7px 0;padding:6px 9px;border-left:2px solid #c6b5ef;background:#ba9ee611;color:#d7c6f4;text-align:left;white-space:normal}
+.rc-note small,.rc-note b{display:block;font-size:12px;line-height:1.55}
+.rc-note.is-active{border-color:#81e7c2;color:#96e6c6}
+.rc-note small{opacity:.82;font-weight:400}

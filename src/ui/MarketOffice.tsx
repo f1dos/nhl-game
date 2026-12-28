@@ -1,3 +1,5 @@
+import {ReleaseField,ClauseNote} from "./ReleaseClause";
+import {type ReleaseClause} from "../engine/releaseClauses";
 import {funds,payrollLimit} from "../engine/europePay";
 import {amountProps} from "./PaySource";
 import { Balance, DepthStrip } from "./DealRoom";
@@ -270,7 +272,8 @@ function FeeTerms({
     [salary, wage] = useState(q.salary);
   const [confirm, ask] = useState(false);
   const [bonus,setBonus]=useState(0);
-  const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus);
+  const [clause,setClause]=useState<ReleaseClause>();
+  const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus,clause);
   return (
     <>
       <div className="dr-player-line">
@@ -300,6 +303,7 @@ function FeeTerms({
           </b>
         </div>
       </div>
+      <ClauseNote g={g} p={p} active={q.triggered}/>
       <DepthStrip game={g} team={t} p={p}/>
       {q.issue ? (
         <p className="hm-warn">{q.issue}</p>
@@ -313,7 +317,7 @@ function FeeTerms({
                 onChange={(e) => {
                   const y = +e.target.value;
                   term(y);setBonus(0);
-                  wage(transferTerms(g, from, t, p, q.fee, y, salary).ask);
+                  wage(transferTerms(g, from, t, p, q.fee, y, salary,undefined,0,clause).ask);
                   ask(false);
                 }}
               >
@@ -336,10 +340,15 @@ function FeeTerms({
           {check.maxBonus>0&&<label className="eu-bonus">{l("Подписной бонус","Signing bonus")} · {cash(bonus)}
             <input type="range" min="0" max={check.maxBonus} step={.000001} value={bonus} onChange={e=>{
               const b=+e.target.value;setBonus(b);ask(false);
-              wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,b).ask)
+              wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,b,clause).ask)
             }}/>
             <small>{l("Бонус снижает запрос по зарплате. Выплачивается из трансферного бюджета.","A signing bonus reduces the wage request and comes from transfer funds.")}</small>
           </label>}
+          {!q.waiver&&<ReleaseField g={g} p={p} years={years} wage={q.salary} value={clause}
+            onChange={next=>{
+              if(salary===check.ask)wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,bonus,next).ask);
+              setClause(next);ask(false);
+            }}/>}
           <div className="hm-action">
             <span className={check.issue ? "hm-warn" : ""}>
               {check.issue ||
@@ -368,7 +377,7 @@ function FeeTerms({
                         seller.players.find((x) => x.id === p.id)!,
                         q.fee,
                         d.calendar?.date,
-                        { salary, years,bonus },
+                        { salary, years,bonus,releaseClause:clause },
                       );
                     })
                   }

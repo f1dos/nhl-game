@@ -9,6 +9,8 @@ test("84–85 base OVR needs a real centerpiece and a first even during a slump"
   const g = newGame("BOS");
   g.rules.cap = 300;
   const a = g.teams[0].players[0], b = g.teams[1].players[0];
+  // Use unrestricted replacement contracts to isolate trade value from player consent.
+  a.contractSource = b.contractSource = "generated";
   const second = g.draftAssets!.find(p => p.currentTeam === "BOS" && p.round === 2 && p.year === g.year + 3)!;
   second.value = 1000; // A high aggregate value cannot bypass the package floor.
   a.ovr = 78;
@@ -30,6 +32,7 @@ test("accepted trade transfers ownership, refreshes lines and survives save/load
   g.rules.cap = 300;
   const a = g.teams[0].players[0],
     b = g.teams[1].players[0];
+  a.contractSource = b.contractSource = "generated";
   a.ovr = 95;
   a.potential = 98;
   a.age = 21;
@@ -63,6 +66,7 @@ test("invalid, underpriced and over-cap deals leave state unchanged", () => {
   const g = newGame("BOS");
   const a = g.teams[0].players[0],
     b = g.teams[1].players[0];
+  a.contractSource = b.contractSource = "generated";
   a.ovr = 40;
   b.ovr = 99;
   g.rules.cap = 300;
@@ -81,6 +85,7 @@ test("draft picks transfer in GM negotiations and rival clubs demand a premium",
   const cgyPick = g.draftAssets!.find((pick) => pick.currentTeam === "CGY")!;
   const edm = g.teams.find((team) => team.id === "EDM")!.players[0];
   const cgy = g.teams.find((team) => team.id === "CGY")!.players.at(-1)!;
+  edm.contractSource = cgy.contractSource = "generated";
   edm.ovr = 99;
   edm.potential = 99;
   edm.salary = 1;
@@ -136,6 +141,9 @@ test("McDavid costs more than Nylander and two firsts, and the pick counteroffer
   const give = [player("TOR", "Nylander").id];
   const take = [player("EDM", "McDavid").id];
   const assets = { givePicks: ["2029-1-TOR", "2027-1-COL"] };
+  assert.throws(() => executeTrade(g, "EDM", give, take, assets), /NMC|NTC/);
+  // Price the counterfactual on unrestricted contracts.
+  player("TOR", "Nylander").contractSource = player("EDM", "McDavid").contractSource = "generated";
   const offer = evaluateTrade(g, "EDM", give, take, assets);
   assert(offer.ratio > 0 && offer.ratio < offer.threshold);
   assert.throws(() => executeTrade(g, "EDM", give, take, assets));

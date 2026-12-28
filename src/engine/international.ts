@@ -1,12 +1,15 @@
+import {agreeProtection,type TradeProtection} from "./tradeProtection";
+import {clauseWage,setClause,validateClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
 import {roundMoney} from "./europePay";
 import {internationalClosed} from "./leagueMarket";
-import {licenceBlock,movementBlock,noteMove} from "./registration";
+import {coverFor,detachPlayer} from "./buyouts";
+import {licenceBlock,movementBlock,noteMove,localBlock} from "./registration";
 import { recordTransfer,transferAccount } from "./leagueMarket";
 import {recordContract} from "./contractLedger";
 import { autoLines,rankTeams } from "./database";
 import { domesticLevel,marketRank } from "./domesticBalance";
-import { reportPrice, coverage, fileKey, internationalFee, isOutsideLeague, scoutServices, scoutTiers, type ScoutService } from "./scouting";
+import { reportPrice, coverage, fileKey, internationalExit, internationalFee, isOutsideLeague, scoutServices, scoutTiers, type ScoutService } from "./scouting";
 export { internationalFee } from "./scouting";
 import { playingLeague } from "./worldDatabase";
 import { promiseRole } from "./freeAgency";
@@ -18,6 +21,8 @@ import { tx } from "./text";
 import { scoutAccuracy, scoutPersuasion } from "./staff";
 
 export interface InternationalTerms {
+  tradeProtection?:TradeProtection;
+  releaseClause?:ReleaseClause;
   salary: number;
   years: number;
   signingBonus: number;
@@ -117,6 +122,7 @@ export function evaluateInternationalOffer(
   );
   const team = g.teams.find((x) => x.id === g.user)!;
   if (!candidate) throw Error("International player unavailable");
+  validateClause(g,g.user,terms.releaseClause);
   if(g.competition && internationalClosed(g))throw Error(tx(g,"Окно закрыто","Window closed"));
   const invalid=movementBlock(g,team,candidate.player)||licenceBlock(g,team,candidate.player);if(invalid)throw Error(invalid);
   if(terms.signingBonus+terms.transferFee>transferAccount(g,team).available+1e-8)
@@ -151,12 +157,18 @@ export function evaluateInternationalOffer(
         "The signing bonus must be between 0 and one AAV",
       ),
     );
+  if(!g.competition&&candidate.player.age>24)
+    agreeProtection(g,candidate.player,g.user,terms.years,g.year+Number(g.phase==="offseason"),terms.tradeProtection);
+  else if(terms.tradeProtection)throw Error(tx(g,"Запрет недоступен для этого контракта","Trade protection is unavailable for this contract"));
+  if(terms.tradeProtection?.kind==="NMC"&&team.players.length>=30)
+    throw Error(tx(g,"Для NMC нужно место в основе","NMC requires an active roster spot"));
   if (signingPayroll(g,team) + terms.salary > signingCap(g,team) + 1e-8)
     throw Error(
       tx(g, "Предложение превышает потолок зарплат", "The offer exceeds the salary cap"),
     );
-  const requiredFee = internationalFee(candidate);
-  const salaryFit = clamp(terms.salary / candidate.desiredSalary, 0, 1.35);
+  const requiredFee = internationalFee(candidate,g);
+  const target=clauseWage(g,candidate.player,terms.years,candidate.desiredSalary,wageFloor(g),terms.releaseClause);
+  const salaryFit = clamp(terms.salary / target, 0, 1.35);
   const termFit =
     terms.years === candidate.desiredYears
       ? 9
@@ -217,6 +229,8 @@ export function submitInternationalOffer(
     playerId,
     team: g.user,
     ...terms,
+    ...(terms.tradeProtection?{tradeProtection:structuredClone(terms.tradeProtection)}:{}),
+    releaseClause:terms.releaseClause?{...terms.releaseClause}:undefined,
     submittedRound: g.round,
     decisionRound: g.round + 2,
     status: "pending",
@@ -253,19 +267,22 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
     }
     const invalid=movementBlock(g,team,candidate.player,[],date)||licenceBlock(g,team,candidate.player);
     if(invalid){offer.status="rejected";offer.message=invalid;g.news.unshift(candidate.player.name+" · "+invalid);continue;}
-    if (offer.transferFee < internationalFee(candidate)) {
+    const minimumFee=internationalFee(candidate,g);
+    const activated=!!internationalExit(g,candidate);
+    if (offer.transferFee < minimumFee) {
       offer.status="rejected";
       offer.message=tx(g,"Клуб отклонил сумму выкупа.","The club declined your release fee.");
       g.news.unshift(candidate.player.name+" · "+offer.message);
       continue;
     }
+    if(activated)offer.transferFee=minimumFee;
     if(offer.signingBonus+offer.transferFee>transferAccount(g,team).available+1e-8){
       offer.status="rejected";
       offer.message=tx(g,"Недостаточно денег на переход","Insufficient transfer funds");
       g.news.unshift(candidate.player.name+" · "+offer.message);
       continue;
     }
-    if (offer.salary < wageFloor(g) || signingPayroll(g,team) + offer.salary > signingCap(g,team) + 1e-8) {
+    if (offer.tradeProtection?.kind==="NMC" && team.players.length>=30 || offer.salary < wageFloor(g) || signingPayroll(g,team) + offer.salary > signingCap(g,team) + 1e-8) {
       offer.status="rejected";
       offer.message=tx(g,"Бюджет клуба изменился, контракт не зарегистрирован.","No room left in the club budget to register this deal.");
       g.news.unshift(candidate.player.name+" · "+offer.message);
@@ -275,9 +292,28 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
     const floor=askingSalary(candidate.player,g,team.id);
     // Compare the wage with the price visible in negotiations. If the club
     // strategy subsequently changes, honour the agent's original quote.
-    const minimum=team.competition ? candidate.desiredSalary : floor;
+    const minimum=team.competition ? clauseWage(g,candidate.player,offer.years,candidate.desiredSalary,wageFloor(g),offer.releaseClause) : floor;
     const realistic=team.competition ? offer.salary>=minimum*(candidate.player.ovr>=premium?1:.86) : candidate.player.ovr<premium||offer.salary>=minimum;
     if (offer.score >= 65 && realistic) {
+      // In a linked division the directory carries a snapshot. Recheck the
+      // actual roster at signature and pay the actual seller exactly once.
+      const seller=g.pyramid?.other.find(t=>t.name===candidate.club);
+      if(seller){
+        const original=[...seller.players,...seller.farm??[]].find(p=>p.id===offer.playerId);
+        const active=original&&seller.players.includes(original);
+        const cover=active?coverFor(seller,original):undefined;
+        const sub=cover?.replacement;
+        if(!original||original.loan||original.extension||(cover?.required&&!sub)||
+          (active&&localBlock(g,seller,[original],sub?[sub]:[]))||
+          internationalFee({...candidate,player:original},g)>offer.transferFee){
+          offer.status="rejected";
+          offer.message=tx(g,"Клуб больше не может отпустить игрока на этих условиях.","The selling club can no longer release this player on these terms.");
+          g.news.unshift(candidate.player.name+" · "+offer.message);
+          continue;
+        }
+        noteMove(g,seller,[original],[],date);
+        detachPlayer(g,seller,original,sub);
+      }
       offer.status = "accepted";
       offer.message = tx(
         g,
@@ -285,6 +321,8 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
         "Contract accepted after the transfer documents were checked.",
       );
       const player = candidate.player;
+      setClause(player,offer.releaseClause);
+      player.tradeProtection=offer.tradeProtection;
       delete player.euroOpening;
       player.salary = offer.salary;
       player.years = offer.years;
@@ -299,11 +337,11 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       player.currentClub = team.id;
       promiseRole(team,player,offer.role==="rotation"?"middle-six":offer.role);
       noteMove(g,team,[],[player],date);
-      recordTransfer(g,player,"@"+candidate.club,team.id,offer.transferFee,offer.signingBonus,date);
+      recordTransfer(g,player,seller?.id??"@"+candidate.club,team.id,offer.transferFee,offer.signingBonus,date,activated);
       recordContract(g,team.id,player,"sign");
       if (
         team.players.length < 30 &&
-        signingPayroll(g,team) + player.salary <= signingCap(g,team)
+        signingPayroll(g,team) + player.salary <= signingCap(g,team)+1e-8
       )
         team.players.push(player);
       else (team.farm ??= []).push(player);
@@ -323,8 +361,8 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       offer.status = "countered";
       offer.message = tx(
         g,
-        `Контрпредложение агента: минимум ${funds(candidate.desiredSalary,g)}, роль ${candidate.desiredRole}, бонус и план адаптации.`,
-        `Agent's counteroffer: at least ${funds(candidate.desiredSalary,g)}, a ${candidate.desiredRole} role, a bonus and an adaptation plan.`,
+        `Контрпредложение агента: минимум ${funds(minimum,g)}, роль ${candidate.desiredRole}, бонус и план адаптации.`,
+        `Agent's counteroffer: at least ${funds(minimum,g)}, a ${candidate.desiredRole} role, a bonus and an adaptation plan.`,
       );
       g.news.unshift(
         tx(

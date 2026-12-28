@@ -1,3 +1,4 @@
+import {minorVeto} from "./tradeProtection";
 import {payrollLimit} from "./europePay";
 import {licenceBlock,localBlock} from "./registration";
 import { juniorRestriction } from "./dealRules";
@@ -25,6 +26,8 @@ export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player
   let issue="";
   if(out && !team.players.includes(out) || incoming && !team.farm?.includes(incoming) || !out && !incoming)
     issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(out && !g.competition && minorVeto(out,g.year,g.calendar?.date))
+    issue=tx(g,"NMC · без согласия игрока отправка в АХЛ запрещена","NMC · Cannot assign to AHL without player consent");
   else if(out && !g.competition && juniorRestriction(out,g.year))
     issue=tx(g,"До 20 лет доступна только основа или юниорская команда","NHL or junior team only before age 20");
   else if(out?.loan) issue=tx(g,"Арендованный игрок должен оставаться в основе","Loanee must stay on the senior roster");

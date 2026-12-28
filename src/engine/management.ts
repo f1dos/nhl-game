@@ -1,3 +1,5 @@
+import {blockedTrade} from "./tradeProtection";
+import {reviewForeignExits} from "./releaseMarket";
 import {funds} from "./europePay";
 import {payrollLimit} from "./europePay";
 import {fitsPlan, canBudgetDeal, nhlAI, recallFund, payrollYear} from "./payrollPlan";
@@ -468,6 +470,7 @@ function legalSwap(
   const pa = a.players.find((player) => player.id === aPlayerId)!;
   const pb = b.players.find((player) => player.id === bPlayerId)!;
   return (
+    !blockedTrade(g,pa,b.id)&&!blockedTrade(g,pb,a.id)&&
     (payroll(a.players) + fixedCharge(a)) - capCharge(pa) + capCharge(pb) <= cap &&
     (payroll(b.players) + fixedCharge(b)) - capCharge(pb) + capCharge(pa) <= cap &&
     (!!g.competition || (fitsPlan(g,a,a.players.map(p=>p===pa?pb:p)) && fitsPlan(g,b,b.players.map(p=>p===pb?pa:p))))
@@ -591,9 +594,15 @@ export function processRoundTrades(g: Game, date: string) {
   }
   if(tradeWindowOpen(g,date)){seekCapRelief(g,date);processVacancies(g,date);}
   if(g.competition){
-    const bid=solicitClubBid(g,date);
+    const abroad=reviewForeignExits(g,date);
+    if(abroad)pushEvent(g,{date,category:"trade",action:"trades",priority:abroad.club===g.user?"high":"normal",
+      title:textFor(g)("Переход по условию контракта","Contract exit activated"),body:abroad.message,teamId:abroad.club});
+    const bid=abroad?.club===g.user?undefined:solicitClubBid(g,date);
+    const paid=g.transferBook?.at(-1);
     if(bid)pushEvent(g,{date,category:"trade",action:"trades",priority:"high",
-      title:textFor(g)("Предложение о покупке игрока","Incoming transfer bid"),body:bid,teamId:g.user});
+      title:paid?.releaseTriggered && paid.from===g.user && paid.date===date && !g.clubBids?.length ?
+        textFor(g)("Соперник выплатил отступные","Release clause activated"):
+        textFor(g)("Предложение о покупке игрока","Incoming transfer bid"),body:bid,teamId:g.user});
   }
   if (tradeWindowOpen(g,date))
     runMarket(g,date,0,new RNG(g.seed ^ Math.imul(g.round+1,0x9e3779b1) ^ g.year));
@@ -693,8 +702,8 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
   if(g.competition)for(const tx of g.transferBook??[])if(tx.year===g.year)moved.add(tx.playerId);
   const plans=leagueOutlook(g);
   const clubs = g.teams.filter(t => t.id !== g.user).map(team => {
-    const eligible = (p:Skater) => !p.loan && !p.extension && p.injury <= 0 && !moved.has(p.id) && p.id !== team.captainId &&
-      !team.alternateCaptainIds?.includes(p.id);
+    const eligible = (p:Skater) => !p.loan && !p.extension && p.injury <= 0 && !moved.has(p.id) &&
+      (g.competition&&!!p.releaseClause || p.id!==team.captainId&&!team.alternateCaptainIds?.includes(p.id));
     return {team, players:team.players.filter(eligible), picks:availablePicks(g,team,date),
       farm:(team.farm ?? []).filter(p => eligible(p) && baseRating(p) < (team.competition ? domesticLevel(team)+(tier==="depth"?-2:3) : tier==="depth"?70:75))};
   });
@@ -720,7 +729,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
     return clubs.map(buyer => ({buyer,score:rosterFit(buyer.team,pa)+rng.next()*7
       + buyerWeight(plans.get(buyer.team.id)!,buyer.team,pa)
       - (plans.get(buyer.team.id)!.direction==="hold" && buyer.team.aiProfile?.strategy === "draft-lottery" && pa.age >= 27 ? 12 : 0)}))
-      .filter(({buyer})=>buyer!==club && !paired.has(club.team.id+"/"+buyer.team.id) && !blockedRegistration(g,buyer.team,pa))
+      .filter(({buyer})=>buyer!==club && !blockedTrade(g,pa,buyer.team.id,date) && !paired.has(club.team.id+"/"+buyer.team.id) && !blockedRegistration(g,buyer.team,pa))
       .sort((a,b)=>b.score-a.score);
   }
   if(g.competition&&!straight){
@@ -740,12 +749,13 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
   }
   if(waiverWindow(g,date))return false;
   for(const {club,p:pa} of targets){
+    if(g.competition&&(pa.id===club.team.captainId||club.team.alternateCaptainIds?.includes(pa.id)))continue;
     for(const {buyer} of shortlist(club,pa)){
       const a=club.team,b=buyer.team;
-      const returns = buyer.players.filter(p=>!p.loan&&!p.extension&&p.pos === pa.pos && baseRating(p)<=85)
+      const returns = buyer.players.filter(p=>!p.loan&&!p.extension&&p.id!==b.captainId&&!b.alternateCaptainIds?.includes(p.id)&&p.pos === pa.pos && baseRating(p)<=85)
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
       for (const pb of returns) {
-        if (localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(g,a,b,pa.id,pb.id,g.rules.cap)) continue;
+        if (blockedTrade(g,pb,a.id,date)||localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(g,a,b,pa.id,pb.id,g.rules.cap)) continue;
         if(g.competition){
           // No draft pick currency in these leagues. Both rosters must benefit
           // from a positional swap or be receiving a suitable reserve.
@@ -790,6 +800,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
         const extras = buyer.farm.length && rng.next() < 0.4
           ? [rng.pick(buyer.farm), undefined] : [undefined];
         for (const extra of extras) {
+          if(extra&&blockedTrade(g,extra,a.id,date))continue;
           const balance = gap - (extra ? marketValue(extra) : 0);
           if (balance < 11) continue;
           const fits = (value:number) => Math.abs(balance-value) <= Math.max(4,balance*0.12);
@@ -808,6 +819,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
 
 function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,picks:DraftAsset[],extra?:Skater,capRelief?:{club:string;saved:number}) {
   const incoming = extra ? [pb,extra] : [pb];
+  if(blockedTrade(g,pa,b.id,date)||incoming.some(p=>blockedTrade(g,p,a.id,date)))return false;
   if(netBlock(g,a,[pa],incoming,date)||netBlock(g,b,incoming,[pa],date))return false;
   noteMove(g,a,[pa],incoming,date);noteMove(g,b,incoming,[pa],date);
   for (const p of [pa,...incoming]) delete p.tradeRequest;
@@ -861,11 +873,11 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
       continue;
     }
     const group = rng.next() < 0.75 ? "players" : "farm";
-    const targets = (user[group] ?? []).filter(p => deadlineEligible(g,user,p,allowCore) && !state.offers.some(o => o.give === p.id));
+    const targets = (user[group] ?? []).filter(p => deadlineEligible(g,user,p,allowCore) && !blockedTrade(g,p,partner.id) && !state.offers.some(o => o.give === p.id));
     if (!targets.length) continue;
     const give = targets.map(p=>({p,score:rosterFit(partner,p)+buyerWeight(plans.get(partner.id)!,partner,p)+rng.next()*8}))
       .sort((a,b)=>b.score-a.score)[0].p;
-    const returns = (partner[group] ?? []).filter(p => p.pos === give.pos && deadlineEligible(g,partner,p,allowCore))
+    const returns = (partner[group] ?? []).filter(p => p.pos === give.pos && !blockedTrade(g,p,user.id) && deadlineEligible(g,partner,p,allowCore))
       .sort((a,b) => Math.abs(tradeValue(a)-tradeValue(give)) - Math.abs(tradeValue(b)-tradeValue(give)));
     const picks = availablePicks(g,partner,g.calendar!.date).sort((a,b)=>b.value-a.value);
     for (const take of returns) {

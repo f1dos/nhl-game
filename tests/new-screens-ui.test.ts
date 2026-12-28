@@ -300,3 +300,52 @@ test("foreign scouting hides the price from the offer form and the skills from t
   assert.equal(market.container.querySelector(".im-row .im-ovr")!.textContent,String(c.player.ovr));
   cleanup();
 });
+
+test("contract desk saves a named foreign club and an exact euro amount for next year", async () => {
+  const {default: Desk}=await import("../src/ui/ContractCenter");
+  const {state,edit}=harness(ensureManagementState(newGame("KOM",14491,"en")));
+  const view=()=>React.createElement(Desk,{game:state.game,edit,onChooseStrategy:()=>{}});
+  const page=render(view());
+  try {
+    fireEvent.click(within(page.container.querySelector("nav.dr-nav") as HTMLElement).getByText("Negotiations"));
+    const id=(screen.getByLabelText("Contract player") as HTMLSelectElement).value;
+    const field=(s:string)=>page.container.querySelector<HTMLInputElement|HTMLSelectElement>('[aria-label="'+s+'"]')!;
+    const set=(s:string,value:string)=>fireEvent.change(field(s),{target:{value}});
+    set("Release clause","club");
+    set("League","SHL");
+    set("Club","FBK");
+    set("Release fee","175001");
+    assert.equal(field("Club").value,"FBK");
+    fireEvent.click(page.container.querySelector(".neg-actions .neg-primary")!);
+    page.rerender(view());
+    const p=state.game.teams.find(t=>t.id===state.game.user)!.players.find(x=>x.id===id)!;
+    assert.deepEqual(p.extension?.releaseClause,{scope:"club",target:"FBK",fee:.175001});
+    assert.equal(p.releaseClause,undefined);
+  } finally {cleanup()}
+});
+
+test("NHL renewal desk shows the required clubs, enforces them and saves the negotiated list",async()=>{
+  const {default: Desk}=await import("../src/ui/ContractCenter");
+  const {state,edit}=harness(ensureManagementState(newGame("PIT",260027,"en")));
+  const view=()=>React.createElement(Desk,{game:state.game,edit,onChooseStrategy:()=>{}});
+  const page=render(view());
+  try {
+    const club=()=>state.game.teams.find(t=>t.id==="PIT")!;
+    const p=club().players.find(x=>x.name==="Evgeni Malkin")!;
+    fireEvent.click(within(page.container.querySelector("nav.dr-nav") as HTMLElement).getByText("Negotiations"));
+    fireEvent.change(screen.getByLabelText("Contract player"),{target:{value:p.id}});
+    const submit=()=>page.container.querySelector<HTMLButtonElement>(".neg-actions .neg-primary")!;
+    assert.ok(submit().disabled);
+    fireEvent.click(page.container.querySelector(".nt-ask button")!);
+    assert.equal(page.container.querySelectorAll(".nt-clubs button").length,31);
+    const chosen=page.container.querySelector<HTMLButtonElement>('.nt-clubs [aria-pressed="true"]')!;
+    fireEvent.click(chosen);
+    assert.ok(submit().disabled);
+    fireEvent.click(chosen);
+    assert.ok(!submit().disabled);
+    fireEvent.click(submit());
+    const ext=club().players.find(x=>x.id===p.id)!.extension!;
+    assert.equal(ext.tradeProtection?.kind,"M-NTC");
+    assert.ok(ext.tradeProtection!.teams.includes(chosen.textContent!));
+  } finally {cleanup()}
+});

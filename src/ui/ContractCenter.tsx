@@ -1,3 +1,7 @@
+import {ProtectionNote,ProtectionField} from "./TradeProtection";
+import {agentProtection,meetsProtection,protectionYear,type TradeProtection} from "../engine/tradeProtection";
+import {ReleaseField,ClauseNote} from "./ReleaseClause";
+import {clauseWage,type ReleaseClause} from "../engine/releaseClauses";
 import {funds,payrollLimit,importedPay,clubCost} from "../engine/europePay";
 import {amountProps,PaySource,payWords} from "./PaySource";
 import { loanLabel } from "../engine/loans";
@@ -47,6 +51,8 @@ export default function ContractCenter({
   const talks=(p:Player)=>own(p)?negotiationAsk(game,team,p):askingSalary(p,game,game.user);
   const [years, setYears] = useState(opening?Math.max(desiredFreeAgentYears(opening),opening.years):2);
   const [salary, setSalary] = useState(opening?talks(opening):wageFloor(game));
+  const [protection,setProtection]=useState<TradeProtection>();
+  const [clause,setClause]=useState<ReleaseClause>();
   const [message, setMessage] = useState("");
   const [role, setRole] = useState<PromisedRole>("middle-six");
   const ru = game.language === "ru";
@@ -58,6 +64,9 @@ export default function ContractCenter({
   const player = market.find((p) => p.id === selected);
   const choose = (p: Player) => {
     setSelected(p.id);
+    const counter=[...(game.freeAgentOffers??[])].reverse().find(x=>x.playerId===p.id&&x.teamId===game.user&&x.status==="countered");
+    setClause(counter?.releaseClause);
+    setProtection(counter?.tradeProtection);
     go("talk");
     setSalary(talks(p));
     setYears(own(p) ? Math.max(desiredFreeAgentYears(p),p.years) : desiredFreeAgentYears(p));
@@ -74,6 +83,21 @@ export default function ContractCenter({
   },[initialAgent]);
   const roster = [...team.players, ...(team.farm ?? [])];
   const renewing = !!player && team.players.some(p=>p.id===player.id);
+  const firstYear=game.year+Number(renewing&&player?.years===1||game.phase==="offseason");
+  const required=player&&agentProtection(game,player,team.id,years,firstYear);
+  const missingProtection=!meetsProtection(required,protection)||
+    (protection?.kind==="M-NTC"&&(!protection.teams.length||protection.teams.length>=game.teams.length-1));
+  const changeTerms=(term:number,next?:ReleaseClause)=>{
+    if(player){
+      const target=(length:number,c?:ReleaseClause)=>clauseWage(game,player,length,talks(player),wageFloor(game),c);
+      // Keep tracking the agent's price only until the manager types a custom wage.
+      if(salary===target(years,clause))setSalary(target(term,next));
+    }
+    if(player&&protection&&protectionYear(game,player,firstYear)>=firstYear+term)setProtection(undefined);
+    setYears(term);
+    setClause(next);
+    setMessage("");
+  };
   const blocked=player&&!renewing?blockedRegistration(game,team,player):"";
   const offers = [...(game.freeAgentOffers ?? [])].filter(o=>o.teamId===game.user).reverse();
   const latest = offers.find(o => o.playerId===selected && ["pending","countered"].includes(o.status));
@@ -176,11 +200,12 @@ export default function ContractCenter({
         {player && <div className="neg-layout">
           <aside className="neg-player">
             <div className="neg-identity"><PlayerPortrait player={player} size={94}/><div><small>{player.pos} · {base(player)} OVR · {player.age} {l("лет","yrs")}</small><h3>{player.name}</h3></div></div>
-            <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(talks(player))}</dd></div>
+            <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(clauseWage(game,player,pending?.years??years,talks(player),wageFloor(game),pending?.releaseClause??clause))}</dd></div>
               <div><dt>{ru?"Желаемый срок":"Desired term"}</dt><dd>{desiredFreeAgentYears(player)} {ru?"г.":"yr"}</dd></div>
               {!renewing && <div><dt>{ru?"Желаемая роль":"Desired role"}</dt><dd>{roleName(desiredFreeAgentRole(player,team))}</dd></div>}
               {renewing&&<div><dt>{l("Сейчас","Current AAV")}</dt><dd>{cash(player.salary)} · {player.contractStatus??"—"}</dd></div>}
             </dl>
+            {renewing&&<><ClauseNote g={game} p={player}/><ProtectionNote g={game} p={player}/></>}
             <DepthStrip game={game} team={team} p={player}/>
             {!renewing && (hasMetFreeAgent(game,player.id) ? <>
               <label className="neg-interest">{ru?"Интерес к клубу":"Club interest"} <b>{freeAgentInterest(game,player,team)}/100</b>
@@ -192,12 +217,17 @@ export default function ContractCenter({
             <div className="neg-sheet-title"><h3>{pending ? (ru?"Отправленное предложение":"Submitted offer") : (ru?"Ваше предложение":"Your offer")}</h3><Crest team={team} size={32}/></div>
             <div className="neg-terms">
               <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {game.competition?"€":ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" {...amountProps(game,salary,setSalary,wageFloor(game,renewing&&player.years===1),.01,game.rules.cap*.2)}/>}</label>
-              <label><small>{ru?"Срок, лет":"Term, years"}</small>{pending?<strong>{pending.years}</strong>:<input aria-label="Contract years" type="number" min="1" max={yearsMax} value={years} onChange={e=>setYears(+e.target.value)}/>}</label>
+              <label><small>{ru?"Срок, лет":"Term, years"}</small>{pending?<strong>{pending.years}</strong>:<input aria-label="Contract years" type="number" min="1" max={yearsMax} value={years} onChange={e=>changeTerms(+e.target.value,clause)}/>}</label>
             </div>
-            {!pending&&<div className="dr-switch">{Array.from({length:yearsMax},(_,i)=><button key={i} aria-pressed={years===i+1} onClick={()=>setYears(i+1)}>{i+1}</button>)}</div>}
+            {!pending&&<div className="dr-switch">{Array.from({length:yearsMax},(_,i)=><button key={i} aria-pressed={years===i+1} onClick={()=>changeTerms(i+1,clause)}>{i+1}</button>)}</div>}
             {!renewing && <label className="neg-role"><small>{ru?"Роль в команде":"Squad role"}</small>{pending?<b>{roleName(pending.role)}</b>:<select aria-label="Promised player role" value={role} onChange={e=>setRole(e.target.value as PromisedRole)}>{OFFER_ROLES.map(key=><option key={key} value={key}>{roleName(key)}</option>)}</select>}</label>}
+            <ProtectionField g={game} p={player} years={years} firstYear={firstYear}
+              value={pending?pending.tradeProtection:protection} disabled={!!pending}
+              onChange={v=>{setProtection(v);setMessage("")}}/>
+            <ReleaseField g={game} p={player} years={years} wage={talks(player)} value={pending?pending.releaseClause:clause} disabled={!!pending}
+              onChange={next=>changeTerms(years,next)}/>
             <div className="neg-total"><span>{ru?"Сумма контракта":"Total contract value"}</span><strong>{cash((pending?.salary??salary)*(pending?.years??years))}</strong></div>
-        <Impact game={game} team={team} p={player} renewal={renewing} salary={pending?.salary??salary} years={pending?.years??years} role={pending?.role??role}/>
+        <Impact game={game} team={team} p={player} clause={pending?pending.releaseClause:clause} renewal={renewing} salary={pending?.salary??salary} years={pending?.years??years} role={pending?.role??role}/>
         {latest && <div className="neg-response">
           <strong><Clock3 size={15}/> {ruStatus[latest.status][ru?0:1]}</strong>
           {!pending && <p>{agentExplanation(latest)}</p>}
@@ -205,6 +235,8 @@ export default function ContractCenter({
           {latest.status==="countered" && <div className="free-agent-counter"><b>{l("До","Until")} {shortDate(counterDeadline(game,latest))}</b>
             <span>{cash(latest.counterSalary??salary)} · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole && roleName(latest.counterRole)}</span>
             <button onClick={()=>{
+              setProtection(latest.tradeProtection);
+              setClause(latest.releaseClause);
               setSalary(latest.counterSalary ?? salary);
               setYears(latest.counterYears ?? years);
               setRole(latest.counterRole ?? role);
@@ -215,16 +247,16 @@ export default function ContractCenter({
         {blocked&&<p role="status">{blocked}</p>}
         {renewing&&player.years===1&&<p className="dr-start">{ru?"Новая зарплата начнёт действовать со следующего сезона":"New salary starts next season"} · {game.year+1}</p>}
         <div className="neg-actions">
-          {!pending && <button className="neg-primary" disabled={!!blocked || !renewing && !hasMetFreeAgent(game,player.id)}
+          {!pending && <button className="neg-primary" disabled={!!blocked || missingProtection || !renewing && !hasMetFreeAgent(game,player.id)}
             onClick={()=>{
               if(!player) return;
               try{
                 const preview=structuredClone(game);
-                if(renewing) signContract(preview, game.user, player.id, years, salary);
-                else proposeFreeAgentContract(preview, player.id, years, salary, role);
+                if(renewing) signContract(preview, game.user, player.id, years,salary,false,undefined,clause,protection);
+                else proposeFreeAgentContract(preview, player.id, years,salary,role,clause,protection);
                 edit(g=>{
-                  if(renewing) signContract(g,g.user,player.id,years,salary);
-                  else proposeFreeAgentContract(g,player.id,years,salary,role);
+                  if(renewing) signContract(g,g.user,player.id,years,salary,false,undefined,clause,protection);
+                  else proposeFreeAgentContract(g,player.id,years,salary,role,clause,protection);
                 });
                 setMessage(renewing
                   ? (ru?"Контракт подписан":"Contract signed")
@@ -316,6 +348,8 @@ export default function ContractCenter({
                     <td>
                       {p.contractExpiryYear ?? game.year + p.years}{" "}
                       {p.extension ? "→ "+p.extension.years+" × "+funds(p.extension.salary,game) : game.competition?"":p.contractStatus ?? "—"}
+                      <ProtectionNote g={game} p={p}/><ProtectionNote g={game} terms={p.extension?.tradeProtection} next/>
+                      <ClauseNote g={game} p={p}/><ClauseNote g={game} clause={p.extension?.releaseClause} next/>
                     </td>
                     <td>
                       {game.competition&&p.contractSource!=="generated"?<span className="source-badge">{importedPay(p)?"EuroCap · "+payWords(game)[importedPay(p)?.basis==="Reported"?1:0]:payWords(game)[3]}</span>:<span className={ (p.contractSource === "capwages" || p.contractSource === "puckpedia")

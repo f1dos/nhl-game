@@ -1,3 +1,4 @@
+import {aiReleaseClause,setClause} from "./releaseClauses";
 import {divisionWages, localCover, roundMoney} from "./europePay";
 import {
   emptyStats,
@@ -442,6 +443,7 @@ function refreshPartner(g: Game, team: Team) {
       q.stats = emptyStats();
       q.injury = q.fatigue = q.performanceForm = 0;
       if (q.age >= 40 || (q.age >= 36 && r.next() < 0.14)) {
+        delete q.releaseClause;
         (g.retired ??= []).push({ year: g.year + 1, player: q });
         const id =
           team.id + "-youth-" + g.year + "-" + q.id.slice(-5) + "-" + q.number;
@@ -465,8 +467,17 @@ function refreshPartner(g: Game, team: Team) {
           delete q.euroOpening;
           q.salary=q.extension.salary;
           q.firstPaidSeason=g.year+1;
+          q.contractSource="generated";
+          setClause(q,q.extension.releaseClause);
           delete q.extension;
-        }else if(q.firstPaidSeason!==g.year+1) q.years = q.years > 1 ? q.years - 1 : r.int(1, 3);
+        }else if(q.firstPaidSeason!==g.year+1){
+          if(q.years>1)q.years--;
+          else{
+            q.years=r.int(1,3);
+            q.contractSource="generated";
+            setClause(q,aiReleaseClause(g,team,q,q.years,q.salary));
+          }
+        }
         q.contractExpiryYear = g.year + 1 + q.years;
         q.contractRemainingValue = roundMoney(q.salary * q.years);
       }
@@ -528,7 +539,7 @@ export function moveDivisions(g: Game) {
   const active = new Set(g.teams.map((t) => t.id));
   const signed = knownPlayers(g);
   g.internationalMarket = g.internationalMarket?.filter(
-    (c) => !signed(c.player) && c.league !== playingLeague(id),
+    (c) => (c.departedTo || !signed(c.player)) && c.league !== playingLeague(id),
   );
   g.freeAgentOffers = g.freeAgentOffers?.filter(
     (o) =>

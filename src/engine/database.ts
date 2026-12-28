@@ -1,3 +1,4 @@
+import {minorVeto} from "./tradeProtection";
 import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
 import { europeanPlayerMean, worldRatingsRevision } from "./worldRules";
 import { initialDraftAssets } from "./management";
@@ -321,6 +322,7 @@ export function newGame(
       ...essential,
       ...ranked
         .filter((p) => !essential.includes(p))
+        .sort((a,b) => Number(minorVeto(b,2026)) - Number(minorVeto(a,2026)))
         .slice(0, 24 - essential.length),
     ];
     const t: Team = {
@@ -747,9 +749,18 @@ function createInternationalMarket(
 
 export function refreshInternationalMarket(g: Game, r: RNG) {
   const open=(g.internationalOffers??[]).filter(o=>o.status==="pending");
-  const pending=(g.internationalMarket??[]).filter(c=>open.some(o=>o.playerId===c.player.id));
+  const pending=(g.internationalMarket??[]).filter(c=>open.some(o=>o.playerId===c.player.id)||
+    !!c.departedTo&&c.contractUntil>=g.year);
   for(const entry of pending){
     entry.player.age++;
+    if(entry.departedTo){
+      const p=entry.player;
+      p.years=Math.max(0,entry.contractUntil-g.year);
+      p.contractRemainingValue=p.salary*p.years;
+      if(!p.years){delete p.releaseClause;p.salary=0;}
+      entry.transferStatus=!p.years?"free":entry.league==="NHL"?"rights-restricted":"release-required";
+      delete entry.contactedBy;
+    }
     entry.contractUntil=Math.max(g.year,entry.contractUntil);
   }
   const pool = g.competition && g.year<2038?foreignWindow(g):createInternationalMarket(r,g.year).filter(c=>!g.competition||c.league!==g.teams[0].players[0]?.league);

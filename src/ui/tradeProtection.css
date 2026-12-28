@@ -1,0 +1,21 @@
+.nt-editor,.nt-note{grid-column:1/-1;min-width:0;border:1px solid #bca3db44;background:linear-gradient(115deg,#9275bf1a,#19171f80);border-radius:10px;padding:12px 14px;margin:12px 0;color:#e5ddf6;font-size:13px;text-align:left;letter-spacing:normal}
+.nt-note{border-left:3px solid #c0ade6;border-radius:4px 8px 8px 4px;line-height:1.55;white-space:normal;margin:9px 0;max-width:380px;padding:8px 10px}
+.nt-line,.nt-ask,.nt-editor strong,.nt-note strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nt-editor .nt-line,.nt-editor .nt-ask{justify-content:space-between}
+.nt-editor .nt-line select{max-width:100%;width:auto;min-width:178px;padding:9px;color:#f1eff4;background:#191822;border:1px solid #bba8da61;border-radius:6px;font-size:13px}
+.nt-editor .nt-ask{font-size:12px;font-weight:600;line-height:1.5;color:#ffdaa0;border-top:1px solid #a798c334;margin-top:10px;padding-top:10px}
+.nt-editor .nt-ask.met{color:#8edbc3}
+.nt-editor .nt-ask button{padding:7px 10px;background:#d9c8f3;color:#251d2c;border:0;border-radius:5px;font-weight:700;font-size:12px}
+.nt-editor .nt-clubs,.nt-note>div{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+.nt-editor .nt-clubs>button,.nt-note abbr{font-size:11px;line-height:1.4;padding:5px 8px;min-height:0;border:1px solid #d5caed34;color:#d4c6ee;background:#191822;border-radius:5px;text-decoration:none}
+.nt-editor .nt-clubs>button[aria-pressed=true]{color:#ffe0db;background:#703c43;border-color:#fa978d}
+.nt-editor button:hover{border-color:#e4d7fa;filter:brightness(1.13)}
+.nt-editor>small,.nt-note>small{display:block;color:#bfb5cf;font-size:12px;margin-top:6px;line-height:1.45}
+.nt-note abbr{font-size:10px;padding:2px 4px}
+.trade-player-card[aria-disabled=true]{cursor:not-allowed;background:#552f381a}
+.trade-player-card[aria-disabled=true]>svg:last-child{opacity:.23}
+.trade-player-card .nt-badge{display:inline-flex;align-items:center;gap:3px;color:#bde6d7;background:#285c5552;border-radius:4px;padding:2px 5px;margin-left:5px;font-size:10px;line-height:1.3;font-weight:700;vertical-align:middle}
+.trade-player-card .nt-badge.veto{color:#ffc7c3;background:#823c4280}
+@media(max-width:680px){.nt-line select{flex:1}.nt-editor{padding:10px}.nt-ask button{width:100%}}
+
+.im-terms .nt-editor {grid-column: 1 / -1}

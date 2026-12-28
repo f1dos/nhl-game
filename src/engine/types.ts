@@ -26,6 +26,8 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  tradeProtection?: import("./tradeProtection").TradeProtection;
+  releaseClause?: import("./releaseClauses").ReleaseClause;
   loan?: import("./loans").Loan;
   lastLoanYear?: number;
   birthYear?: number;
@@ -33,7 +35,7 @@ export interface Player {
   secondNation?: string;
   nhlRights?: import("./academy").Rights;
   firstPaidSeason?: number;
-  extension?: { start:number; salary:number; years:number };
+  extension?: { tradeProtection?: import("./tradeProtection").TradeProtection; releaseClause?: import("./releaseClauses").ReleaseClause; start:number; salary:number; years:number };
   heightCm?: number;
   weightKg?: number;
   estimatedAge?: boolean;
@@ -281,6 +283,7 @@ export interface Team {
 }
 export type InternationalRole = "depth" | "rotation" | "top-six";
 export interface InternationalCandidate {
+  departedTo?: string;
   player: Player;
   league: NonNullable<Player["league"]>;
   club: string;
@@ -298,6 +301,8 @@ export interface InternationalCandidate {
   contactedBy?: string;
 }
 export interface InternationalOffer {
+  tradeProtection?: import("./tradeProtection").TradeProtection;
+  releaseClause?: import("./releaseClauses").ReleaseClause;
   id: string;
   playerId: string;
   team: string;
@@ -787,6 +792,8 @@ export interface Game {
   retired?: { year: number; player: Player }[];
   freeAgents?: Player[];
   contractHistory?: {
+    tradeProtection?: import("./tradeProtection").TradeProtection;
+    releaseClause?: import("./releaseClauses").ReleaseClause;
     playerId?: string; date?: string; action?: "sign" | "extend";
     year: number;
     team: string;

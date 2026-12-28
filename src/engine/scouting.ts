@@ -1,4 +1,5 @@
-import {roundMoney,transferScale} from "./europePay";
+import {applicableClause,reportedExit} from "./releaseClauses";
+import {roundMoney,transferScale,usdPerEuro} from "./europePay";
 import type { Game, InternationalCandidate, Player } from "./types";
 import { stableHash, formatPotential, reportPotential } from "./potential";
 import { europeanPlayerMean, playingLeague } from "./worldRules";
@@ -26,8 +27,18 @@ export interface ScoutFile {
 export function fileKey(g: Game, id: string) {
   return g.year + ":" + g.user + ":" + id;
 }
-export function internationalFee(c: InternationalCandidate) {
+// A published NHL out permits an exit, but does not disclose a price. Model
+// this as a waiver of the selling club's discretionary fee, not a quoted €0 clause.
+export function internationalExit(g:Game, c:InternationalCandidate){
+  if(c.transferStatus!=="release-required"||c.player.loan)return;
+  if(!g.competition&&reportedExit(c.player,g.year))return "option";
+  return applicableClause(c.player,g.competition??"NHL",g.user);
+}
+export function internationalFee(c: InternationalCandidate,g?:Game) {
   if (c.transferStatus !== "release-required") return 0;
+  const fixed=g?internationalExit(g,c):undefined;
+  if(fixed==="option")return 0;
+  if(fixed)return roundMoney(fixed.fee*(c.releaseRate??(g?.competition?1:usdPerEuro)));
   const level = europeanPlayerMean(c.league) ?? 70;
   if(c.player.id.startsWith("world-")&&c.player.salary>0){
     const fee=c.player.salary*Math.min(1.3,.24+Math.max(0,c.player.ovr-level+2)*.064);
@@ -180,7 +191,7 @@ export function scoutReport(g: Game, p: Player, c?: InternationalCandidate) {
       negotiable && level >= 70
         ? negotiable.transferStatus === "free"
           ? 0
-          : quote("fee", internationalFee(negotiable))
+          : quote("fee", internationalFee(negotiable,g))
         : undefined,
     years: negotiable && level >= 70 ? negotiable.desiredYears : undefined,
     role: negotiable && level >= 70 ? negotiable.desiredRole : undefined,

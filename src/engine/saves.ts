@@ -1,3 +1,5 @@
+import {validateTradeProtection} from "./tradeProtection";
+import {validateReleaseClauses} from "./releaseClauses";
 import {migrateWorldPay} from "./worldPayMigration";
 import {validClubYear} from "./honours";
 import {validDiscussion} from "./interviews/branching";
@@ -958,6 +960,8 @@ export function validateSave(value: unknown): Game {
   for(const t of g.teams)if(t.importLog&&(!Number.isInteger(t.importLog.year)||!Array.isArray(t.importLog.ids)||
     !t.importLog.ids.every(x=>typeof x==="string")||new Set(t.importLog.ids).size!==t.importLog.ids.length))throw Error("Invalid licence log");
   validateMarket(g);
+  validateReleaseClauses(g);
+  validateTradeProtection(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
   if(g.competition){
     // Migrate old equal-strength careers once, preserving individual development.

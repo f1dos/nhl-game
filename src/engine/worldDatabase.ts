@@ -1,3 +1,4 @@
+import {reportedExit} from "./releaseClauses";
 import {localCover,foreignDemand,usdPerEuro} from "./europePay";
 import {priceOpeningClub} from "./europePay";
 import {czechOpening} from "./czechReference";
@@ -188,6 +189,7 @@ export function knownPlayers(g:Game){
   const pool=[...g.teams.flatMap(t=>[...t.players,...(t.farm??[]),...(t.prospects??[])]),
     ...(g.juniorPlayers??[]),...(g.freeAgents??[]),...(g.retired??[]).map(r=>r.player),...(g.draft?.prospects??[]).map(d=>d.player)];
   const key=(name:string)=>name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[. ’'-]/g,"");
+  for(const entry of g.internationalMarket??[])if(entry.departedTo)pool.push(entry.player);
   const names=new Set(pool.map(p=>key(p.name)));
   const ids=new Set(pool.map(p=>p.id));
   return (p:Player)=>ids.has(p.id)||names.has(key(p.name));
@@ -223,17 +225,22 @@ function available(g:Game,c:ClubRow,known:ReturnType<typeof knownPlayers>){
   return [...team.players,...(team.farm??[])].filter(p=>{
     const age=p.age+(partner?0:g.year-2026);
     if(!g.competition&&age<=20&&(!p.birthDate||p.birthDate>"2008-09-15"))return false;
-    return !known(p)&&age>=18&&age<39;
+    return !p.loan&&!p.extension&&!known(p)&&age>=18&&age<39;
   });
 }
 function candidate(g:Game,c:ClubRow,player:Player,term:number,free:boolean):InternationalCandidate{
-  if(g.pyramid?.other.some(t=>t.id===c.id))player=structuredClone(player);
+  const linked=g.pyramid?.other.some(t=>t.id===c.id);
+  if(linked)player=structuredClone(player);
   else player.age+=g.year-2026;
   player.currentClub=c.name;
-  player.years=free?0:1;
+  const option=reportedExit(player,g.year);
+  // A real option or a live second-division contract must never be randomly
+  // converted to free-agency by the short list generator.
+  if(option || player.releaseClause || linked)free=false;
+  player.years=option ? option.until-g.year : free ? 0 : player.releaseClause || linked ? Math.max(1,player.years) : 1;
   player.contractExpiryYear=g.year+player.years;
   const demand=foreignDemand(g,player,askingSalary(player,g),player.salary,free);
-  if(free)player.salary=0;
+  if(free){player.salary=0;delete player.releaseClause;}
   player.contractRemainingValue=player.salary*player.years;
   const level=g.competition?domesticLevel(g.teams[0]):74;
   return {player,league:playingLeague(c.league),club:c.name,contractUntil:g.year+player.years,
@@ -276,7 +283,7 @@ export function foreignClubList(g:Game,id:string,known=knownPlayers(g)):Internat
   }).sort((a,b)=>b.player.ovr-a.player.ovr);
 }
 export function approachForeignClub(g:Game,id:string,pid:string){
-  const entry=foreignClubList(g,id).find(x=>x.player.id===pid);
+  const entry=g.internationalMarket?.find(c=>c.departedTo===id&&c.player.id===pid)??foreignClubList(g,id).find(x=>x.player.id===pid);
   if(!entry)throw Error(g.language==="ru"?"Игрок недоступен":"Player unavailable");
   if(!(g.internationalMarket??=[]).some(x=>x.player.id===pid))g.internationalMarket.unshift(entry);
 }

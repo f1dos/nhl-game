@@ -1,3 +1,4 @@
+import {blockedTrade} from "./tradeProtection";
 import {funds} from "./europePay";
 import {wageMarkets} from "./europePay";
 import { leagues,clubGames } from "./worldRules";
@@ -1650,7 +1651,7 @@ function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
     const player = team.players.find((item) => item.id === listing.playerId);
     if (!player) continue;
     const clubs = g.teams
-      .filter((club) => club.id !== g.user)
+      .filter((club) => club.id !== g.user && !blockedTrade(g,player,club.id,date))
       .filter((club) => (g.teamNeeds?.[club.id] ?? []).some((need) => groupOf({ pos: need.position } as Player) === groupOf(player)) || club.aiProfile?.strategy === "stanley-cup")
       .sort((a, b) => hashText(`${date}:${a.id}:${player.id}`) - hashText(`${date}:${b.id}:${player.id}`));
     const club = clubs[0];

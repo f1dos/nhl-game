@@ -1,3 +1,7 @@
+import {ProtectionNote,ProtectionField} from "./TradeProtection";
+import {protectionYear,type TradeProtection} from "../engine/tradeProtection";
+import {ReleaseField,ClauseNote} from "./ReleaseClause";
+import {type ReleaseClause} from "../engine/releaseClauses";
 import {funds as displayFunds} from "../engine/europePay";
 import {amountProps} from "./PaySource";
 import {transferAccount} from "../engine/leagueMarket";
@@ -6,7 +10,7 @@ import { ArrowRight, BadgeCheck, Binoculars, BookMarked, Check, ChevronRight, Co
 import { firstDivisionIds, secondDivisionIds, leagues } from "../engine/worldRules";
 import { addMarketTarget, marketClubs, marketLeague, marketRoster, reportedPlayers, northLeagues, type MarketLeague } from "../engine/marketDirectory";
 import { scoutInternationalPlayer, contactInternationalPlayer, evaluateInternationalOffer, submitInternationalOffer, internationalPoints } from "../engine/international";
-import { scoutReport, scoutingGrade } from "../engine/scouting";
+import { internationalExit, scoutReport, scoutingGrade } from "../engine/scouting";
 import { ScoutIntel, ScoutOrders } from "./ScoutDossier";
 import { wageFloor,signingCap } from "../engine/dealRules";
 import { signingPayroll } from "../engine/contracts";
@@ -174,7 +178,12 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   const [transferFee,release]=useState(offer?.transferFee??report.fee??0);
   const [role,promise]=useState<InternationalRole>(offer?.role??report.role??"rotation");
   const [developmentPlan,develop]=useState(offer?.developmentPlan??true);
-  const terms={salary,years,signingBonus:bonus,transferFee,role,developmentPlan};
+  const [protection,setProtection]=useState<TradeProtection|undefined>(offer?.tradeProtection);
+  const firstYear=game.year+Number(game.phase==="offseason");
+  const tradeProtection=protection&&protectionYear(game,p,firstYear)<firstYear+years?protection:undefined;
+  const [clause,setClause]=useState<ReleaseClause|undefined>(offer?.releaseClause);
+  const fixed=report.exact&&!!internationalExit(game,c);
+  const terms={salary,years,signingBonus:bonus,transferFee:fixed?report.fee??transferFee:transferFee,role,developmentPlan,tradeProtection,releaseClause:clause};
   const contacted=c.contactedBy===game.user;
   const locked=c.transferStatus==="rights-restricted";
   const ready=report.level>=40;
@@ -184,8 +193,8 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   if(contacted&&!pending){
     try{
       score=evaluateInternationalOffer(game,id,terms).score;
-      if(report.exact&&report.fee&&transferFee<report.fee)problem=tr("Минимальная компенсация ","Minimum release fee ")+money(report.fee);
-      else if(c.transferStatus==="release-required"&&!transferFee)problem=tr("Укажи свою цену выкупа или уточни её у скаута.","Enter your bid for the release fee or upgrade the report.");
+      if(report.exact&&report.fee&&terms.transferFee<report.fee)problem=tr("Минимальная компенсация ","Minimum release fee ")+money(report.fee);
+      else if(!fixed&&c.transferStatus==="release-required"&&!terms.transferFee)problem=tr("Укажи свою цену выкупа или уточни её у скаута.","Enter your bid for the release fee or upgrade the report.");
     }catch(error){problem=(error as Error).message}
   }
   function act(fn?:(g:Game)=>void){
@@ -210,6 +219,9 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
       </div>
       <span className="im-grade"><strong>{report.ovr}</strong>OVR</span>
     </div>
+    {report.exact&&<ClauseNote g={game} p={p} active={fixed}/>}
+    {pending&&<ProtectionNote g={game} terms={offer.tradeProtection} next/>}
+    {pending&&<ClauseNote g={game} clause={offer.releaseClause} next/>}
     <ScoutIntel game={game} report={report} ru={ru} restricted={locked}/>
     {!report.exact&&!pending&&<ScoutOrders game={game} ru={ru} restricted={locked} points={budget} funds={funds} level={report.level}
       buy={service=>act(g=>scoutInternationalPlayer(g,id,service,locked?p:undefined))}/>}
@@ -222,13 +234,15 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
         <label>{tr("Зарплата","AAV")} · {game.competition?"€":"$M"}<input {...amountProps(game,salary,pay,wageFloor(game))}/></label>
         <label>{tr("Срок","Years")}<span className="im-years">{[1,2,3].map(n=><button key={n} aria-pressed={years===n} onClick={()=>term(n)}>{n}</button>)}</span></label>
         <label>{tr("Бонус","Bonus")} · {game.competition?"€":"$M"}<input {...amountProps(game,bonus,sign,0,.05)}/></label>
-        <label>{tr("Выкуп","Release fee")} · {game.competition?"€":"$M"}<input disabled={c.transferStatus!=="release-required"} {...amountProps(game,transferFee,release)}/></label>
+        <label>{tr("Выкуп","Release fee")} · {game.competition?"€":"$M"}<input disabled={fixed||c.transferStatus!=="release-required"} {...amountProps(game,terms.transferFee,release)}/></label>
         <label>{tr("Роль","Role")}<Select value={role} onChange={e=>promise(e.target.value as InternationalRole)}>{(Object.keys(roleNames) as InternationalRole[]).map(k=><option key={k} value={k}>{roleNames[k]}</option>)}</Select></label>
+        {!game.competition&&p.age>24&&<ProtectionField g={game} p={p} years={years} firstYear={firstYear} value={tradeProtection} onChange={setProtection}/>}
+        <ReleaseField g={game} p={p} years={years} wage={report.exact?report.salary:undefined} value={clause} onChange={setClause}/>
         <label className="im-check"><input type="checkbox" checked={developmentPlan} onChange={e=>develop(e.target.checked)}/>{tr("План развития","Development plan")}</label>
-        {problem?<p role="alert">{problem}</p>:<div className="im-balance">{report.exact&&<span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span>}<span>{tr("Вся сделка","Total outlay")} <b>{money(salary*years+bonus+transferFee)}</b></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}
+        {problem?<p role="alert">{problem}</p>:<div className="im-balance">{report.exact&&<span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span>}<span>{tr("Вся сделка","Total outlay")} <b>{money(salary*years+bonus+terms.transferFee)}</b></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}
       </div>}
     {!pending&&(ready||!listed)&&<div className="im-actions">
-      {contacted&&!pending&&<p>{tr("Останется на трансферы","Transfer funds left")} · {money(funds-bonus-transferFee)}</p>}
+      {contacted&&!pending&&<p>{tr("Останется на трансферы","Transfer funds left")} · {money(funds-bonus-terms.transferFee)}</p>}
       {ready&&<button className="primary" disabled={!!problem} onClick={()=>act(g=>contacted?submitInternationalOffer(g,id,terms):contactInternationalPlayer(g,id))}>
         {contacted?<Send/>:<MessageSquare/>}{actionText}<ArrowRight/>
       </button>}

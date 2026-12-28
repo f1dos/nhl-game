@@ -1,3 +1,4 @@
+import {blockedTrade} from "./tradeProtection";
 import {reservePressure} from "./payrollPlan";
 import { buyerWeight, leagueOutlook, sellerWeight } from "./leagueOutlook";
 import {waiverWindow} from "./leagueMarket";
@@ -111,6 +112,10 @@ export function evaluateTrade(
     incoming = [...b.players, ...(b.farm ?? [])].filter((p) =>
       take.includes(p.id),
     );
+  for(const [players,to] of [[outgoing,b.id],[incoming,a.id]] as const)for(const p of players){
+    const veto=blockedTrade(g,p,to);
+    if(veto)return reject(veto);
+  }
   if(waiverWindow(g))return reject(tx(g,"В этот период доступны только заявки на отказников","Only waiver claims during this period"));
   const reason=groupBlock(g,a,outgoing,incoming)||groupBlock(g,b,incoming,outgoing)||
     incoming.map(p=>blockedRegistration(g,a,p,outgoing)).find(Boolean)||outgoing.map(p=>blockedRegistration(g,b,p,incoming)).find(Boolean);

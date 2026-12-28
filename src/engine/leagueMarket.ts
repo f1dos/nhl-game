@@ -62,6 +62,7 @@ export interface Settlement {
   payments: { year: number; cash: number; cap: number }[];
 }
 export interface TransferEntry {
+  releaseTriggered?: boolean;
   year: number;
   round: number;
   date?: string;
@@ -128,12 +129,14 @@ export function recordTransfer(
   fee: number,
   bonus = 0,
   date = g.calendar?.date,
+  releaseTriggered = false,
 ) {
   (g.transferBook ??= []).push({
     year: g.year,
     round: g.round,
     date,
     name: p.name,
+    ...(releaseTriggered?{releaseTriggered:true}:{}),
     playerId: p.id,
     from,
     to,

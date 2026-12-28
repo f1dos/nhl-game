@@ -42,6 +42,14 @@ export function detachPlayer(
   if (active) t.players = t.players.filter((x) => x !== p);
   t.farm = (t.farm ?? []).filter((x) => x !== p && x !== replacement);
   if (replacement) t.players.push(replacement);
+  if(t.alternateCaptainIds?.includes(p.id))
+    t.alternateCaptainIds=t.alternateCaptainIds.filter(id=>id!==p.id);
+  if(t.captainId===p.id){
+    const deputy=t.alternateCaptainIds?.find(id=>t.players.some(x=>x.id===id&&x.pos!=="G"));
+    const replacementId=deputy??(t.id===g.user?undefined:t.players.find(x=>x.pos!=="G")?.id);
+    t.captainId=replacementId;
+    if(deputy)t.alternateCaptainIds=t.alternateCaptainIds?.filter(id=>id!==deputy);
+  }
   if (t.tactics.iceTime?.doubleShift === p.id)
     delete t.tactics.iceTime.doubleShift;
   if (active) autoLines(t);
@@ -232,6 +240,8 @@ export function buyOut(g: Game, playerId: string) {
   detachPlayer(g, t, p, replacement);
   (t.terminations ??= []).push(settlement);
   t.buyoutCharge = chargeFor(t, g.year);
+  delete p.releaseClause;
+  delete p.tradeProtection;
   p.years = 0;
   p.salary = 0;
   p.contractExpiryYear = g.year;

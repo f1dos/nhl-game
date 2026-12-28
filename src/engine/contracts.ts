@@ -1,3 +1,5 @@
+import {agentProtection,agreeProtection,minorVeto,type TradeProtection} from "./tradeProtection";
+import {aiReleaseClause,clauseWage,setClause,validateClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
 import {localPay, payrollLimit, clubCost, roundMoney, wageRound, firstTeamTarget, wageMarkets} from "./europePay";
 import { canBudgetDeal, depthQuota, nhlAI, payrollYear, readyForCall } from "./payrollPlan";
@@ -105,6 +107,8 @@ export function signContract(
   salary: number,
   renewal = false,
   date = g.calendar?.date,
+  releaseClause?: ReleaseClause,
+  protection?: TradeProtection,
 ) {
   const t = g.teams.find((t) => t.id === teamId);
   if (!t) throw Error("Unknown team");
@@ -137,14 +141,20 @@ export function signContract(
     (owned?payrollLimit(g,t):signingCap(g,t)) + 1e-8
   )
     throw Error("Salary cap exceeded");
-  const ask = owned ? negotiationAsk(g,t,p) : askingSalary(p,g,teamId);
+  const tradeProtection=agreeProtection(g,p,t.id,years,g.year+Number(deferred||g.phase==="offseason"),protection);
+  const clause=releaseClause??aiReleaseClause(g,t,p,years,salary);
+  validateClause(g,teamId,clause);
+  const baseAsk=owned ? negotiationAsk(g,t,p) : askingSalary(p,g,teamId);
+  const ask=clauseWage(g,p,years,baseAsk,wageFloor(g,!!deferred),clause);
   if (salary < ask) throw Error(`Counteroffer: ${funds(ask,g)}`);
   if(deferred){
-    p.extension={start:g.year+1,salary:g.competition?roundMoney(salary):wageRound(salary),years};
-    recordContract(g,t.id,{...p,salary:p.extension.salary,years},"extend",date);
+    p.extension={...(tradeProtection?{tradeProtection}:{}),...(clause?{releaseClause:{...clause}}:{}),start:g.year+1,salary:g.competition?roundMoney(salary):wageRound(salary),years};
+    recordContract(g,t.id,{...p,tradeProtection,releaseClause:clause,salary:p.extension.salary,years},"extend",date);
     g.news.unshift(teamId+" · "+p.name+" · "+tx(g,"Продление с ","Extension from ")+(g.year+1)+" · "+years+" × "+funds(p.extension.salary,g));
     return;
   }
+  p.tradeProtection=tradeProtection;
+  setClause(p,clause);
   delete p.euroOpening;
   p.salary = g.competition?roundMoney(salary):wageRound(salary);
   p.years = years;
@@ -206,11 +216,14 @@ export function expireContracts(g: Game, previousPlan = g.franchiseStrategy, sli
         p.contractSource="generated";p.contractStatus=!g.competition&&p.age+years<27?"RFA":"UFA";
         p.contractType=g.competition?"international":"NHL";
         p.contractRemainingValue=roundMoney(salary*years);
+        p.tradeProtection=p.extension.tradeProtection;
+        setClause(p,p.extension.releaseClause);
         delete p.extension;
         continue;
       }
       if (p.contractSource === "capwages" && p.annualContractKey && applyAnnualContract(p, p.annualContractKey, g.year)) continue;
       p.years = Math.max(0, p.years - 1);
+      if(!p.years){delete p.releaseClause;delete p.tradeProtection;}
       p.contractRemainingValue = roundMoney(p.salary * p.years);
     }
     for (const p of t.players.filter(p => !p.years)) {
@@ -301,7 +314,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
         salaryTotal(t)+salary+reserve*wageFloor(g) > payrollLimit(g,t)+1e-8) continue;
     const term=p.age >=34 ? 1 : p.age <28 ? 4 : 3;
     if(blockedRegistration(g,t,p)||!canBudgetDeal(g,t,p,salary,term))continue;
-    signContract(g,t.id,p.id,term,salary,true);
+    signContract(g,t.id,p.id,term,salary,true,undefined,undefined,agentProtection(g,p,t.id,term,g.year+Number(g.phase==="offseason")));
     retained.set(t,(retained.get(t) ?? 0)+1);
     renewed++;
   }
@@ -341,7 +354,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
           } else if (free) {
             const salary=askingSalary(free,g,t.id);
             const term=canBudgetDeal(g,t,free,salary,2)?2:1;
-            signContract(g,t.id,free.id,term,salary);
+            signContract(g,t.id,free.id,term,salary,false,undefined,undefined,agentProtection(g,free,t.id,term,g.year+Number(g.phase==="offseason")));
           } else throw Error("Cannot fill " + t.id + " under salary cap");
           signedThisRound = true;
           break;
@@ -359,6 +372,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
       const depth = t.players.filter((x) => group(x) === u).sort(rank);
       const replace = depth.at(-1)!;
       const extra = depth.length < rotation[u] && t.players.length < 23;
+      if(!extra&&minorVeto(replace,g.year))continue;
       const gain = p.ovr - replace.ovr;
       if ((!extra && gain < 3) || (extra && gain < -3)) continue;
       const offer = askingSalary(p, g, t.id);
@@ -409,6 +423,7 @@ const rank = (a: Player, b: Player) =>
 function affiliateContract(p: Player, g: Game, recallEligible=false) {
   const year = g.year;
   delete p.euroOpening;
+  delete p.tradeProtection;
   p.salary = askingSalary(p,g);
   p.years = 2;
   p.contractExpiryYear = year + 2;
@@ -423,7 +438,7 @@ export function registerRoster(t: Team, cap: number) {
   while (salaryTotal(t) > cap + 1e-8) {
     const extras = t.players.filter(
       (p) =>
-        !p.loan && t.players.filter((x) => !x.loan && group(x) === group(p)).length >
+        !p.loan && !minorVeto(p) && t.players.filter((x) => !x.loan && group(x) === group(p)).length >
         minimum[group(p)],
     );
     const option = extras.sort(
@@ -434,7 +449,7 @@ export function registerRoster(t: Team, cap: number) {
       t.farm.push(option);
       continue;
     }
-    const swaps = t.players.filter(p=>!p.loan)
+    const swaps = t.players.filter(p=>!p.loan&&!minorVeto(p))
       .flatMap((out) =>
         t
           .farm!.filter(

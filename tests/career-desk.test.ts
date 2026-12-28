@@ -115,6 +115,8 @@ test("suggested trade counter is legal and changes no ownership until confirmed"
     give = t.players
       .filter((p) => p.pos === "C")
       .sort((a, b) => a.ovr - b.ovr)[0];
+  // This scenario tests counteroffer pricing on unrestricted contracts.
+  for (const p of [...t.players,take]) p.contractSource="generated";
   take.ovr = 90;
   take.potential = 93;
   give.ovr = 60;

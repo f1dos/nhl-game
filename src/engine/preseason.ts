@@ -1,3 +1,4 @@
+import {minorVeto} from "./tradeProtection";
 import {roundMoney} from "./europePay";
 import {wageFloor,juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
 import {recordContract} from "./contractLedger";
@@ -658,7 +659,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
         g.competition ? Math.max(up?.salary??0,wageFloor(g)) : riser.source === "prospect" && up ? rookieTerms(up,g.year).salary : Math.max(up?.salary ?? 0, nhlMinimum(g.year));
       if (
         !up ||
-        !down || juniorRestriction(down,g.year) ||
+        !down || minorVeto(down,g.year,date) || juniorRestriction(down,g.year) ||
         salaryTotal(team) - capCharge(down) + capCharge(up,salary) > g.rules.cap + 1e-8
       ) {
         riser.status = riser.source === "prospect" ? "junior" : "farm";

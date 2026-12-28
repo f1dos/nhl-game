@@ -1,3 +1,4 @@
+import { agentProtection } from "../src/engine/tradeProtection";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
@@ -29,26 +30,29 @@ test("after a trade seven years cannot buy a discount and the raise counts again
   const outgoing = [...t.players, ...t.farm!]
     .filter(x => ["Travis Konecny", "Jett Luchanko"].includes(x.name)).map(x => x.id);
   const hughes = g.teams.find(t => t.id === "MIN")!.players.find(p => p.name === "Quinn Hughes")!;
+  // Konecny must be movable in this cap test.
+  t.players.find(x=>x.name==="Travis Konecny")!.contractSource="generated";
   executeTrade(g, "MIN", outgoing, [hughes.id], {givePicks: ["2027-1-TOR", "2027-1-PHI"]});
   const p = t.players.find(p => p.name === "Quinn Hughes")!;
+  const protection=agentProtection(g,p,t.id,7,g.year+1);
   const before = JSON.stringify(p);
   for (const salary of [13.41, 16.99]) {
-    assert.throws(() => signContract(g, t.id, p.id, 7, salary), /Counteroffer: \$17\.00M/);
+    assert.throws(() => signContract(g, t.id, p.id, 7, salary,false,undefined,undefined,protection), /Counteroffer: \$17\.00M/);
     assert.equal(JSON.stringify(p), before);
   }
   const beforeCommit = committedNextSeason(g,t);
   const oldSalary = p.salary;
-  signContract(g, t.id, p.id, 7, 17);
-  assert.deepEqual(p.extension,{start:g.year+1,salary:17,years:7});
+  signContract(g, t.id, p.id, 7, 17,false,undefined,undefined,protection);
+  assert.deepEqual(p.extension,{start:g.year+1,salary:17,years:7,tradeProtection:protection});
   assert.equal(p.salary,oldSalary);
   assert.ok(Math.abs(committedNextSeason(g,t)-beforeCommit-17)<1e-6);
   const michkov = t.players.find(x => x.name === "Matvei Michkov")!;
   const ask = askingSalary(michkov, g, t.id);
   const cap = g.rules.cap;
   g.rules.cap = +(committedNextSeason(g,t)+ask-.01).toFixed(2);
-  assert.throws(() => signContract(g, t.id, michkov.id, 7, ask), /Next season payroll exceeded/);
+  assert.throws(() => signContract(g, t.id, michkov.id, 7, ask,false,undefined,undefined,agentProtection(g,michkov,t.id,7,g.year+1)), /Next season payroll exceeded/);
   g.rules.cap = cap;
-  signContract(g, t.id, michkov.id, 7, ask);
+  signContract(g, t.id, michkov.id, 7, ask,false,undefined,undefined,agentProtection(g,michkov,t.id,7,g.year+1));
   assert.equal(michkov.extension?.salary, ask);
   g.year++;
   expireContracts(g);
@@ -75,13 +79,13 @@ test("a free agent never accepts a below-market offer and cannot counter above t
   t.strengthRank = 1;
   meetFreeAgent(g, p.id);
   assert.throws(() => proposeFreeAgentContract(g, p.id, 7, 20.79, "star"), /Invalid/);
-  const low = proposeFreeAgentContract(g, p.id, 6, 20.79, "star");
+  const low = proposeFreeAgentContract(g, p.id, 6, 20.79, "star",undefined,agentProtection(g,p,g.user,6,g.year));
   g.calendar!.date = low.decisionDate;
   processFreeAgentOffers(g);
   assert.equal(low.status, "countered");
   assert.equal(low.counterSalary, maxContractSalary(g.rules.cap));
   assert.ok(g.freeAgents.includes(p));
-  const full = proposeFreeAgentContract(g, p.id, 6, low.counterSalary!, "star");
+  const full = proposeFreeAgentContract(g, p.id, 6, low.counterSalary!, "star",undefined,agentProtection(g,p,g.user,6,g.year));
   g.calendar!.date = full.decisionDate;
   processFreeAgentOffers(g);
   assert.equal(full.status, "accepted");

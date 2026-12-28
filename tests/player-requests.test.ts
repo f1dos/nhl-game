@@ -1,3 +1,4 @@
+import {blockedTrade} from "../src/engine/tradeProtection";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
@@ -209,8 +210,11 @@ test("trade request lifecycle: listed, cheaper for buyers, resolved when traded"
   const p = forwards(g)[6];
   const request = sendPlayerRequest(g, p.id, "trade", { reason: "unhappy" })!;
   assert.equal(isListedByRequest(g, p.id), false);
-  const other = g.teams.find((club) => club.id !== g.user)!;
-  const take = other.players.find((x) => x.pos === p.pos)!;
+  // Compare the price on a legal route. A hard veto has no valuation.
+  const movable = (x: typeof p) => x.pos === p.pos && !blockedTrade(g,x,g.user);
+  const priced = (id:string,x: typeof p) => movable(x) && evaluateTrade(g,id,[p.id],[x.id]).ratio>0;
+  const other = g.teams.find(club => club.id !== g.user && club.players.some(x=>priced(club.id,x)))!;
+  const take = other.players.find(x=>priced(other.id,x))!;
   const before = evaluateTrade(g, other.id, [p.id], [take.id]).ratio;
   replyToRequest(g, request.id, "accept");
   assert.ok(isListedByRequest(g, p.id));
@@ -227,7 +231,7 @@ test("trade request lifecycle: listed, cheaper for buyers, resolved when traded"
   );
   // Find a deal the AI accepts and complete it.
   const cheap = other.players
-    .filter((x) => x.pos === p.pos)
+    .filter(movable)
     .sort((a, b) => a.ovr - b.ovr)[0];
   if (evaluateTrade(g, other.id, [p.id], [cheap.id]).accepted) {
     executeTrade(g, other.id, [p.id], [cheap.id]);

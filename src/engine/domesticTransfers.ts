@@ -1,3 +1,4 @@
+import {aiReleaseClause,applicableClause,clauseWage,setClause,isReleaseClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
 import {wageFloor} from "./dealRules";
 import {payrollLimit, transferScale} from "./europePay";
@@ -64,7 +65,13 @@ export function domesticQuote(
     (expiry ? 0.78 : 1 + 0.16 * Math.min(4, p.years - 1)) *
     (leaving ? 0.65 : buried ? 0.8 : competing ? 1.26 : 1);
   const waiver=waiverWindow(g,date);
-  const fee = waiver?0:cents(price*transferScale(g.competition));
+  const release = !waiver && g.competition ? applicableClause(p,g.competition,to.id) : undefined;
+  const regularFee=cents(price*transferScale(g.competition));
+  // Do not turn a cheaper voluntary transfer into a mandatory premium.
+  const protectedPlayer=core(from,p)||(!leaving&&!buried&&from.id!==g.user&&
+    ((relative>=6&&(!expiry||competing))||(!expiry&&relative>=3)));
+  const triggered=!!release&&(protectedPlayer || release.fee<=regularFee);
+  const fee=waiver?0:triggered?release!.fee:regularFee;
   const years = waiver?p.years:expiry ? (p.age >= 33 ? 1 : 2) : p.years;
   const salary = waiver?p.salary:cents(
     Math.max(p.salary, askingSalary(p, g, to.id)) * (crowded ? 1.13 : 1),
@@ -89,15 +96,12 @@ export function domesticQuote(
   else if (blockedRegistration(g, to, p,[],date)) issue = blockedRegistration(g, to, p,[],date);
   else if (
     p.loan || p.extension ||
-    core(from, p) ||
+    (core(from, p)&&!triggered) ||
     g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year)
   )
     issue = tx(g, "Клуб не рассматривает продажу", "Club will not sell");
   else if (
-    !leaving &&
-    !buried &&
-    from.id !== g.user &&
-    ((relative >= 6 && (!expiry || competing)) || (!expiry && relative >= 3))
+    protectedPlayer&&!triggered
   )
     issue = tx(g, "Ключевой игрок клуба", "Core player");
   else if (!leaving && !buried && crowded && (relative >= 1 || p.age < 25))
@@ -130,6 +134,7 @@ export function domesticQuote(
     fee,
     issue,
     replacement,
+    triggered,
     waiver,
     upgrade,
     buried,
@@ -149,6 +154,7 @@ export function transferTerms(
   salary: number,
   date = g.calendar?.date,
   bonus=0,
+  clause?:ReleaseClause,
 ) {
   const q = domesticQuote(g, from, to, p, date, true);
   const premium =
@@ -157,16 +163,18 @@ export function transferTerms(
       : (p.age >= 31 && years < q.years) || (p.age < 25 && years > q.years)
         ? 0.12
         : 0.05;
-  const guaranteed=cents(q.salary*(1+premium));
+  const guaranteed=clauseWage(g,p,years,cents(q.salary*(1+premium)),wageFloor(g),clause);
   const maxBonus=q.waiver?0:cents(Math.min(guaranteed*.15,Math.max(0,guaranteed-wageFloor(g)))*years);
   const ask=Math.max(wageFloor(g),cents(guaranteed-bonus/Math.max(1,years)));
   let issue=q.issue;
+  if(clause!==undefined&&(q.waiver||!isReleaseClause(g,clause)||(clause.scope==="club"&&clause.target===to.id)))
+    issue=tx(g,"Недопустимые отступные","Invalid release clause");
   if(!issue&&q.waiver&&(salary!==p.salary||years!==p.years||fee!==0))issue=tx(g,"Сохраните условия контракта","Claim the existing contract");
   if(!issue&&(!Number.isFinite(bonus)||bonus<0||bonus>maxBonus))issue=tx(g,"Слишком большой подписной бонус","Signing bonus too high");
   if (
     !issue &&
     (!Number.isFinite(fee) ||
-      fee < q.fee ||
+      fee < q.fee || (q.triggered && fee!==q.fee) ||
       cents(fee+bonus) > transferAccount(g, to).available)
   )
     issue = tx(g, "Проверьте сумму компенсации", "Check the transfer fee");
@@ -191,18 +199,20 @@ export function completeTransfer(
   p: Player,
   fee: number,
   date = g.calendar?.date,
-  terms?: { salary: number; years: number;bonus?:number },
+  terms?: { salary: number; years: number;bonus?:number;releaseClause?:ReleaseClause },
 ) {
   const q = domesticQuote(g, from, to, p, date);
   const { salary, years } = terms ?? q;
   const bonus=terms?.bonus??0;
-  const check = transferTerms(g, from, to, p, fee, years, salary, date,bonus);
+  const clause=terms?.releaseClause??(q.waiver?undefined:aiReleaseClause(g,to,p,years,salary));
+  const check = transferTerms(g, from, to, p, fee, years, salary, date,bonus,clause);
   if (check.issue) throw Error(check.issue);
   noteMove(g,from,[p],[],date);noteMove(g,to,[],[p],date);
   detachPlayer(g, from, p, q.replacement);
   p.currentClub = to.id;
   delete p.roleCommitment;
   if(!q.waiver){
+  setClause(p,clause);
   p.firstPaidSeason = g.year + Number(g.phase === "offseason");
   delete p.euroOpening;
   p.salary = cents(salary);
@@ -223,10 +233,10 @@ export function completeTransfer(
   to.players.push(p);
   if (to.id !== g.user) autoLines(to);
   rankTeams(g);
-  recordTransfer(g, p, from.id, to.id, fee, bonus, date);
+  recordTransfer(g, p, from.id, to.id, fee, bonus, date, q.triggered);
   if(!q.waiver)recordContract(g, to.id, p, "sign");
   const message =
-    from.id +
+    (q.triggered?tx(g,"Отступные · ","Release clause · "):"") + from.id +
     " → " +
     to.id +
     " · " +
@@ -265,7 +275,8 @@ export function settleDomesticBid(g: Game, bid: ClubBid, accept: boolean) {
     g.round > current.round + 2
   )
     throw Error(tx(g, "Предложение истекло", "Offer expired"));
-  if (accept) completeTransfer(g, from, to, player, current.fee);
+  if (accept)
+    completeTransfer(g, from, to, player, current.fee);
   else g.clubBids = g.clubBids!.filter((x) => x !== current);
 }
 
@@ -283,13 +294,17 @@ export function solicitClubBid(g: Game, date: string) {
   // position matter more than a random choice from the full team sheet.
   const rivals = g.teams.filter((t) => t.id !== g.user);
   const start = (Math.floor(g.round / 5) + g.year) % rivals.length;
-  const bids = [...rivals.slice(start), ...rivals.slice(0,start)].slice(0,3)
+  const named=new Set(from.players.flatMap(p=>p.releaseClause?.scope==="club"?[p.releaseClause.target]:[]));
+  const buyers=new Set([...rivals.slice(start),...rivals.slice(0,start)].slice(0,3));
+  for(const t of rivals)if(named.has(t.id))buyers.add(t);
+  const bids = [...buyers]
     .flatMap(buyer=>{
       const bid=bestClubBid(g,from,buyer,date);
       return bid ? [{buyer,...bid}] : [];
     }).sort((a,b)=>b.best.score-a.best.score);
   if (!bids.length) return;
   const { buyer, best, fee } = bids[0];
+  if(best.q.triggered)return completeTransfer(g,from,buyer,best.p,fee,date);
   g.clubBids.push({
     year: g.year,
     round: g.round,
@@ -314,7 +329,7 @@ function bestClubBid(
 ) {
   const plan = leagueOutlook(g).get(buyer.id)!;
   const targets = from.players
-    .filter((p) => !core(from, p) && p.injury <= 0 && eligible(p))
+    .filter((p) => (!core(from,p)||!!p.releaseClause) && p.injury <= 0 && eligible(p))
     .map((p) => {
       const q = domesticQuote(g, from, buyer, p, date);
       const score =
@@ -329,7 +344,7 @@ function bestClubBid(
     .sort((a, b) => b.score - a.score);
   const best = targets[0];
   if (!best) return;
-  const fee = Math.min(
+  const fee = best.q.triggered ? best.q.fee : Math.min(
     transferAccount(g, buyer).available,
     cents(best.q.fee * premium),
   );
@@ -357,6 +372,11 @@ export function approachOnDeadline(
   );
   if (!bid) return false;
   const { best, fee } = bid;
+  if(best.q.triggered){
+    completeTransfer(g,seller,buyer,best.p,fee,g.calendar!.date);
+    state.offers.push({hour,team:buyer.id,give:best.p.id,fee,incoming:funds(fee,g),outgoing:best.p.name,status:"accepted"});
+    return true;
+  }
   state.offers.push({
     hour,
     team: buyer.id,

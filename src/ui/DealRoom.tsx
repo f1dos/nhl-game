@@ -1,3 +1,5 @@
+import {clauseWage,type ReleaseClause} from "../engine/releaseClauses";
+import {wageFloor as minSalary} from "../engine/dealRules";
 import {funds,payrollLimit} from "../engine/europePay";
 import { useState } from "react";
 import { ArrowRight, BadgeCheck, ShieldAlert, PenLine } from "lucide-react";
@@ -71,7 +73,9 @@ export function Impact({
   years,
   role,
   renewal,
+  clause,
 }: {
+  clause?:ReleaseClause;
   game: Game;
   team: Team;
   p: Player;
@@ -81,11 +85,11 @@ export function Impact({
   renewal: boolean;
 }) {
   const tr = textFor(g);
-  const projection = offerAssessment(g, t, p, role, years);
+  const projection = offerAssessment(g, t, p, role, years,clause);
   const deferred = g.phase === "offseason" || (renewal && p.years === 1);
   const starts = g.year + Number(deferred);
   const met = renewal || hasMetFreeAgent(g, p.id);
-  const target = renewal ? negotiationAsk(g, t, p) : projection.target;
+  const target = renewal ? clauseWage(g,p,years,negotiationAsk(g,t,p),minSalary(g),clause) : projection.target;
   const note = !met
     ? tr(
         "Сначала обсудите роль с агентом.",

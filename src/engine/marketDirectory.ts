@@ -85,15 +85,17 @@ function fromNorth(g:Game,league:North,club:Club,p:Player):Candidate{
 export function marketRoster(g:Game,league:MarketLeague,clubId=""):Candidate[]{
   const local=!g.competition && ["NHL","AHL","OHL"].includes(league);
   const taken=knownPlayers(g);
+  const departed=(g.internationalMarket??[]).filter(c=>c.departedTo&&marketLeague(c.league)===league&&
+    (!clubId||c.departedTo===clubId));
   if(!isNorth(league)){
     const clubs=directoryClubs(g,league).filter(c=>!clubId||c.id===clubId);
     const pool=clubs.flatMap(c=>foreignClubList(g,c.id,taken));
-    return [...new Map(pool.map(c=>[c.player.id,c])).values()];
+    return [...new Map([...pool,...departed].map(c=>[c.player.id,c])).values()];
   }
   const clubs=northClubs(g,league).filter(c=>!clubId||c.id===clubId);
   const listed=g.internationalMarket??[];
-  const seen=new Set<string>();
-  const entries:Candidate[]=[];
+  const seen=new Set(departed.map(c=>c.player.id));
+  const entries:Candidate[]=[...departed];
   for(const club of clubs)for(const p of club.players){
     if(seen.has(p.id)||(!local && taken(p)))continue;
     seen.add(p.id);

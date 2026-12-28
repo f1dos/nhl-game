@@ -1,3 +1,5 @@
+import {ProtectionNote} from "./TradeProtection";
+import {ClauseNote} from "./ReleaseClause";
 import {funds,importedPay,clubCost} from "../engine/europePay";
 import {PaySource,payWords} from "./PaySource";
 import { loanLabel } from "../engine/loans";
@@ -973,6 +975,9 @@ export default function PlayerCard({
                   </dd>
                 </div>
               </dl>
+              <ProtectionNote g={game} p={p}/><ProtectionNote g={game} terms={p.extension?.tradeProtection} next/>
+              <ClauseNote g={game} p={p}/>
+              <ClauseNote g={game} clause={p.extension?.releaseClause} next/>
             </section>}
 
             {/* ---------------- Injury ---------------- */}

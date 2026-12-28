@@ -80,6 +80,8 @@ import "./ui/league-archive.css";
 
 import "./ui/europeanOffice.css";
 import "./ui/marketOffice.css";
+import "./ui/releaseClause.css";
+import "./ui/tradeProtection.css";
 import "./ui/dealRoom.css";
 import "./ui/leaguePulse.css";
 import "./ui/discussion.css";

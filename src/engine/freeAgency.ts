@@ -1,3 +1,5 @@
+import {agreeProtection,type TradeProtection} from "./tradeProtection";
+import {clauseWage,validateClause,type ReleaseClause} from "./releaseClauses";
 import {wageRound} from "./europePay";
 import {canBudgetDeal} from "./payrollPlan";
 import {tx} from "./text";
@@ -63,6 +65,8 @@ export type AgentResponse =
   | "cap" | "unavailable" | "withdrawn" | "expired";
 
 export interface FreeAgentOffer {
+  releaseClause?:ReleaseClause;
+  tradeProtection?:TradeProtection;
   id: string;
   playerId: string;
   teamId: string;
@@ -166,9 +170,9 @@ export function counterDeadline(g:Game,offer:FreeAgentOffer){
   return g.competition && g.phase==="regular"&&end>close?close:end;
 }
 
-export function offerAssessment(g:Game,team:Team,p:Player,role:PromisedRole,years:number){
+export function offerAssessment(g:Game,team:Team,p:Player,role:PromisedRole,years:number,clause?:ReleaseClause){
   const interest=freeAgentInterest(g,p,team);
-  const ask=askingSalary(p,g,team.id);
+  const ask=clauseWage(g,p,years,askingSalary(p,g,team.id),wageFloor(g),clause);
   const desired=desiredFreeAgentRole(p,team);
   const rank=depthRank(team,p);
   const longTerm=Math.max(0,years-desiredFreeAgentYears(p));
@@ -180,7 +184,8 @@ export function offerAssessment(g:Game,team:Team,p:Player,role:PromisedRole,year
     target:Math.min(maxContractSalary(g.rules.cap),round2(g,value))};
 }
 
-export function proposeFreeAgentContract(g: Game, playerId: string, years: number, salary: number, role: PromisedRole) {
+export function proposeFreeAgentContract(g: Game, playerId: string, years: number, salary: number, role: PromisedRole,releaseClause?:ReleaseClause,protection?:TradeProtection) {
+  validateClause(g,g.user,releaseClause);
   const p = g.freeAgents?.find(player => player.id === playerId);
   const team = g.teams.find(club => club.id === g.user);
   if (!p || !team) throw Error("Free agent unavailable");
@@ -188,6 +193,7 @@ export function proposeFreeAgentContract(g: Game, playerId: string, years: numbe
   if(issue)throw Error(issue);
   if (!hasMetFreeAgent(g, playerId)) throw Error(g.language === "ru" ? "Сначала обсудите интерес игрока к клубу" : "Discuss the player's interest first");
   assertOfferTerms(g,team,p,years,salary,role);
+  const tradeProtection=agreeProtection(g,p,team.id,years,g.year+Number(g.phase==="offseason"),protection);
   g.freeAgentOffers ??= [];
   const prior = [...g.freeAgentOffers].reverse().find(o=>o.playerId===playerId && o.teamId===g.user);
   if (prior?.status === "pending") throw Error("Agent is already reviewing your offer");
@@ -200,6 +206,8 @@ export function proposeFreeAgentContract(g: Game, playerId: string, years: numbe
   const attempts = (prior?.status==="countered" ? prior.attempts : 0) + 1;
   const offer: FreeAgentOffer = {
     id: `fa-${g.year}-${g.freeAgentOffers.length + 1}-${playerId}`,
+    ...(releaseClause?{releaseClause:{...releaseClause}}:{}),
+    ...(tradeProtection?{tradeProtection}:{}),
     playerId,teamId:g.user,salary:round2(g,salary),years,role,
     submittedDate:current,
     decisionDate:datePlus(current,2+(hash(playerId+":"+attempts) % 3)),
@@ -253,7 +261,7 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     if (cannotJoin(g,p,team)) {
       offer.status="rejected";offer.agentResponse="club-fit";done.push(offer);continue;
     }
-    const {ask,roleGap,interest,target:needed}=offerAssessment(g,team,p,offer.role,offer.years);
+    const {ask,roleGap,interest,target:needed}=offerAssessment(g,team,p,offer.role,offer.years,offer.releaseClause);
     const maximum=maxContractSalary(g.rules.cap);
     const yearsNeeded=desiredFreeAgentYears(p);
     const prior=(g.freeAgentOffers??[]).find(o=>o.id===offer.replyTo&&o.teamId===team.id&&o.playerId===p.id&&o.status==="withdrawn"&&o.counterSalary!==undefined&&o.attempts===offer.attempts-1&&o.decisionDate<=offer.submittedDate&&datePlus(o.decisionDate,7)>=offer.submittedDate);
@@ -282,7 +290,7 @@ export function processFreeAgentOffers(g: Game): FreeAgentOffer[] {
     const maxDeal = offer.salary === maximum && offer.years >= yearsNeeded && freeAgentInterest(g,p,team) >= 50;
     if ((matched || score>=90 || maxDeal) && offer.salary>=Math.max(ask, matched?0:needed*.96) && roleGap<=0) {
       try {
-        signContract(g,team.id,p.id,offer.years,offer.salary);
+        signContract(g,team.id,p.id,offer.years,offer.salary,false,undefined,offer.releaseClause,offer.tradeProtection);
         promiseRole(team,p,offer.role);
         // Preserve custom lines; the manager assigns newly signed players manually.
         offer.status="accepted";offer.agentResponse="accepted";done.push(offer);continue;

@@ -1,3 +1,5 @@
+import {ProtectionBadge} from "./TradeProtection";
+import {protectionFor,vetoes} from "../engine/tradeProtection";
 import {funds,payrollLimit} from "../engine/europePay";
 import {embeddedMarks} from '../engine/worldMarks';
 import { leagueWords } from "./leagueWords";
@@ -148,12 +150,16 @@ export default function TradeCenter({
                 </button>
               ))
             : players.map((player) => {
+                const protection=protectionFor(game,player);
+                const to=team.id===game.user?other:game.user;
+                const locked=vetoes(protection,to)&&!selected.includes(player.id);
                 const grade=isOutsideLeague(game,player)?scoutingGrade(game,player):undefined;
                 return (
                 <button
                   key={player.id}
                   className={`trade-player-card pos-${player.pos} ${selected.includes(player.id) ? "selected" : ""}`}
-                  onClick={() => toggle(player.id, selected, setSelected)}
+                  aria-disabled={locked}
+                  onClick={() => {if(!locked)toggle(player.id, selected, setSelected)}}
                 >
                   <span className="trade-avatar" aria-hidden>
                     {portraitUrl(player) ? (
@@ -172,6 +178,7 @@ export default function TradeCenter({
                     </b>
                     <small>
                       {player.pos} · {player.age} {tr("лет", "yrs")}{(!grade||grade.exact)&&<> · {funds(player.salary,game)}</>}
+                      {protection&&<ProtectionBadge g={game} v={protection} to={to}/>}
                       <RequestBadge game={game} playerId={player.id} />
                     </small>
                   </span>
