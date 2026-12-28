@@ -1,3 +1,5 @@
+import { dateForRound } from "./seasonCalendar";
+export { dateForRound } from "./seasonCalendar";
 import {nextCap,entrySlides} from "./dealRules";
 import {reviewSigning} from "./freeAgency";
 import {settleLoans,loanDay} from "./loans";
@@ -179,6 +181,9 @@ export function advance(
   onMatch?: (result: Result) => void,
 ) {
   if (g.phase === "offseason") return;
+  const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
+  // A direct round simulation may jump over the loan's return date.
+  settleLoans(g, false, date);
   const previousResult = g.last;
   const r = new RNG(g.seed);
   g.teams.forEach((t) => {
@@ -188,7 +193,6 @@ export function advance(
       autoLines(t);
     }
   });
-  const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
   const play = (home: string, away: string, po: boolean) => {
     const homeTeam = g.teams.find(t => t.id === home)!;
     const awayTeam = g.teams.find(t => t.id === away)!;
@@ -230,7 +234,7 @@ export function advance(
     }
     processRoundTrades(g, dateForRound(g).toISOString().slice(0, 10));
     youthRound(g);loanDay(g,date);
-    g.round++;settleLoans(g);
+    g.round++;settleLoans(g, false, date);
     advanceOpeningAgeing(g);
     resolveInternationalOffers(g,dateForRound(g,g.round-1).toISOString().slice(0,10));
     if(!g.competition)progressScouting(g);
@@ -431,20 +435,4 @@ function rollover(g: Game) {
       `The ${g.year}/${String(g.year + 1).slice(2)} season begins. Expired contracts have ended; minimum rosters were filled automatically.`,
     ),
   );
-}
-
-export function dateForRound(g: Game, round = g.round) {
-  const d = new Date(Date.UTC(g.year, 9, 7));
-  d.setUTCDate(d.getUTCDate() + (g.competition ? Math.round(round*159/Math.max(1,g.schedule.at(-1)!.round)) : round * 2));
-  // The mid-season international break pushes every later round back.
-  const b = g.internationalSeason;
-  if (
-    b &&
-    b.year === g.year &&
-    b.breakStart &&
-    b.breakDays &&
-    d.toISOString().slice(0, 10) >= b.breakStart
-  )
-    d.setUTCDate(d.getUTCDate() + b.breakDays);
-  return d;
 }

@@ -199,10 +199,15 @@ test("contract desk finds a Czech name without accents and keeps loan and transf
     assert.ok(state.game.teams.find(t=>t.id===state.game.user)!.players.some(p=>p.name.includes("Košťálek")));
     fireEvent.click(nav.getByText("Loans"));
     assert.equal(page.container.querySelectorAll(".dr-loan-pair strong").length,2);
+    const duration=page.container.querySelectorAll<HTMLSelectElement>(".eu-controls select")[2];
+    assert.deepEqual(Array.from(duration.options, o=>o.textContent),["Season end","1 month","2 months","3 months","6 months"]);
+    fireEvent.change(duration,{target:{value:"2"}});
+    assert.match(page.container.querySelector(".eu-feature")!.textContent!,/Nov 15, 2026/);
     fireEvent.click(screen.getByText("Confirm loan"));
     page.rerender(view());
     const loan=state.game.teams.find(t=>t.id===state.game.user)!.players.find(p=>p.loan)!;
-    assert.ok(loan.loan);
+    assert.equal(loan.loan?.returnDate,"2026-11-15");
+    assert.match(page.container.querySelector(".eu-item")!.textContent!,/Nov 15, 2026/);
     fireEvent.click(nav.getByText("Negotiations"));
     const options=(screen.getByLabelText("Contract player") as HTMLSelectElement).options;
     assert.ok(!Array.from(options).some(option=>option.value===loan.id));

@@ -54,14 +54,14 @@ test("AI skips the best renewal candidate when his contract belongs to the loan 
       p.salary = 1;
     }
   const p = [...from.players, ...from.farm!].find(
-    (x) => !loanQuote(g, from, to, x, 100, 5).issue,
+    (x) => !loanQuote(g, from, to, x, 100, 1).issue,
   )!;
   assert.ok(p);
   p.years = 1;
   p.age = 21;
   p.ovr = 80;
   p.potential = 88;
-  agreeLoan(g, from.id, to.id, p.id, 100, 5);
+  agreeLoan(g, from.id, to.id, p.id, 100, 1);
   const own = to.players.find((x) => x !== p && !x.tradeRequest)!;
   own.age = 25;
   own.years = 1;

@@ -1,3 +1,5 @@
+import { defaultCalendarDate, preseasonStart } from "./seasonCalendar";
+import { settleLoans } from "./loans";
 import {waiverWindow} from "./leagueMarket";
 import {localBlock,noteMove,netBlock} from "./registration";
 import {blockedRegistration} from "./leagueMarket";
@@ -245,16 +247,16 @@ export function ensureManagementState(g: Game) {
   ensureStaff(g);
   const start = `${g.year}-10-07`;
   g.calendar ??= {
-    date: g.round === 0 ? (g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`) : iso(dateForRound(g, g.round)),
+    date: defaultCalendarDate(g),
     seasonStart: start,
-    preseasonStart: g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`,
+    preseasonStart: preseasonStart(g),
     day: Math.max(0, g.round * 2),
     lastProcessedDate:
       g.round === 0
         ? (g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`)
         : addDays(iso(dateForRound(g, g.round)), -1),
   };
-  g.calendar.preseasonStart ??= g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`;
+  g.calendar.preseasonStart ??= preseasonStart(g);
   ensureInternationalSeason(g);
   seedPreseasonCamp(g);
   g.events ??= [];
@@ -958,6 +960,8 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   closeIncompleteTrials(g);
   g.calendar!.date = addDays(g.calendar!.date, 1);
   g.calendar!.day++;
+  // Update the roster as the calendar turns, even on a rest day or before a match.
+  settleLoans(g, false, g.calendar!.date);
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, g.calendar!.date);
 }
 

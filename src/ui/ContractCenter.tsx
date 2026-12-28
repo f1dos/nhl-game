@@ -1,3 +1,4 @@
+import { loanLabel } from "../engine/loans";
 import { Impact, DraftRights, DepthStrip } from "./DealRoom";
 import { LoanOffice } from "./EuropeanOffice";
 import { roleLabel, counterDeadline } from "../engine/freeAgency";
@@ -299,7 +300,7 @@ export default function ContractCenter({
                 .map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <PlayerLink player={p} />{!!p.elcSlidesLeft&&<small> · ELC · {Math.min(10,rookieGames(p,game.year))}/10 · {rookieGames(p,game.year)<10?l("Возможен перенос на год","Slide eligible"):l("Первый год засчитан","First year counted")}</small>}{p.loan&&<small> · {l("Аренда из","On loan from")} {p.loan.parent} · {p.loan.share}%</small>}{p.roleCommitment?.club===team.id&&<small> · {roleLabel(game,p,p.roleCommitment.role)} · {l("В роли","In role")} {p.roleCommitment.met} · {l("Матчи","Games")} {p.roleCommitment.games}/10</small>}
+                      <PlayerLink player={p} />{!!p.elcSlidesLeft&&<small> · ELC · {Math.min(10,rookieGames(p,game.year))}/10 · {rookieGames(p,game.year)<10?l("Возможен перенос на год","Slide eligible"):l("Первый год засчитан","First year counted")}</small>}{p.loan&&<small> · {l("Аренда из","On loan from")} {p.loan.parent} · {p.loan.share}% · {loanLabel(game, p.loan)}</small>}{p.roleCommitment?.club===team.id&&<small> · {roleLabel(game,p,p.roleCommitment.role)} · {l("В роли","In role")} {p.roleCommitment.met} · {l("Матчи","Games")} {p.roleCommitment.games}/10</small>}
                     </td>
                     <td>{p.pos}</td>
                     <td>${p.salary.toFixed(2)}M</td>

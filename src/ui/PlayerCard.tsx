@@ -1,3 +1,4 @@
+import { loanLabel } from "../engine/loans";
 import { ScoutIntel, ScoutOrders } from "./ScoutDossier";
 import { draftEstimate, isOutsideLeague, scoutReport } from "../engine/scouting";
 import { internationalPoints, scoutInternationalPlayer } from "../engine/international";
@@ -438,7 +439,7 @@ export default function PlayerCard({
             </span>
             <h1>{p.name}</h1>
             {p.nhlRights&&<div>NHL Draft {p.nhlRights.year} · #{p.nhlRights.pick} · {p.nhlRights.nhl}</div>}
-            {p.loan&&<div>{tr("Аренда","Loan")} · {p.loan.parent} → {p.loan.club} · {p.loan.share}%</div>}
+            {p.loan&&<div>{tr("Аренда","Loan")} · {p.loan.parent} → {p.loan.club} · {p.loan.share}% · {loanLabel(game, p.loan)}</div>}
             <div className="pc-chips">
               <span className="pc-chip pos">
                 {p.pos} · {posName[p.pos][ru ? 0 : 1]}
@@ -614,7 +615,12 @@ export default function PlayerCard({
                 const trades = playerTrades(game,p);
                 const rows = [
                   ...contracts.map(h => ({route:undefined,club:h.team,date:h.date ?? String(h.year),title:h.action === "extend" ? tr("Продление","Extension") : tr("Контракт","Contract"), detail:`${h.team} · ${h.years} ${tr("г.","yr")} · $${h.salary.toFixed(2)}M AAV · $${(h.years*h.salary).toFixed(2)}M ${tr("всего","total")}`})),
-                  ...trades.map(h => ({route:tradeRoute(h,p),club:undefined,date:h.date ?? String(h.year),title:h.mechanism==="buyout"?tr("Выкуп контракта","Contract buyout"):h.mechanism==="fee"?tr("Денежный трансфер","Cash transfer"):tr("Обмен","Trade"),detail:h.message})),
+                  ...trades.map(h => ({route:tradeRoute(h,p),club:undefined,date:h.date ?? String(h.year),title:
+                    h.mechanism==="loan" ? tr("Аренда","Loan") :
+                    h.mechanism==="return" ? tr("Возврат из аренды","Loan return") :
+                    h.mechanism==="buyout" ? tr("Выкуп контракта","Contract buyout") :
+                    h.mechanism==="fee" ? tr("Денежный трансфер","Cash transfer") : tr("Обмен","Trade"),
+                    detail:h.message})),
                 ].reverse().sort((a,b)=>b.date.localeCompare(a.date));
                 const badge = (id:string) => {
                   const team = game.teams.find(t => t.id === id);
