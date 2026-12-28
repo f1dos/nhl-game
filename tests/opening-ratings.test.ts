@@ -9,7 +9,7 @@ import { trainTeam } from "../src/engine/training";
 import { validateSave } from "../src/engine/saves";
 
 test("opening roster adjustments reach real players and survive a save round trip", () => {
-  assert.equal(Object.keys(openingRatings).length, 444);
+  assert.equal(Object.keys(openingRatings).length, 445);
   for (const seed of [1, 17, 260027]) {
     const game = validateSave(JSON.parse(JSON.stringify(newGame("NYR", seed))));
     const players = allPlayers(game);
@@ -88,7 +88,7 @@ test("the database revision updates an existing opening-season save exactly once
   setPlayerOverall(fowler, 84);
   fowler.potential = 96;
   const imported = validateSave(game);
-  assert.equal(imported.openingRatingsRevision, 14);
+  assert.equal(imported.openingRatingsRevision, 15);
   assert.equal(kulikov.ovr, 76);
   assert.equal(fowler.ovr, 84);
   assert(fowler.potential >= 87 && fowler.potential <= 93);
@@ -134,6 +134,43 @@ test("Calgary rating corrections preserve progress and apply only once", () => {
       const player = players.find(p => p.externalId === id)!;
       assert.equal(player.seasonOpeningOverall, newRating);
       assert.equal(player.ovr, newRating + progress);
+    }
+  }
+});
+
+test("Hughes, Makar and MacKinnon keep their season progress across the 2026 roster update", () => {
+  const game = newGame("COL", 272727, "en");
+  const changes = [
+    [8480800, 93, 92, 1],
+    [8480069, 91, 92, -1],
+    [8477492, 93, 94, 2],
+  ];
+  const byId = (id: number) => allPlayers(game).find(p => p.externalId === id)!;
+  game.openingRatingsRevision = 14;
+  for (const [id, before, after, progress] of changes) {
+    const p = byId(id);
+    assert.equal(p.ovr, after);
+    p.seasonOpeningOverall = p.trainingStartOverall = before;
+    setPlayerOverall(p, before + progress);
+  }
+  const mackinnon = byId(8477492);
+  mackinnon.formAdjustment = 2;
+  mackinnon.potentialBeforeForm = 93;
+  mackinnon.potential = 95;
+  const other = byId(8475760);
+  setPlayerOverall(other, 69);
+  for (let load = 0; load < 2; load++) {
+    validateSave(game);
+    assert.equal(game.openingRatingsRevision, 15);
+    assert.equal(other.ovr, 69);
+    assert.equal(mackinnon.potentialBeforeForm, 94);
+    for (const [id, , after, progress] of changes) {
+      const p = byId(id);
+      assert.equal(p.seasonOpeningOverall, after);
+      assert.equal(p.trainingStartOverall, after);
+      assert.equal(p.ovr, after + progress);
+      assert.equal(overall(p.pos, p.attributes, p.archetype), p.ovr);
+      assert.ok(p.potential >= p.ovr);
     }
   }
 });

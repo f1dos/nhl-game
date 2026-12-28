@@ -10,7 +10,7 @@ test("the top NHL salary band tracks the cap and base ability, not streaks or ag
   const game = newGame("MIN", 271228, "en");
   const star = game.teams.find(t => t.id === "MIN")!.players.find(p => p.name === "Quinn Hughes")!;
   const oldSalary = star.salary;
-  assert.equal(askingSalary(star, game, game.user), 18);
+  assert.equal(askingSalary(star, game, game.user), 17);
   assert.equal(star.salary, oldSalary);
   const asks = [90, 91, 92, 93, 94, 95, 96, 97, 98, 99].map(ovr =>
     askingSalary({...star, ovr, age: 36, formAdjustment: 0}, game, "PHI"));
@@ -19,7 +19,7 @@ test("the top NHL salary band tracks the cap and base ability, not streaks or ag
     assert.equal(askingSalary({...star, ovr: 93 + formAdjustment, formAdjustment}, game, "PHI"), 18);
   }
   game.rules.cap = 114.4;
-  assert.equal(askingSalary(star, game, "PHI"), 19.8);
+  assert.equal(askingSalary(star, game, "PHI"), 18.7);
 });
 
 test("after a trade seven years cannot buy a discount and the raise counts against the acquiring club's cap", () => {
@@ -32,16 +32,16 @@ test("after a trade seven years cannot buy a discount and the raise counts again
   executeTrade(g, "MIN", outgoing, [hughes.id], {givePicks: ["2027-1-TOR", "2027-1-PHI"]});
   const p = t.players.find(p => p.name === "Quinn Hughes")!;
   const before = JSON.stringify(p);
-  for (const salary of [13.41, 17.99]) {
-    assert.throws(() => signContract(g, t.id, p.id, 7, salary), /Counteroffer: \$18\.00M/);
+  for (const salary of [13.41, 16.99]) {
+    assert.throws(() => signContract(g, t.id, p.id, 7, salary), /Counteroffer: \$17\.00M/);
     assert.equal(JSON.stringify(p), before);
   }
   const beforeCommit = committedNextSeason(g,t);
   const oldSalary = p.salary;
-  signContract(g, t.id, p.id, 7, 18);
-  assert.deepEqual(p.extension,{start:g.year+1,salary:18,years:7});
+  signContract(g, t.id, p.id, 7, 17);
+  assert.deepEqual(p.extension,{start:g.year+1,salary:17,years:7});
   assert.equal(p.salary,oldSalary);
-  assert.ok(Math.abs(committedNextSeason(g,t)-beforeCommit-18)<1e-6);
+  assert.ok(Math.abs(committedNextSeason(g,t)-beforeCommit-17)<1e-6);
   const michkov = t.players.find(x => x.name === "Matvei Michkov")!;
   const ask = askingSalary(michkov, g, t.id);
   const cap = g.rules.cap;
@@ -52,9 +52,9 @@ test("after a trade seven years cannot buy a discount and the raise counts again
   assert.equal(michkov.extension?.salary, ask);
   g.year++;
   expireContracts(g);
-  assert.equal(p.salary, 18);
+  assert.equal(p.salary, 17);
   assert.equal(p.years, 7);
-  assert.equal(p.contractRemainingValue, 126);
+  assert.equal(p.contractRemainingValue, 119);
   assert.equal(p.contractStatus, "UFA");
   assert.equal(michkov.salary, ask);
   assert.equal(michkov.contractStatus, "UFA");

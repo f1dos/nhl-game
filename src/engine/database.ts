@@ -6,7 +6,7 @@ import { applyAnnualContract } from "./annualContract";
 import { addedTradePlayers, seasonTrades } from "../data/season-trades";
 import { regenPortraitIndex } from "./regenPortraitIndex";
 import { barzal, floridaRatings, openingRatings, revisionThreeRatings, revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revisionEightRatings, revisionEightSnapshot, revisionNineRatings, revisionTenRatings, rosterUpdate } from "../data/opening-ratings";
-import { revisionTwelveOveralls } from "../data/opening-ratings";
+import { revisionTwelveOveralls, revisionFifteenOveralls } from "../data/opening-ratings";
 import { registerRoster } from "./contracts";
 import type { Locale } from "../i18n/locales";
 import { tx } from "./text";
@@ -515,9 +515,11 @@ export function advanceOpeningAgeing(g: Game) {
   if (player?.openingAgeingTarget) setPlayerOverall(player, ageingOverall(g.round, player.openingAgeingTarget));
 }
 
+const openingRatingsRevision = 15;
+
 export function applyOpeningRatings(g: Game, seed: number) {
   if (g.year !== 2026) return;
-  g.openingRatingsRevision = 14;
+  g.openingRatingsRevision = openingRatingsRevision;
   g.openingRatingsSeed = seed;
   for (const player of allPlayers(g)) applyOpeningRating(player, seed, g.round);
   rankTeams(g);
@@ -533,7 +535,7 @@ export function restoreOpeningPotentials(g: Game) {
 
 export function migrateOpeningRatings(g: Game) {
   if(g.competition)return;
-  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= 14) return;
+  if (g.year !== 2026 || (g.openingRatingsRevision ?? 0) >= openingRatingsRevision) return;
   if (g.openingRatingsSeed !== undefined) {
     const revision = g.openingRatingsRevision ?? 0;
     for (const player of allPlayers(g)) {
@@ -562,15 +564,23 @@ export function migrateOpeningRatings(g: Game) {
       } else player.potential = clamp(player.potential + delta, player.ovr, 99);
       }
       const id = player.externalId ?? 0;
-      const target = revision < 11 && id === 8477946
-        ? openingRatings[id].overall
-        : id === 8475760 || (revision < 13 && id === 8481519) ? openingRatings[id].overall
-        : revision < 12 ? revisionTwelveOveralls[id] : undefined;
+      const updatedOverall = revision < 15 ? revisionFifteenOveralls[id] : undefined;
+      const previousUpdate = (revision < 11 && id === 8477946) ||
+        (revision < 13 && id === 8481519) || (revision < 14 && id === 8475760);
+      const target = updatedOverall ?? (previousUpdate ? openingRatings[id].overall
+        : revision < 12 ? revisionTwelveOveralls[id] : undefined);
       if (target !== undefined) {
         const base = player.seasonOpeningOverall ?? player.trainingStartOverall ?? player.ovr - (player.formAdjustment ?? 0);
         const delta = target - base;
         setPlayerOverall(player, clamp(player.ovr + delta, 30, 99));
         player.seasonOpeningOverall = target;
+        if (updatedOverall !== undefined) {
+          // A temporary hot streak must not permanently raise the potential ceiling.
+          const natural = player.ovr - (player.formAdjustment ?? 0);
+          const ceiling = Math.max(natural, player.potentialBeforeForm ?? player.potential);
+          player.potential = Math.max(ceiling, player.ovr);
+          player.potentialBeforeForm = ceiling < player.ovr ? ceiling : undefined;
+        }
         if (id === 8481519) {
           const potential = 76 + stableHash(`${g.openingRatingsSeed}:${id}:opening`) % 5;
           player.potential = Math.max(player.ovr,potential);
@@ -580,7 +590,7 @@ export function migrateOpeningRatings(g: Game) {
       }
     }
     rankTeams(g);
-    g.openingRatingsRevision = 14;
+    g.openingRatingsRevision = openingRatingsRevision;
     return;
   }
   const islanders = g.teams.find(t => t.id === "NYI");

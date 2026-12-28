@@ -681,3 +681,12 @@ export const revisionTwelveOveralls: Partial<Record<number, number>> = {
 for (const [id, overall] of Object.entries(revisionTwelveOveralls)) {
   openingRatings[Number(id)] = { ...openingRatings[Number(id)], overall };
 }
+
+export const revisionFifteenOveralls: Partial<Record<number, number>> = {
+  8480800: 92, // Quinn Hughes
+  8480069: 92, // Cale Makar
+  8477492: 94, // Nathan MacKinnon
+};
+for (const [id, overall] of Object.entries(revisionFifteenOveralls)) {
+  openingRatings[Number(id)] = { ...openingRatings[Number(id)], overall };
+}
