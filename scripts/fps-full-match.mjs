@@ -53,7 +53,8 @@ await page.route('**/*',r=>r.request().url().startsWith(host)||r.request().url()
 try{
   console.log(new Date(),host);
   await page.goto(host+'key-plays.html',{waitUntil:'domcontentloaded'});
-  await page.mouse.click(10,10);
+  // Activate arena audio without opening the graphics selector.
+  await page.mouse.click(320,130);
   await page.waitForFunction(()=>window.bench?.hardware||window.bench?.failure,null,{timeout:205000});
   const csv=file("full-fps.csv"), report=file("endurance.json");
   fs.writeFileSync(csv,'elapsed_ms,ms,period,seq,clock_s,shot,players,outcome,phase,offscreen_players,offscreen_officials\n');
