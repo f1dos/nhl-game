@@ -1,10 +1,13 @@
+import {repairOpeningDraft} from "./draft";
+import {refreshNhlHolds} from "./nhlReserve";
+import {validateBenches} from "./benchWorld";
+import {validateCalls} from "./tradeCalls";
 import {validateTradeProtection} from "./tradeProtection";
 import {validateReleaseClauses} from "./releaseClauses";
 import {migrateWorldPay} from "./worldPayMigration";
 import {validClubYear} from "./honours";
 import {validDiscussion} from "./interviews/branching";
 import {scoutTiers, reportPrice} from "./scouting";
-import {identify} from "./registration";
 import {rebuildLoans} from "./loans";
 import {validateSchools} from "./academy";
 import {validClosingPlan} from "./closingPlan";
@@ -315,13 +318,37 @@ function validateCoaching(g:Game,ids:Set<string>){
 }
 
 import {leagueIds, leagueCalendar, leagues} from "./worldRules";
-import {worldClub} from "./worldDatabase";
+import {refreshRosterIdentity,worldClub} from "./worldDatabase";
 import {preparePromotion,validDivisions} from "./promotion";
 function validLeagueCalendar(g:Game){
   if(g.pyramid&&!g.competition)return false;
   if(!g.competition)return [1312,1344].includes(g.schedule.length)&&g.round<=g.schedule.length/16;
   if(!validDivisions(g))return false;
   if(g.competition==="NED2"&&g.teams.some(t=>t.division!==worldClub(t.id)?.division||t.conference!==t.division))return false;
+  const oldPoland=g.competition==="POL2"&&g.teams.length===13;
+  const oldHungary=g.competition==="HUN2"&&g.schedule.length===182;
+  for(const t of g.teams){
+    if(oldPoland||oldHungary)t.legacyDraw=true;else delete t.legacyDraw;
+    if(g.competition==="POL2"&&!oldPoland&&g.year===2026&&t.id==="OPO")t.postseasonBarred=true;
+    else delete t.postseasonBarred;
+  }
+  if(g.competition==="POL2"&&!oldPoland&&g.teams.some(t=>!["SIK","STG","NAP","GAS","OPO"].includes(t.id)))return false;
+  if(g.competition==="HUN2"){
+    if(g.teams.some(t=>t.division!==worldClub(t.id)?.division||!t.division.startsWith(t.conference)))return false;
+    if(!oldHungary&&g.round>=14){
+      if(new Set(g.teams.map(t=>t.split?.seed)).size!==14 || g.teams.some(t=>!t.split||
+        !Number.isInteger(t.split.seed)||t.split.seed<1||t.split.seed>14||
+        (t.split.seed%2===1)!==(t.conference==="East")||
+        !Number.isInteger(t.split.points)||t.split.points<0||t.split.points>(t.split.seed>6?24:18)))return false;
+    }else if(g.teams.some(t=>t.split))return false;
+  }
+  if(g.competition==="ROU"){
+    if(g.round>=14){
+      if(new Set(g.teams.map(t=>t.split?.seed)).size!==8 || g.teams.some(t=>!t.split||
+        !Number.isInteger(t.split.seed)||t.split.seed<1||t.split.seed>8||
+        !Number.isInteger(t.split.points)||t.split.points<0||t.split.points>(t.split.seed>4?39:21)))return false;
+    }else if(g.teams.some(t=>t.split))return false;
+  }
   const expected=leagueCalendar(g.competition,g.teams,g.year);
   return g.schedule.length===expected.length && g.round<=expected.at(-1)!.round+1 &&
     expected.every(({home,away,round},i)=>{
@@ -338,12 +365,12 @@ export function validateSave(value: unknown): Game {
     g.version !== 1 ||
     !Array.isArray(g.teams) ||
     (g.competition!==undefined&&!leagueIds.includes(g.competition)) ||
-    (!g.pyramid && g.teams.length !== (g.competition?leagues[g.competition].clubs:32)) ||
+    (!g.pyramid && !(g.competition==="POL2"&&g.teams.length===13) && g.teams.length !== (g.competition?leagues[g.competition].clubs:32)) ||
     !Number.isInteger(g.seed) ||
     !Number.isInteger(g.year) ||
     !Number.isInteger(g.round) ||
     g.round < 0 ||
-    g.round > 84 ||
+    (!g.competition && g.round > 84) ||
     !["regular", "playoffs", "offseason"].includes(g.phase) ||
     !language
   )
@@ -940,6 +967,7 @@ export function validateSave(value: unknown): Game {
     migrateOpeningRatings(g);
     migrateAnnualContracts(g);
   }
+  repairOpeningDraft(g);
   g.teams.forEach(syncGoalieRoles);
   for (const p of allPlayers(g)) {
     if(p.conversationHistory && (!Array.isArray(p.conversationHistory)||p.conversationHistory.some(h=>h?.discussion!==undefined&&!validDiscussion(h.discussion))))
@@ -950,18 +978,22 @@ export function validateSave(value: unknown): Game {
   migrateWorldPay(g);
   reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
+    refreshRosterIdentity(p,g.year);
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));
   }
-  if(g.competition)for(const t of [...g.teams,...(g.pyramid?.other??[])])
-    for(const p of [...t.players,...(t.farm??[])])identify(p,g.year);
+  for(const t of g.pyramid?.other??[])
+    for(const p of [...t.players,...(t.farm??[]),...(t.prospects??[])])refreshRosterIdentity(p,g.year);
   validateSchools(g);rebuildLoans(g);
   for(const t of g.teams)if(t.movement&&(!Number.isInteger(t.movement.year)||!Number.isInteger(t.movement.net)))throw Error("Invalid movement log");
   for(const t of g.teams)if(t.importLog&&(!Number.isInteger(t.importLog.year)||!Array.isArray(t.importLog.ids)||
     !t.importLog.ids.every(x=>typeof x==="string")||new Set(t.importLog.ids).size!==t.importLog.ids.length))throw Error("Invalid licence log");
   validateMarket(g);
+  refreshNhlHolds(g);
   validateReleaseClauses(g);
   validateTradeProtection(g);
+  validateCalls(g);
+  validateBenches(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
   if(g.competition){
     // Migrate old equal-strength careers once, preserving individual development.

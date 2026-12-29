@@ -1,5 +1,6 @@
+import {pendingSpengler} from "../engine/spengler";
 import {funds,payrollLimit} from "../engine/europePay";
-import {PaySource} from "./PaySource";
+import {ClubFinance} from "./ClubFinance";
 import {fixedCharge} from "../engine/cap";
 import { familyName } from "../engine/familyName";
 import { LaunchMenu, ClubChooser } from "./StartScreens";
@@ -13,7 +14,7 @@ import ClubResults from "./ClubResults";
 import { ResourceSettings } from "./ResourceSettings";
 import { LeagueArchive } from "./LeagueArchive";
 import { rosterCharge } from "../engine/cap";
-import {CapStudio,DevelopmentDesk} from "./CareerDesk";
+import {DevelopmentDesk} from "./CareerDesk";
 import LeagueStandings from "./LeagueStandings";
 import TacticalCenter from "./TacticalCenter";
 import RoleTrials from "./RoleTrials";
@@ -473,7 +474,7 @@ export default function App() {
       );
       return;
     }
-    if(g && page!=="europe" && pendingCupMatch(g)){
+    if(g && page!=="europe" && (pendingSpengler(g)||pendingCupMatch(g))){
       go("europe");
       return;
     }
@@ -1227,94 +1228,7 @@ export default function App() {
       </>
     );
   } else if (page === "finances")
-    content = (
-      <>
-        <PageTitle
-          title={tr("Финансы клуба", "Club finances")}
-          sub={g.competition?tr("Основной состав · суммы в евро","Active roster · amounts in euros"):tr(
-                "Проверенные AAV и оставшиеся обязательства · миллионы долларов США",
-            "Verified AAV and remaining commitments · USD millions",
-          )}
-        />
-        <div className="metrics">
-          <Metric
-            label={tr("ЗАРПЛАТНАЯ ВЕДОМОСТЬ", "PAYROLL")}
-            value={funds(salary,g)}
-          />
-          <Metric
-            label={g.competition?tr("БЮДЖЕТ КЛУБА","CLUB BUDGET"):tr("ПОТОЛОК ЗАРПЛАТ", "SALARY CAP")}
-            value={funds(clubBudget,g)}
-          />
-          <Metric
-            label={tr("СВОБОДНО", "AVAILABLE")}
-            value={funds(clubBudget-salary,g)}
-          />
-        </div>
-        <CapStudio game={g}/>
-        <Panel
-          title={tr("КОНТРАКТЫ", "CONTRACTS")}
-          extra={g.competition?<PaySource game={g}/>:<label>
-                {tr("Демо-потолок, $M", "Demo cap, $M")}{" "}
-              <input
-                className="cap-input"
-                type="number"
-                min={salary}
-                max="300"
-                value={g.rules.cap}
-                onChange={(e) =>
-                  edit((x) => {
-                    x.rules.cap = Math.max(
-                      salary,
-                      Math.min(300, +e.target.value),
-                    );
-                  })
-                }
-              />
-            </label>
-          }
-        >
-          <table>
-            <thead>
-              <tr>
-                <th>{tr("ИГРОК", "PLAYER")}</th>
-                <th>POS</th>
-                <th>AAV</th>
-                <th>{tr("ЛЕТ", "YEARS")}</th>
-                <th>{tr("ОСТАТОК", "REMAINING")}</th>
-                <th>{tr("ИСТЕКАЕТ", "EXPIRY")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...team.players]
-                .sort((a, b) => b.salary - a.salary)
-                .map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <PlayerLink player={p} />
-                    </td>
-                    <td>{p.pos}</td>
-                    <td>{funds(p.salary,g)}</td>
-                    <td>{p.years}</td>
-                    <td>
-                      {funds(p.contractRemainingValue ?? p.salary*p.years,g)}
-                    </td>
-                    <td>
-                      {p.contractExpiryYear ?? g.year + p.years}{" "}
-                      {p.contractStatus ?? ""}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </Panel>
-        <p className="note">
-          {tr(
-            "Продления и свободные агенты — в разделе «Контракты и рынок».",
-            "Extensions and free agents are in Contracts & market.",
-          )}
-        </p>
-      </>
-    );
+    content = <ClubFinance key={g.id+g.year+g.user} game={g} edit={edit} contracts={()=>go("contracts")} />;
   else if (page === "inbox")
     content = (
       <DecisionInbox
@@ -1552,7 +1466,7 @@ export default function App() {
                 >
                   <Icon size={17} />
                   <span>{ru ? labelRu : labelEn}</span>
-                  {key==="europe" && pendingCupMatch(g) && <em>1</em>}
+                  {key==="europe" && (pendingSpengler(g)||pendingCupMatch(g)) && <em>1</em>}
                   {key === "inbox" && (
                     <em>
                       {g.events?.filter(
@@ -1725,7 +1639,7 @@ export default function App() {
             >
               {g.phase === "offseason"
                 ? (g.competition || g.draft?.status === "complete" ? tr("Новый сезон", "New season") : g.draft?.status === "draft" ? tr("Перейти к драфту", "Go to draft") : tr("Драфт-лотерея","Draft lottery"))
-                : pendingCupMatch(g)&&page!=="europe"?tr("Еврокубки","European cups"):tr("Продолжить", "Continue")}
+                : (pendingSpengler(g)||pendingCupMatch(g))&&page!=="europe"?tr("Еврокубки","European cups"):tr("Продолжить", "Continue")}
               <ChevronRight size={18} />
             </button>
           </div>

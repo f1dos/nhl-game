@@ -1,5 +1,6 @@
 import {funds} from "./europePay";
-import {tradeWindowOpen} from "./trades";
+import {incomingPackage} from "./tradeCalls";
+import {tradeDeadlineDate,tradeWindowOpen} from "./trades";
 import {expiredNotice} from "./agenda";
 /**
  * Generated inbox messages for the user's club — the "assistant manager"
@@ -15,13 +16,12 @@ import {expiredNotice} from "./agenda";
 import { addDays, pushEvent } from "./management";
 import { canRenew, negotiationAsk } from "./contracts";
 import { objectiveProgress } from "./strategy";
-import { payroll, tradeValue } from "./trades";
+import { payroll } from "./trades";
 import type {
   Game,
   InboxState,
   ManagementEvent,
   Player,
-  Position,
   Team,
 } from "./types";
 
@@ -36,11 +36,6 @@ const PRIORITY_SCORE = { critical: 4, high: 3, normal: 2, low: 1 } as const;
 export const DAILY_IMPORTANT_LIMIT = 2;
 export const DAILY_NORMAL_LIMIT = 2;
 
-function hash(value: string) {
-  let n = 2166136261;
-  for (const char of value) n = Math.imul(n ^ char.charCodeAt(0), 16777619);
-  return n >>> 0;
-}
 
 /** Whether an inbox message concerns the user's club. */
 function concernsUser(g: Game, event: ManagementEvent) {
@@ -365,98 +360,32 @@ function boardWarning(
   });
 }
 
-function tradeInquiry(
-  g: Game,
-  team: Team,
-  state: InboxState,
-  t: Tr,
-  out: Candidate[],
-) {
-  const date = g.calendar!.date;
-  if (g.phase !== "regular") return;
-  if (
-    date < addDays(g.calendar!.seasonStart, 10) ||
-    !tradeWindowOpen(g,date)
-  )
-    return;
-  if (g.calendar!.day % 5 !== 2) return;
-  const clubs = g.teams
-    .filter(
-      (club) =>
-        club.id !== g.user &&
-        ["stanley-cup", "playoff-breakthrough"].includes(
-          club.aiProfile?.strategy ?? "",
-        ),
-    )
-    .sort((a, b) => hash(`${date}:${a.id}`) - hash(`${date}:${b.id}`));
-  for (const club of clubs) {
-    const need = g.teamNeeds?.[club.id]?.[0]?.position as Position | undefined;
-    if (!need) continue;
-    const target = team.players
-      .filter(
-        (player) =>
-          player.injury <= 0 &&
-          player.ovr >= 75 &&
-          (need === "G"
-            ? player.pos === "G"
-            : need === "D"
-              ? player.pos === "D"
-              : isForward(player) && player.pos !== "G") &&
-          ready(state, `inquiry:${player.id}`, 45, date),
-      )
-      .sort((a, b) => tradeValue(b) - tradeValue(a))[0];
-    if (!target) continue;
-    const value = tradeValue(target);
-    const counterpart = club.players
-      .filter((player) => player.injury <= 0 && player.pos !== target.pos)
-      .sort(
-        (a, b) =>
-          Math.abs(tradeValue(a) - value) - Math.abs(tradeValue(b) - value),
-      )[0];
-    const pick = (g.draftAssets ?? []).find(
-      (asset) =>
-        asset.currentTeam === club.id &&
-        asset.round === 1 &&
-        asset.year === g.year + 1,
-    );
-    const offerPick =
-      !!pick && (club.aiProfile?.futureAssetWillingness ?? 50) >= 55;
-    const offerRu = offerPick
-      ? `пик 1-го раунда ${pick!.year}${counterpart ? ` или ${counterpart.name} (${counterpart.pos}, OVR ${counterpart.ovr})` : ""}`
-      : counterpart
-        ? `${counterpart.name} (${counterpart.pos}, OVR ${counterpart.ovr})`
-        : "пакет из перспективных активов";
-    const offerEn = offerPick
-      ? `a ${pick!.year} first-round pick${counterpart ? ` or ${counterpart.name} (${counterpart.pos}, OVR ${counterpart.ovr})` : ""}`
-      : counterpart
-        ? `${counterpart.name} (${counterpart.pos}, OVR ${counterpart.ovr})`
-        : "a package of young assets";
-    out.push({
-      cooldowns: [
-        [`inquiry:${target.id}`, 45],
-        ["type:inquiry", 20],
-      ],
-      event: {
-        date,
-        category: "trade",
-        priority: "high",
-        title: t(
-          `${club.id} интересуется ${target.name}`,
-          `${club.id} enquire about ${target.name}`,
-        ),
-        body: t(
-          `Генеральный менеджер ${club.city} ${club.name} ищет усиление на позиции ${need} и спрашивает о ${target.name} (OVR ${target.ovr}, ${funds(target.salary,g)}). Готовы обсуждать: ${offerRu}. Ответьте до ${addDays(date, 4)}.`,
-          `The ${club.city} ${club.name} GM is shopping for a ${need} and asked about ${target.name} (OVR ${target.ovr}, ${funds(target.salary,g)}). They would discuss ${offerEn}. Respond by ${addDays(date, 4)}.`,
-        ),
-        action: "trades",
-        teamId: g.user,
-        playerId: target.id,
-        requiresResponse: true,
-        responseDue: addDays(date, 4),
-      },
-    });
-    return;
+function tradeInquiry(g:Game,team:Team,state:InboxState,t:Tr,out:Candidate[]){
+  const date=g.calendar!.date;
+  if(g.competition||g.phase!=="regular"||date<addDays(g.calendar!.seasonStart,10)||
+    g.calendar!.day%5!==2||!ready(state,"type:inquiry",14,date))return;
+  const pack=incomingPackage(g,team,date,p=>ready(state,"inquiry:"+p.id,38,date));
+  if(!pack)return;
+  const {bid,target,returning,labels}=pack;
+  let due=date;
+  for(let i=1;i<=4;i++){
+    const day=addDays(date,i);
+    if(day>=tradeDeadlineDate(g.year)||!tradeWindowOpen(g,day))break;
+    due=day;
   }
+  if(date===due)return;
+  const reason=bid.motive==="injury"
+    ?t("Из-за травмы нам нужна замена на позиции ","Injuries have left us short at ")
+    :bid.motive==="rental"?t("Нам нужно усиление до конца сезона на позиции ","We need help down the stretch at ")
+    :t("Хотим усилить позицию ","We want to upgrade at ");
+  out.push({
+    cooldowns:[["inquiry:"+target.id,38],["type:inquiry",14]],
+    event:{date,category:"trade",priority:"high",action:"trades",teamId:g.user,
+      playerId:target.id,requiresResponse:true,responseDue:due,bid,
+      title:bid.team+t(" предлагает обмен за "," make an offer for ")+target.name,
+      body:reason+target.pos+". "+t("Готовы отдать ","We can offer ")+returning.name+" + "+labels.join(" + ")+
+        t(". Ждём ответа до ",". Let us know by ")+due+"."}
+  });
 }
 
 function prospectPush(

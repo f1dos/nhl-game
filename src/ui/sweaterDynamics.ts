@@ -1,4 +1,5 @@
 import {jointOrigin} from "./poseMath";
+import {SideSeams} from "./sideSeams";
 import {JerseyInertia} from "./jerseyInertia";
 import * as THREE from 'three';
 import {JerseyPanels} from './jerseyPanels';
@@ -7,6 +8,7 @@ import {JerseyPanels} from './jerseyPanels';
 // the skater brakes, the side panels gather and release against the pads.
 export class SweaterDynamics {
   readonly inertia=new JerseyInertia();
+  readonly seams=new SideSeams();
   readonly panels=new JerseyPanels();
   uniform={value:new THREE.Vector4(0,0,0,0)};
   // Delayed motion of the tail, in the skater's heading space. Components
@@ -188,7 +190,7 @@ export class SweaterDynamics {
   private speeds=[0,0,0,0];
   reset(){
     this.panels.reset();
-    this.inertia.reset();
+    this.inertia.reset();this.seams.reset();
     this.uniform.value.setScalar(0);this.tension.value.setScalar(0);this.speeds.fill(0);
     this.measured=false;this.ripple.value.setScalar(0);
     this.flex.value.setScalar(0);this.flexTarget.setScalar(0);
@@ -214,6 +216,7 @@ export class SweaterDynamics {
     this.panels.drape.advance(dt,this.panels.strain.value,this.wake.value,this.tension.value,twist,drag,
       this.kneeLoad(0),this.kneeLoad(2),keeper,drop);
     this.gather(dt,twist);
+    this.seams.advance(dt,this.panels.strain.value,this.tension.value,this.wake.value,twist,keeper,drop,clash);
     this.inertia.advance(dt,this.flexTarget,this.tension.value,keeper,drop,clash);
     const sleeveBlend=1-Math.exp(-22*Math.max(0,dt));
     this.flex.value.lerp(this.flexTarget,sleeveBlend);
@@ -232,21 +235,26 @@ export class SweaterDynamics {
       value.setComponent(i,x);this.speeds[i]=speed;
     }
   }
+  bindFields(uniforms:Record<string,{value:THREE.Vector3|THREE.Vector4|THREE.Vector3[]|THREE.Vector4[]}>){
+    uniforms.fabricForces=this.uniform;
+    uniforms.seamTravel=this.seams.offset;
+    uniforms.sleeveGather=this.inertia.shape;
+    uniforms.sleeveRate=this.inertia.rates;
+    uniforms.fabricWake=this.wake;
+    uniforms.fabricRipple=this.ripple;
+    uniforms.sleeveTension=this.tension;
+    uniforms.legAxes=this.legs;
+    uniforms.armAxes=this.arms;
+    uniforms.sleeveFlex=this.flex;
+    uniforms.yokeTravel=this.yokes;
+    uniforms.padUp={value:this.up};
+    uniforms.sleeveSlip=this.sleeveSlip;
+    uniforms.wristAxes=this.wrists;
+  }
+
   install(shader:THREE.WebGLProgramParametersWithUniforms){
-    shader.uniforms.fabricForces=this.uniform;
-    shader.uniforms.sleeveGather=this.inertia.shape;
-    shader.uniforms.sleeveRate=this.inertia.rates;
-    shader.uniforms.fabricWake=this.wake;
-    shader.uniforms.fabricRipple=this.ripple;
-    shader.uniforms.sleeveTension=this.tension;
-    shader.uniforms.legAxes=this.legs;
-    shader.uniforms.armAxes=this.arms;
-    shader.uniforms.sleeveFlex=this.flex;
-    shader.uniforms.yokeTravel=this.yokes;
-    shader.uniforms.padUp={value:this.up};
-    shader.uniforms.sleeveSlip=this.sleeveSlip;
-    shader.uniforms.wristAxes=this.wrists;
-    shader.vertexShader='uniform vec4 sleeveGather,sleeveRate,fabricForces,sleeveTension,fabricWake,sleeveFlex,fabricRipple; varying float valley;\n'+shader.vertexShader
+    this.bindFields(shader.uniforms);
+    shader.vertexShader='uniform vec4 seamTravel,sleeveGather,sleeveRate,fabricForces,sleeveTension,fabricWake,sleeveFlex,fabricRipple; varying float valley;\n'+shader.vertexShader
     .replace('#include <beginnormal_vertex>',`
       #include <beginnormal_vertex>
       // Bound to stable pattern coordinates, so the weave and the ink travel
@@ -377,6 +385,22 @@ export class SweaterDynamics {
       drapeJ+=rippleDepth*(fanHigh-.56*fanLow);
       tiltJ+=vec3(-.59*signJ,1.,0.)*rippleDepth*
         (3720.*fanLine*fanHigh-1332.*(fanLine+.045)*fanLow);
+      // A loose jersey folds diagonally from the high arm to the side
+      // seam. Leave the neck binding, centre crest and shoulder pad fixed.
+      vec2 seamLag=mix(seamTravel.yw,seamTravel.xz,sideMix);
+      float sideLength=smoothstep(.845,1.055,levelJ)*(1.-smoothstep(1.235,1.40,levelJ));
+      float sideEase=torsoJ*sideLength*(.21+.79*ribJ)*(1.-.52*pressJ);
+      float looseFold=levelJ-1.10-abs(sideJ)*.39-seamLag.x+.032*signJ*fabricForces.z;
+      float lowFold=looseFold+.099+(seamLag.x-seamLag.y)*1.84+.088*abs(sideJ);
+      float waveUp=exp(-1060.*looseFold*looseFold);
+      float waveDown=exp(-850.*lowFold*lowFold);
+      float gapFold=looseFold+.043;
+      float returnFold=exp(-1860.*gapFold*gapFold);
+      float crimp=clamp(.64+15.*(seamLag.y-seamLag.x)+.33*pressJ,.27,1.);
+      float relax=sideEase*crimp;
+      drapeJ+=sideEase*(.014+.005*backJ)+relax*(.019*waveUp-.009*returnFold+.014*waveDown);
+      tiltJ+=vec3(-signJ*.39,1.,.04)*relax*
+         (40.28*looseFold*waveUp-33.48*gapFold*returnFold+23.8*lowFold*waveDown);
       // panel strain
       // On the rigid chest guard the same surplus gathers at the
       // armholes and waist, leaving the central twill under tension.
@@ -395,6 +419,10 @@ export class SweaterDynamics {
     .replace('#include <morphtarget_vertex>',`
       #include <morphtarget_vertex>
       transformed+=normal*drapeJ;
+      transformed.y+=sideEase*mix(seamLag.y,seamLag.x,smoothstep(.95,1.26,levelJ));
+      transformed.x+=.011*signJ*sideEase;
+      transformed.z+=.008*(1.-2.*backJ)*sideEase;
+      valley=clamp(valley+relax*.69*returnFold,0.,1.);
       transformed.y-=pocketEase*(.008-.006*raiseJ);
       transformed.xz+=hemSlipJ;
       transformed.y+=slackHem*clothEdge.y+beltWeight*clothBelt.y;
@@ -415,7 +443,7 @@ export class SweaterDynamics {
       transformed.y+=flyJ*(.009+.006*tailJ)+hemJ*torsoJ*(.010*signJ*fabricWake.x);
       transformed.z+=.015*hemJ*torsoJ*fabricWake.y-.003*flyJ;
       transformed.x+=hemJ*torsoJ*.009*fabricForces.z;
-      transformed.y-=sleeveJ*.006*(1.-loadJ);
+      transformed.y-=sleeveJ*.011*(1.-loadJ);
     `);
     shader.vertexShader="uniform vec3 padUp,legAxes[4],armAxes[4],wristAxes[2],yokeTravel[2],sleeveSlip[2]; varying float armShade;\n"+shader.vertexShader.replace("#include <skinning_vertex>",`
       #include <skinning_vertex>
@@ -431,7 +459,7 @@ export class SweaterDynamics {
       vec3 travel=mix(yokeTravel[1],yokeTravel[0],sideMix);
       float coverJ=(capJ+.61*gussetJ)*smoothstep(.064,.168,abs(sideJ));
       transformed+=travel*coverJ*mix(.44,1.,torsoWeight)*(1.-.52*pressJ);
-      transformed+=padUp*clavicle*(.005+.004*pullUp-.003*pressJ);
+      transformed+=padUp*clavicle*(.004+.003*pullUp-.003*pressJ);
       transformed.x-=signJ*torsoSide*(.013+.006*pressJ);
       transformed.y+=capJ*(.014*pullUp-.017*pressJ)+gussetJ*(.019*pullUp-.008*pressJ);
       transformed.x+=signJ*(.014*gussetJ*raiseJ-.006*capJ*pullUp);
@@ -470,7 +498,7 @@ export class SweaterDynamics {
         float bicep=smoothstep(.09,.6,u)*(1.-smoothstep(.78,1.,u));
         float padding=.122+.011*sleeveGather.w-.028*smoothstep(.13,.74,u)+.003*cos(ridgeJ)-.013*pressJ;
         float capSlope=clamp(dot(outward,padUp),0.,1.);
-        transformed+=padUp*(.018*shoulderJ*capSlope);
+        transformed+=padUp*(.009*shoulderJ*capSlope);
         transformed+=outward*shoulderJ*(.009+.009*capSlope)*smoothstep(.038,.106,r);
         // The fitted cap sits over the deltoid. At large elevation the
         // diagonal cloth panel goes taut between the chest and elbow.

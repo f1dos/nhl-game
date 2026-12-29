@@ -123,8 +123,8 @@ test("Swedish champion keeps its own players in SHL, plays and can return with t
   assert.equal(g.competition, "HA");
   assert.equal(g.europe, undefined);
   assert.equal(g.pyramid!.history.length, 2);
-  const generated = g.teams
-    .flatMap((t) => t.farm ?? [])
+  const generated = [...g.teams,...g.pyramid!.other]
+    .flatMap((t) => [...t.players,...t.farm ?? []])
     .find((q) => q.id.startsWith("entrant-"));
   assert.ok(generated);
   assert.match(portraitUrl(generated), /^data:image\/(jpeg|webp|png)/);

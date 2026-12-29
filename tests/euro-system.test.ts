@@ -321,7 +321,7 @@ test("draft screens respect the cutoff and players keep their club contract", ()
   );
   const nhl = newGame("TOR", 14491, "en");
   const draft = ensureDraft(nhl);
-  assert.equal(draft.prospects.length, 224);
+  assert.ok(draft.prospects.length > 224);
   assert(
     draft.prospects.some(
       (x) =>

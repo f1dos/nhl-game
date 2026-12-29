@@ -7,6 +7,13 @@ export const benchStep=.20;
 export const vaultTime=1.18;
 // Allow for the leading toe on both mirrored skate rigs.
 export const railZ=-RINK.boardsZ-.60;
+// Arrival and departure use actual metres and elapsed game time. Keep
+// momentum at an intermediate waypoint, brake to zero at a seat/queue.
+export function exitSpeed(previous:number,remaining:number,limit:number,stop:boolean,dt:number){
+  const braking=stop?4.7:6.1;
+  const target=Math.min(limit,Math.sqrt(Math.max(0,2*braking*remaining+(stop?0:1.55**2))));
+  return previous+Math.max(-braking*dt,Math.min(3.9*dt,target-previous));
+}
 export function getReady(x:number,z:number,seat:number,side:number,heading:number,called:boolean,meet:boolean,dt:number){
   // Clear the knees of the seated line before walking along the bench.
   // Leave the return lane behind the open door clear for the tired line.

@@ -1,3 +1,6 @@
+import {selectedAge} from "../engine/draft";
+import { searchKey, entryIdentity } from "../engine/prospectIndex";
+import { portraitUrl, initialsUrl } from "./portrait";
 import {base, juniorRestriction, unsignedRights} from "../engine/dealRules";
 import {DraftRights} from "./DealRoom";
 import DraftLottery from "./DraftLottery";
@@ -96,7 +99,7 @@ export default function DraftCenter({
   const [position, setPosition] = useState("ALL");
   const [region, setRegion] = useState("ALL");
   const [query, setQuery] = useState("");
-  const [board, setBoard] = useState<"class" | "shortlist" | "interviews" | "pipeline">("class");
+  const [board, setBoard] = useState<"class" | "elite" | "shortlist" | "interviews" | "pipeline">("class");
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState("");
   const draft = game.draft;
@@ -112,15 +115,17 @@ export default function DraftCenter({
 
   const players = useMemo(() => {
     if (!draft) return [];
+    const term=searchKey(query.trim());
     return draft.prospects
+      .filter(p=>board!=="elite" || !!p.player.epId)
       .filter((prospect) => !prospect.draftedBy)
       .filter((prospect) => position === "ALL" || prospect.player.pos === position)
       .filter((prospect) => region === "ALL" || prospect.region === region)
       .filter((prospect) => board !== "shortlist" || draft.shortlist.includes(prospect.player.id))
       .filter((prospect) => board !== "interviews" || !!draft.interviews?.[prospect.player.id])
-      .filter((prospect) =>
-        `${prospect.player.name} ${prospect.club ?? ""} ${prospect.league ?? ""}`.toLowerCase().includes(query.toLowerCase()),
-      )
+      .filter(({player,club,league})=>!term ||
+        [player.name,club,league,player.nation,String(player.epId??""),...entryIdentity(player)?.aliases??[]]
+          .some(field=>field&&searchKey(field).includes(term)))
       .sort((a, b) => {
         const ra = draft.reports[a.player.id];
         const rb = draft.reports[b.player.id];
@@ -150,6 +155,7 @@ export default function DraftCenter({
   const daysLeft = Math.max(0, Math.round((Date.parse(draftDay) - Date.parse(today)) / 86_400_000));
   const scout = team.staff?.["head-scout"];
   const realCount = draft.prospects.filter((p) => p.source === "real").length;
+  const eliteCount=draft.prospects.filter(p=>!p.draftedBy&&p.player.epId).length;
   const openProspect = open ? draft.prospects.find((p) => p.player.id === open) : undefined;
 
   return (
@@ -161,8 +167,8 @@ export default function DraftCenter({
           <p>
             {draft.status === "scouting"
               ? tr(
-                  `Реальные юниоры OHL, WHL, USHL, SHL и Liiga плюс проспекты из Европы и России. Изучайте, следите, встречайтесь с игроками до драфта.`,
-                  `Real OHL, WHL, USHL, SHL and Liiga juniors plus prospects from Europe and Russia. Scout, follow and meet them before draft night.`,
+                  "Семь раундов, 224 выбора. Изучите кандидатов, составьте свой список и пригласите игроков на беседу.",
+                  "Seven rounds, 224 picks. Scout the class, build your shortlist and interview players before draft night.",
                 )
               : draft.status === "draft"
                 ? tr("Драфт идёт в реальном порядке. ИИ-клубы выбирают по ценности и потребностям.", "The draft follows the live order. AI clubs pick for value and need.")
@@ -252,11 +258,12 @@ export default function DraftCenter({
         {(
           [
             ["class", tr("Драфт-класс", "Draft class")],
+            ["elite", `Elite Prospects · ${eliteCount}`],
             ["shortlist", `${tr("Слежу", "Following")} · ${draft.shortlist.length}`],
             ["interviews", `${tr("Беседы", "Interviews")} · ${Object.keys(draft.interviews ?? {}).length}`],
             ["pipeline", `${tr("Система клуба", "Club pipeline")} · ${pipeline.length}`],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label]) => key==="elite" && !eliteCount && board!=="elite" ? null : (
           <button key={key} className={board === key ? "active" : ""} onClick={() => setBoard(key)}>
             {label}
           </button>
@@ -376,11 +383,12 @@ function ProspectTable({
   onShortlist: (id: string) => void;
   onPick: (id: string) => void;
 }) {
+  const [limit,setLimit]=useState(100);
   if (!prospects.length)
     return (
       <div className="draft-empty small">
         <h2>{tr("Пока никого", "Nobody here yet")}</h2>
-        <p>{tr("Добавляйте игроков в слежку звёздочкой и проводите беседы в их профиле.", "Follow prospects with the star and hold interviews from their profile.")}</p>
+        <p>{tr("Проверьте запрос и фильтры или откройте весь драфт-класс.", "Check your search and filters or open the full draft class.")}</p>
       </div>
     );
   return (
@@ -401,7 +409,7 @@ function ProspectTable({
           </tr>
         </thead>
         <tbody>
-          {prospects.slice(0, 120).map((prospect, index) => {
+          {prospects.slice(0, limit).map((prospect, index) => {
             const player = prospect.player;
             const report = reports[player.id];
             const saved = shortlist.includes(player.id);
@@ -420,7 +428,7 @@ function ProspectTable({
                       <span>
                         <b>{player.name}</b>
                         <small>
-                          {player.age} · {player.nation}
+                          {selectedAge(player,game.calendar?.date??game.year+"-09-15")} · {player.nation}
                           {prospect.source === "real" ? <em className="real-tag">{tr("реальный", "real")}</em> : null}
                         </small>
                       </span>
@@ -471,6 +479,9 @@ function ProspectTable({
           })}
         </tbody>
       </table>
+      {limit<prospects.length&&<button className="draft-more" onClick={()=>setLimit(n=>n+100)}>
+        {tr("Показать ещё","Show more")} · {limit} / {prospects.length}
+      </button>}
       <PotentialLegend ru={tr("ru", "en") === "ru"} />
     </div>
   );
@@ -506,6 +517,7 @@ function ProspectProfile({
   const [tab, setTab] = useState<"overview" | "talk">("overview");
   const p = prospect.player;
   const draftYear=game.draft?.year??game.year+1;
+  const statsYear=prospect.statsYear??draftYear-1;
   const club=game.teams.find(t=>t.id===game.user)!;
   const established=club.players.filter(x=>x.pos===p.pos && base(x)>report.estimatedOvr);
   const prospects=club.prospects?.filter(x=>x.pos===p.pos).length??0;
@@ -533,7 +545,9 @@ function ProspectProfile({
         </button>
         <header className="prospect-head">
           <div className="prospect-avatar">
-            <span>{flagOf(p.nation)}</span>
+            {prospect.source==="real"
+              ? <img alt="" src={portraitUrl(p)} onError={e=>{e.currentTarget.src=initialsUrl(p.name)}}/>
+              : <span>{flagOf(p.nation)}</span>}
             <b>{p.pos}</b>
           </div>
           <div>
@@ -543,7 +557,7 @@ function ProspectProfile({
             </span>
             <h2>{p.name}</h2>
             <p>
-              {p.age} {tr("лет", "yrs")} · {nation ? (ru ? nation.ru : nation.en) : p.nation}
+              {selectedAge(p,game.calendar?.date??game.year+"-09-15")} {tr("лет", "yrs")} · {p.birthDate&&p.birthDate+" · "} {nation ? (ru ? nation.ru : nation.en) : p.nation}
               {home ? ` · ${home.city}${home.region && home.region !== home.city ? `, ${home.region}` : ""}${prospect.hometownModeled ? "*" : ""}` : ""}
             </p>
           </div>
@@ -596,11 +610,13 @@ function ProspectProfile({
               <span>
                 <Ruler size={14} /> {prospect.heightCm ?? "—"} {tr("см", "cm")} · {prospect.weightKg ?? "—"} {tr("кг", "kg")}
               </span>
+              {p.epId&&<span className="ep-number">Elite Prospects · #{p.epId}</span>}
               <span>{tr("Хват", "Shoots")}: {prospect.shoots ?? "—"}</span>
               <span>{tr("Амплуа", "Type")}: {p.archetype ?? "—"}</span>
               {prospect.stats && (
                 <span>
-                  {draftYear-1}/{String(draftYear).slice(-2)} · {prospect.stats.gp} GP · {prospect.stats.g} G · {prospect.stats.a} A · {prospect.stats.g + prospect.stats.a} PTS
+                  {statsYear}/{String(statsYear+1).slice(-2)} · {prospect.stats.gp} GP
+                  {p.pos!=="G"&&<> · {prospect.stats.g} G · {prospect.stats.a} A · {prospect.stats.g + prospect.stats.a} PTS</>}
                 </span>
               )}
             </div>

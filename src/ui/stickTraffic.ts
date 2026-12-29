@@ -3,7 +3,7 @@ import {segmentGap} from "./limbClearance";
 import type {RigLike} from "./skinnedRig";
 import {boardEdge} from "../engine/rink";
 
-type Body={x:number;z:number;rig:RigLike;goalie:boolean};
+type Body={unarmed?:boolean;x:number;z:number;rig:RigLike;goalie:boolean};
 const up=new Vector3(0,1,0);
 const jointNames=["Hand.R","Hand.L","Forearm.R","Forearm.L","Shin.L","Shin.R","Foot.L","Foot.R","UpperArm.R","UpperArm.L","Pelvis","Chest","Thigh.L","Thigh.R"];
 const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(v,hi));
@@ -172,6 +172,9 @@ export class StickTraffic {
     active.length=0;
     for(const body of bodies){
       const rig=body.rig;
+      // A discarded shaft has no grip constraint. Applying its clearance
+      // impulse after fist IK could pull a wrist through the shoulder.
+      if(body.unarmed){this.cache.delete(rig);continue}
       if(rig.currentState!=="play" && rig.currentState!=="faceoff-stance" && !body.goalie)continue;
       let s=this.cache.get(rig);
       // Avoid reading eight world matrices on isolated skaters.

@@ -7,7 +7,7 @@ import {exchangeStats, type ExchangeStats} from "./gamePlan";
 import {chooseLane,readLane} from "./cameraLane";
 
 export type Frequency = 1|2|3|4;
-export type Play = "block"|"fight"|"penalty"|"shot"|"goal"|"save"|"rush"|"tip"|"hit"|"battle"|"review"|"overturned"|"shootout";
+export type Play = "stick-break"|"block"|"fight"|"penalty"|"shot"|"goal"|"save"|"rush"|"tip"|"hit"|"battle"|"review"|"overturned"|"shootout";
 export interface Sample {
   frame: SpatialFrame;
   /** Confirmed two-pass exchange. Start the replay before the first release. */
@@ -70,7 +70,7 @@ export function replayForEvent(clip:Sample[], event:Sample):Sample[] {
 const lead = 55;
 const hold:Record<Play,number>={
   goal:10*CELEBRATION_LENGTH,review:75+10*CELEBRATION_LENGTH,fight:10*FIGHT_LENGTH,overturned:41,penalty:82,shootout:0,
-  shot:38,save:38,rush:38,tip:38,block:33,hit:33,battle:33,
+  "stick-break":46,shot:38,save:38,rush:38,tip:38,block:33,hit:33,battle:33,
 };
 
 export class KeyPlays {
@@ -187,6 +187,7 @@ export class KeyPlays {
     if(penalty && f.stoppage?.fight)return this.mark(s,"fight",penalty.id,2);
     if(penalty)return this.mark(s,"penalty",penalty.id,4);
     for(const c of f.cues){
+      if(c.kind==="stick-break")this.mark(s,"stick-break",c.id,3);
       if(c.kind==="shot"){
         this.lastShot=s.seq;
         const shooter=f.bodies.find(b=>b.id===c.id);

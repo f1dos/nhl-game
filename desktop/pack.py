@@ -21,7 +21,7 @@ for f in sorted((o.dist/'assets').iterdir()):
     if not f.is_file():continue
     pack='Core'
     if f.suffix in ['.glb','.bin']:pack='Models'
-    if f.suffix in ['.hdr','.png','.jpg','.webp']:pack='Textures'
+    if f.suffix in ['.hdr','.png','.jpg','.webp','.svg','.gif']:pack='Textures'
     if f.suffix=='.wav':pack='Audio'
     if f.suffix=='.woff2':pack='Fonts'
     if f.name.startswith('pre-career-'):pack='Database'

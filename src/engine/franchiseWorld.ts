@@ -20,7 +20,18 @@ import { computePotential } from "./potential";
 import { isSecondDivision, leagues } from "./worldRules";
 
 const worldRivalries:[string,string,string,number][]=[
+  ["SYR","ROC","Upstate New York",88],["FLO","ORL","Florida",91],
+  ["QUE","JON","Québec",81],["MVC","TSC","Montréal–Toronto",96],["MFR","BFL","Walter Cup",85],
+  ["QUR","CHS","Québec–Saguenay",86],["LON","KIR","Ontario",84],["CAH","EOK","Battle of Alberta",93],
+  ["BOC","BOU","Battle of Comm Ave",97],["MSU","MI0","Michigan",96],["OMA","LIS","Nebraska",92],
+  ["STS","VAV","Storhamar–Vålerenga",94],["GRU","MA1","Oslo",85],["GYE","SCC","Székely derby",96],
+  ["BUD","UTE","Budapest",86],["BJA","UTU","Budapest",86],["FTI","VAS","Budapest",83],["BUB","MAC","Budapest",84],
+  ["GYH","CSI","Székely derby",96],["NEM","YUN","Grodno–Minsk",92],["TEA","TBU","U17–U18",79],
+  ["GRG","ROE","Magnus",95],["MOM","MO0","Haute-Savoie",93],["SAK","UST","Karaganda–Öskemen",91],
+  ["AST","BAA","Astana",89],["GKS","TYH","Śląsk",94],["STG","GAS","Gdańsk",93],["NAP","SIK","Katowice",85],
+  ["BOD","PIH","Norrbotten",93],["MO1","ZEM","Rīga–Jelgava",92],["RIG","HSF","Rīga",81],
   ["CSK","SKA","Army derby",96],["AKB","SYU","Green derby",98],["SPM","DYN","Moscow derby",95],
+  ["HIN","HSC","Hannover Derby",99],["HIF","IKG","Stockholmsderbyt",84],
   ["FBK","FHC","SHL rivalry",91],["LHF","SAI","Norrland",95],["MIF","RBK","Skåne",96],
   ["ILV","TAP","Tampere",99],["IFK","JOK","Helsinki",98],["ASS","LUK","Satakunta",94],
   ["SPA","KOM","Praha · Brno",96],["VIT","TRI","Slezské derby",94],

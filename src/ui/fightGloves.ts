@@ -1,36 +1,77 @@
 import * as THREE from "three";
-import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import type {RigInput} from "./hockeyRig";
-import {ramp} from "../engine/afterWhistle";
+import {ramp,fightBeat} from "../engine/afterWhistle";
 
 type Scrap=NonNullable<RigInput["scrap"]>;
 
-// The palm axis is local +Y. Build one surface per hand including the
-// exposed wrist, curled fingers, thumb and raised knuckles.
-function fist(side:number){
-  const parts:THREE.BufferGeometry[]=[];
-  function add(g:THREE.BufferGeometry,shade:number){
-    const c=new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
-    for(let i=0;i<c.count;i++)c.setXYZ(i,shade,shade*.985,shade*.974);
-    parts.push(g.setAttribute("color",c));
+// Cross-sections in millimetres. +Y follows the forearm, +Z is the
+// back of the hand. Curl towards the palm and oppose the thumb outside
+// the fingers. All fingers share one draw with the palm and the wrist.
+export function fist(side:number){
+  const vertices:number[]=[],colour:number[]=[],indices:number[]=[],relaxed:number[]=[];
+  type Section=[number,number,number,number,number,number];
+  function surface(rows:Section[],axis:THREE.Vector3,steps:number,flex=0,thumb=false){
+    const centres=rows.map(([x,y,z])=>new THREE.Vector3(x,y,z));
+    const a=vertices.length/3,dir=new THREE.Vector3(),u=new THREE.Vector3(),v=new THREE.Vector3();
+    rows.forEach(([x,y,z,w,h,shade],j)=>{
+      dir.subVectors(centres[Math.min(rows.length-1,j+1)],centres[Math.max(0,j-1)]).normalize();
+      v.crossVectors(dir,axis).normalize();u.crossVectors(v,dir);
+      const bend=flex*ramp((j-1)/(rows.length-2));
+      for(let k=0;k<steps;k++){
+        const angle=2*Math.PI*k/steps,co=Math.cos(angle),si=Math.sin(angle);
+        const flat=(x:number)=>Math.sign(x)*Math.abs(x)**.84;
+        const lat=flat(co)*w,deep=flat(si)*h;
+        const dx=x+lat*u.x+deep*v.x,dy=y+lat*u.y+deep*v.y,dz=z+lat*u.z+deep*v.z;
+        const tendon=!flex && dz>12 && y>-72 && y<19 ?
+          1.24*Math.sin(Math.PI*(y+72)/91)*Math.cos(.305*dx+.008*y):0;
+        vertices.push(side*dx*.001,dy*.001,(dz+tendon)*.001);
+        relaxed.push(side*(dx-(thumb?bend*.62:0))*.001,(dy+bend*.28)*.001,(dz+tendon-bend)*.001);
+        const nail=thumb && j>=rows.length-4 && j<rows.length-1 && si<-.51;
+        const warm=Math.max(0,1-Math.abs(dy-37)/15);
+        const occlusion=flex?.83+.17*Math.abs(si):.95+.05*Math.abs(si);
+        const tone=shade*occlusion*(nail?1.18:1);
+        if(y<=-96)colour.push(.029,.049,.079);
+        else colour.push(tone*(1+.035*warm),tone*(.97-.105*warm),tone*(.944-.086*warm));
+        if(!j)continue;
+        const l=a+(j-1)*steps+k,r=a+(j-1)*steps+(k+1)%steps;
+        if(side>0)indices.push(l,r,l+steps,r,r+steps,l+steps);
+        else indices.push(l,l+steps,r,r,l+steps,r+steps);
+      }
+    });
+    // Close the cuff and both ends of each digit. This matters when an
+    // arm twists towards the camera or the sleeve pulls back on a hook.
+    const tip=a+(rows.length-1)*steps;
+    for(let k=1;k<steps-1;k++){
+      if(side>0)indices.push(a,a+k+1,a+k,tip,tip+k,tip+k+1);
+      else indices.push(a,a+k,a+k+1,tip,tip+k+1,tip+k);
+    }
   }
-  function roll(x:number,y:number,z:number,w:number,h:number,d:number,angle=0,shade=1){
-    add(new THREE.SphereGeometry(1,14,10).scale(w,h,d).rotateZ(angle).translate(x,y,z),shade);
+  const along=new THREE.Vector3(1,0,0);
+  surface([[0,-177,0,48,41,.75],[0,-117,0,44,37,.94],[0,-103,0,43,35,.95],[0,-99,0,44,36,.91],
+    [0,-97,0,43,35,.85],[0,-96,0,40,32,.74],[0,-95,0,39,31,.6],[0,-86,0,38,30,.89],[0,-69,0,35,27,.94],
+    [0,-54,0,34,25,.89],[0,-46,1,35,26,.99],[-1,-37,1,36,26,.94],[-3,-26,1,40,28,1],
+    [-2,-12,2,45,29,1],[0,2,5,45,28,1],[0,17,8,44,25,1.02],
+    [-3,27,9,39,20,1],[-9,34,8,31,15,.95],[-12,35,7,.01,.01,.86]],along,32);
+  for(let f=0;f<4;f++){
+    const x=(f-1.5)*21,y=[36,38,34,27][f],r=[11.6,12.1,11,9.8][f];
+    surface([[x,9,19,10,10,.96],[x,y-9,21,r,13,1.01],[x,y,18,r,13,1.09],
+      [x,y+4,10,r*.95,11,1],[x,y+3,-2,r*.92,10,.98],[x,y+1,-9,r*.96,10,.91],
+      [x,y,-14,r,11,1.03],[x,y-6,-23,r*.98,10,1.01],
+      [x-1,y-17,-27,r*.91,9,.89],[x-1,y-20,-27,r*.94,9,.74],
+      [x-2,y-23,-26,r*.96,9,.91],[x-3,y-30,-23,r*.91,9,.78],
+      [x-4,y-34,-16,8,8,.66],[x-4,y-35,-12,.01,.01,.62]],along,16,7+f*.9);
   }
-  add(new THREE.CylinderGeometry(.034,.049,.153,18).scale(1,1,.87).translate(0,-.099,0),.94);
-  roll(0,-.023,0,.043,.053,.034);
-  roll(0,.002,.006,.048,.045,.033);
-  for(let i=0;i<4;i++){
-    const x=(i-1.5)*.021, y=.034-.0025*i*i;
-    roll(x,y,.017,.0139,.016,.018,0,1.04);
-    roll(x,y-.009,-.005,.013,.017,.026,0,1-.026*i);
-    roll(x,y-.027,-.023,.012,.02,.012,-.09,.86);
-  }
-  roll(-.032*side,-.012,-.019,.017,.03,.017,-.26*side,.94);
-  roll(-.016*side,.001,-.034,.014,.025,.013,-1.16*side,1.02);
-  const surface=mergeGeometries(parts)!;
-  parts.forEach(g=>g.dispose());
-  return surface;
+  surface([[-18,-35,-6,9,10,.85],[-29,-24,-12,17,17,.94],[-37,-14,-19,17,16,1],
+    [-40,-6,-26,15,14,1],[-36,0,-34,14,13,1.05],[-26,4,-40,13,12,.98],
+    [-19,6,-41,12,11,.85],[-16,7,-42,12,11,.96],[-8,10,-43,11,10,1.02],
+    [-1,11,-42,10,9,1],[3,12,-41,7,7,.98],[5,12,-40,.01,.01,.91]],new THREE.Vector3(0,1,0),20,6,true);
+  const surfaceMesh=new THREE.BufferGeometry();
+  surfaceMesh.setIndex(indices);
+  surfaceMesh.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  surfaceMesh.setAttribute("color",new THREE.Float32BufferAttribute(colour,3));
+  surfaceMesh.morphAttributes.position=[new THREE.Float32BufferAttribute(relaxed,3)];
+  surfaceMesh.computeVertexNormals();
+  return surfaceMesh;
 }
 
 // Only the equipment skin has rigid hand weights. A private palette
@@ -56,6 +97,8 @@ export function releaseGloves(mesh:THREE.SkinnedMesh,lining:THREE.Object3D|undef
     palm.position.copy(hand.position);
     palm.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),hand.position.clone().normalize());
     palm.rotateY(side*.72);
+    const guard=palm.quaternion.clone();
+    const rollAxis=new THREE.Vector3(0,1,0),turn=new THREE.Quaternion();
     fore.add(palm);
     const loose=new THREE.Bone();
     palette.bones[i]=loose;
@@ -98,7 +141,13 @@ export function releaseGloves(mesh:THREE.SkinnedMesh,lining:THREE.Object3D|undef
     let settled=false;
     return {
       centreWorld,
-      move(s:Scrap){
+      move(s:Scrap,beat:ReturnType<typeof fightBeat>){
+        const {lock,extend,hook,load,cover,recoil,fatigue}=beat;
+        const lead=side===(mesh.matrixWorld.determinant()<0?-1:1);
+        const close=lead?lock:Math.min(1,load*.84+extend+cover*.74);
+        palm.morphTargetInfluences![0]=(1-close)*(.68+.25*fatigue);
+        const wristRoll=lead ? .19*lock-.11*recoil : .44*extend+.21*hook-.21*load-.26*cover;
+        palm.quaternion.copy(guard).multiply(turn.setFromAxisAngle(rollAxis,side*wristRoll));
         const dt=Math.max(0,s.t-.46);
         if(dt>=1.36 && settled)return;
         settled=dt>=1.36;
@@ -128,7 +177,7 @@ export function releaseGloves(mesh:THREE.SkinnedMesh,lining:THREE.Object3D|undef
   });
   mesh.skeleton=palette;
   return {
-    move(s:Scrap){for(const drop of drops)drop.move(s)},
+    move(s:Scrap){const beat=fightBeat(s.t,s.index,s.style);for(const drop of drops)drop.move(s,beat)},
     include(){mesh.frustumCulled=false},
     centres:drops.map(g=>g.centreWorld),
     restore(){

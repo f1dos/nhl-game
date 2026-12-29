@@ -41,6 +41,10 @@ export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
   const left = s.original.filter((p) => s.excluded.has(p.id) && !p.injury);
   return (
     <>
+      {r.domesticSkaters&&<>
+        <dt>{l("Польские полевые игроки","Polish skaters")}</dt>
+        <dd>{r.domesticSkaters}% · {l("минимум вратарей с паспортом Польши","minimum Polish goalies")} {2-(r.goalies??0)}</dd>
+      </>}
       {t.competition === "NL" && (
         <>
           <dt>{l("Местные игроки", "Swiss players")}</dt>
@@ -125,7 +129,7 @@ export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
       {r.youth && (
         <>
           <dt>{l("Местная молодёжь", "Domestic youth")}</dt>
-          <dd>{t.competition === "ALPS" ? "1 × U20 + 3 × U22" : "2 × U24"}</dd>
+          <dd>{t.competition === "ALPS" ? "1 × U20 + 3 × U22" : t.competition==="ERSTE"?"1 × U21 + 2 × U24":"2 × U24"}</dd>
         </>
       )}
       <dt>{l("Статус игрока", "Player status")}</dt>

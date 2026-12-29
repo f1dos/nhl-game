@@ -325,3 +325,44 @@ export function updateArenaTransforms(scene:THREE.Scene,actors:ReadonlySet<THREE
     node.updateMatrixWorld();
   }
 }
+
+// Three recursively projects even bones that have no renderable descendants,
+// once per camera and again for shadows. Matrices and skinning still use
+// the full hierarchy. Suppress only plain transform branches during drawing.
+// Adding a glove, a staff prop or an accessory invalidates its branch cache.
+export function transformBranches(actors:ReadonlySet<THREE.Object3D>){
+  let dirty=true;
+  const watched=new Set<THREE.Object3D>(),branches:THREE.Object3D[]=[],hidden:THREE.Object3D[]=[];
+  const invalidate=()=>{dirty=true};
+  function clear(){
+    for(const node of watched){
+      node.removeEventListener("childadded",invalidate);
+      node.removeEventListener("childremoved",invalidate);
+    }
+    watched.clear();branches.length=0;
+  }
+  function visit(node:THREE.Object3D):boolean{
+    watched.add(node);
+    node.addEventListener("childadded",invalidate);
+    node.addEventListener("childremoved",invalidate);
+    const start=branches.length;
+    let plain=node instanceof THREE.Bone || node.constructor===THREE.Object3D;
+    for(const child of node.children)if(!visit(child))plain=false;
+    if(plain && !actors.has(node)){
+      branches.length=start;
+      if(node instanceof THREE.Bone && node.children.length)branches.push(node);
+    }
+    return plain;
+  }
+  function release(){
+    for(const node of hidden)node.visible=true;
+    hidden.length=0;
+  }
+  return {
+    begin(){
+      if(dirty){clear();for(const root of actors)visit(root);dirty=false}
+      for(const node of branches)if(node.visible){node.visible=false;hidden.push(node)}
+    },
+    end:release,dispose(){release();clear()}
+  };
+}

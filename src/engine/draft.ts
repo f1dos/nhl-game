@@ -1,3 +1,5 @@
+import { entryRegister, entryIdentity, entryYears, registeredProspects, linkEntryIdentity, type EntryIdentity } from "./prospectIndex";
+import {openingNhlRecord} from "./nhlReserve";
 import { familyName } from "./familyName";
 import { europeanClass } from "./worldDatabase";
 import { tx } from "./text";
@@ -149,14 +151,13 @@ const knownNation = (nation: string) => normalizeNation(nation, "") !== "";
 
 /**
  * First-time eligible players of the real 2026/27 junior and European
- * league snapshots. Only the 2027 class can use them: later classes are
- * still 15–16 years old today and are generated.
+ * league snapshots. Later classes use dated entries from the prospect register.
  */
 function realCandidates(year: number): RealCandidate[] {
   if (year !== 2027) return [];
   const list: RealCandidate[] = [];
   for (const p of OHL_ROSTERS) {
-    if (p.birthDate < "2008-09-16" || p.birthDate > "2009-09-15") continue;
+    if (entryIdentity(p) || openingNhlRecord(p) || p.birthDate < "2008-09-16" || p.birthDate > "2009-09-15") continue;
     const ovr = 48 + (seeded(p.id) % 18);
     const rated = normalizeExternalRating("OHL", 17, ovr, ovr + 12, { id: p.id, pos: p.pos });
     list.push({ sourceId: p.id, birthDate:p.birthDate, name: p.name, pos: p.pos, league: "OHL", club: p.club, nation: normalizeNation(p.nation, "CAN"), nationKnown: knownNation(p.nation), age: 17, ...rated });
@@ -170,7 +171,7 @@ function realCandidates(year: number): RealCandidate[] {
   for (const [league, fallback, ages] of feeds) {
     const seen = new Set<string>();
     for (const p of SCOUT_LEAGUE_PLAYERS[league]) {
-      if (!ages.includes(p.age) || seen.has(p.name)) continue;
+      if (!ages.includes(p.age) || seen.has(p.name) || entryIdentity(p) || openingNhlRecord(p)) continue;
       seen.add(p.name);
       const rated = normalizeExternalRating(league, p.age, p.ovr, p.potential, { id: p.id, pos: p.pos });
       // A 17-year-old in a men's league is impressive, but he is still a
@@ -221,6 +222,87 @@ const GENERATED_CLUBS: Record<string, [string, string][]> = {
   USA: [["USNTDP", "U.S. NTDP U18"], ["NCAA", "Boston University"], ["NCAA", "University of Michigan"]],
 };
 
+// A snapshot is an additional set of eligible people, not a change to the
+// number of draft picks. Evaluate in game units, without exposing a fixed
+// future order to the GM. Class-specific draws do not advance career RNG.
+export function selectedAge(p:Player,date:string){
+  return p.birthDate ? Number(date.slice(0,4))-Number(p.birthDate.slice(0,4))-Number(date.slice(5)<p.birthDate.slice(5)):p.age;
+}
+function fromRegister(row:EntryIdentity,seed:number): DraftProspect {
+  const id="draft-"+row.year+"-"+row.key;
+  const rng=new RNG(seeded(id+":"+seed));
+  const pos:Position=row.position==="F"
+    ? (["C","LW","RW"] as const)[seeded(row.key)%3] : row.position;
+  const age=row.year-1-Number(row.birth.slice(0,4))-Number(row.birth.slice(5)>"09-15");
+  const senior=["SHL","KHL","Liiga","Czechia","NCAA","NL","DEL","HockeyAllsvenskan"].includes(row.league);
+  const production=(row.goals??0)+(row.assists??0);
+  const pace=production/Math.max(14,row.gp??0);
+  const impact=pos==="G"?0:clamp(Math.round((pace*(pos==="D"?1.5:1)-.55)*3),-1,3);
+  const baseline=[0,68,66,64,61,58,56,53,49][row.band];
+  const ceiling=[0,95,90,87,83,80,78,75,71][row.band];
+  const ovr=clamp(baseline+rng.int(-3,2)+impact+Number(senior)*2+Math.max(0,age-17),44,70);
+  const p=createPlayer(rng,id,pos,ovr);
+  Object.assign(p,{name:row.name,age,nation:row.nation,birthDate:row.birth,
+    heightCm:row.height,weightKg:row.weight,shoots:row.hand,
+    currentClub:row.club,identitySource:"league-roster",headshot:row.photo,epId:row.ep,
+    salary:0,years:0,number:0,contractRemainingValue:0});
+  if(row.nation==="INT")p.estimatedNation=true;
+  setPlayerOverall(p,ovr);
+  p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
+  const variance=row.band<4?2:5;
+  p.potential=clamp(ceiling+rng.int(-variance,variance)+Math.round(impact*.5)-Math.max(0,age-17),p.ovr,97);
+  const parts=row.birthPlace?.split(", ");
+  const birthPlace=parts?.length?{city:parts[0],region:parts.slice(1,-1).join(", "),country:parts.at(-1)??row.nation}:undefined;
+  const region=regionFor(row.nation==="INT"&&row.league==="MHL"?"RUS":row.nation);
+  return {player:p,region,source:"real",trueRank:0,club:row.club,league:row.league,
+    hometown:birthPlace,hometownModeled:false,
+    traits:profileFor(id,pos,row.league).traits,shoots:row.hand,heightCm:row.height,weightKg:row.weight,
+    stats:row.gp!==undefined?{gp:row.gp,g:row.goals??0,a:row.assists??0}:undefined,
+    statsYear:row.gp!==undefined?2026:undefined};
+}
+
+function addRegistered(d:DraftState,g?:Game) {
+  if(d.registerVersion===1 || d.status!=="scouting" || !entryYears.has(d.year))return;
+  const claimed=registeredProspects(g);
+  const present=new Map<string,DraftProspect>();
+  const omit=new Set<DraftProspect>();
+  for(const old of d.prospects){
+    const row=entryIdentity(old.player);
+    if(!row)continue;
+    if(row.year!==d.year || claimed.has(row.key) || present.has(row.key)){
+      if(!old.draftedBy){
+        omit.add(old);
+        delete d.reports[old.player.id];
+        delete d.interviews?.[old.player.id];
+        d.shortlist=d.shortlist.filter(id=>id!==old.player.id);
+      }
+    } else present.set(row.key,old);
+  }
+  if(omit.size)d.prospects=d.prospects.filter(p=>!omit.has(p));
+  for(const row of entryRegister) {
+    if(row.year!==d.year || claimed.has(row.key))continue;
+    const fresh=fromRegister(row,g?.seed??d.year);
+    if(openingNhlRecord(fresh.player))continue;
+    const current=present.get(row.key);
+    if(current) {
+      // Preserve id, signed decisions, scout estimate and attributes on
+      // an existing board. The linked profile supplies the verified facts.
+      if(current.draftedBy)continue;
+      linkEntryIdentity(current.player,d.year-1);
+      const p=current.player;
+      Object.assign(p,{name:row.name,birthDate:row.birth,age:fresh.player.age,
+        currentClub:row.club,nation:row.nation,heightCm:row.height,weightKg:row.weight,shoots:row.hand});
+      Object.assign(current,{...fresh,player:p,traits:current.traits});
+      continue;
+    }
+    d.prospects.push(fresh);
+    d.reports[fresh.player.id]=reportFor(fresh.player,18);
+  }
+  d.registerVersion=1;
+  rankDraftClass(d.prospects);
+}
+
+
 export function createDraftState(year: number, r: RNG, count = 224, g?:Game): DraftState {
   const positions: Position[] = ["LW", "C", "RW", "D", "D", "G"];
   const real = realCandidates(year);
@@ -258,6 +340,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
       ...profileFor(id, c.pos, c.league),
     });
   });
+  const openingRegister=year===2027&&count===224&&!g?.competition;
   const generatedTiers = Array.from({ length: count - realCount }, (_, i) => i);
   const tierRng = new RNG(year);
   for (let i = generatedTiers.length - 1; i > 0; i--) {
@@ -268,7 +351,8 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
   // naming the synthetic part of the class, even if a junior joins at the end.
   const europe = count >= 100 ? europeanClass(year, g) : [];
   const usedSurnames = new Set([...prospects, ...europe].map(x => familyName(x.player.name)));
-  for (let i = prospects.length; i < count; i++) {
+  for(const row of entryRegister)if(row.year===year)usedSurnames.add(familyName(row.name));
+  for (let i = prospects.length; i < count && !openingRegister; i++) {
     const [nation, region] = GENERATED_NATIONS[i % GENERATED_NATIONS.length];
     const pos = positions[i % positions.length];
     // Draft-eligible teenagers: a few near NHL-ready, most years away.
@@ -305,7 +389,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     const used=new Set(prospects.map(x=>x.player.name));
     let index=prospects.length-1;
     for(const {player,club,league} of europe){
-      if(index<realCount||used.has(player.name))continue;
+      if((!openingRegister&&index<realCount)||used.has(player.name))continue;
       used.add(player.name);
       player.age=player.birthDate&&player.birthDate>(year-18)+"-06-30"?17:18;
       player.salary=player.years=player.number=0;
@@ -314,14 +398,14 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
       player.id="draft-"+year+"-"+player.id;
       const id=player.id,pos=player.pos,real=player.identitySource==="league-roster";
       const profile=profileFor(id,pos,league);
-      prospects[index]={player,region:regionFor(player.nation),trueRank:index,source:real?"real":"generated",
+      prospects[openingRegister?prospects.length:index]={player,region:regionFor(player.nation),trueRank:index,source:real?"real":"generated",
         league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:generatedStats(id,pos,player.ovr),
         ...profile,shoots:player.shoots??profile.shoots};
       index--;
     }
   }
   rankDraftClass(prospects);
-  return {
+  const draft:DraftState={
     year,
     status: "scouting",
     prospects,
@@ -334,6 +418,33 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     interviews: {},
     interviewsLeft: 10,
   };
+  if(count===224 && !g?.competition)addRegistered(draft,g);
+  return draft;
+}
+
+// Older saves can have already reserved players on the 2027 board. Keep
+// picks, rank slots and scouting on every unaffected player intact.
+export function repairOpeningDraft(g: Game) {
+  const d=g.draft;
+  if(d&&!g.competition)addRegistered(d,g);
+  if(g.competition || !d || d.year!==2027 || d.status==="complete")return;
+  const slots=d.prospects.filter(p=>!p.draftedBy && openingNhlRecord(p.player));
+  if(!slots.length)return;
+  const names=new Set(d.prospects.map(p=>p.player.name));
+  const next=createDraftState(d.year,new RNG(g.seed ^ 0x726573),d.prospects.length+slots.length,g);
+  const reserves=next.prospects.filter(p=>p.player.identitySource==="generated"&&!names.has(p.player.name)&&!d.reports[p.player.id]);
+  for(const old of slots){
+    const same=reserves.findIndex(p=>p.player.pos===old.player.pos);
+    const fresh=reserves.splice(same<0?0:same,1)[0];
+    if(!fresh)break;
+    const id=old.player.id;
+    fresh.trueRank=old.trueRank;
+    d.prospects[d.prospects.indexOf(old)]=fresh;
+    delete d.reports[id];
+    delete d.interviews?.[id];
+    d.shortlist=d.shortlist.filter(item=>item!==id);
+    d.reports[fresh.player.id]=next.reports[fresh.player.id];
+  }
 }
 
 export function ensureDraft(g: Game) {
@@ -342,6 +453,7 @@ export function ensureDraft(g: Game) {
     const user = g.teams.find((t) => t.id === g.user);
     g.draft.interviewsLeft = 10 + Math.max(0, Math.floor(scoutPersuasion(user) / 2));
   }
+  if(!g.competition)addRegistered(g.draft,g);
   g.draft.interviews ??= {};
   g.draft.interviewsLeft ??= 10;
   for (const team of g.teams) team.prospects ??= [];
@@ -818,8 +930,9 @@ function assignPick(g: Game, prospectId: string) {
   drafted.draftOverall = pick.overall;
   drafted.draftYear=pick.year;
   drafted.draftLeague=prospect.league;
-  // The current classes are first-time eligible. Older players have a shorter window.
-  drafted.rightsThrough=pick.year+(drafted.age>=19?3:4);
+  // Returning players can have a shorter rights window.
+  const ageAtDraft=entryIdentity(drafted)?selectedAge(drafted,pick.year+"-09-15"):drafted.age;
+  drafted.rightsThrough=pick.year+(ageAtDraft>=19?3:4);
   drafted.currentClub=prospect.club;
   drafted.contractRemainingValue=0;
   delete drafted.annualContractKey;
@@ -828,6 +941,8 @@ function assignPick(g: Game, prospectId: string) {
   delete drafted.firstPaidSeason;
   if (pick.team === g.user) reactToUserPick(g, prospect, drafted, team);
   team.prospects.push(drafted);
+  const selected=entryIdentity(drafted);
+  if(selected&&g.juniorPlayers)g.juniorPlayers=g.juniorPlayers.filter(p=>entryIdentity(p)!==selected);
   draft.currentPick++;
   if (draft.currentPick >= draft.picks.length) {
     draft.status = "complete";
@@ -910,7 +1025,29 @@ export function prepareNextDraft(g: Game, r: RNG) {
       }),
     });
   }
+  const previous=g.draft;
   g.draft = createDraftState(g.year + 1, r,224,g);
+  // A passed-over junior may return. Keep the actual person, not a new
+  // fictional player with the same name. Never import a second current club.
+  if(previous?.status==="complete" && previous.year===g.year && previous.registerVersion){
+    const assigned=registeredProspects(g);
+    const available=new Set(g.draft.prospects.map(p=>entryIdentity(p.player)?.key));
+    for(const old of previous.prospects){
+      if(old.draftedBy||old.player.draftOverall||old.player.nhlRights)continue;
+      const row=entryIdentity(old.player);
+      if(!row||assigned.has(row.key)||available.has(row.key)||openingNhlRecord(old.player))continue;
+      if(row.birth<(g.draft.year-20)+"-01-01")continue;
+      const p=old.player;
+      p.age=selectedAge(p,g.year+"-09-15");
+      const growth=new RNG(seeded(row.key+"-"+g.year)).int(0,3);
+      setPlayerOverall(p,Math.min(p.potential,70,p.ovr+growth));
+      p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
+      g.draft.prospects.push(old);
+      available.add(row.key);
+      g.draft.reports[p.id]=reportFor(p,Math.max(18,Math.floor(previous.reports[p.id].confidence*.7)));
+    }
+    rankDraftClass(g.draft.prospects);
+  }
   const user = g.teams.find((t) => t.id === g.user);
   g.draft.interviewsLeft = 10 + Math.max(0, Math.floor(scoutPersuasion(user) / 2));
 }

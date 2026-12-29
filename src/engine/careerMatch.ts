@@ -82,6 +82,7 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
     for (const team of match.teams) {
       const index = g.teams.findIndex(t => t.id === team.id);
       const normalStarter=g.teams[index].goalie;
+      const savedPlan=g.teams[index].tactics;
       const date=g.calendar?.date;
       if(team.matchSelection){
         const original=g.teams[index];
@@ -92,6 +93,7 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
         recordLicences(original,g.year,team.players);
       }else g.teams[index] = structuredClone(team);
       const club=g.teams[index];
+      if(team.id!==g.user)club.tactics=savedPlan;
       delete club.creaseLoad;
       const sheet=match.result.deployment;
       if(date && sheet){

@@ -1,3 +1,4 @@
+import { EdgeSpring } from "./edgeBalance";
 import { familyName } from "../engine/familyName";
 import {hash01,stickSide} from "../engine/handedness";
 import type {LaneIntent} from "./lanePosture";
@@ -95,6 +96,7 @@ export type RigState =
   | "coach-point"
   | "coach-despair";
 export interface RigInput {
+  brokenAge?:number;
   /** Effort supplied by the runner. Older replay frames only have velocity. */
   push?:number;
   coverMotion?:ReturnType<typeof import("../engine/coverRush").coverMotion>;
@@ -859,6 +861,7 @@ export class HockeyRig {
   private phase = 0.37;
   private amp = 0;
   private bank = 0;
+  private readonly slideYaw = new EdgeSpring();
   private stopT = 0;
   private stickOpen = 0;
   private stopDir = 1;
@@ -1087,7 +1090,7 @@ export class HockeyRig {
     this.playingClip?.stop();
     this.interrupted = undefined;
     this.stopT = 0;
-    this.stickOpen = 0;
+    this.stickOpen = 0; this.slideYaw.reset();
     this.spPrev = this.approachSpeed = 0;
     this.turningRate=0;
     this.amp = 0;
@@ -1218,6 +1221,7 @@ export class HockeyRig {
     // A cut to a stationary faceoff is not a deceleration. Discard
     // momentum from the previous shift along with the velocity.
     if(this.role==="skater")this.spPrev=this.approachSpeed=this.stopT=this.amp=this.bank=0;
+    this.slideYaw.reset();
     this.yaw = yaw;
     this.bracedSide=0;
     this.turningRate=0;
@@ -1358,7 +1362,7 @@ export class HockeyRig {
       this.svz = inp.vz;
       this.spPrev = this.approachSpeed = Math.hypot(inp.vx, inp.vz);
       this.stopT = 0;
-      this.stickOpen = 0;
+      this.stickOpen = 0; this.slideYaw.reset();
       this.amp = 0;
       if (!this.placed) this.yaw = inp.face ?? Math.atan2(inp.puckX - inp.x, inp.puckZ - inp.z);
       this.placed = true;
@@ -1512,9 +1516,15 @@ export class HockeyRig {
       const locked=inp.impactPlant??0;
       const desired=clamp(diff*(inp.shooting?21:carrying?13:9),-limit,limit)*(1-.91*locked);
       if(locked>0)this.turningRate*=Math.exp(-dt*locked*22);
-      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*(inp.shooting?34:carrying?22:15)));
+      // Let the hips follow through a turn. Snapping to the heading on
+      // the last frame used to discard an entire frame of angular momentum.
+      // Keep timed stick contacts, checking and goalie alignment exact.
+      const coast=this.role==="skater" && this.state==="play" && !inp.shooting &&
+        inp.shotFacing===undefined && !carrying && !inp.padContact && !locked;
+      const response=inp.shooting?34:carrying?22:coast?15+8*(1-smooth(clamp(Math.abs(diff)/.26,0,1))):15;
+      this.turningRate+=(desired-this.turningRate)*(1-Math.exp(-dt*response));
       const step=this.turningRate*dt;
-      this.yaw=wrap(this.yaw+(step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));
+      this.yaw=wrap(this.yaw+(!coast && step*diff>=0 && Math.abs(step)>Math.abs(diff)?diff:step));
     }
     const yawRate = dt > 0 ? wrap(this.yaw - before) / dt : 0;
     const fx = Math.sin(this.yaw),
@@ -1542,7 +1552,8 @@ export class HockeyRig {
     const firstStep = this.role==="skater" && this.state==="play" && inp.push!==undefined
       ? inp.push*(1-smooth(clamp((groundSpeed-2.6)/3.2,0,1))) : 0;
     if (this.stopT > 0) this.stopT = Math.max(0, this.stopT - animDt*(1+2.6*firstStep));
-    const stop = this.stopT > 0 ? Math.sin((this.stopT / 0.55) * Math.PI) : 0;
+    const edge = this.stopT > 0 ? Math.sin((this.stopT / 0.55) * Math.PI) : 0;
+    const stop = this.role === "skater" ? edge * edge : edge;
     // --- skating cycle
     const drive = inp.push ?? clamp(-decel/5,0,1);
     const coast = smooth(clamp(decel/3.5,0,1));
@@ -1630,7 +1641,8 @@ export class HockeyRig {
     const opening=inp.shotFacing!==undefined ? 1 : inp.bladeAim ? .89 : 0;
     const open=THREE.MathUtils.damp(this.stickOpen,opening,opening>this.stickOpen?17:8,animDt);
     this.stickOpen+=clamp(open-this.stickOpen,-4.2*animDt,6.4*animDt);
-    const stopYaw = stop * this.stopDir * 1.2 * (1-this.stickOpen);
+    const skidYaw = stop * this.stopDir * 1.2 * (1-this.stickOpen);
+    const stopYaw = this.role === "skater" ? this.slideYaw.step(skidYaw,animDt,36) : skidYaw;
     this.root.rotation.y = plantedOfficial ? this.yaw : this.yaw + stopYaw + P.yawOff;
     this.root.position.set(this.px + fx * P.offF, this.root.position.y, this.pz + fz * P.offF);
     // --- ragdoll-style tilt from a hit (spring back with damping)

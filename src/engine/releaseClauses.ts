@@ -5,6 +5,7 @@ import {worldClub,worldClubs} from "./worldDatabase";
 import {roundMoney} from "./europePay";
 import {stableHash} from "./potential";
 import {tx} from "./text";
+import {hostedNhlPlayer} from "./nhlReserve";
 
 // Fixed compensation is expressed in millions of EUR, never in the buyer's currency.
 // A league follows promotion/relegation. A named club retains its own identity.
@@ -69,7 +70,7 @@ export function clauseWage(g:Game,p:Player,years:number,wage:number,min:number,c
 }
 
 export function aiReleaseClause(g:Game,team:Pick<Team,"id">,p:Player,years:number,wage:number):ReleaseClause|undefined{
-  if(!g.competition || team.id===g.user || !(wage>0))return;
+  if(!g.competition || team.id===g.user || !(wage>0) || p.loan || hostedNhlPlayer(g,p))return;
   const home=clubLeague(g,team.id)??g.competition;
   const domestic=home==="NHL"?g.competition:home;
   const roll=(slot:string)=>stableHash([g.seed,g.year,team.id,p.id,slot].join(":"))%1000;

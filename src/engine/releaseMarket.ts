@@ -1,3 +1,5 @@
+import {nhlBlock} from "./nhlReserve";
+import {openMarket,developmentAge} from "./expandedRules";
 import type {Game,Player,Team} from "./types";
 import {clubLeague,destinationClubs,applicableClause,reportedExit,setClause,aiReleaseClause} from "./releaseClauses";
 import {autoLines, rankTeams} from "./database";
@@ -15,7 +17,7 @@ import {tx} from "./text";
 // Leave a real player record there, so he can be followed or approached later.
 export function foreignExit(g:Game,from:Team,p:Player,id:string,date:string){
   const league=clubLeague(g,id);
-  if(!g.competition || !league || league===g.competition || !g.teams.includes(from) ||
+  if(!g.competition || !league || !openMarket(league,g.competition) || p.age>(developmentAge(league)??Infinity) || !g.teams.includes(from) ||
     !from.players.includes(p)||p.loan||p.injury>0||p.extension||!p.years||
     g.contractHistory?.some(h=>h.playerId===p.id&&h.date===date)||
     g.phase!=="regular"||internationalClosed(g,date)||waiverWindow(g,date)||
@@ -32,7 +34,7 @@ export function foreignExit(g:Game,from:Team,p:Player,id:string,date:string){
   const rating=p.ovr-(p.formAdjustment??0);
   const relative=rating-(nhl?77:leagues[league].level);
   if(relative < (p.age<=23?-3:-1))return;
-  if(nhl && (p.age<20 || (p.nhlRights && p.nhlRights.nhl!==id.slice(4))))return;
+  if((nhl&&p.age<20)||nhlBlock(g,p,nhl?id.slice(4):id,date,nhl))return;
   const next=nhl?roundMoney(Math.max(.9,.95+.16*relative)):localPay(league,relative,p.age);
   const euros=nhl?next/usdPerEuro:next;
   // The agent must want the move and the buyer must be able to justify the fee.
@@ -85,7 +87,7 @@ export function reviewForeignExits(g:Game,date:string){
       let id:string|undefined;
       if(c?.scope==="club")id=c.target;
       else {
-        const choices=leagueIds.filter(l=>l!==g.competition&&leagues[l].level>=leagues[g.competition!].level);
+        const choices=leagueIds.filter(l=>openMarket(l,g.competition)&&p.age<=(developmentAge(l)??Infinity)&&leagues[l].level>=leagues[g.competition!].level);
         const league:LeagueId|"NHL"=option?"NHL":c?.scope==="league"?c.target:
           choices[Math.floor(hash/1000)%choices.length]??"NHL";
         if(league===g.competition)continue;

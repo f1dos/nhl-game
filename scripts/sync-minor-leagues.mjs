@@ -1,6 +1,14 @@
 import { writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 
+// NHL roster and draft records correct four transposed HockeyTech dates.
+const verifiedBirthDates = {
+  "ahl-10016": "2004-02-04",
+  "ahl-8617": "2002-04-12",
+  "ahl-10459": "2001-07-01",
+  "ahl-9522": "2004-01-03"
+};
+
 const leagues = {
   AHL: {
     key: "ccb91f29d6744675",
@@ -109,7 +117,7 @@ for (const [leagueName, cfg] of Object.entries(leagues)) {
           name: p.name,
           pos: position(p.position),
           number: Number(p.tp_jersey_number) || 0,
-          birthDate: p.birthdate,
+          birthDate: verifiedBirthDates[`${cfg.client}-${p.player_id}`] ?? p.birthdate,
           birthplace: p.birthplace,
           nation: nation(p.birthplace),
           club: team.name,

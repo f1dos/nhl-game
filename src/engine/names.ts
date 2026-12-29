@@ -32,8 +32,14 @@ const FIRST_NAMES: Record<string, string[]> = {
   BLR: ["Aliaksei", "Dzmitry", "Ivan", "Pavel", "Yahor", "Maksim", "Artsiom", "Vadim"],
   GER: ["Lukas", "Moritz", "Leon", "Jonas", "Tim", "Nico", "Felix", "Julian", "Maximilian", "Paul", "Niklas", "Elias"],
   SUI: ["Luca", "Noah", "Nico", "Janis", "Timo", "Gaëtan", "Lian", "Kevin", "Dario", "Yannick"],
+  LTU: "Mantas Jonas Lukas Rokas Tadas Dominykas Darius Karolis Aistis Paulius Dovydas Justas".split(" "),
+  UKR: "Oleksii Andrii Yaroslav Yevhen Bohdan Maksym Dmytro Denys Vladyslav Artem Oleksandr Mykola".split(" "),
+  EST: "Rasmus Markus Erik Siim Robert Kristjan Tanel Martin Karl Henri Joonas Sander".split(" "),
   LAT: ["Rūdolfs", "Kristers", "Artūrs", "Eduards", "Dans", "Roberts"],
   NOR: ["Mats", "Andreas", "Sander", "Magnus", "Jonas", "Tobias"],
+  FRA: ["Lucas","Arthur","Baptiste","Mathieu","Jules","Clément","Romain","Thomas","Rémi","Maxime"],
+  ROU: ["Andrei","Mihai","Alexandru","Tudor","Vlad","Radu","Ștefan","Victor","Ioan"],
+  POL: ["Jan","Jakub","Paweł","Tomasz","Kacper","Piotr","Filip","Mateusz","Michał"],
   NED: ["Thijs", "Daan", "Koen", "Bram", "Joost", "Jeroen", "Stijn", "Wout", "Floris", "Sven", "Tijn", "Luuk", "Joris", "Mees", "Bart", "Pieter", "Ruben"],
   DEN: ["Nikolaj", "Frederik", "Oliver", "Mads", "Jonas", "Lasse"],
   AUT: ["Marco", "Thomas", "Vinzenz", "David", "Lukas", "Benjamin"],
@@ -42,6 +48,7 @@ const FIRST_NAMES: Record<string, string[]> = {
 };
 
 export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string }> = {
+  FRA:{ru:"Франция",en:"France",flag:"🇫🇷"},POL:{ru:"Польша",en:"Poland",flag:"🇵🇱"},ROU:{ru:"Румыния",en:"Romania",flag:"🇷🇴"},
   CAN: { ru: "Канада", en: "Canada", flag: "🇨🇦" },
   USA: { ru: "США", en: "USA", flag: "🇺🇸" },
   SWE: { ru: "Швеция", en: "Sweden", flag: "🇸🇪" },
@@ -54,6 +61,9 @@ export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string
   DEU: { ru: "Германия", en: "Germany", flag: "🇩🇪" },
   SUI: { ru: "Швейцария", en: "Switzerland", flag: "🇨🇭" },
   CHE: { ru: "Швейцария", en: "Switzerland", flag: "🇨🇭" },
+  LTU: { ru: "Литва", en: "Lithuania", flag: "🇱🇹" },
+  EST: { ru: "Эстония", en: "Estonia", flag: "🇪🇪" },
+  UKR: { ru: "Украина", en: "Ukraine", flag: "🇺🇦" },
   LAT: { ru: "Латвия", en: "Latvia", flag: "🇱🇻" },
   NOR: { ru: "Норвегия", en: "Norway", flag: "🇳🇴" },
   NED: { ru: "Нидерланды", en: "Netherlands", flag: "🇳🇱" },
@@ -71,7 +81,7 @@ export const NATION_LABEL: Record<string, { ru: string; en: string; flag: string
 /** Aliases used by the league feeds (ISO-2 and odd spellings). */
 const NATION_ALIAS: Record<string, string> = {
   SE: "SWE", FI: "FIN", US: "USA", CA: "CAN", NO: "NOR", CZ: "CZE", SK: "SVK",
-  NL: "NED", NLD: "NED", SI: "SLO", DK: "DEN", LV: "LAT", CH: "SUI", DE: "GER", DEU: "GER", CHE: "SUI",
+  NL: "NED", NLD: "NED", SI: "SLO", DK: "DEN", LV: "LAT", LVA:"LAT", LT:"LTU", EE:"EST", UA:"UKR", CH: "SUI", DE: "GER", DEU: "GER", CHE: "SUI",
   RU: "RUS", BY: "BLR", AT: "AUT", KZ: "KAZ",
 };
 
@@ -86,6 +96,11 @@ export function flagOf(nation: string) {
 }
 
 /** A first + last name typical for the nationality; stable for a seed. */
+const women="Emma Olivia Sophia Ava Ella Hazel Emily Chloe Léa Lily Sarah Brooke Madison Hanna Grace Paige Clara Katie Addison Natalie Claire Zoe Sophie Taylor Abby Riley Jade Amy Rachel Noémie Audrey Nora Julia Eve Tessa Maya Rose Isabelle Alice".split(" ");
+export function localPlayerName(league:string,nation:string,seed:string,used?:Set<string>){
+  const n=nationalName(nation,seed,used);
+  return league==="PWHL"?pick(women,seed+":w")+n.slice(n.indexOf(" ")):n;
+}
 export function nationalName(nation: string, seed: string, usedSurnames?: Set<string>) {
   const code = normalizeNation(nation);
   const first = FIRST_NAMES[code] ?? FIRST_NAMES.CAN;

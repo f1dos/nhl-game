@@ -1,3 +1,4 @@
+import {hostedNhlPlayer} from "./nhlReserve";
 import {funds} from "./europePay";
 import {localBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
@@ -89,7 +90,7 @@ export function quoteBuyout(g: Game, team: Team, p: Player) {
   let reason = "";
   if (!active && !team.farm?.includes(p))
     reason = tx(g, "Игрок недоступен", "Player unavailable");
-  else if (p.loan)reason=tx(g,"Контракт принадлежит другому клубу","Parent club holds the contract");
+  else if (p.loan||hostedNhlPlayer(g,p))reason=tx(g,"Контракт принадлежит другому клубу","Parent club holds the contract");
   else if(active&&localBlock(g,team,[p],replacement?[replacement]:[]))reason=localBlock(g,team,[p],replacement?[replacement]:[]);
   else if (p.injury > 0)
     reason = tx(

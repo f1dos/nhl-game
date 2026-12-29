@@ -77,7 +77,9 @@ export function annualGrowth(
   return clamp(Math.round(expected + (r.next() - 0.5) * 1.5), -3, gap);
 }
 import { leagues } from "./worldRules";
-import { nationalName } from "./names";
+import { localPlayerName } from "./names";
+import { developmentAge as ageCeiling } from "./expandedRules";
+import { localCover } from "./europePay";
 import { playingLeague } from "./worldDatabase";
 export function ageWorld(g: Game, r: RNG) {
   g.freeAgents ??= [];
@@ -197,6 +199,39 @@ export function ageWorld(g: Game, r: RNG) {
   const entrantSurnames = new Set<string>();
   const source=g.competition?leagues[g.competition]:null;
   if(source)for(const t of g.teams)graduateSchool(g,t);
+  // A graduate leaves this competition, not the sport. Replace the position
+  // before the free-agent window so no club is short of eligible goalies.
+  const limit=ageCeiling(g.competition);
+  if(limit&&g.competition&&source){
+    const league=g.competition;
+    const outgoing=(p:Player)=>p.age>limit || (league==="NCAA"&&new Set(p.history.map(h=>h.year)).size>=4);
+    g.freeAgents=g.freeAgents.filter(p=>!outgoing(p));
+    for(const t of g.teams){
+      const names:string[]=[];
+      for(const list of [t.players,t.farm??[]]){
+        for(const [i,old] of list.entries()){
+          if(!outgoing(old))continue;
+          names.push(old.name);
+          const id=t.id+"-intake-"+g.year+"-"+old.number+"-"+(list===t.players?"a":"b")+i;
+          const p=createPlayer(r,id,old.pos,source.level-4);
+          p.nation=source.nation;
+          p.name=localPlayerName(league,p.nation,id,entrantSurnames);
+          p.age=league==="NCAA"?r.int(18,21):r.int(16,18);
+          p.number=old.number;
+          p.identitySource="generated";
+          p.league=playingLeague(league);
+          p.years=Math.min(2,limit-p.age+1);
+          p.firstPaidSeason=g.year;p.contractExpiryYear=g.year+p.years;
+          setPlayerOverall(p,intakeOverall(source.level,2*hashUnit(id+"-talent")-1,false));
+          p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
+          assignPotential(p);
+          localCover(p,league,source.level);
+          list[i]=p;
+        }
+      }
+      if(names.length&&g.user===t.id)g.news.unshift(tx(g,"Выпускники","Graduating class")+" · "+names.join(", "));
+    }
+  }
   const incoming=source?g.teams.length:240;
   for (let i = 0; i < incoming; i++) {
     const p = createPlayer(
@@ -210,9 +245,10 @@ export function ageWorld(g: Game, r: RNG) {
     // The unsigned pool includes older junior and college graduates.
     if(source&&g.competition){
       const team=g.teams[i];
-      p.name=nationalName(p.nation,p.id+team.id,entrantSurnames);
+      p.nation=i%3?source.nation:p.nation;
+      p.name=localPlayerName(g.competition,p.nation,p.id+team.id,entrantSurnames);
       p.league=playingLeague(g.competition);
-      p.age=r.int(17,21);
+      p.age=r.int(g.competition==="NCAA"?18:17,Math.min(21,ageCeiling(g.competition)??21));
       setPlayerOverall(p,intakeOverall(source.level,2*hashUnit(p.id+team.id+"-ability")-1,false));
       p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
       p.identitySource="generated";

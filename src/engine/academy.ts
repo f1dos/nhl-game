@@ -1,3 +1,6 @@
+import { entryIdentity } from "./prospectIndex";
+import {openingNhlRecord} from "./nhlReserve";
+import {localPlayerName} from "./names";
 import {funds} from "./europePay";
 import {localPay, roundMoney} from "./europePay";
 import type { Game, Player, Team, Position } from "./types";
@@ -90,7 +93,7 @@ export function intake(
     const ovr = clamp(potential - (21 - age) * 2 - r.int(3, 10), 32, 70);
     return {
       id,
-      name: nationalName(nation, key, used),
+      name: localPlayerName(league,nation, key, used),
       nation,
       pos,
       age,
@@ -502,7 +505,7 @@ export function projectedRound(score:number){
 
 export function draftWatch(g: Game) {
   const year = g.year + 1;
-  return g.teams
+  return (g.competition==="PWHL"?[]:g.teams)
     .flatMap((t) => {
       const pool: (Player | Junior)[] = [
         ...t.players,
@@ -512,10 +515,10 @@ export function draftWatch(g: Game) {
       return pool
         .filter(
           (p) =>
-            !p.nhlRights &&
+            !p.nhlRights && ("level" in p||(!openingNhlRecord(p)&&(entryIdentity(p)?.year??year)<=year)) &&
             !("draftOverall" in p && p.draftOverall) &&
             eligibleDOB(dob(p, g.year), year) &&
-            (dob(p, g.year) > "2008-09-15" ||
+            (dob(p, g.year) > "2008-09-15" || (!("level" in p)&&entryIdentity(p)?.year===year) ||
               "level" in p ||
               p.identitySource === "generated"),
         )
@@ -528,12 +531,14 @@ export function draftWatch(g: Game) {
                 ? clamp((0.1 - stats.ga / stats.sa) * 50, -2, 3)
                 : 0
               : clamp(((stats.g + stats.a) / Math.max(stats.gp, 10)) * 3, 0, 4);
-          const score =
+          const assessed =
             p.ovr * 0.42 +
             p.potential * 0.58 +
             impact -
             (year - 18 - Number(dob(p, g.year).slice(0, 4))) * 2 +
             ("level" in p ? 0 : 3);
+          const entry="level" in p?undefined:entryIdentity(p);
+          const score=entry?Math.max(assessed,91-3*entry.band+impact):assessed;
           const parent = "loan" in p && p.loan?.parent;
           const owner = parent && g.teams.find(club=>club.id===parent);
           return { p, t:owner||t, playingClub:t, score, stats, round:projectedRound(score) };

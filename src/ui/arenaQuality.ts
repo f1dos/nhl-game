@@ -1,4 +1,6 @@
+import {readGrooves} from "./bladeTrails";
 import * as THREE from "three";
+import {broadcastLighting} from "./broadcastLighting";
 import { GOAL_HALF_WIDTH } from "../engine/goalGeometry";
 import { readSurface } from "./iceSheet";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
@@ -110,7 +112,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
       shader.uniforms.sweaters={value:colors.map(c=>new THREE.Color(c))};
       shader.vertexShader="varying vec3 sheetWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nsheetWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
-      shader.fragmentShader=`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear,rinkSheet; uniform float uniqueSheet; uniform vec3 onIce[12]; uniform vec3 sweaters[2]; uniform ivec4 nearbySkates[32]; uniform vec4 bankShade[12];
+      shader.fragmentShader=readGrooves+`varying vec3 sheetWorld; uniform sampler2D cutSheet,bladeWear,rinkSheet; uniform float uniqueSheet; uniform vec3 onIce[12]; uniform vec3 sweaters[2]; uniform ivec4 nearbySkates[32]; uniform vec4 bankShade[12];
  
       `+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
         vec2 iceUV=sheetWorld.xz/8.7;
@@ -129,7 +131,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         float endShade=smoothstep(24.,30.6,bankAxis.x);
         // A wear mask in sheet coordinates persists across cuts, clears
         // at intermission. Fresh turns frost the granular surface.
-        vec4 scuff=texture2D(bladeWear,iceUV*vec2(8.7/61.,-8.7/26.4)+.5);
+        vec4 scuff=rinkWear(texture2D(bladeWear,iceUV*vec2(8.7/61.,-8.7/26.4)+.5));
         float scraped=scuff.a*(.32+.68*scuff.r);
         vec2 sideDist=abs(sheetWorld.xz)-vec2(22.,4.7);
         float railDist=8.5-length(max(sideDist,vec2(0.)));
@@ -217,8 +219,9 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
     };
     mat.needsUpdate=true;
   }
+  const broadcast=quality==="high" && key && rim ? broadcastLighting(scene,key,rim) : undefined;
   return {
-    ready,
+    broadcast,ready,
     update(players:{side:number;x:number;z:number;id:string;goalie?:boolean}[],posed:ReadonlyMap<string,{root:THREE.Object3D}>){
       if(quality!=="high")return;
       cells.fill(0);
@@ -240,7 +243,7 @@ export function rinkLighting(scene:THREE.Scene, ice:THREE.Mesh, quality:ArenaQua
         }else bodies[i].set(1e4,0,1e4);
       }
     },
-    dispose(){disposed=true;controller.abort();surface?.dispose();finishProbe();scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
+    dispose(){broadcast?.dispose();disposed=true;controller.abort();surface?.dispose();finishProbe();scene.environment=null;probe?.dispose();detail?.dispose();cuts?.dispose();
       if(rim)scene.remove(rim);
       if(key && keyPos && keyColor && keyPower!==undefined){key.position.copy(keyPos);key.color.copy(keyColor);key.intensity=keyPower;}
       mat.opacity=opacity;

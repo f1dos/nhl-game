@@ -30,6 +30,7 @@ def main():
     args = parser.parse_args()
     data = Path(__file__).resolve().parents[1] / "src/data"
     roster = json.loads((data / "world-2026-27.json").read_bytes())
+    roster += json.loads((data / "expanded-2026-27.json").read_bytes())
     wages = json.loads((data / "eurocap-2026-27.json").read_bytes())
     aliases = json.loads(Path(__file__).with_name("eurocap-names.json").read_bytes())
     players = {club["id"]: club["players"] for club in roster}

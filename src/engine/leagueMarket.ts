@@ -1,3 +1,5 @@
+import {nhlBlock,hostedNhlPlayer} from "./nhlReserve";
+import {developmentAge} from "./expandedRules";
 import {roundMoney, payrollLimit} from "./europePay";
 import {licenceBlock,movementBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
@@ -17,7 +19,7 @@ export function tradeDeadlineDate(year: number, id?: LeagueId) {
   if (id === "NED") return year + "-11-14";
   if (id === "METAL" || id === "DIV1") return year+1+"-01-31";
   if (id === "KHL") return year + 1 + "-01-25";
-  if (id === "ELH" || id === "MAXA") return year + 1 + "-01-31";
+  if (id === "ELH" || id === "MAXA" || id === "POL2") return year + 1 + "-01-31";
   if (id === "SHL" || id === "HA" || id === "LIIGA" || id === "MESTIS") return year + 1 + "-02-15";
   return internationalDeadline(year);
 }
@@ -34,6 +36,14 @@ export function closedForSeason(g: Game, date = g.calendar?.date) {
   );
 }
 export function blockedRegistration(g: Game, team: Team, p: Player, leaving:Player[]=[],date=g.calendar?.date) {
+  if(!g.competition||hostedNhlPlayer(g,p)){
+    const hold=nhlBlock(g,p,team.id,date);
+    // An NHL club can trade the existing contract after recall. Only a
+    // free signing (or a sale by the loan host) needs the reserve check.
+    if(hold && (g.competition || !g.teams.some(t=>t.players.includes(p)||t.farm?.includes(p))))return hold;
+  }
+  const max=developmentAge(g.competition);
+  if(max&&p.age+Number(g.phase==="offseason")>max)return tx(g,"Возраст игрока выше лимита лиги","Over the league age limit");
   if (g.competition && closedForSeason(g,date))
     return tx(
       g,

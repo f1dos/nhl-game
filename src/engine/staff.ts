@@ -1,3 +1,10 @@
+import expandedCoaches from "../data/expanded-coaches.json";
+import openingCoaches from "../data/europe-coaches.json";
+import {homeNation} from "./registration";
+import {leagues} from "./worldRules";
+
+interface Appointment {name:string;nation:string;source:string;born?:string;ru?:string;joint?:string;interim?:boolean;matchSheet?:boolean;playerCoach?:boolean}
+export const coachIndex:Record<string,Appointment>={...openingCoaches,...expandedCoaches};
 import {funds,roundMoney,wageMarkets} from "./europePay";
 import type { Game, Team, TrainingSession } from "./types";
 import { nationalName, seeded } from "./names";
@@ -27,6 +34,10 @@ export interface StaffMember {
   years: number;
   /** Real person (opening head coaches); others are generated. */
   real?: boolean;
+  origin?:string;
+  priorClub?:string;
+  availableSince?:number;
+  record?:{year:number;club:string;gp:number;wins:number;gf:number;ga:number;target:number;last:string};
   /** Short specialty tag shown on the card. */
   trait: { ru: string; en: string };
 }
@@ -109,9 +120,9 @@ export function staffSalary(role: StaffRole, rating: number) {
   return Math.round(base * 100) / 100;
 }
 
-function generated(role: StaffRole, seed: string, ratingRange: [number, number]): StaffMember {
+function generated(role: StaffRole, seed: string, ratingRange: [number, number],local?:string): StaffMember {
   const h = seeded(seed);
-  const nation = STAFF_NATIONS[h % STAFF_NATIONS.length];
+  const nation = local && seeded(seed+":local")%5!==0 ? local : STAFF_NATIONS[h % STAFF_NATIONS.length];
   const rating = ratingRange[0] + (seeded(`${seed}:r`) % (ratingRange[1] - ratingRange[0] + 1));
   return {
     id: `staff-${seeded(`${seed}:id`).toString(36)}`,
@@ -130,7 +141,15 @@ function openingStaff(team: Team, seed: number) {
   const staff: Partial<Record<StaffRole, StaffMember>> = {};
   for (const role of STAFF_ROLES) {
     const key = `${seed}:${team.id}:${role}`;
-    if (role === "head-coach" && REAL_HEAD_COACHES[team.id]) {
+    const profile=team.competition&&coachIndex[team.id];
+    if(role==="head-coach"&&profile){
+      const identity=profile.name+"@"+team.id;
+      const rating=Math.min(91,Math.max(51,Math.round((team.strengthRating??leagues[team.competition!].level)+seeded(identity)%11-3)));
+      staff[role]={id:"staff-hc-"+team.id.toLowerCase(),name:profile.name,nation:profile.nation,role,
+        origin:team.id,real:true,rating,age:profile.born?2026-Number(profile.born.slice(0,4)):undefined,
+        salary:staffSalary(role,rating),years:profile.interim?1:1+seeded(identity+":years")%3,
+        trait:TRAITS[role][seeded(identity+":style")%TRAITS[role].length]};
+    }else if (role === "head-coach" && !team.competition && REAL_HEAD_COACHES[team.id]) {
       const [name, nation, rating] = REAL_HEAD_COACHES[team.id];
       staff[role] = {
         id: `staff-hc-${team.id.toLowerCase()}`,
@@ -143,7 +162,7 @@ function openingStaff(team: Team, seed: number) {
         real: true,
         trait: TRAITS[role][seeded(`${key}:t`) % TRAITS[role].length],
       };
-    } else staff[role] = generated(role, key, [52, 78]);
+    } else staff[role] = generated(role, key, [52, 78],team.competition?homeNation(team):undefined);
   }
   return staff;
 }
@@ -175,7 +194,7 @@ function alumniCandidates(g: Game): StaffMember[] {
 function marketFor(g: Game) {
   return STAFF_ROLES.flatMap((role) =>
     [0, 1, 2, 3].map((i) =>
-      generated(role, `${g.seed}:${g.year}:market:${role}:${i}`, i === 0 ? [80, 95] : i === 1 ? [68, 84] : [48, 74]),
+      generated(role, `${g.seed}:${g.year}:market:${role}:${i}`, i === 0 ? [80, 95] : i === 1 ? [68, 84] : [48, 74],g.competition?leagues[g.competition].nation:undefined),
     ),
   );
 }
@@ -193,7 +212,14 @@ function domesticStaff(g:Game){
 }
 
 export function ensureStaff(g: Game) {
-  for (const team of g.teams) team.staff ??= openingStaff(team, g.seed);
+  for (const team of g.teams) {
+    if(!team.staff)team.staff=openingStaff(team,g.seed);
+    else if(g.competition&&g.year===2026&&!g.round&&coachIndex[team.id]){
+      const head=team.staff["head-coach"];
+      if(head&&!head.real&&head.id==="staff-"+seeded(g.seed+":"+team.id+":head-coach:id").toString(36))
+        team.staff["head-coach"]=openingStaff(team,g.seed)["head-coach"];
+    }
+  }
   const retiredCount = g.retired?.length ?? 0;
   if (g.staffYear === g.year && g.staffMarket) {
     if (g.alumniProcessedCount !== retiredCount) {
@@ -206,6 +232,11 @@ export function ensureStaff(g: Game) {
   }
   const firstSeason = g.staffYear === undefined;
   g.staffYear = g.year;
+  // Coach contracts expire after standings reset. Use only matches the coach actually led.
+  const available=(g.staffMarket??[]).filter(m=>m.role==="head-coach"&&
+    (m.real||g.year-(m.availableSince??g.year)<=2)&&(m.age??40)<71)
+    .map(m=>({...m,age:m.age?m.age+1:undefined,availableSince:m.availableSince??g.year-1}));
+  const vacancies:Team[]=[];
   if (!firstSeason) {
     for (const team of g.teams) {
       for (const role of STAFF_ROLES) {
@@ -214,6 +245,16 @@ export function ensureStaff(g: Game) {
         member.years -= 1;
         if (member.age) member.age += 1;
         if (member.years > 0) continue;
+        if(role==="head-coach"){
+          const r=member.record,retire=(member.age??0)>=72;
+          const keep=!retire&&(!r||r.gp<8||r.wins/r.gp>=r.target-.045-((team.aiProfile?.patience??50)-50)*.0015);
+          if(team.id!==g.user&&keep){
+            member.years=r&&r.wins/r.gp>=r.target?3:1;
+            continue;
+          }
+          if(!retire)available.push({...member,age:member.age,years:1,priorClub:team.id,availableSince:g.year});
+          if(team.id!==g.user){delete team.staff![role];vacancies.push(team);continue}
+        }
         if (team.id === g.user) {
           delete team.staff![role];
           g.news.unshift(
@@ -224,13 +265,31 @@ export function ensureStaff(g: Game) {
           team.staff![role] =
             seeded(`${g.year}:${team.id}:${role}:keep`) % 3
               ? { ...member, years: 2 }
-              : generated(role, `${g.seed}:${g.year}:${team.id}:${role}`, [50, 86]);
+              : generated(role, `${g.seed}:${g.year}:${team.id}:${role}`, [50, 86],team.competition?homeNation(team):undefined);
         }
       }
     }
   }
-  g.staffMarket = [...alumniCandidates(g), ...marketFor(g)];
+  const employed=new Set(g.teams.map(t=>t.staff?.["head-coach"]?.id));
+  const idle=available.filter(m=>!employed.has(m.id));
+  g.staffMarket=[...idle,...alumniCandidates(g),...marketFor(g)];
   domesticStaff(g);
+  for(const t of vacancies.sort((a,b)=>(b.strengthRating??0)-(a.strengthRating??0))){
+    const room=staffBudget(g)-staffPayroll(t);
+    const vacancy=idle.find(m=>m.priorClub===t.id)?.record;
+    const goal=t.aiProfile?.strategy;
+    const fit=goal==="draft-lottery"?"Player developer":vacancy&&vacancy.ga/vacancy.gp>3.1?"Structured system":"Up-tempo style";
+    const value=(m:StaffMember)=>m.rating+(m.trait.en===fit?9:0)+(m.nation===homeNation(t)?3:0)+
+      (m.record&&m.record.gp>=10?Math.max(-7,Math.min(7,25*(m.record.wins/m.record.gp-m.record.target))):0);
+    const next:StaffMember|undefined=g.staffMarket.filter(m=>m.role==="head-coach"&&m.priorClub!==t.id&&m.salary<=room+1e-8&&
+      !(m.priorClub===g.user&&m.availableSince===g.year))
+      .sort((a,b)=>value(b)-value(a))[0];
+    const hire:StaffMember=next??generated("head-coach",g.year+":"+t.id+":interim",[50,65],t.competition?homeNation(t):undefined);
+    t.staff!["head-coach"]={...hire,availableSince:undefined,years:next?2:1};
+    g.staffMarket=g.staffMarket.filter(m=>m.id!==hire.id);
+    g.news.unshift(tx(g,t.name+" назначает нового тренера — "+hire.name,t.name+" appoints "+hire.name+" as head coach"));
+  }
+  if(vacancies.length)domesticStaff(g);
   g.alumniProcessedCount = retiredCount;
 }
 
@@ -252,9 +311,9 @@ export function hireStaff(g: Game, candidateId: string) {
   if (budget > staffBudget(g) + 1e-9)
     throw Error(tx(g, `Бюджет штаба превышен: ${funds(budget,g)} из ${funds(staffBudget(g),g)}`, `Staff budget exceeded: ${funds(budget,g)} of ${funds(staffBudget(g),g)}`));
   team.staff ??= {};
-  team.staff[candidate.role] = { ...candidate, years: Math.max(2, candidate.years) };
+  team.staff[candidate.role] = { ...candidate, availableSince:undefined, years: Math.max(2, candidate.years) };
   g.staffMarket = g.staffMarket!.filter((m) => m.id !== candidateId);
-  if (current) g.staffMarket.push({ ...current, years: 1 });
+  if (current) g.staffMarket.push({ ...current, priorClub:team.id,availableSince:g.year,years: 1 });
   g.news.unshift(
     tx(g, `Нанят ${candidate.name} — ${STAFF_ROLE_LABEL[candidate.role].ru.toLowerCase()}.`, `${candidate.name} hired as ${STAFF_ROLE_LABEL[candidate.role].en.toLowerCase()}.`),
   );
@@ -266,7 +325,7 @@ export function fireStaff(g: Game, role: StaffRole) {
   if (!member) return;
   delete team.staff![role];
   g.staffMarket ??= [];
-  g.staffMarket.push({ ...member, years: 1 });
+  g.staffMarket.push({ ...member, priorClub:team.id,availableSince:g.year,years: 1 });
   g.news.unshift(tx(g, `${member.name} уволен.`, `${member.name} was dismissed.`));
 }
 

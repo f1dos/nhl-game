@@ -1,5 +1,6 @@
 import type { Game, Player, Team } from "./types";
 import { clamp } from "./random";
+import { homeSample } from "./europePay";
 import { isSecondDivision } from "./worldRules";
 
 export const projects = ["arena", "academy", "medical", "scouts"] as const;
@@ -43,11 +44,28 @@ export function baseSeats(team: Team) {
     Math.round(team.arenaCapacity ?? (team.competition ? 5300 : 18000)),
   );
 }
+// Estimates per admission. Reported gate counts are not cash receipts.
+const tickets:Partial<Record<NonNullable<Team["competition"]>,number>>={
+  HA:19,DEL2:20,OBER:14,HTV:5,HET:11,MAXA:7,SL:22,MESTIS:13,SHL2:5,NOR2:9,
+  VHL:4,ALPS:12,NIHL:14,DIV1:4,NED2:3,FRA2:11,HUN2:3,POL2:4,
+  KAZ2:2,BLR2:2,LAT2:2
+};
 function standardPrice(team: Team) {
+  if(team.competition && tickets[team.competition])return tickets[team.competition]!;
+
   return !team.competition ? 85 : isSecondDivision(team.competition) ? 14 : 32;
 }
 function yearBook(year: number): YearBook {
   return { year, games: 0, visits: 0, gross: 0, earned: 0, spent: 0 };
+}
+export function gateBaseline(team:Team){
+  const seats=baseSeats(team);
+  const report=homeSample(team);
+  if(report)return Math.min(seats,report.average);
+  // Lower-tier affiliates sell only a fraction of a parent club's arena.
+  const fallback:Record<string,number>={POL2:270,DIV1:135,NED2:75,LAT2:105,KAZ2:160,BLR2:130,NOR2:315,SHL2:505,MAXA:1230,MESTIS:970,ALPS:630,SL:1470,VHL:1390,NIHL:1120,FRA2:920};
+  const approx=team.competition&&fallback[team.competition];
+  return approx?Math.min(seats,Math.round(approx*Math.pow(seats/2400,.25))):undefined;
 }
 export function operations(
   g: Game,
@@ -55,10 +73,9 @@ export function operations(
 ): Operations {
   if (g.operations?.club === team.id && g.operations.year === g.year)
     return g.operations;
-  const unit = Math.max(
-    1000,
-    Math.round((baseSeats(team) * standardPrice(team) * 0.15) / 100) * 100,
-  );
+  const typical=gateBaseline(team);
+  const step=typical?50:100;
+  const unit = Math.max(typical?100:1000,Math.round(((typical??baseSeats(team))*standardPrice(team)*0.15)/step)*step);
   return {
     ...yearBook(g.year),
     club: team.id,
@@ -188,9 +205,10 @@ export function gateQuote(
       : tariff === "premium"
         ? -clamp(17 + (85 - demand) * 0.32, 7, 30)
         : 0;
-  const attendance = Math.round(
-    (capacity * clamp(demand + shift, 18, 100)) / 100,
-  );
+  const typical=gateBaseline(club);
+  const attendance = typical
+    ? Math.min(capacity,Math.round(typical*clamp(1+(demand-85+shift)/100,.42,1.56)))
+    : Math.round((capacity * clamp(demand + shift, 18, 100)) / 100);
   const income = ticket * attendance;
   const credit = Math.round(income * 0.15);
   return { ticket, attendance, capacity, income, credit };
@@ -237,7 +255,7 @@ export function recordGate(
   if (fans) {
     if (state.price === "family" && state.games % 2 === 0)
       fans.happiness = clamp(fans.happiness + 1, 0, 100);
-    if (state.price === "premium" && attendance < capacity * 0.8)
+    if (state.price === "premium" && attendance < (gateBaseline(g.teams.find(t=>t.id===home)!)??capacity) * 0.8)
       fans.happiness = clamp(fans.happiness - 1, 0, 100);
   }
   if (!postseason && state.prospects.length) {

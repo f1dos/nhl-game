@@ -41,7 +41,7 @@ test("EuroPay opening payroll protects player identities, gross and net, across 
       if(hasSource)covered++;
     }
   }
-  assert.deepEqual([leagueIds.length,clubs,covered,mapped,active,reported],[22,305,168,4356,3685,295]);
+  assert.deepEqual([leagueIds.length,clubs,covered,mapped,active,reported],[50,835,189,4865,4136,295]);
 });
 
 test("EuroPay real roster and negotiations use separate units for Europe and NHL",()=>{

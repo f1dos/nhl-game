@@ -1,3 +1,6 @@
+import {advanceSpengler,pendingSpengler} from "./spengler";
+import {reviewCalls} from "./tradeCalls";
+import {balanceTriples} from "./benchWorld";
 import {blockedTrade} from "./tradeProtection";
 import {reviewForeignExits} from "./releaseMarket";
 import {funds} from "./europePay";
@@ -252,7 +255,7 @@ function ensureStrategyEvent(g: Game) {
 export function ensureManagementState(g: Game) {
   restoreEurope(g);
   ensureStaff(g);
-  const start = `${g.year}-10-07`;
+  const start = iso(dateForRound(g, 0));
   g.calendar ??= {
     date: defaultCalendarDate(g),
     seasonStart: start,
@@ -260,7 +263,7 @@ export function ensureManagementState(g: Game) {
     day: Math.max(0, g.round * 2),
     lastProcessedDate:
       g.round === 0
-        ? (g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`)
+        ? addDays(preseasonStart(g),-1)
         : addDays(iso(dateForRound(g, g.round)), -1),
   };
   g.calendar.preseasonStart ??= preseasonStart(g);
@@ -286,23 +289,11 @@ export function ensureManagementState(g: Game) {
   ensureFranchiseWorld(g);
   g.draftAssets ??= initialDraftAssets(g);
   ensureUserIceTime(g);
+  prepareFrontOffices(g);
   for (const team of g.teams) {
-    team.aiProfile ??= createProfile(team);
     ensureSpecialTeams(team);
     ensureTrainingSchedule(team);
   }
-  // Repair careers created by the old youth-preference rule, which could put
-  // nearly the entire AI league into Wild Card Hunt.
-  const aiTeams = g.teams.filter((team) => team.id !== g.user);
-  if (
-    aiTeams.length > 0 &&
-    aiTeams.filter((team) => team.aiProfile?.strategy === "wild-card-hunt")
-      .length >=
-      aiTeams.length * 0.8
-  )
-    aiTeams.forEach((team) => {
-      team.aiProfile!.strategy = initialStrategy(team);
-    });
   if (!g.events.length) seedOpeningEvents(g);
   ensureStrategyEvent(g);
   syncClubTenure(g);
@@ -361,37 +352,50 @@ function processDeadlines(g: Game, date: string) {
   });
 }
 
-function adaptAiStrategies(g: Game) {
-  if (g.calendar!.day % 14) return;
-  for (const team of g.teams) {
-    if (team.id === g.user) continue;
-    const profile = team.aiProfile!;
-    const pointPct = team.record.gp
-      ? team.record.pts / (team.record.gp * (g.competition?leagues[g.competition].points:2))
-      : (team.strengthRating ?? 78) / 100;
-    const previous = profile.strategy;
-    const ratingStrategy = initialStrategy(team);
-    const sample=g.competition?Math.max(3,Math.round(clubGames(g.competition,team)*.25)):20;
-    if (team.record.gp >= sample && pointPct < 0.42)
-      profile.strategy = "draft-lottery";
-    else if (team.record.gp >= sample && pointPct > 0.61)
-      profile.strategy = "stanley-cup";
-    else profile.strategy = ratingStrategy;
-    if (previous !== profile.strategy)
-      pushEvent(g, {
-        date: g.calendar!.date,
-        category: "league",
-        priority: "normal",
-        title: textFor(g)(
-          `${team.id} меняет курс: ${strategyLabels(g)[profile.strategy].ru}`,
-          `${team.id} changes direction: ${strategyLabels(g)[profile.strategy].en}`,
-        ),
-        body: textFor(g)(
-          "Руководство скорректировало конкурентное окно после анализа результатов, возраста и активов.",
-          "Management adjusted its competitive window after reviewing results, age and assets.",
-        ),
-        teamId: team.id,
-      });
+export function prepareFrontOffices(g:Game) {
+  if(g.staffYear!==g.year || !g.staffMarket)ensureStaff(g);
+  for(const t of g.teams){
+    const p=t.aiProfile??=createProfile(t);
+    if(t.id===g.user||p.planYear===g.year)continue;
+    p.planYear=g.year;
+    if(!t.record.gp){
+      // A relative preseason assessment keeps an above-average league from
+      // turning every second club into a self-declared Cup favourite.
+      const place=(t.strengthRank??Math.ceil(g.teams.length/2))/g.teams.length;
+      const window=place+(p.patience-50)*.0008;
+      p.strategy=window<=.21?"stanley-cup":window<=.5?"playoff-breakthrough":
+        window<=.78?"wild-card-hunt":"draft-lottery";
+    }
+    balanceTriples(t);
+  }
+}
+
+export function adaptAiStrategies(g:Game,date:string) {
+  const games=(g.schedule.at(-1)?.round??81)+1;
+  if((g.round+1)%Math.max(3,Math.round(games/12)))return;
+  const plans=leagueOutlook(g);
+  for(const team of g.teams){
+    if(team.id===g.user||!team.aiProfile)continue;
+    const profile=team.aiProfile,previous=profile.strategy,view=plans.get(team.id)!;
+    const length=g.competition?clubGames(g.competition,team):games;
+    const gp=team.record.gp;
+    if(gp<Math.max(5,Math.round(length*.24))||gp>=length-2)continue;
+    const pace=team.record.pts/(gp*(g.competition?leagues[g.competition].points:2));
+    const baseline=team.bench?.target??previous;
+    const patient=profile.patience/100;
+    if(view.direction==="survival")profile.strategy="wild-card-hunt";
+    else if(view.direction==="sell" && (pace<.46-patient*.045||gp>length*.58))profile.strategy="draft-lottery";
+    else if(view.inside&&pace>.615+patient*.025)profile.strategy="stanley-cup";
+    else if(previous==="draft-lottery"&&view.inside&&pace>=.54&&gp>length*.4)profile.strategy="wild-card-hunt";
+    else if(previous==="stanley-cup"&&pace<.49&&gp>length*.38)profile.strategy="playoff-breakthrough";
+    else if(previous==="wild-card-hunt"&&view.inside&&pace>.57&&gp>length*.45)profile.strategy="playoff-breakthrough";
+    if(previous===profile.strategy)continue;
+    const target=strategyLabels(g)[profile.strategy];
+    const record=team.record.w+"–"+team.record.l+"–"+team.record.otl;
+    pushEvent(g,{date,category:"league",priority:"normal",teamId:team.id,publicNewsClubs:[team.id],
+      title:textFor(g)(team.id+" меняет ориентир — "+target.ru,team.id+" changes course · "+target.en),
+      body:textFor(g)("Результат "+record+". Задача на старте — "+strategyLabels(g)[baseline].ru+".",
+        record+" so far. Opening target · "+strategyLabels(g)[baseline].en+".")});
   }
 }
 
@@ -977,6 +981,7 @@ function settleAgentMail(g:Game,date:string) {
 function processCurrentDay(g: Game, completed?: import("./types").Result) {
   const date = g.calendar!.date;
   if (date !== tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, date);
+  if(g.phase==="regular")advanceSpengler(g,date);
   const preseason = processPreseasonDay(g, date, completed);
   const gameNight = (g.preseasonFixtures ?? []).flatMap(f => f.date === date && f.result ? [f.result] : []);
   processInternationalDay(g, date);
@@ -1010,7 +1015,6 @@ function processCurrentDay(g: Game, completed?: import("./types").Result) {
     for (const team of g.teams) treatmentDay(team,team.id===g.user?g.operations?.levels.medical:0);
   }
   settleAgentMail(g,date);
-  adaptAiStrategies(g);
   if (g.calendar!.day % 7 === 0) applyWeeklyMood(g);
   if (!hasGames && g.calendar!.day===11 && !g.round) reviewContracts(g,date,true);
   if (!hasGames && g.coverLog?.some(s=>!s.returned)) arrangeCover(g,date);
@@ -1075,7 +1079,9 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   }
   closeIncompleteTrials(g);
   g.calendar!.date = addDays(g.calendar!.date, 1);
+  if(g.phase==="regular")advanceSpengler(g,g.calendar!.date,true);
   g.calendar!.day++;
+  reviewCalls(g);
   // Update the roster as the calendar turns, even on a rest day or before a match.
   settleLoans(g, false, g.calendar!.date);
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, g.calendar!.date);
@@ -1108,12 +1114,13 @@ export function continueGame(g: Game, mode: ContinueMode) {
   let days = 0;
   while (days < limit && g.phase !== "offseason") {
     if (g.calendar!.date === fixtureDate(g, 0) && openingGameNeedsCaptain(g)) break;
+    if(pendingSpengler(g))break;
     if (mode === "next-game" && isUserMatchday(g)) break;
     advanceDay(g);
     days++;
     if (g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) break;
     if (newImportantEvents(g, existing).length) break;
-    if (isUserMatchday(g)||pendingCupMatch(g)) break;
+    if (isUserMatchday(g)||pendingCupMatch(g)||pendingSpengler(g)) break;
     if (
       mode === "next-game" &&
       (isUserMatchday(g) || g.round > startingRound || g.last !== startingLast)
@@ -1139,6 +1146,7 @@ export function resolveEvent(g: Game, id: string) {
   ensureManagementState(g);
   const event = g.events!.find((item) => item.id === id);
   if (!event) return;
+  if(event.bid?.status==="open")event.bid.status="declined";
   event.read = true;
   event.resolved = true;
 }

@@ -1,3 +1,4 @@
+import {prepareBench} from "./benchWorld";
 import {eligibleLineup} from "./registration";
 import type {Game,Player,Team} from "./types";
 import {clamp} from "./random";
@@ -117,7 +118,7 @@ export function withRotation(g:Game,t:Team,f:Fixture){
     if(strain>0)load[p.id]=strain;
   }
   const rotated=starter?.id===t.goalie && !Object.keys(load).length?t:{...t,goalie:starter?.id??t.goalie,creaseLoad:load};
-  return eligibleLineup(rotated,g.year);
+  return eligibleLineup(prepareBench(g,rotated,f),g.year);
 }
 
 export function logGoalieUse(p:Player,sample:GoalieUse){

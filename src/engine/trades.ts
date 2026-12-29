@@ -1,3 +1,4 @@
+import {hostedNhlPlayer} from "./nhlReserve";
 import {blockedTrade} from "./tradeProtection";
 import {reservePressure} from "./payrollPlan";
 import { buyerWeight, leagueOutlook, sellerWeight } from "./leagueOutlook";
@@ -56,6 +57,9 @@ function legal(players: Player[]) {
     players.filter((p) => p.pos === "G").length >= 2
   );
 }
+// A buyer that initiated talks has already agreed to pay market price. The
+// usual premium applies again if the manager changes even one asset.
+export const bidFloor=(threshold:number)=>Math.max(.94,threshold-.15);
 export function evaluateTrade(
   g: Game,
   other: string,
@@ -120,7 +124,7 @@ export function evaluateTrade(
   const reason=groupBlock(g,a,outgoing,incoming)||groupBlock(g,b,incoming,outgoing)||
     incoming.map(p=>blockedRegistration(g,a,p,outgoing)).find(Boolean)||outgoing.map(p=>blockedRegistration(g,b,p,incoming)).find(Boolean);
   if(reason)return reject(reason);
-  if(g.competition && [...incoming,...outgoing].some(p=>p.loan||p.extension||g.transferBook?.some(x=>x.year===g.year && x.playerId===p.id)))
+  if(g.competition && [...incoming,...outgoing].some(p=>p.loan||hostedNhlPlayer(g,p)||p.extension||g.transferBook?.some(x=>x.year===g.year && x.playerId===p.id)))
     return reject(tx(g,"Игрок уже согласовал контракт","The player has already agreed a deal"));
   const incomingNhl = b.players.filter((p) => take.includes(p.id));
   const outgoingNhl = a.players.filter((p) => give.includes(p.id));
@@ -176,7 +180,13 @@ export function evaluateTrade(
     value(incoming, false) + takePicks.reduce((sum, pick) => sum + pick.value, 0);
   const ratio = outgoingValue / Math.max(1, incomingValue);
   const rivalry = rivalryBetween(g, g.user, other);
-  const threshold = 1.08 + (rivalry?.heat ?? 0) / 500 + .12 * reservePressure(g,b,nextB);
+  const ask = 1.08 + (rivalry?.heat ?? 0) / 500 + .12 * reservePressure(g,b,nextB);
+  const standing=!g.competition&&g.phase==="regular"&&g.calendar&&give.length===1&&take.length===1&&
+    !givePicks.length&&takePicks.length>0&&[...outgoing,...incoming].every(p=>!p.injury&&!p.loan&&!p.extension)&&
+    g.events?.some(e=>e.bid?.status==="open"&&!e.resolved&&e.teamId===a.id&&e.bid.team===b.id&&
+      e.responseDue&&e.responseDue>=g.calendar!.date&&e.bid.give===give[0]&&e.bid.take===take[0]&&
+      e.bid.picks.length===takePicks.length&&e.bid.picks.every(id=>takePicks.some(p=>p.id===id)));
+  const threshold=standing?bidFloor(ask):ask;
   return {
     accepted: ratio >= threshold,
     reason:
@@ -215,6 +225,8 @@ export function executeTrade(
   const incomingNhl = b.players.filter((p) => take.includes(p.id));
   const outgoingFarm = (a.farm ?? []).filter((p) => give.includes(p.id));
   const incomingFarm = (b.farm ?? []).filter((p) => take.includes(p.id));
+  const depth=(club:Team,p:Player)=>club.players.filter(x=>x.pos===p.pos&&!x.injury&&tradeRating(x)>tradeRating(p)).length;
+  const before=new Map([...outgoing.map(p=>[p,depth(a,p)] as const),...incoming.map(p=>[p,depth(b,p)] as const)]);
   noteMove(g,a,outgoing,incoming);noteMove(g,b,incoming,outgoing);
   a.players = [
     ...a.players.filter((p) => !give.includes(p.id)),
@@ -247,8 +259,29 @@ export function executeTrade(
       if (slot) slot.team = asset.currentTeam;
     }
   }
-  for(const p of incoming)p.currentClub=a.id;
-  for(const p of outgoing)p.currentClub=b.id;
+  // A request and promises to an old coach do not follow the player to the new room.
+  for(const [players,from,to] of [[outgoing,a,b],[incoming,b,a]] as const)for(const p of players){
+    const wanted=!!p.tradeRequest||from===a&&g.playerRequests?.listed.some(l=>l.playerId===p.id);
+    const gain=before.get(p)!-depth(to,p);
+    if(wanted||gain!==0)p.morale=Math.max(0,Math.min(100,p.morale+(wanted?6:Math.sign(gain)*3)));
+    p.currentClub=to.id;
+    delete p.tradeRequest;
+    if(p.roleCommitment?.club===from.id)delete p.roleCommitment;
+    if(p.relationship!==undefined)p.relationship=50;
+  }
+  if(g.playerRequests){
+    const state=g.playerRequests;
+    state.listed=state.listed.filter(l=>!give.includes(l.playerId));
+    for(const promise of state.promises)if(promise.status==="active"&&give.includes(promise.playerId)){
+      promise.status=promise.kind==="trade"?"kept":"void";
+      promise.resolved=g.calendar?.date;
+    }
+    for(const req of state.requests)if(req.status==="open"&&give.includes(req.playerId)){
+      req.status="expired";
+      const letter=g.events?.find(e=>e.id===req.eventId);
+      if(letter){letter.resolved=true;letter.requiresResponse=false;letter.read=true}
+    }
+  }
   if(g.clubBids)g.clubBids=g.clubBids.filter(o=>!give.includes(o.playerId));
   autoLines(a);
   autoLines(b);
@@ -265,5 +298,14 @@ export function executeTrade(
     ...outgoing.map(p=>({id:p.id,from:a.id,to:b.id,ovr:p.ovr-(p.formAdjustment??0)})),
     ...incoming.map(p=>({id:p.id,from:b.id,to:a.id,ovr:p.ovr-(p.formAdjustment??0)})),
   ], playerIds: [...outgoing,...incoming].map(p=>p.id), message });
+  for(const event of g.events??[]){
+    const b=event.bid;
+    if(!b||b.status!=="open"||event.teamId!==g.user)continue;
+    if(!give.includes(b.give)&&!take.includes(b.take)&&!b.picks.some(id=>assets.takePicks?.includes(id)))continue;
+    b.status=other===b.team&&give.length===1&&give[0]===b.give&&take.length===1&&take[0]===b.take&&
+      !givePicks.length&&takePicks.length===b.picks.length&&b.picks.every(id=>takePicks.some(p=>p.id===id))
+      ?"accepted":"withdrawn";
+    event.read=true;event.resolved=true;event.requiresResponse=false;
+  }
   g.news.unshift(message);
 }

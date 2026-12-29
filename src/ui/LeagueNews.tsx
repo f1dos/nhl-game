@@ -1,3 +1,4 @@
+import {CoachWatch} from "./FrontOffice";
 import {funds} from "../engine/europePay";
 import LeaguePulse from "./LeaguePulse";
 import { intlLocale } from "../i18n/locales";
@@ -116,6 +117,7 @@ export default function LeagueNews({ game: g }: { game: Game }) {
         <time>{g.calendar?.date && date(g.calendar.date)}</time>
       </header>
       <LeaguePulse game={g}/>
+      <CoachWatch game={g}/>
       <MediaDesk game={g}/>
       <h2>{tr("Матч-центр","Match centre")}</h2>
       <div className="desk-switch">

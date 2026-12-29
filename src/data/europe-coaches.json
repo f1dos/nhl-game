@@ -1,0 +1,1782 @@
+{
+  "AAL": {
+    "name": "Heinz Ehlers",
+    "nation": "DEN",
+    "source": "https://www.eliteprospects.com/team/134/aalborg-pirates/2026-2027",
+    "born": "1966-01-25"
+  },
+  "ADM": {
+    "name": "Oleg Bratash",
+    "ru": "Олег Браташ",
+    "source": "https://www.sports.ru/hockey/club/admiral/team/",
+    "nation": "RUS"
+  },
+  "AIK": {
+    "name": "Viktor Tuurala",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/1/aik/2026-2027",
+    "born": "1988-11-14"
+  },
+  "AIS": {
+    "name": "Marcus Ragnarsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/13/almtuna-is/2026-2027",
+    "born": "1971-08-13"
+  },
+  "AJO": {
+    "name": "Ville Peltonen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/257/hc-ajoie/2026-2027",
+    "born": "1973-03-24"
+  },
+  "AKB": {
+    "name": "Anvar Gatiyatulin",
+    "ru": "Анвар Гатиятулин",
+    "source": "https://www.sports.ru/hockey/club/ak-bars/team/",
+    "nation": "RUS"
+  },
+  "AKM": {
+    "name": "Sergei Dushkin",
+    "ru": "Сергей Душкин",
+    "source": "https://vhlru.ru/teams/400716/",
+    "nation": "RUS"
+  },
+  "ALT": {
+    "name": "Artyom Sedunov",
+    "ru": "Артём Седунов",
+    "source": "https://vhlru.ru/teams/460278/",
+    "nation": "RUS"
+  },
+  "AMR": {
+    "name": "Alexander Andriyevsky",
+    "ru": "Александр Андриевский",
+    "source": "https://www.sports.ru/hockey/club/amur/team/",
+    "nation": "BLR"
+  },
+  "AMS": {
+    "name": "Bill Doherty",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/920/amsterdam-tigers/2026-2027"
+  },
+  "ARO": {
+    "name": "Rolf Schrepfer",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/3774/ehc-arosa/2026-2027",
+    "born": "1973-10-09"
+  },
+  "ASI": {
+    "name": "John Parco",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/222/asiago/2026-2027",
+    "born": "1971-08-25"
+  },
+  "ASS": {
+    "name": "Jarno Pikkarainen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/49/assat/2026-2027",
+    "born": "1973-01-19"
+  },
+  "AUG": {
+    "name": "Bill Peters",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/120/augsburger-panther/2026-2027",
+    "born": "1965-01-13"
+  },
+  "AVG": {
+    "name": "Guy Boucher",
+    "ru": "Ги Буше",
+    "source": "https://www.sports.ru/hockey/club/avangard/team/",
+    "nation": "CAN"
+  },
+  "AVS": {
+    "name": "Dávid Kiss",
+    "nation": "HUN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/8.json"
+  },
+  "AVT": {
+    "name": "Alexei Kudashov",
+    "ru": "Алексей Кудашов",
+    "source": "https://www.sports.ru/hockey/club/avtomobilist/team/",
+    "nation": "RUS"
+  },
+  "BAR": {
+    "name": "Mikhail Kravets",
+    "ru": "Михаил Кравец",
+    "source": "https://www.sports.ru/hockey/club/barys/team/",
+    "nation": "RUS"
+  },
+  "BAS": {
+    "name": "Eric Himelfarb",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/4767/ehc-basel/2026-2027",
+    "born": "1983-01-01"
+  },
+  "BBY": {
+    "name": "Mike Pellegrims",
+    "nation": "BEL",
+    "source": "https://www.eliteprospects.com/team/777/hc-banska-bystrica/2026-2027",
+    "born": "1968-04-01"
+  },
+  "BDW": {
+    "name": "Mikhal Nemirovsky",
+    "nation": "CAN",
+    "source": "https://www.del-2.org/clubs/blue-devils-weiden_73"
+  },
+  "BEL": {
+    "name": "Adam Keefe",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/203/belfast-giants/2026-2027",
+    "born": "1984-04-26"
+  },
+  "BIE": {
+    "name": "Boris Blank",
+    "nation": "GER",
+    "source": "https://www.del-2.org/clubs/bietigheim-steelers_36"
+  },
+  "BIF": {
+    "name": "Niklas Gällstedt",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/2/brynas-if/2026-2027",
+    "born": "1967-02-07"
+  },
+  "BIK": {
+    "name": "Jonas Holmström",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/25/bik-karlskoga/2026-2027",
+    "born": "1972-05-01"
+  },
+  "BIS": {
+    "name": "Tony Redmond",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/928/basingstoke-bison/2026-2027",
+    "born": "1974-04-22"
+  },
+  "BJO": {
+    "name": "Magnus Bogren",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/15/if-bjorkloven/2026-2027",
+    "born": "1972-08-08"
+  },
+  "BRI": {
+    "name": "Richard Hargreaves",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/6618/bristol-pitbulls/2026-2027",
+    "born": "1978-05-27"
+  },
+  "BRS": {
+    "name": "Alexander Stepanov",
+    "ru": "Александр Степанов",
+    "source": "https://vhlru.ru/teams/47617/",
+    "nation": "RUS"
+  },
+  "BSO": {
+    "name": "Miroslav Prerost",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1565/hc-banik-sokolov/2026-2027",
+    "born": "1963-01-22"
+  },
+  "BUR": {
+    "name": "Yuri Navarenko",
+    "ru": "Юрий Наваренко",
+    "source": "https://vhlru.ru/teams/20790/",
+    "nation": "RUS"
+  },
+  "BWL": {
+    "name": "Philipp Lukas",
+    "nation": "AUT",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/13.json"
+  },
+  "CDF": {
+    "name": "Paul Thompson",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/205/cardiff-devils/2026-2027",
+    "born": "1968-04-05"
+  },
+  "CEB": {
+    "name": "Róbert Petrovický",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/154/hc-motor-ceske-budejovice/2026-2027",
+    "born": "1973-10-26"
+  },
+  "CHL": {
+    "name": "Marat Askarov",
+    "ru": "Марат Аскаров",
+    "source": "https://vhlru.ru/teams/20795/",
+    "nation": "RUS"
+  },
+  "CHM": {
+    "name": "David Čermák",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/679/pirati-chomutov/2026-2027",
+    "born": "1970-10-23"
+  },
+  "CHU": {
+    "name": "Reto von Arx",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/109/ehc-chur/2026-2027",
+    "born": "1976-09-13"
+  },
+  "COV": {
+    "name": "Kevin Moore",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/816/coventry-blaze/2026-2027",
+    "born": "1988-07-13"
+  },
+  "CSK": {
+    "name": "Igor Nikitin",
+    "ru": "Игорь Никитин",
+    "source": "https://www.sports.ru/hockey/club/cska/team/",
+    "nation": "RUS"
+  },
+  "DEG": {
+    "name": "Harry Lange",
+    "nation": "AUT",
+    "source": "https://www.del-2.org/clubs/duesseldorfer-eg_7"
+  },
+  "DIF": {
+    "name": "Mikael Håkanson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/3/djurgardens-if/2026-2027",
+    "born": "1974-05-31"
+  },
+  "DIZ": {
+    "name": "Dmitry Kosmachev",
+    "ru": "Дмитрий Космачев",
+    "source": "https://vhlru.ru/teams/379/",
+    "nation": "RUS",
+    "interim": true
+  },
+  "DMN": {
+    "name": "Sergei Brylin",
+    "ru": "Сергей Брылин",
+    "source": "https://www.sports.ru/hockey/club/dynamo-minsk/team/",
+    "nation": "RUS"
+  },
+  "DOR": {
+    "name": "Joni Hannuksela",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/1531/dordrecht-lions/2026-2027",
+    "born": "1973-09-13"
+  },
+  "DRE": {
+    "name": "Bohuslav Šubr",
+    "nation": "CZE",
+    "source": "https://www.del-2.org/clubs/dresdner-eisloewen_44"
+  },
+  "DRG": {
+    "name": "Mitch Love",
+    "ru": "Митч Лав",
+    "source": "https://www.sports.ru/hockey/club/kunlun-red-star/team/",
+    "nation": "CAN"
+  },
+  "DSP": {
+    "name": "Rinat Khasanov",
+    "ru": "Ринат Хасанов",
+    "source": "https://vhlru.ru/teams/90707/",
+    "nation": "RUS"
+  },
+  "DTV": {
+    "name": "Richard Sechny",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/35868/hk-detva/2026-2027",
+    "born": "1971-10-19"
+  },
+  "DUB": {
+    "name": "Roman Stantien",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1161/hk-spartak-dubnica/2026-2027",
+    "born": "1964-10-16"
+  },
+  "DUN": {
+    "name": "Scott Dutertre",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/784/dundee-stars/2026-2027",
+    "born": "1976-12-21"
+  },
+  "DYN": {
+    "name": "Oleg Orekhovsky",
+    "ru": "Олег Ореховский",
+    "source": "https://www.sports.ru/hockey/club/dinamo/team/",
+    "nation": "RUS"
+  },
+  "EBB": {
+    "name": "Éric Dubois",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/122/eisbaren-berlin/2026-2027",
+    "born": "1970-05-09"
+  },
+  "EBR": {
+    "name": "Peter Flache",
+    "nation": "CAN",
+    "source": "https://www.del-2.org/clubs/eisbaren-regensburg_38"
+  },
+  "ECK": {
+    "name": "Petteri Väkiparta",
+    "nation": "FIN",
+    "source": "https://www.del-2.org/clubs/ec-kassel-huskies_17"
+  },
+  "ECN": {
+    "name": "Kevin Gaudet",
+    "nation": "CAN",
+    "source": "https://www.del-2.org/clubs/ec-bad-nauheim_45"
+  },
+  "EHB": {
+    "name": "Olli Jokinen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/918/ehc-biel-bienne/2026-2027",
+    "born": "1978-12-05"
+  },
+  "EIN": {
+    "name": "Bob Teunissen",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/3254/eindhoven-kemphanen/2026-2027"
+  },
+  "EKZ": {
+    "name": "Marcel Rodman",
+    "nation": "SLO",
+    "source": "https://www.ek-zellereisbaeren.at/de/team/trainer_und_betreuerstab"
+  },
+  "EPC": {
+    "name": "Jussi Tuores",
+    "nation": "FIN",
+    "source": "https://www.del-2.org/clubs/eispiraten-crimmitschau_37"
+  },
+  "ERC": {
+    "name": "Mark French",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/445/erc-ingolstadt/2026-2027",
+    "born": "1971-05-26"
+  },
+  "ES2": {
+    "name": "Erik Johansson",
+    "nation": "SWE",
+    "source": "https://www.esbjergik.dk/klub/esbjerg-ishockey-klub/hold/divisionen"
+  },
+  "ESB": {
+    "name": "Markus Åkerblom",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/135/esbjerg-energy/2026-2027",
+    "born": "1969-11-22"
+  },
+  "EVL": {
+    "name": "Uwe Krupp",
+    "nation": "GER",
+    "source": "https://www.del-2.org/clubs/ev-landshut_27"
+  },
+  "EVZ": {
+    "name": "Lauri Marjamäki",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/117/ev-zug/2026-2027",
+    "born": "1977-05-29"
+  },
+  "FBK": {
+    "name": "Cam Abbott",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/4/farjestad-bk/2026-2027",
+    "born": "1983-10-24"
+  },
+  "FHC": {
+    "name": "Robert Ohlsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/12/frolunda-hc/2026-2027",
+    "born": "1974-12-09"
+  },
+  "FIF": {
+    "name": "Tim Wallace",
+    "nation": "USA",
+    "source": "https://fifeflyers.co.uk/2026/05/20/fife-flyers-welcome-tim-wallace-as-head-coach/"
+  },
+  "FIS": {
+    "name": "Alexander Sulzer",
+    "nation": "GER",
+    "source": "https://www.eliteprospects.com/team/441/fischtown-pinguins/2026-2027",
+    "born": "1984-05-30"
+  },
+  "FRA": {
+    "name": "Rob Collins",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/5065/lowen-frankfurt/2026-2027",
+    "born": "1978-03-15"
+  },
+  "FRB": {
+    "name": "Maximilian Deichstetter",
+    "nation": "GER",
+    "source": "https://www.del-2.org/clubs/ehc-freiburg_24"
+  },
+  "FRE": {
+    "name": "Casper Stockfisch",
+    "nation": "DEN",
+    "source": "https://www.eliteprospects.com/team/136/frederikshavn-white-hawks/2026-2027",
+    "born": "1995-03-13"
+  },
+  "FRG": {
+    "name": "Roger Rönnberg",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/111/hc-fribourg-gotteron/2026-2027",
+    "born": "1971-07-27"
+  },
+  "FRM": {
+    "name": "Rostislav Martynek",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/680/hc-frydek-mistek/2026-2027",
+    "born": "1982-10-10"
+  },
+  "FSA": {
+    "name": "Raimo Helminen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/46/saipa/2026-2027",
+    "born": "1964-03-11"
+  },
+  "FTC": {
+    "name": "Timo Saarikoski",
+    "nation": "FIN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/4.json"
+  },
+  "G99": {
+    "name": "Dan Lacroix",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/9.json"
+  },
+  "GCK": {
+    "name": "Peter Andersson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/261/gc-kusnacht-lions/2026-2027",
+    "born": "1962-03-02"
+  },
+  "GDT": {
+    "name": "Nicola Pini",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/4342/gdt-bellinzona-snakes/2026-2027",
+    "born": "1975-07-25"
+  },
+  "GEL": {
+    "name": "Kay Gielen",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/3480/smoke-eaters-geleen/2026-2027",
+    "born": "1992-07-03"
+  },
+  "GHE": {
+    "name": "Marcel Skokan",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/940/gherdeina/2026-2027",
+    "born": "1975-01-03"
+  },
+  "GIJ": {
+    "name": "Pippo Limnell Finocchiaro",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/3479/gijs-groningen/2026-2027",
+    "born": "1987-10-30"
+  },
+  "GLA": {
+    "name": "Jack Skille",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/6630/glasgow-clan/2026-2027",
+    "born": "1987-05-19"
+  },
+  "GOR": {
+    "name": "Alexei Alexeyev",
+    "ru": "Алексей Алексеев",
+    "source": "https://vhlru.ru/teams/400715/",
+    "nation": "RUS"
+  },
+  "GSH": {
+    "name": "Sam Hallam",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/260/geneve-servette-hc/2026-2027",
+    "born": "1979-07-15"
+  },
+  "GUI": {
+    "name": "Paul Dixon",
+    "nation": "GBR",
+    "source": "https://www.guildfordflames.co.uk/team"
+  },
+  "HAP": {
+    "name": "Jussi Tapola",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/107/hc-ambri-piotta/2026-2027",
+    "born": "1974-06-13"
+  },
+  "HAV": {
+    "name": "Roman Simicek",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/9551/az-havirov/2026-2027",
+    "born": "1971-11-04"
+  },
+  "HCB": {
+    "name": "Kurt Kleinendorst",
+    "nation": "USA",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/7.json"
+  },
+  "HCC": {
+    "name": "Thomas Rhodin",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/549/hc-la-chaux-de-fonds/2026-2027",
+    "born": "1971-04-08"
+  },
+  "HCD": {
+    "name": "Josh Holden",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/110/hc-davos/2026-2027",
+    "born": "1978-01-18"
+  },
+  "HCI": {
+    "name": "Ryan Kinasewich",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/6.json"
+  },
+  "HCL": {
+    "name": "Tomas Mitell",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/115/hc-lugano/2026-2027",
+    "born": "1980-10-24"
+  },
+  "HCP": {
+    "name": "Jason Jaspers",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/5.json"
+  },
+  "HCT": {
+    "name": "Anders Olsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/266/hc-thurgau/2026-2027",
+    "born": "1975-05-16"
+  },
+  "HEE": {
+    "name": "Dennis Vollebregt",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/1169/heerenveen-flyers/2026-2027",
+    "born": "1987-04-13"
+  },
+  "HER": {
+    "name": "Garth Murray",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/138/herning-blue-fox/2026-2027",
+    "born": "1982-09-17"
+  },
+  "HIJ": {
+    "name": "Marco Postma",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/2812/hijs-hokij-den-haag/2026-2027"
+  },
+  "HLV": {
+    "name": "Johan Åkerman",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/137/herlev-eagles/2026-2027",
+    "born": "1972-11-20"
+  },
+  "HMS": {
+    "name": "Simo Karjalainen",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/hermes/"
+  },
+  "HPK": {
+    "name": "Mikko Manner",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/610/hpk/2026-2027",
+    "born": "1974-07-19"
+  },
+  "HUL": {
+    "name": "Bill Zaniboni",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/24157/seahawks-hockey/2026-2027",
+    "born": "1982-04-18"
+  },
+  "HUM": {
+    "name": "Andrei Parfyonov",
+    "nation": "RUS",
+    "source": "https://www.eliteprospects.com/team/1510/hc-19-humenne/2026-2027",
+    "born": "1971-02-28"
+  },
+  "HV7": {
+    "name": "Niklas Eriksson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/5/hv71/2026-2027",
+    "born": "1969-02-17"
+  },
+  "IEC": {
+    "name": "Stefan Nyman",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/475/iserlohn-roosters/2026-2027",
+    "born": "1972-06-01"
+  },
+  "IFK": {
+    "name": "Tommi Miettinen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/38/hifk/2026-2027",
+    "born": "1975-12-03"
+  },
+  "IKO": {
+    "name": "Jeff Jakobs",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/31/ik-oskarshamn/2026-2027",
+    "born": "1989-04-24"
+  },
+  "ILV": {
+    "name": "Tommi Niemelä",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/40/ilves/2026-2027",
+    "born": "1983-06-17"
+  },
+  "IPK": {
+    "name": "Marko Tuomainen",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/ipk/"
+  },
+  "IZH": {
+    "name": "Ramil Saifullin",
+    "ru": "Рамиль Сайфуллин",
+    "source": "https://vhlru.ru/teams/387/",
+    "nation": "RUS"
+  },
+  "JES": {
+    "name": "Martin Ekrt",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/2296/hd-jesenice/2026-2027",
+    "born": "1971-10-03"
+  },
+  "JIH": {
+    "name": "Viktor Ujcik",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1163/hc-dukla-jihlava/2026-2027",
+    "born": "1972-05-24"
+  },
+  "JKP": {
+    "name": "Risto Dufva",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/uutiset/2026/03/19/risto-dufva-joensuun-kiekko-poikien-paavalmentajaksi"
+  },
+  "JOK": {
+    "name": "Juuso Hahl",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/41/jokerit/2026-2027",
+    "born": "1982-10-04"
+  },
+  "JUK": {
+    "name": "Jonne Virtanen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/417/jukurit/2026-2027",
+    "born": "1988-03-13"
+  },
+  "JYP": {
+    "name": "Petri Matikainen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/42/jyp/2026-2027",
+    "born": "1967-01-07"
+  },
+  "KAC": {
+    "name": "Kirk Furey",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/2.json"
+  },
+  "KAF": {
+    "name": "Roger Öhman",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/7569/ec-kac-future-team/2026-2027",
+    "born": "1967-06-05"
+  },
+  "KAL": {
+    "name": "Sami Tervonen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/536/kalpa/2026-2027",
+    "born": "1991-05-22"
+  },
+  "KAR": {
+    "name": "Petri Karjalainen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/43/karpat/2026-2027",
+    "born": "1980-06-09"
+  },
+  "KEC": {
+    "name": "Manuel Kofler",
+    "nation": "GER",
+    "source": "https://www.eliteprospects.com/team/128/kolner-haie/2026-2027",
+    "born": "1980-04-13"
+  },
+  "KES": {
+    "name": "Jyrki Aho",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/26157/kiekko-espoo/2026-2027",
+    "born": "1974-07-24"
+  },
+  "KET": {
+    "name": "Joni Petrell",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/kettera/"
+  },
+  "KEU": {
+    "name": "Janne Jokila",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/keupa-ht/"
+  },
+  "KEV": {
+    "name": "Thomas Popiesch",
+    "nation": "GER",
+    "source": "https://www.eliteprospects.com/team/127/krefeld-pinguine/2026-2027",
+    "born": "1965-07-21"
+  },
+  "KHC": {
+    "name": "Mattias Karlin",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/778/kalmar-hc/2026-2027",
+    "born": "1979-07-04"
+  },
+  "KHI": {
+    "name": "Yegor Bashkatov",
+    "ru": "Егор Башкатов",
+    "source": "https://vhlru.ru/teams/67715/",
+    "nation": "RUS"
+  },
+  "KIT": {
+    "name": "Patric Wener",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/1073/kitzbuheler-ec/2026-2027",
+    "born": "1968-11-13"
+  },
+  "KLA": {
+    "name": "Radim Rulík",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/646/ryti%C5%99i-kladno/2026-2027",
+    "born": "1965-06-25"
+  },
+  "KLG": {
+    "name": "Andrei Kirdyashov",
+    "ru": "Андрей Кирдяшов",
+    "source": "https://vhlru.ru/teams/603516/",
+    "nation": "RUS"
+  },
+  "KLO": {
+    "name": "Michael Liniger",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/112/ehc-kloten/2026-2027",
+    "born": "1979-11-29"
+  },
+  "KOL": {
+    "name": "Petr Martinek",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/2705/sc-kolin/2026-2027",
+    "born": "1970-04-27"
+  },
+  "KOM": {
+    "name": "Libor Zábranský",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1190/hc-kometa-brno/2026-2027",
+    "born": "1973-11-25"
+  },
+  "KOO": {
+    "name": "Kai Suikkanen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/420/kookoo/2026-2027",
+    "born": "1959-06-29"
+  },
+  "KOS": {
+    "name": "Dan Ceman",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/167/hc-kosice/2026-2027",
+    "born": "1973-07-25"
+  },
+  "KRI": {
+    "name": "Denis Platonov",
+    "ru": "Денис Платонов",
+    "source": "https://vhlru.ru/teams/460279/",
+    "nation": "RUS"
+  },
+  "KVA": {
+    "name": "Pavel Patera",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/153/energie-karlovy-vary/2026-2027",
+    "born": "1971-09-06"
+  },
+  "KVT": {
+    "name": "Mikko Heiskanen",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/k-vantaa/"
+  },
+  "LAD": {
+    "name": "Igor Gorbenko",
+    "ru": "Игорь Горбенко",
+    "source": "https://www.sports.ru/hockey/club/lada/team/",
+    "nation": "RUS"
+  },
+  "LAU": {
+    "name": "Geoff Ward",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/114/lausanne-hc/2026-2027",
+    "born": "1962-02-08"
+  },
+  "LEE": {
+    "name": "Richard Hartmann",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/25472/capitals-leeuwarden/2026-2027",
+    "born": "1975-11-07"
+  },
+  "LEK": {
+    "name": "Ryan Aldridge",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/28040/leeds-knights/2026-2027",
+    "born": "1978-06-18"
+  },
+  "LEV": {
+    "name": "Marcel Ozimak",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1511/hk-levice/2026-2027",
+    "born": "1973-04-29"
+  },
+  "LFX": {
+    "name": "Christof Kreutzer",
+    "nation": "GER",
+    "source": "https://www.del-2.org/clubs/lausitzer-fuechse_30"
+  },
+  "LHC": {
+    "name": "Anders Karlsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/6/linkoping-hc/2026-2027",
+    "born": "1969-04-12"
+  },
+  "LHF": {
+    "name": "Dennis Hall",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/7/lulea-hf/2026-2027",
+    "born": "1989-05-30"
+  },
+  "LIB": {
+    "name": "Jiri Kudrna",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/700/bili-tyg%C5%99i-liberec/2026-2027",
+    "born": "1976-07-06"
+  },
+  "LIF": {
+    "name": "Johan Hedberg",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/28/leksands-if/2026-2027",
+    "born": "1973-05-05"
+  },
+  "LIT": {
+    "name": "Robert Reichel",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/155/hc-litvinov/2026-2027",
+    "born": "1971-06-25"
+  },
+  "LMI": {
+    "name": "Ales Totter",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/170/hk-32-liptovsky-mikulas/2026-2027",
+    "born": "1972-03-08"
+  },
+  "LOK": {
+    "name": "Dmitry Kvartalnov",
+    "ru": "Дмитрий Квартальнов",
+    "source": "https://www.sports.ru/hockey/club/lokomotiv-yaroslavl/team/",
+    "nation": "RUS"
+  },
+  "LTM": {
+    "name": "Patrik Martinec",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/3461/hc-stadion-litome%C5%99ice/2026-2027",
+    "born": "1971-09-04"
+  },
+  "LUK": {
+    "name": "Tomi Lämsä",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/45/lukko/2026-2027",
+    "born": "1979-09-16"
+  },
+  "MAG": {
+    "name": "Dmitry Kazionov",
+    "ru": "Дмитрий Казионов",
+    "source": "https://vhlru.ru/teams/505612/",
+    "nation": "RUS"
+  },
+  "MAN": {
+    "name": "Dallas Eakins",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/119/adler-mannheim/2026-2027",
+    "born": "1967-02-27"
+  },
+  "MEM": {
+    "name": "Daniel Huhn",
+    "nation": "GER",
+    "source": "https://www.del-2.org/clubs/ecdc-memmingen-indians_95"
+  },
+  "MER": {
+    "name": "Christian Borgatello",
+    "nation": "ITA",
+    "source": "https://www.eliteprospects.com/team/226/meran-merano"
+  },
+  "MHC": {
+    "name": "Doug Shedden",
+    "nation": "CAN",
+    "source": "https://www.hockeytime.net/2026/06/11/milano-hockey-club-lallenatore-e-doug-shedden-nello-staff-tecnico-anche-sakari-lindfors/"
+  },
+  "MHK": {
+    "name": "Tomáš Martinec",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/15659/mountfield-hk/2026-2027",
+    "born": "1973-09-04"
+  },
+  "MIC": {
+    "name": "Jakub Ruckay",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1198/hk-dukla-michalovce/2026-2027",
+    "born": "1984-05-18"
+  },
+  "MIF": {
+    "name": "Tomas Kollar",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/8/malmo-redhawks/2026-2027",
+    "born": "1982-04-20"
+  },
+  "MKL": {
+    "name": "Peter Russell",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/1110/milton-keynes-lightning/2026-2027",
+    "born": "1974-06-20"
+  },
+  "MLB": {
+    "name": "Petr Haken",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/699/bk-mlada-boleslav/2026-2027",
+    "born": "1977-10-31"
+  },
+  "MLT": {
+    "name": "Lev Berdichevsky",
+    "ru": "Лев Бердичевский",
+    "source": "https://vhlru.ru/teams/383/",
+    "nation": "RUS"
+  },
+  "MMG": {
+    "name": "Konstantin Shafranov",
+    "ru": "Константин Шафранов",
+    "source": "https://www.sports.ru/hockey/club/metallurg-magnitogorsk/team/",
+    "nation": "KAZ"
+  },
+  "MNK": {
+    "name": "Andrei Lunyov",
+    "ru": "Андрей Лунёв",
+    "source": "https://vhlru.ru/teams/154152/",
+    "nation": "RUS"
+  },
+  "MOD": {
+    "name": "Mikael Karlberg",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/9/modo-hockey/2026-2027",
+    "born": "1971-05-09"
+  },
+  "MOR": {
+    "name": "Oscar Dahlgren",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/29/mora-ik/2026-2027",
+    "born": "1991-09-03"
+  },
+  "MST": {
+    "name": "Cameron Critchlow",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/19051/manchester-storm/2026-2027",
+    "born": "1991-12-18"
+  },
+  "MTN": {
+    "name": "Pavol Mihálik",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/33648/rytieri-martin/2026-2027",
+    "born": "1976-11-18"
+  },
+  "MUN": {
+    "name": "Oliver David",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/981/ehc-munchen/2026-2027",
+    "born": "1978-07-15"
+  },
+  "NFT": {
+    "name": "Artyom Anisimov",
+    "ru": "Артем Анисимов",
+    "source": "https://vhlru.ru/teams/375/",
+    "nation": "RUS"
+  },
+  "NIJ": {
+    "name": "Chris Eimers",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/1166/nijmegen-devils/2026-2027",
+    "born": "1972-06-09"
+  },
+  "NIT": {
+    "name": "Erik Caladi",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1153/hk-nitra/2026-2027",
+    "born": "1988-04-01"
+  },
+  "NKH": {
+    "name": "Igor Grishin",
+    "ru": "Игорь Гришин",
+    "source": "https://www.sports.ru/hockey/club/neftekhimik/team/",
+    "nation": "RUS"
+  },
+  "NNT": {
+    "name": "Alexei Isakov",
+    "ru": "Алексей Исаков",
+    "source": "https://www.sports.ru/hockey/club/torpedo-nn/team/",
+    "nation": "RUS"
+  },
+  "NOT": {
+    "name": "Danny Stewart",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/209/nottingham-panthers/2026-2027",
+    "born": "1979-02-10"
+  },
+  "NRL": {
+    "name": "Sergei Golubovich",
+    "ru": "Сергей Голубович",
+    "source": "https://vhlru.ru/teams/460280/",
+    "nation": "RUS"
+  },
+  "NUE": {
+    "name": "Mitch O'Keefe",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/130/nurnberg-ice-tigers/2026-2027",
+    "born": "1984-03-29"
+  },
+  "NYB": {
+    "name": "Albin Blomqvist",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/335/nybro-vikings-if/2026-2027",
+    "born": "1993-01-08"
+  },
+  "NZM": {
+    "name": "Juraj Stefanka",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/2207/hc-nove-zamky/2026-2027",
+    "born": "1976-01-21"
+  },
+  "ODE": {
+    "name": "Mike Flanagan",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/139/odense-bulldogs/2026-2027",
+    "born": "1968-11-20"
+  },
+  "OIK": {
+    "name": "Mikael Holmqvist",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/1595/ostersunds-ik/2026-2027",
+    "born": "1976-02-25"
+  },
+  "OLL": {
+    "name": "Ben Cooper",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/10.json"
+  },
+  "OLO": {
+    "name": "Petr Fiala",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1240/hc-olomouc/2026-2027",
+    "born": "1960-01-07"
+  },
+  "OLP": {
+    "name": "Mikhail Zvyagin",
+    "ru": "Михаил Звягин",
+    "source": "https://vhlru.ru/teams/505613/",
+    "nation": "RUS"
+  },
+  "OLT": {
+    "name": "Ramon Schaufelberger",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/264/ehc-olten/2026-2027"
+  },
+  "OMK": {
+    "name": "Vitaly Chernochub",
+    "ru": "Виталий Черночуб",
+    "source": "https://vhlru.ru/teams/400717/",
+    "nation": "RUS"
+  },
+  "ORE": {
+    "name": "Martin Filander",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/36/orebro-hk/2026-2027",
+    "born": "1981-08-20"
+  },
+  "PAR": {
+    "name": "Filip Pešán",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/159/hc-dynamo-pardubice/2026-2027",
+    "born": "1978-01-04"
+  },
+  "PDB": {
+    "name": "Richard Král",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/35646/hc-dynamo-pardubice-b/2026-2027",
+    "born": "1970-05-16"
+  },
+  "PEL": {
+    "name": "Andreas Johansson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/44/pelicans/2026-2027",
+    "born": "1973-05-19"
+  },
+  "PET": {
+    "name": "Nathan Pollard",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/1111/peterborough-phantoms/2026-2027",
+    "born": "1993-05-20"
+  },
+  "PIV": {
+    "name": "Johannes Nygård",
+    "nation": "FIN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/11.json"
+  },
+  "PLZ": {
+    "name": "Josef Jandač",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/637/hc-plze%C5%88/2026-2027",
+    "born": "1968-11-12"
+  },
+  "POP": {
+    "name": "Ladislav Cihak",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/168/hk-poprad/2026-2027",
+    "born": "1981-07-03"
+  },
+  "POV": {
+    "name": "Ľuboš Meszároš",
+    "nation": "SVK",
+    "source": "https://hk95pby.hockeyslovakia.sk/sk/article/trenerska-zmena-v-povazskej-bystrici-juraj-boldis-konci-na-vlastnu-ziadost",
+    "joint": "Roman Tománek"
+  },
+  "PRE": {
+    "name": "Jan Fadrný",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1343/hc-p%C5%99erov/2026-2027",
+    "born": "1980-06-14"
+  },
+  "PRS": {
+    "name": "Tommi Hämäläinen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/1513/hc-presov/2026-2027",
+    "born": "1975-03-27"
+  },
+  "PYR": {
+    "name": "Toni Rautakorpi",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/pyry/"
+  },
+  "RBJ": {
+    "name": "Antti Aarnio",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/2524/rb-hockey-juniors/2026-2027",
+    "born": "1981-05-14"
+  },
+  "RBK": {
+    "name": "Dan Tangnes",
+    "nation": "NOR",
+    "source": "https://www.eliteprospects.com/team/32/rogle-bk/2026-2027",
+    "born": "1979-03-03"
+  },
+  "RBS": {
+    "name": "Emanuel Viveiros",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/3.json"
+  },
+  "RED": {
+    "name": "Leo van den Thillart",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/3360/red-eagles-s-hertogenbosch/2025-2026"
+  },
+  "RIT": {
+    "name": "Teemu Virtala",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/228/ritten-renon/2026-2027",
+    "born": "1983-08-17"
+  },
+  "ROD": {
+    "name": "Ville Hämäläinen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/4571/rodovre-mighty-bulls/2026-2027",
+    "born": "1981-07-06"
+  },
+  "ROK": {
+    "name": "Mikko Sirento-Manninen",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/roki/"
+  },
+  "ROM": {
+    "name": "Sean Easton",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/17163/romford-raiders/2026-2027",
+    "born": "1986-06-20"
+  },
+  "RUB": {
+    "name": "Alexander Osipov",
+    "ru": "Александр Осипов",
+    "source": "https://vhlru.ru/teams/384/",
+    "nation": "RUS"
+  },
+  "RUN": {
+    "name": "Marcus Olsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/140/rungsted-seier-capital/2026-2027",
+    "born": "1986-09-25"
+  },
+  "RVT": {
+    "name": "Eeli Parviainen",
+    "nation": "FIN",
+    "source": "https://www.del-2.org/clubs/ravensburg-towerstars_39"
+  },
+  "RYA": {
+    "name": "Pavel Zubov",
+    "ru": "Павел Зубов",
+    "source": "https://vhlru.ru/teams/378/",
+    "nation": "RUS"
+  },
+  "SAI": {
+    "name": "Daniel Hermansson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/22/skelleftea-aik/2026-2027",
+    "born": "1982-04-03"
+  },
+  "SBA": {
+    "name": "Brad Tapper",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/169/hc-slovan-bratislava/2026-2027",
+    "born": "1978-04-28"
+  },
+  "SBR": {
+    "name": "Jamie Bartman",
+    "nation": "CAN",
+    "source": "https://www.del-2.org/clubs/starbulls-rosenheim_16"
+  },
+  "SCB": {
+    "name": "Serge Aubin",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/108/sc-bern/2026-2027",
+    "born": "1975-02-15"
+  },
+  "SCL": {
+    "name": "Thierry Paterlini",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/608/scl-tigers/2026-2027",
+    "born": "1975-04-27"
+  },
+  "SCR": {
+    "name": "Johan Lundskog",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/116/sc-rapperswil-jona-lakers/2026-2027",
+    "born": "1984-09-11"
+  },
+  "SEV": {
+    "name": "Andrei Kozyrev",
+    "ru": "Андрей Козырев",
+    "source": "https://www.sports.ru/hockey/club/severstal/team/",
+    "nation": "RUS"
+  },
+  "SGC": {
+    "name": "Tuukka Poikonen",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/932/cortina/2026-2027",
+    "born": "1985-03-09"
+  },
+  "SHE": {
+    "name": "Aaron Fox",
+    "nation": "USA",
+    "source": "https://www.sheffieldsteelers.co.uk/steelers-staff/"
+  },
+  "SHS": {
+    "name": "Slava Koulikov",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/6428/sheffield-steeldogs/2026-2027",
+    "born": "1978-07-21"
+  },
+  "SIB": {
+    "name": "Yaroslav Lyuzhenkov",
+    "ru": "Ярослав Люзенков",
+    "source": "https://www.sports.ru/hockey/club/sibir/team/",
+    "nation": "RUS"
+  },
+  "SIE": {
+    "name": "Chris McSorley",
+    "nation": "CAN",
+    "source": "https://hcsierre.ch/contingent-2026-27/"
+  },
+  "SIS": {
+    "name": "Josh Siembida",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/6564/khl-sisak/2026-2027",
+    "born": "1983-02-06"
+  },
+  "SKA": {
+    "name": "Andrei Razin",
+    "ru": "Андрей Разин",
+    "source": "https://www.sports.ru/hockey/club/ska/team/",
+    "nation": "RUS"
+  },
+  "SKL": {
+    "name": "Juraj Jurík",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/171/hk-skalica/2026-2027",
+    "born": "1968-07-21"
+  },
+  "SLA": {
+    "name": "David Bruk",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/162/hc-slavia-praha/2026-2027",
+    "born": "1968-10-30"
+  },
+  "SNV": {
+    "name": "Jakub Petr",
+    "nation": "CZE",
+    "source": "https://hksnv.sk/realizacny-tim/"
+  },
+  "SOC": {
+    "name": "Andrei Mironov",
+    "ru": "Андрей Миронов",
+    "source": "https://www.sports.ru/hockey/club/sochi/team/",
+    "nation": "RUS"
+  },
+  "SOK": {
+    "name": "Alexander Titov",
+    "ru": "Александр Титов",
+    "source": "https://vhlru.ru/teams/8016/",
+    "nation": "RUS"
+  },
+  "SOL": {
+    "name": "Martin Grubb",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/4894/solway-ihc/2026-2027",
+    "born": "1976-02-23"
+  },
+  "SON": {
+    "name": "Teppo Kivelä",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/944/sonderjyske/2026-2027",
+    "born": "1967-10-08"
+  },
+  "SPA": {
+    "name": "Patrik Augusta",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/164/hc-sparta-praha/2026-2027",
+    "born": "1969-11-13"
+  },
+  "SPM": {
+    "name": "Alexei Zhamnov",
+    "ru": "Алексей Жамнов",
+    "source": "https://www.sports.ru/hockey/club/spartak/team/",
+    "nation": "RUS"
+  },
+  "SPO": {
+    "name": "Lauri Mikkola",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/423/sport/2026-2027",
+    "born": "1981-02-01"
+  },
+  "SSK": {
+    "name": "Nicklas Grossmann",
+    "nation": "SWE",
+    "source": "https://www.sodertaljesk.se/article/zp2atqf-41461/view",
+    "interim": true
+  },
+  "STR": {
+    "name": "Craig Woodcroft",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/447/straubing-tigers/2026-2027",
+    "born": "1969-12-03"
+  },
+  "SWI": {
+    "name": "Aaron Nell",
+    "nation": "GBR",
+    "source": "https://swindonwildcats.com/player/28"
+  },
+  "SWW": {
+    "name": "Steve Walker",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/132/schwenninger-wild-wings/2026-2027",
+    "born": "1973-01-12"
+  },
+  "SYU": {
+    "name": "Viktor Kozlov",
+    "ru": "Виктор Козлов",
+    "source": "https://www.sports.ru/hockey/club/salavat/team/",
+    "nation": "RUS"
+  },
+  "TAB": {
+    "name": "Tomas Hamara",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1386/hc-tabor/2026-2027",
+    "born": "1972-12-07"
+  },
+  "TAP": {
+    "name": "Jukka Rautakorpi",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/47/tappara/2026-2027",
+    "born": "1963-12-17"
+  },
+  "TEB": {
+    "name": "Michal Hreus",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/14820/hc-tebs-bratislava/2026-2027",
+    "born": "1973-03-09"
+  },
+  "TEL": {
+    "name": "Tom Watkins",
+    "nation": "GBR",
+    "source": "https://www.eliteprospects.com/team/17725/telford-tigers"
+  },
+  "TIK": {
+    "name": "Mikael Gath",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/11/timra-ik/2026-2027",
+    "born": "1976-06-17"
+  },
+  "TIL": {
+    "name": "Akim Ramoul",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/3441/tilburg-trappers-ii/2026-2027",
+    "born": "1986-01-25"
+  },
+  "TMB": {
+    "name": "Sergei Lopushansky",
+    "ru": "Сергей Лопушанский",
+    "source": "https://vhlru.ru/teams/216719/",
+    "nation": "RUS"
+  },
+  "TOP": {
+    "name": "Garip Saliji",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1205/hc-topolcany/2026-2027",
+    "born": "1982-03-07"
+  },
+  "TPS": {
+    "name": "Toni Söderholm",
+    "nation": "FIN",
+    "source": "https://www.eliteprospects.com/team/48/tps/2026-2027",
+    "born": "1978-04-14"
+  },
+  "TRA": {
+    "name": "Scott Gordon",
+    "ru": "Скотт Гордон",
+    "source": "https://www.sports.ru/hockey/club/traktor/team/",
+    "nation": "USA"
+  },
+  "TRB": {
+    "name": "David Havir",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/1317/sk-horacka-slavia-t%C5%99ebic/2026-2027",
+    "born": "1975-04-18"
+  },
+  "TRE": {
+    "name": "Todd Woodcroft",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/166/hk-dukla-trencin/2026-2027",
+    "born": "1972-08-15"
+  },
+  "TRI": {
+    "name": "Boris Zabka",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/161/hc-ocela%C5%99i-t%C5%99inec/2026-2027",
+    "born": "1977-10-11"
+  },
+  "TRN": {
+    "name": "Róbert Kaláber",
+    "nation": "SVK",
+    "source": "https://www.trnava-live.sk/2026/09/16/trnavski-gladiatori-vstupuju-do-sezony-s-novym-trenerom-cielom-je-vybojovat-ucast-play-off/"
+  },
+  "TRS": {
+    "name": "Nikolai Voevodin",
+    "ru": "Николай Воеводин",
+    "source": "https://vhlru.ru/teams/390/",
+    "nation": "RUS"
+  },
+  "TUT": {
+    "name": "Samuli Marjeta",
+    "nation": "FIN",
+    "source": "https://mestis.fi/fi/joukkueet/tuto-hockey/"
+  },
+  "UNT": {
+    "name": "Viktor Kovacs",
+    "nation": "HUN",
+    "source": "https://www.eliteprospects.com/team/28420/unterland/2026-2027",
+    "born": "1992-07-20"
+  },
+  "UTR": {
+    "name": "Tony Collard",
+    "nation": "NED",
+    "source": "https://www.eliteprospects.com/team/2731/utrecht-dragons/2026-2027"
+  },
+  "VIC": {
+    "name": "Gerry Fleming",
+    "nation": "CAN",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/12.json"
+  },
+  "VIK": {
+    "name": "Mikael Wikstrand",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/308/vasteras-ik/2026-2027",
+    "born": "1993-11-05"
+  },
+  "VIM": {
+    "name": "Eric Karlsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/498/vimmerby-hc/2026-2027",
+    "born": "1993-07-01"
+  },
+  "VIS": {
+    "name": "Luca Gianinazzi",
+    "nation": "SUI",
+    "source": "https://www.eliteprospects.com/team/267/ehc-visp/2026-2027",
+    "born": "1993-05-05"
+  },
+  "VIT": {
+    "name": "Milos Holan",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/772/hc-vitkovice/2026-2027",
+    "born": "1971-04-22"
+  },
+  "VLA": {
+    "name": "Joakim Fagervall",
+    "nation": "SWE",
+    "source": "https://www.vaxjolakers.se/article/16vatnu-4af7d/view",
+    "joint": "Fredrik Hellgren",
+    "interim": true
+  },
+  "VMF": {
+    "name": "Yevgeny Ketov",
+    "ru": "Евгений Кетов",
+    "source": "https://vhlru.ru/teams/376/",
+    "nation": "RUS"
+  },
+  "VRO": {
+    "name": "Jens Gustafsson",
+    "nation": "SWE",
+    "source": "https://www.eliteprospects.com/team/1226/visby-roma/2026-2027",
+    "born": "1974-03-04"
+  },
+  "VSE": {
+    "name": "Lubos Jenacek",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/5337/vhk-vsetin/2026-2027",
+    "born": "1972-10-27"
+  },
+  "VSV": {
+    "name": "Tray Tuomie",
+    "nation": "USA",
+    "source": "https://s3.dualstack.eu-west-1.amazonaws.com/icehl.hokejovyzapis.cz/league-all-team-stats/2026/1/1.json"
+  },
+  "VVS": {
+    "name": "Eduard Zankovets",
+    "ru": "Эдуард Занковец",
+    "source": "https://vhlru.ru/teams/154156/",
+    "nation": "BLR"
+  },
+  "WIP": {
+    "name": "Ron Chyzowski",
+    "nation": "CAN",
+    "source": "https://www.broncos.it/de/news/1893-ron-chyzowski-ist-der-neue-headcoach-der-wipptal-broncos.html"
+  },
+  "WOB": {
+    "name": "Tyler Haskins",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/975/grizzlys-wolfsburg/2026-2027",
+    "born": "1986-05-26"
+  },
+  "YUG": {
+    "name": "Viktor Kostyuchyonok",
+    "ru": "Виктор Костючёнок",
+    "source": "https://vhlru.ru/teams/216716/",
+    "nation": "BLR"
+  },
+  "YUR": {
+    "name": "Sergei Reshetnikov",
+    "ru": "Сергей Решетников",
+    "source": "https://vhlru.ru/teams/388/",
+    "nation": "RUS"
+  },
+  "ZIA": {
+    "name": "Jergus Baca",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1411/msk-ziar-nad-hronom/2026-2027",
+    "born": "1965-01-04"
+  },
+  "ZIL": {
+    "name": "Milan Bartovic",
+    "nation": "SVK",
+    "source": "https://www.eliteprospects.com/team/1162/vlci-zilina/2026-2027",
+    "born": "1981-04-09"
+  },
+  "ZLN": {
+    "name": "Antonin Stavjana",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/156/berani-zlin/2026-2027",
+    "born": "1963-02-10"
+  },
+  "ZOE": {
+    "name": "Paul Vincent",
+    "nation": "USA",
+    "source": "https://www.eliteprospects.com/team/7802/zoetermeer-panters/2026-2027",
+    "born": "1975-01-05"
+  },
+  "ZSC": {
+    "name": "Claude Julien",
+    "nation": "CAN",
+    "source": "https://www.eliteprospects.com/team/118/zsc-lions/2026-2027",
+    "born": "1960-04-23"
+  },
+  "ZUR": {
+    "name": "Vladislav Khromykh",
+    "ru": "Владислав Хромых",
+    "source": "https://vhlru.ru/teams/391/",
+    "nation": "RUS"
+  },
+  "ZVE": {
+    "name": "Viktor Belyakov",
+    "ru": "Виктор Беляков",
+    "source": "https://vhlru.ru/teams/67713/",
+    "nation": "RUS",
+    "interim": true
+  },
+  "ZVO": {
+    "name": "Marek Zadina",
+    "nation": "CZE",
+    "source": "https://www.eliteprospects.com/team/172/hkm-zvolen/2026-2027",
+    "born": "1972-02-18"
+  },
+  "OD2": {
+    "name": "Jesper Brinch",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76395"
+  },
+  "AA2": {
+    "name": "Tom Lindström",
+    "nation": "SWE",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76394"
+  },
+  "HL2": {
+    "name": "Hasse Hintze Christiansen",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76350"
+  },
+  "HN2": {
+    "name": "Flemming Green",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76413"
+  },
+  "RD2": {
+    "name": "Brian Madsen",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76350"
+  },
+  "KHA": {
+    "name": "Morten Tranberg",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76394"
+  },
+  "GEN": {
+    "name": "Jesper Duus",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76346"
+  },
+  "RU2": {
+    "name": "Søren True",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76395"
+  },
+  "FR2": {
+    "name": "Nicholai Sørig",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76399"
+  },
+  "VOJ": {
+    "name": "Martin Jansson",
+    "nation": "SWE",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76401"
+  },
+  "GLD": {
+    "name": "Sebastian Jarrov",
+    "nation": "DEN",
+    "source": "https://stats.sportsadmin.dk/gamesheet2.aspx?GameId=76400"
+  },
+  "AT2": {
+    "name": "Jiri Rakosnik",
+    "nation": "CZE",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/3a7df45e-66be-4cf1-97be-3779ce001dd9",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "AT3": {
+    "name": "Peter Comstock",
+    "nation": "CAN",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/10d90c7b-b127-448f-b77b-a036d63e5f85",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "AT4": {
+    "name": "Mike Klop",
+    "nation": "NED",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/f68dc976-4b7d-4f54-957c-924be1eb1463",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "FRI": {
+    "name": "Klaas Meijer",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/160365f7-f9f4-489f-a007-f544293c0f83",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "UGS": {
+    "name": "Jacco Borger",
+    "nation": "NED",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/d25022d1-4e1e-45ed-b219-12d58fce1220",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "GI2": {
+    "name": "Hugo Luikens",
+    "nation": "NED",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/7e6a354f-e1a8-4877-9e66-189556331ef0",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "ENS": {
+    "name": "Sandro Cioffi",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/3a7df45e-66be-4cf1-97be-3779ce001dd9",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "HJ2": {
+    "name": "Paul van Binsbergen",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/4fe3a17d-db00-4f40-8307-43d484066e41",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "NGL": {
+    "name": "Vincent van Loenen",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/4fe3a17d-db00-4f40-8307-43d484066e41",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "TT2": {
+    "name": "Michel Kuijpers",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/68f86105-c69d-4ab9-9aad-342b38ab4ce4",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "OUT": {
+    "name": "Michiel van der Spel",
+    "nation": "INT",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/109fbf4f-d22b-43d0-a36a-04f5af086077",
+    "matchSheet": true,
+    "playerCoach": false
+  },
+  "UT2": {
+    "name": "Kees Slagmolen",
+    "nation": "NED",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/a1b89ef5-2ce5-4c75-b35a-3afa89d5f7b8",
+    "matchSheet": true,
+    "playerCoach": true
+  },
+  "FLY": {
+    "name": "Dustin van de Pas",
+    "nation": "NED",
+    "source": "https://www.ijshockey.nl/competities/wedstrijd/a1b89ef5-2ce5-4c75-b35a-3afa89d5f7b8",
+    "matchSheet": true,
+    "playerCoach": true
+  }
+}

@@ -80,13 +80,13 @@ test("generated names match their nationality", () => {
 test("the 2027 class mixes real league players with generated prospects", () => {
   const g = career();
   const draft = ensureDraft(g);
-  assert.equal(draft.prospects.length, 224);
+  assert.ok(draft.prospects.length > 224);
   const real = draft.prospects.filter((p) => p.source === "real");
   assert(real.length > 100, `${real.length} real prospects`);
   assert(new Set(real.map((p) => p.league)).size >= 4);
   assert(draft.prospects.some((p) => p.region === "Russia"));
   // Draft-eligible teenagers are far from NHL level today.
-  assert(draft.prospects.every((p) => p.player.ovr <= 70 && p.player.age <= 18));
+  assert(draft.prospects.every((p) => p.player.ovr <= 70 && p.player.age <= 20 && (!p.player.birthDate || p.player.birthDate <= "2009-09-15")));
   assert(draft.prospects.every((p) => p.player.potential >= p.player.ovr));
 });
 

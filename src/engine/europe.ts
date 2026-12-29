@@ -1,7 +1,18 @@
+const eligibleLeague=(id:LeagueId)=>leagueIds.includes(id as typeof leagueIds[number]);
+import {newSpengler,validateSpengler,type Spengler} from "./spengler";
 import type {Game,Result,Team} from "./types";
 import {worldClub,worldClubs,visitingClub,openingClubOverall} from "./worldDatabase";
 import {teamOverall} from "./ratings";
-import {firstDivisionIds as leagueIds,isSecondDivision,leagues,type LeagueId} from "./worldRules";
+import {firstDivisionIds,isSecondDivision,leagues,type LeagueId} from "./worldRules";
+import {independentIds} from "./expandedRules";
+export const leagueIds=[...firstDivisionIds,...independentIds];
+const entrants=(id?:LeagueId)=>leagueIds.filter(l=>id==="HUN"||id==="ROU"?l!=="ERSTE":l!=="HUN"&&l!=="ROU");
+// Cup rounds use the same timeline regardless of the number of domestic matchdays.
+// Even the shortest seasons must have room for the final before their own playoffs.
+export function cupRound(g:Game,round:number){
+  const last=g.competition==="ROU"?25:g.schedule.at(-1)!.round;
+  return Math.max(1,Math.ceil(round*Math.min(44,last)/44));
+}
 import {stableHash} from "./potential";
 import {RNG} from "./random";
 import {simulateMatch} from "./match";
@@ -26,6 +37,7 @@ interface Competition {
   champion?:string;
 }
 export interface EuropeanSeason {
+  spengler?:Spengler;
   year:number;
   seed:number;
   chl:Competition;
@@ -40,10 +52,15 @@ export const stageName=(s:CupStage,ru:boolean)=>(ru?
 
 // The game's eleven associations share the 24 places. These slots and the
 // second competition are game rules, separate from real CHL invitations.
-export const slots:Record<typeof leagueIds[number],number>={KHL:3,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:2,SVK:1,EIHL:1,METAL:1,NED:1};
-const league=(id:string)=>{
+// 2026/27 qualifiers announced by CHL, 13 May 2026. A fourth Swedish
+// place belongs to the reigning champion, not to the league in perpetuity.
+export const slots:Record<typeof leagueIds[number],number>={KHL:0,SHL:3,LIIGA:3,ELH:3,NL:3,DEL:3,ICE:3,SVK:1,EIHL:0,METAL:1,NED:0,NOR:1,FRA:1,POL:1,ERSTE:0,HUN:0,ROU:0,BELR:0,KAZ:0,OHLV:0};
+export const openingChampionsLeague=["FHC","SAI","VLA","RBK","G99","KAC","RBS","PAR","PLZ","LIB","TAP","KOO","FSA","EBB","KEC","MAN","FRG","HCD","GSH","HER","BOR","STS","TYH","NIT"];
+const league=(id:string):typeof leagueIds[number]=>{
   const l=worldClub(id)!.league;
-  return isSecondDivision(l)?leagues[l].parent:l;
+  let domestic:LeagueId=l;
+  while(isSecondDivision(domestic))domestic=leagues[domestic].parent;
+  return domestic as typeof leagueIds[number];
 };
 const form=(id:string)=>{
   const [gp,gf,ga]=worldClub(id)!.sample;
@@ -131,23 +148,32 @@ function drawCup(id:CupId,field:string[],r:RNG):Competition{
   return {id,games,field};
 }
 export function europeSeason(g:Game,domestic?:string[]){
-  if(!g.competition || isSecondDivision(g.competition) || g.europe?.year===g.year)return;
+  if(!g.competition || !eligibleLeague(g.competition) || g.europe?.year===g.year)return;
   const old=g.europe;
   const past=old?.past.slice(-19)??[];
   if(old?.chl.champion && old.ihl.champion)
     past.push({year:old.year,chl:old.chl.champion,ihl:old.ihl.champion});
   const seed=stableHash([g.marketSeed??g.seed,g.year,"europe"].join("/"));
   const r=new RNG(seed),top:string[]=[],rest:string[]=[];
-  for(const l of leagueIds){
+  const holder=old?.chl.champion;
+  for(const l of entrants(g.competition)){
     const rank=l===g.competition && (domestic||g.pyramid) ? domestic??g.teams.map(t=>t.id) :
       worldClubs.filter(c=>c.league===l).map(c=>({id:c.id,score:form(c.id)+(g.year===2026?0:r.next()*.87)}))
         .sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).map(c=>c.id);
-    top.push(...rank.slice(0,slots[l]));
-    rest.push(...rank.slice(slots[l]));
+    const seeded=g.year===2026?rank.filter(id=>openingChampionsLeague.includes(id)):
+      [...rank.filter(id=>id===holder),...rank.filter(id=>id!==holder).slice(0,slots[l])];
+    top.push(...seeded);
+    rest.push(...rank.filter(id=>!seeded.includes(id)));
   }
+  // A relegated champion cannot be entered from outside the active pyramid.
+  if(top.length===23){
+    const reserve=rest.filter(c=>league(c)==="SHL").sort((a,b)=>cupOverall(g,b)-cupOverall(g,a))[0];
+    top.push(reserve);rest.splice(rest.indexOf(reserve),1);
+  }
+  if(top.length!==24)throw Error("Invalid CHL field");
   // Draw in bands of six from the seeded field.
   top.sort((a,b)=>cupOverall(g,b)-cupOverall(g,a)||form(b)-form(a));
-  g.europe={year:g.year,seed,past,chl:drawCup("chl",top,r),ihl:drawCup("ihl",rest,r)};
+  g.europe={year:g.year,seed,past,spengler:newSpengler(g.year,seed,top,old?.spengler),chl:drawCup("chl",top,r),ihl:drawCup("ihl",rest,r)};
 }
 export function europeanTable(c:Competition){
   const table=new Map(c.field.map(id=>[id,{id,gp:0,w:0,rw:0,gf:0,ga:0,pts:0}]));
@@ -201,23 +227,26 @@ export function cupFor(season:EuropeanSeason,club:string){
 }
 export function pendingCupMatch(g:Game){
   if(!g.competition || !g.europe || g.phase!=="regular")return;
-  return cupFor(g.europe,g.user).games.find(f=>f.round===g.round&&!f.goals &&
+  return cupFor(g.europe,g.user).games.find(f=>cupRound(g,f.round)===g.round&&!f.goals &&
     (f.home===g.user || f.away===g.user));
 }
 export function validateEurope(g:Game){
   const e=g.europe;
   if(e===undefined)return; // A career created before the first European draw.
   const fail=()=>{throw Error("Invalid European competitions")};
-  if(!g.competition||isSecondDivision(g.competition)||!e||e.year!==g.year||!Number.isInteger(e.seed)||!Array.isArray(e.past)||
+  if(!g.competition||!eligibleLeague(g.competition)||!e||e.year!==g.year||!Number.isInteger(e.seed)||!Array.isArray(e.past)||
     e.past.some(h=>!h||!Number.isInteger(h.year)||!worldClub(h.chl)||!worldClub(h.ihl)))fail();
   // Preserve the complete field of an existing draw. New associations
   // enter next season. A missing team in a current draw is still invalid.
   const fieldSize=(e.ihl?.field?.length??0)+24;
-  const fullField=leagueIds.reduce((sum,id)=>sum+(id===g.competition?g.teams.length:leagues[id].clubs),0);
+  const current=entrants(g.competition);
+  const expandedSize=current.reduce((sum,id)=>sum+(id===g.competition?g.teams.length:leagues[id].clubs),0);
+  const fullField=firstDivisionIds.reduce((sum,id)=>sum+(id===g.competition?g.teams.length:leagues[id].clubs),0);
   const beforeDutch=fullField-leagues.NED.clubs;
   const beforeDanish=beforeDutch-leagues.METAL.clubs;
-  if(fieldSize!==fullField && fieldSize!==beforeDutch && fieldSize!==beforeDanish)fail();
-  const excluded=(l:LeagueId)=>isSecondDivision(l) || l==="NED" && fieldSize<=beforeDutch || l==="METAL" && fieldSize===beforeDanish;
+  if(fieldSize!==expandedSize && fieldSize!==fullField && fieldSize!==beforeDutch && fieldSize!==beforeDanish)fail();
+  const excluded=(l:LeagueId)=>isSecondDivision(l)||!eligibleLeague(l)||
+    !(fieldSize===expandedSize?current:firstDivisionIds).some(x=>x===l) || l==="NED" && fieldSize<=beforeDutch || l==="METAL" && fieldSize===beforeDanish;
   if(g.competition && excluded(g.competition))fail();
   const ids=new Set<string>();
   for(const id of ["chl","ihl"] as const){
@@ -246,6 +275,7 @@ export function validateEurope(g:Game){
     if(c.champion!==undefined && (last.stage!==4||!clubs.has(c.champion)||winnerOf(c,last)!==c.champion))fail();
   }
   if(ids.size!==fieldSize)fail();
+  validateSpengler(g);
 }
 export function cupSeed(g:Game,f:EuropeanGame){
   return stableHash([g.europe!.seed,f.round,f.home,f.away].join("/"));
@@ -297,7 +327,7 @@ function play(g:Game,c:Competition,f:EuropeanGame,result?:Result,silent=false){
 export function playEuropeanFixture(g:Game,id:CupId,expected:EuropeanGame,result?:Result){
   const c=g.europe?.[id];
   const fixture=c?.games.find(f=>f.home===expected.home && f.away===expected.away && f.round===expected.round);
-  if(!c||!fixture||fixture.goals||!g.competition || g.phase!=="regular"||g.round!==fixture.round||
+  if(!c||!fixture||fixture.goals||!g.competition || g.phase!=="regular"||g.round!==cupRound(g,fixture.round)||
      g.strategySeason!==g.year || g.managerEmployment?.status==="fired" ||
      ![fixture.home,fixture.away].includes(g.user) || (result && (result.home!==fixture.home||result.away!==fixture.away)))
     throw Error(g.language==="ru"?"Этот матч сейчас недоступен":"This fixture is not available");
@@ -305,14 +335,14 @@ export function playEuropeanFixture(g:Game,id:CupId,expected:EuropeanGame,result
   progress(c);
   if(c.champion)g.news.unshift(cupTitle(c.id,g.language==="ru")+" · 🏆 "+worldClub(c.champion)!.name);
   // Complete the same cup night, leaving the domestic calendar untouched.
-  advanceEurope(g,g.round);
+  advanceEurope(g,g.round,false,fixture.round);
 }
-export function advanceEurope(g:Game,through:number,silent=false){
-  if(!g.competition||isSecondDivision(g.competition))return;
+export function advanceEurope(g:Game,through:number,silent=false,until=Infinity){
+  if(!g.competition||!eligibleLeague(g.competition))return;
   europeSeason(g);
   for(const c of [g.europe!.chl,g.europe!.ihl]){
     while(!c.champion){
-      const due=c.games.filter(f=>!f.goals && f.round<=through);
+      const due=c.games.filter(f=>!f.goals && f.round<=until&&cupRound(g,f.round)<=through);
       if(!due.length)break;
       for(const fixture of due)play(g,c,fixture,undefined,silent);
       progress(c);
@@ -321,7 +351,10 @@ export function advanceEurope(g:Game,through:number,silent=false){
   }
 }
 export function restoreEurope(g:Game){
-  if(!g.competition||isSecondDivision(g.competition)||g.europe?.year===g.year)return;
+  const e=g.europe;
+  if(e?.year===g.year && !e.spengler && g.phase==="regular" && (g.calendar?g.calendar.date<g.year+"-12-26":!g.round))
+    e.spengler=newSpengler(e.year,e.seed,e.chl.field);
+  if(!g.competition||!eligibleLeague(g.competition)||g.europe?.year===g.year)return;
   europeSeason(g);
   if(g.round>0 || g.phase!=="regular")advanceEurope(g,g.phase==="regular"?g.round-1:Infinity,true);
 }

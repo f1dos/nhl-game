@@ -1,3 +1,4 @@
+import {frontWords} from "./frontWords";
 import { intlLocale } from "../i18n/locales";
 import {dailyAgenda,expiredNotice,needsDecision} from "../engine/agenda";
 import ScoringSummary from "./ScoringSummary";
@@ -253,7 +254,8 @@ function AgendaRow({
   game?: Game;
   onTalk?: TalkHandler;
 }) {
-  const expired=!!game?.calendar && expiredNotice(event,game.calendar.date);
+  const outcome=game&&event.bid&&event.bid.status!=="open"?frontWords(game.language)[event.bid.status]:undefined;
+  const expired=!outcome&&!!game?.calendar && expiredNotice(event,game.calendar.date);
   const unread = !event.read && !event.resolved && !expired;
   const request = game ? requestForEvent(game, event.id) : undefined;
   const title = event.i18n ? event.i18n.title[ru ? "ru" : "en"] : event.title;
@@ -291,6 +293,7 @@ function AgendaRow({
         ) : (
           <p>{body}</p>
         )}
+        {outcome&&<small className="expired-notice" data-no-translate="true">{outcome}</small>}
         {expired&&<small className="expired-notice">{ru?"Срок ответа истёк":"Response window closed"} · {event.responseDue}</small>}
         {!expired && game && <InboxWork game={game} edit={edit} event={event}/>}
         {!request && <EventLinks
@@ -324,12 +327,12 @@ function AgendaRow({
         )}
       </div>
       <div className="agenda-actions">
-        {!expired && event.responseDue && (!request || request.status === "open") && (
+        {!outcome && !expired && event.responseDue && (!request || request.status === "open") && (
           <small>
             <Clock3 size={12} /> {event.responseDue}
           </small>
         )}
-        {!expired && event.action && (
+        {!outcome && !expired && event.action && (
           <button
             onClick={() => {
               if (unread) edit((g) => markEventsRead(g, [event.id]));
@@ -340,7 +343,7 @@ function AgendaRow({
             <ArrowUpRight size={14} />
           </button>
         )}
-        {!expired && !event.resolved && request?.status !== "open" && !(event.replies && !event.replyId) && (
+        {!expired && !event.bid && !event.resolved && request?.status !== "open" && !(event.replies && !event.replyId) && (
           <button
             className="icon-button"
             aria-label="Resolve"

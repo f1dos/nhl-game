@@ -315,6 +315,10 @@ export class SkatingStroke {
   private rotation=0;
   private pivot=0;
   private opening=0;
+  // Distance through a set of pushes. Advance with the stride, not wall
+  // time, so that a pause or the bench cannot consume a coasting interval.
+  private cycle=0;
+  floatEdge=0;
   private liftLeft=0;
   private liftRight=0;
   reset(offset=0){
@@ -322,6 +326,8 @@ export class SkatingStroke {
     this.left.valid=this.right.valid=false;
     this.skid=this.balance=0;
     this.phase=this.bias=offset;
+    this.cycle=(offset*.73)%1;
+    this.floatEdge=0;
     this.support=this.drive=this.weight=this.cadence=this.launch=this.reach=this.drift=0;
     this.gather=this.shift=0;
     this.sweep=this.speed=this.bank=this.reverse=this.load=this.finish=this.follow=this.set=0;
@@ -366,10 +372,18 @@ export class SkatingStroke {
     this.gather=gather*open*(1-set)*(1-this.plant);
     this.shift=shift*open*(1-set)*(1-this.plant);
     const cruising=smooth(coast,.77,.98)*(1-rush);
+    // At pace, take two or three firm strokes and ride the edge. Shorten
+    // this quiet window on a turn and cancel it entirely under pressure.
+    const calm=run*(1-this.launch)*(1-back)*(1-set)*(1-this.plant)*(1-this.pivot)*
+      (1-smooth(Math.abs(slip),.07,.62))*open;
+    const rest=smooth(Math.cos(turn*this.cycle),.16,.94);
+    const cruise=calm*rest*(.24+.76*coast);
+    this.floatEdge=damp(this.floatEdge,cruise,cruise>this.floatEdge?8:14,dt);
     const effort=(.54+.32*run+.14*sprint+.22*start*(1-run))*(1-.31*coast)*(1-.24*Math.min(1,Math.abs(slip)))*
-      (1-.57*cruising)*(1-.47*ride)*(1-.64*this.gather);
+      (1-.57*cruising)*(1-.47*ride)*(1-.64*this.gather)*(1-.21*this.floatEdge);
     const rate=(.67+.47*run+.35*sprint+.66*this.launch+.34*start*(1-run))*(1-.23*coast)*
-      (1-.13*back)*(.97+.06*this.bias)*tempo;
+      (1-.13*back)*(.97+.06*this.bias)*tempo*
+      (1-.26*this.floatEdge+.039*calm*Math.sin(turn*(this.phase+this.bias)));
     this.cadence=damp(this.cadence,rate,9+8*start,dt);
     const moving=Math.max(smooth(speed,.38,1.76),start*smooth(speed,.015,.42));
     const target=open*Math.max(moving,set,this.plant);
@@ -377,6 +391,7 @@ export class SkatingStroke {
     this.drive=damp(this.drive,effort*moving*(1-set)*(1-this.plant),this.plant>.1||set>.3?19:9,dt);
     this.reach=damp(this.reach,(.54+.2*run+.285*sprint-.21*this.launch)*(1-.17*ride),11,dt);
     const step=this.cadence*dt*moving*(1-set)*open*(1-this.plant);
+    this.cycle=(this.cycle+step*(.447+.114*this.bias))%1;
     this.phase=(this.phase+step)%1;
     this.support=Math.cos(turn*(this.phase-.159))*(1-this.pivot);
     // The pelvis crosses the planted runner before the other toe leaves
@@ -427,6 +442,9 @@ export class SkatingStroke {
     // fold under the hip before rolling it flat to take the new edge.
     const lift=pulse(t,.582,.749,.955);
     const activation=glide*this.reach;
+    // Once unloaded the boot folds behind the knee and makes a small
+    // inward arc. Return flat before the edge accepts weight again.
+    const recover=lift*activation*(1-this.pivot)*(1-hold)*(1-.72*this.floatEdge);
     const bank=this.bank;
     const arc=arcStep(sign,bank,glide,.13*lift);
     const scull=this.drive*this.reverse*(1-hold);
@@ -437,8 +455,8 @@ export class SkatingStroke {
     const freeLeg=sign<0?this.follow:0;
     const drift=this.drift;
     const outbound=.27+.069*power+.042*this.launch,extension=.733+.066*power;
-    out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.071*tuck-.025*loadEdge+.146*scull*across-arc.inward+.055*trail+.111*freeLeg);
-    out.z=sign*.074*this.shift-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather+
+    out.x=sign*Math.max(.098,base+glide*(-.079+outbound*width)-.071*tuck-.023*recover-.025*loadEdge+.146*scull*across-arc.inward+.055*trail+.111*freeLeg);
+    out.z=sign*.074*this.shift-sign*.071*(1-this.drive)*(1-this.set)+(.17+.021*power)*glide-extension*activation*push+.041*tuck+.062*gather-.031*recover+
       .192*scull*sweep+arc.lead+sign*.146*(this.set-2*Math.min(this.set,Math.max(0,-this.finish,-this.load)))-.338*trail+.061*stamp+.064*freeLeg;
     const liftStep=sign>0?this.liftLeft:this.liftRight;
     const support=sign>0?this.liftRight:this.liftLeft;
@@ -446,8 +464,8 @@ export class SkatingStroke {
     out.lift=((((.089+.028*power)*activation+.059*this.launch*glide)*lift+arc.lift+.016*scull*pulse(t,.52,.76,.98))*
       (1-smooth(support,.02,.69))+.067*liftStep)*settle+
       (.026+.048*smooth(this.speed,1,6))*trail+.089*freeLeg;
-    out.pitch=((.259+.087*power)*activation*toe+.055*scull*across)*settle+.255*trail+.154*freeLeg;
-    out.roll=sign*(.056+.269*glide*width-.045*loadEdge+.196*scull*across+.127*trail)-.316*bank-.265*this.skid;
+    out.pitch=((.259+.087*power)*activation*toe+.055*scull*across+.093*recover)*settle+.255*trail+.154*freeLeg;
+    out.roll=sign*(.056+.269*glide*width-.045*loadEdge+.196*scull*across+.127*trail-.109*recover)-.316*bank-.265*this.skid;
     // Steer the loaded blade along the velocity of its own track. On a
     // straight glide this is much narrower than the angle of the thigh.
     // Keep an outward toe during the start and release on a natural arc.

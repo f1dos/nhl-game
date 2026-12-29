@@ -684,6 +684,20 @@
   border: 2px solid #5e586d;
   position: relative;
 }
+.prospect-avatar img {
+  width: 70px;
+  height: 70px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.draft-more {
+  display: block;
+  margin: 14px auto;
+}
+.prospect-facts .ep-number {
+  font-variant-numeric: tabular-nums;
+  color: #b6dafe;
+}
 .prospect-avatar span {
   font-size: 32px;
 }

@@ -114,6 +114,8 @@ export class PlayerHead {
   private jawSet=0;
   private cheekDrag=0;
   private flareDelay=0;
+  private cheekSettle=0;
+  private gazeLead=0;
   private jawShift=0;
   private glanceTimer=0;
   private glanceBias=0;
@@ -248,7 +250,7 @@ export class PlayerHead {
     this.blinkPeriod=3.45+(tile%17)*.09;
     this.blinkPhase=(tile*.61803398875%1)*this.blinkPeriod;
     this.reaction.reset(this.blinkPhase);
-    this.cheekDrag=this.flareDelay=this.jawShift=0;
+    this.cheekSettle=this.gazeLead=this.cheekDrag=this.flareDelay=this.jawShift=0;
     this.faceLoad.set(0,0,0,0);
     this.microSeed=(tile+1)*277;
     this.glanceTimer=.33+.2*tint;this.glanceBias=this.jawSet=0;
@@ -564,6 +566,13 @@ export class PlayerHead {
     const recoil=THREE.MathUtils.clamp(action?.pressureSide??0,-1,1)*brace;
     const drag=this.cheekDrag=THREE.MathUtils.damp(this.cheekDrag,recoil,26,dt);
     const shift=this.jawShift=THREE.MathUtils.damp(this.jawShift,drag,13,dt);
+    // An eye shift precedes the brow. Track the residual, so the two
+    // brows relax again once the head has caught up with the new target.
+    const leadTarget=THREE.MathUtils.clamp(lookSide-this.gazeX,-.58,.58);
+    this.gazeLead=THREE.MathUtils.damp(this.gazeLead,leadTarget,15,dt);
+    const intake=inhale*effort*(1-jaw)*(1-r.shout);
+    const muscle=THREE.MathUtils.clamp(.56*jaw+.43*r.cheek+.34*r.exhale-.37*intake,-.42,1);
+    const cheekLag=this.cheekSettle=THREE.MathUtils.damp(this.cheekSettle,muscle,10,dt);
     const flareLag=this.flareDelay=THREE.MathUtils.damp(this.flareDelay,r.flare,9,dt);
     const vent=THREE.MathUtils.smoothstep(this.winceAge,.085,.20)*(1-THREE.MathUtils.smoothstep(this.winceAge,.25,.49));
     // A call to a linemate or instructions from the bench have a
@@ -595,12 +604,12 @@ export class PlayerHead {
       const lipX=.0028*r.shout-.0072*r.round-.0016*r.seal;
       const cheekX=.0018*r.shout-.0011*inhale*r.focus, dragX=-.0039*drag, shiftX=-.0024*shift;
       const archY=.10*call-.0013*tension+.0076*r.surprise-.0024*r.focus-.0023*r.browSet-.0022*r.shout;
-      const archScan=.0014*scan+.0036*r.asymmetry+.0037*r.browLead;
+      const archScan=.0014*scan+.0036*r.asymmetry+.0037*r.browLead+.0028*this.gazeLead;
       const sealY=.0019*r.seal,lipY=.0028*r.shout-.0037*r.round-sealY;
-      const lipTilt=.0021*r.asymmetry+.0012*drag, cheekY=.0022*r.cheek+lift-.0014*r.jawRelease, lidTilt=.0014*r.cheek*r.asymmetry;
+      const lipTilt=.0021*r.asymmetry+.0012*drag, cheekY=.0022*r.cheek+lift-.0014*r.jawRelease+.0023*cheekLag, lidTilt=.0014*r.cheek*r.asymmetry;
       const flareY=.0019*r.flare, bridgeY=-.001*r.focus;
       const jawZ=tension+.47*jaw, leadZ=.47*lead*jaw;
-      const archZ=.0016*tension+.0013*r.focus+.0015*r.browSet, cheekZ=.0037*r.cheek, dragZ=.0017*drag;
+      const archZ=.0016*tension+.0013*r.focus+.0015*r.browSet, cheekZ=.0037*r.cheek+.0022*cheekLag, dragZ=.0017*drag;
       const bridgeZ=.0014*r.focus, lipZ=.0022*r.round-.0014*r.seal;
       const jawArc=-.17*breath-.0017*r.jawRelease;
       const puff=.0012*r.round+.00093*r.exhale-.0008*r.seal;
@@ -671,14 +680,15 @@ export class PlayerHead {
     const flinch=THREE.MathUtils.smoothstep(this.winceAge,0,.043)*
       (1-THREE.MathUtils.smoothstep(this.winceAge,.052,.154));
     const narrow=THREE.MathUtils.clamp(.038+.039*effort+.076*r.lidFollow+.154*jaw+.088*smile+
-      .086*Math.max(0,-lookUp)-.126*r.track+
+      .086*Math.max(0,-lookUp)-.126*r.track+.083*cheekLag+
       .53*flinch+.106*r.focus+.061*r.cheek+.133*r.shout-.31*r.surprise,.004,.88);
     this.squint=THREE.MathUtils.damp(this.squint,narrow,narrow>this.squint?24:8,dt);
     const amount=blink+(1-blink)*this.squint;
     // The local mirror already compensates the left-shot skeleton's
     // negative X scale. Both eyes follow the same world-space target.
+    const saccade=THREE.MathUtils.smoothstep(Math.abs(leadTarget),.105,.43);
     const horizontal=THREE.MathUtils.damp(this.gazeX,
-      THREE.MathUtils.clamp(lookSide+this.glanceBias*(1-.82*r.focus),-.87,.87),22+17*r.track,dt);
+      THREE.MathUtils.clamp(lookSide+this.glanceBias*(1-.82*r.focus),-.87,.87),17+20*r.track+24*saccade,dt);
     const vertical=THREE.MathUtils.damp(this.gazeY,THREE.MathUtils.clamp(lookUp-.09,-.78,.53),19+9*r.track,dt);
     this.tension.set(amount,breath,smile,flinch);
     if(amount===this.blink && Math.abs(horizontal-this.gazeX)+Math.abs(vertical-this.gazeY)<.001){

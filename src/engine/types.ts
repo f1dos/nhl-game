@@ -26,6 +26,7 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  epId?: number;
   tradeProtection?: import("./tradeProtection").TradeProtection;
   releaseClause?: import("./releaseClauses").ReleaseClause;
   loan?: import("./loans").Loan;
@@ -43,7 +44,7 @@ export interface Player {
   goalieUse?: import("./creaseRotation").GoalieUse[];
   shoots?: "L" | "R";
   league?:
-    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen" | "Eredivisie" | typeof import("./worldRules").secondDivisionIds[number];
+    "NHL" | "AHL" | "OHL" | "WHL" | "USHL" | "SHL" | "Liiga" | "NL" | "DEL" | "KHL" | "Czech" | "ICE" | "SVK" | "EIHL" | "Metal Ligaen" | "Eredivisie" | import("./worldRules").LeagueId;
   currentClub?: string;
   leagueSource?: "hockeytech" | "generated";
   contractType?: "NHL" | "AHL" | "ELC" | "international";
@@ -227,6 +228,7 @@ export interface RecordStats {
   form: string[];
 }
 export interface Team {
+  bench?:import("./benchWorld").BenchSeason;
   school?: import("./academy").School;
   loanCharge?:number;
   returningCharge?:number;
@@ -234,6 +236,9 @@ export interface Team {
   importLog?:{year:number;ids:string[]};
   matchSelection?:boolean;
   domesticGames?: number;
+  split?: { seed:number; points:number };
+  postseasonBarred?: boolean;
+  legacyDraw?: boolean;
   competition?: import("./worldRules").LeagueId;
   accent?: string;
   /** Match-only workload, keyed by goalkeeper for mid-game changes. */
@@ -288,6 +293,7 @@ export interface InternationalCandidate {
   league: NonNullable<Player["league"]>;
   club: string;
   contractUntil: number;
+  beforeNhlHold?: "free" | "release-required";
   transferStatus: "free" | "release-required" | "rights-restricted";
   desiredSalary: number;
   releaseRate?:number;
@@ -331,6 +337,7 @@ export type ProspectTrait =
   | "college-first"
   | "development";
 export interface DraftProspect {
+  statsYear?: number;
   player: Player;
   region: ScoutingRegion;
   trueRank: number;
@@ -432,6 +439,7 @@ export interface TeamNeed {
   budget: number;
 }
 export interface AiGeneralManagerProfile {
+  planYear?:number;
   strategy: FranchiseStrategy;
   aggression: number;
   patience: number;
@@ -499,6 +507,8 @@ export type ManagementEventCategory =
   | "organization"
   | "league";
 export interface ManagementEvent {
+  inquiryFrom?:string;
+  bid?:import("./tradeCalls").TradeCall;
   publicNewsClubs?: string[];
   assistantReviewed?: boolean;
   id: string;
@@ -565,6 +575,7 @@ export interface DraftAsset {
   history: { date: string; from: string; to: string }[];
 }
 export interface DraftState {
+  registerVersion?: number;
   year: number;
   status: "scouting" | "draft" | "complete";
   prospects: DraftProspect[];
@@ -736,6 +747,7 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  benchNews?:import("./benchWorld").BenchNews[];
   coverLog?: import("./reserveCover").CoverSpell[];
   europeanDraft?: import("./academy").Selection[];
   transferBook?: import("./leagueMarket").TransferEntry[];

@@ -1,3 +1,5 @@
+import { linkEntryIdentity } from "./prospectIndex";
+import {refreshNhlHolds} from "./nhlReserve";
 import {minorVeto} from "./tradeProtection";
 import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
 import { europeanPlayerMean, worldRatingsRevision } from "./worldRules";
@@ -643,6 +645,7 @@ function createMinorPlayer(
   player.nation = identity.nation;
   player.identitySource = "hockeytech";
   player.leagueSource = "hockeytech";
+  linkEntryIdentity(player,2026);
   player.league = league;
   player.currentClub = identity.club;
   player.contractType = league === "AHL" ? "AHL" : undefined;
@@ -768,6 +771,7 @@ export function refreshInternationalMarket(g: Game, r: RNG) {
   g.internationalOffers = open.filter(o=>pending.some(p=>p.player.id===o.playerId)).map(o=>({
     ...o,submittedRound:0,decisionRound:2,message:g.language==="ru"?"Ответ после второго тура нового сезона.":"Decision after round two of the new season."
   }));
+  refreshNhlHolds(g);
 }
 
 const contractName = (name: string) =>

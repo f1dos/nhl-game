@@ -161,6 +161,7 @@ sealed class GameWindow : Form {
             case ".css":return "text/css; charset=utf-8";
             case ".jpg":return "image/jpeg";
             case ".png":return "image/png";
+            case ".gif":return "image/gif";
             case ".svg":return "image/svg+xml";
             case ".webp":return "image/webp";
             case ".glb":return "model/gltf-binary";
@@ -274,7 +275,9 @@ sealed class GameWindow : Form {
         await WaitFor(core,"document.querySelector('.kg-choice') && (document.querySelector('.kg-choice').click(),true)",35);
         await WaitFor(core,"document.querySelectorAll('.kg-options button')[3] && (document.querySelectorAll('.kg-options button')[3].click(),true)",8);
         await WaitFor(core,"document.querySelector('footer .kg-primary') && (document.querySelector('footer .kg-primary').click(),true)",8);
-        string arena=await WaitFor(core,"window.__arena3d?.renders>10 && window.__arena3d.dressedOnIce===12 && window.__arena3d",80);
+        // The broadcast frustum can exclude the goalie behind the play.
+        // Verify all twelve assignments, including explicitly culled actors.
+        string arena=await WaitFor(core,"window.__arena3d?.renders>10 && window.__arena3d.quality==='high' && window.__arena3d.reflections && window.__arena3d.characters===12 && window.__arena3d.dressedOnIce>0 && window.__arena3d.dressedOnIce+window.__arena3d.offIce===12 && window.__arena3d",80);
         File.WriteAllText(Path.Combine(Launcher.Home,"verify.log"),menu+"\n"+arena+"\n"+assets+"\nLocal images: "+ContentPacks.ImagesServed);
         Close();
     }

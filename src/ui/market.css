@@ -95,7 +95,7 @@
 .world-market .im-years button{padding:4px;justify-content:center;flex:1}
 .im-balance,.im-terms p{grid-column:1/-1;margin:0}
 .im-balance strong,.im-pending svg{color:#8edfc1}.im-terms p[role=alert]{color:#ffb6aa}
-.im-lock{gap:12px;align-items:flex-start}.im-lock svg{color:#edce9c}
+.im-lock{gap:12px;align-items:flex-start;background:#edce9c0a;border-bottom:1px solid #edce9c26}.im-lock b,.im-lock svg{color:#edce9c}.im-lock svg{flex:none}.im-lock p{margin:5px 0 0}
 .im-pending svg{vertical-align:middle;margin-right:8px}
 .im-empty{display:grid;gap:12px;min-height:190px;justify-items:center;align-content:center;color:var(--im-dim);text-align:center}
 .im-note{font-size:11px;color:var(--im-dim);padding:12px 2px}

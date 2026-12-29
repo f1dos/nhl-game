@@ -1,3 +1,6 @@
+import {clubs as nhlClubs} from "../engine/database";
+import {nhlBlock,nhlReserve} from "../engine/nhlReserve";
+import {independentIds,northCompetitions,openMarket} from "../engine/expandedRules";
 import {ProtectionNote,ProtectionField} from "./TradeProtection";
 import {protectionYear,type TradeProtection} from "../engine/tradeProtection";
 import {ReleaseField,ClauseNote} from "./ReleaseClause";
@@ -37,7 +40,7 @@ export default function InternationalMarket({game,edit}:Props){
   const tr=(a:string,b:string)=>ru?a:b;
   const [page,setPage]=useState<"search"|"shortlist"|"reports">("search");
   const list=page!=="search";
-  const [league,setLeague]=useState<MarketLeague>(game.competition?"AHL":"USHL");
+  const [league,setLeague]=useState<MarketLeague>(game.competition==="AHL"?"NHL":game.competition?"AHL":"USHL");
   const [clubId,setClubId]=useState("");
   const [selected,select]=useState("");
   const [pos,position]=useState("");
@@ -91,6 +94,7 @@ export default function InternationalMarket({game,edit}:Props){
     select(c.player.id);
     if(window.matchMedia("(max-width: 860px)").matches)panel.current?.scrollIntoView({block:"start",behavior:"smooth"});
   }
+  if(game.competition==="PWHL")return <section className="world-market"><h3>PWHL</h3><p>{tr("Для усиления состава откройте свободных агентов или составы соперниц. Переходы из мужских лиг недоступны.","Use free agency or explore other PWHL rosters. Transfers from men's leagues are unavailable.")}</p></section>;
   return <section className="world-market" aria-label={tr("Международный рынок","International market")}>
     <div className="im-head">
       <div><h2>{tr("Международный рынок","International market")}</h2>
@@ -111,10 +115,10 @@ export default function InternationalMarket({game,edit}:Props){
         <div className="im-filters">
           {!list&&<>
             <Select aria-label={tr("Лига","League")} value={league} onChange={e=>{setLeague(e.target.value as MarketLeague);setClubId("");changePage("search")}}>
-              <optgroup label={tr("Северная Америка","North America")}>{northLeagues.map(l=><option key={l}>{l}</option>)}</optgroup>
-              {[firstDivisionIds,secondDivisionIds].map((ids,index)=>
+              <optgroup label={tr("Северная Америка","North America")}>{["NHL",...northCompetitions].filter(l=>openMarket(l,game.competition)).map(l=><option key={l}>{l}</option>)}</optgroup>
+              {[[...firstDivisionIds,...independentIds],secondDivisionIds].map((ids,index)=>
                 <optgroup key={index} label={index?tr("Вторые лиги","Second divisions"):tr("Высшие лиги","Top divisions")}>
-                  {ids.filter(id=>id!==game.competition).map(id=>
+                  {ids.filter(id=>openMarket(id,game.competition)).map(id=>
                     <option key={id} value={id}>{ru?leagues[id].name:leagues[id].en}</option>)}
                 </optgroup>)}
             </Select>
@@ -140,7 +144,7 @@ export default function InternationalMarket({game,edit}:Props){
             return <button key={p.id} aria-pressed={active===c} onClick={()=>choose(c)} className="im-grid im-row">
               <span className="im-who"><Photo p={p}/><span><strong>{p.name}</strong><small>{p.pos} · {list?c.league+" · ":""}{c.club}</small></span></span>
               <span>{p.age}</span><b className={"im-ovr"+(grade.exact?" sc-confirmed":"")}>{grade.ovr}</b><span>{grade.potential}</span>
-              <span className={"im-status "+c.transferStatus}>{label(c,ru)}</span><ChevronRight/>
+              <span className={"im-status "+c.transferStatus}>{nhlReserve(game,c.player)?.team && c.transferStatus==="rights-restricted"?"NHL · "+nhlReserve(game,c.player)!.team:label(c,ru)}</span><ChevronRight/>
             </button>;
           })}
           {filtered.length>limit&&<button className="im-more" onClick={()=>more(limit+40)}>{tr("Показать ещё","Show more")} · {filtered.length-limit}</button>}
@@ -185,7 +189,10 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   const fixed=report.exact&&!!internationalExit(game,c);
   const terms={salary,years,signingBonus:bonus,transferFee:fixed?report.fee??transferFee:transferFee,role,developmentPlan,tradeProtection,releaseClause:clause};
   const contacted=c.contactedBy===game.user;
-  const locked=c.transferStatus==="rights-restricted";
+  const hold=nhlBlock(game,p);
+  const rights=nhlReserve(game,p);
+  const owner=rights&&nhlClubs.find(([code])=>code===rights.team);
+  const locked=!!hold||c.transferStatus==="rights-restricted";
   const ready=report.level>=40;
   const step=pending?3:contacted?2:ready?1:0;
   const roleNames={depth:tr("Резерв","Depth"),rotation:tr("Ротация","Rotation"),"top-six":tr("Ведущая роль","Key player")};
@@ -219,13 +226,17 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
       </div>
       <span className="im-grade"><strong>{report.ovr}</strong>OVR</span>
     </div>
-    {report.exact&&<ClauseNote g={game} p={p} active={fixed}/>}
+    {locked&&<div className="im-lock"><LockKeyhole/><div>
+      <b>{hold&&owner?owner[1]+" "+owner[2]:label(c,ru)}{!hold&&c.contractUntil>game.year?" · "+c.contractUntil:""}</b>
+      <p>{hold||why}</p>
+    </div></div>}
+    {!locked&&report.exact&&<ClauseNote g={game} p={p} active={fixed}/>}
     {pending&&<ProtectionNote g={game} terms={offer.tradeProtection} next/>}
     {pending&&<ClauseNote g={game} clause={offer.releaseClause} next/>}
     <ScoutIntel game={game} report={report} ru={ru} restricted={locked}/>
     {!report.exact&&!pending&&<ScoutOrders game={game} ru={ru} restricted={locked} points={budget} funds={funds} level={report.level}
       buy={service=>act(g=>scoutInternationalPlayer(g,id,service,locked?p:undefined))}/>}
-    {locked?<div className="im-lock"><LockKeyhole/><div><b>{label(c,ru)}{c.contractUntil>game.year?" · "+c.contractUntil:""}</b><p>{why}</p></div></div>:<>
+    {!locked&&<>
     <div className="im-steps">{[tr("Скаутинг","Scout"),tr("Агент","Agent"),tr("Условия","Offer"),tr("Ответ","Decision")].map((s,i)=><span key={s} className={i===step?"current":i<step?"done":""}>{s}</span>)}</div>
     {!contacted?null:pending?<div className="im-pending"><BadgeCheck/><b>{actionText}</b><p>{offer.message}</p><strong>{money(offer.salary)} × {offer.years} · {roleNames[offer.role]}</strong>
       <p>{tr("Бонус","Bonus")} {money(offer.signingBonus)} · {tr("Выкуп","Fee")} {money(offer.transferFee)}</p></div>:

@@ -1,3 +1,5 @@
+import { committedNextSeason, nextSeasonCost, salaryTotal, signContract } from "../src/engine/contracts";
+import { nextCap } from "../src/engine/dealRules";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
@@ -149,7 +151,7 @@ test("cap projection combines movements, renewal and already counted injured pla
   const base = payroll(t.players),
     r = projectedPayroll(t, incoming, out.id, ext.id, 5);
   assert.ok(
-    Math.abs(r.today - (base + payroll([incoming]) - payroll([out]) - ext.salary + 5)) <
+    Math.abs(r.today - (base + payroll([incoming]) - payroll([out]))) <
       0.00001,
   );
   assert.equal(
@@ -196,12 +198,14 @@ test("breaking a specific line promise costs trust even when total ice time is m
  }
  const a=g.iceAgreements![0];assert.equal(a.roleGames,7);assert.equal(a.status,"broken");assert.ok(p.relationship!<baseline);
 });
-test("match-day medical decisions take precedence and a one-year renewal expires next summer",()=>{
+test("match-day medical decisions take precedence and a one-year extension starts next season",()=>{
  const {g,t}=setup(),p=t.players[0];p.years=1;
  const e={category:"medical",action:"injuries",priority:"high",requiresResponse:true,responseDue:addDays(g.calendar!.date,2)} as ManagementEvent;
  assert.equal(deadlineGroup(e,g.calendar!.date,false),1);assert.equal(deadlineGroup(e,g.calendar!.date,true),0);
  const r=projectedPayroll(t,undefined,"",p.id,4,1),two=projectedPayroll(t,undefined,"",p.id,4,2);
- assert.equal(two.today,r.today);assert.ok(Math.abs(two.summer-r.summer-4)<1e-6);
+ assert.equal(two.today,r.today);assert.equal(two.summer,r.summer);
+ const base=projectedPayroll(t,undefined,"","",0);
+ assert.equal(r.today,base.today);assert.ok(Math.abs(r.summer-base.summer-4)<1e-6);
 });
 test("a goalie on an affiliate plan gets a starting rotation and develops a goalie-specific skill",()=>{
   const {g,t}=setup();
@@ -214,4 +218,26 @@ test("a goalie on an affiliate plan gets a starting rotation and develops a goal
     g.calendar!.date=addDays(g.calendar!.date,1);
   }
   assert.equal(a.focus,"reboundControl");assert.equal(a.games,2);assert.equal(a.minutes,120);
+});
+
+test("San Jose preview uses scheduled cap hits, real cap, and a one-season extension without touching payroll",()=>{
+  const g=newGame("SJS",114,"en");
+  const t=g.teams.find(t=>t.id===g.user)!;
+  const star=t.players.find(p=>p.name==="Macklin Celebrini")!;
+  assert.ok(nextSeasonCost(g,star)>star.salary);
+  const expiring=t.players.find(p=>p.years===1&&!p.extension&&!p.injury&&!p.loan)!;
+  const before=JSON.stringify(t);
+  const base=projectedPayroll(t,undefined,"","",0,2,undefined,g);
+  const offer=projectedPayroll(t,undefined,"",expiring.id,8.5,1,undefined,g);
+  assert.equal(JSON.stringify(t),before);
+  assert.ok(Math.abs(base.today-salaryTotal(t))<1e-6);
+  assert.equal(base.summer,committedNextSeason(g,t));
+  assert.equal(nextCap(g),113.5);
+  assert.equal(offer.today,base.today);
+  assert.ok(Math.abs(offer.summer-base.summer-8.5)<1e-6);
+  signContract(g,t.id,expiring.id,1,8.5);
+  assert.equal(offer.summer,committedNextSeason(g,t));
+  assert.ok(Math.abs(offer.today-salaryTotal(t))<1e-6);
+  g.rules.cap=117;
+  assert.equal(nextCap(g),117);
 });

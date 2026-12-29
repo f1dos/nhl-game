@@ -88,7 +88,7 @@ export default function PreseasonCenter({
   const phase = campPhase(game);
   const phaseIndex = CAMP_PHASES.findIndex((p) => p.key === phase);
   const countdown = campCountdown(game);
-  const dates = campDates(state.year);
+  const dates = campDates(state.year,game);
   const table = cupStandings(state.cup);
   const competing = state.candidates.filter((c) => c.status === "competing");
   const userRow = table.findIndex((row) => row.team === game.user) + 1;

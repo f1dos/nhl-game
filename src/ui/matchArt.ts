@@ -210,11 +210,12 @@ export function buildMatchNight(
       fanWave: wave,
     });
     shader.vertexShader = goalMotionShader+
-      "varying float spill; attribute float tile; uniform float fanTime,fanReaction,fanGuests; uniform vec3 fanWave;\n" +
+      "varying float spill; uniform float fanTime,fanReaction,fanGuests; uniform vec3 fanWave;\n" +
       shader.vertexShader
         .replace(
           "#include <uv_vertex>",
           `#include <uv_vertex>
+          float tile=floor(instanceMatrix[0].y*16.+.5);
           vec4 seat=modelMatrix*instanceMatrix[3];
           float seatNoise=fract(dot(seat.xz,vec2(1.901,.823))+seat.y*.39);
           float flipUV=mix(vMapUv.x,1.-vMapUv.x,step(.49,seatNoise));
@@ -254,14 +255,11 @@ export function buildMatchNight(
     shader.fragmentShader="varying float spill;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",
       "outgoingLight*=spill;\n#include <opaque_fragment>");
   };
-  const fans = new THREE.InstancedMesh(
-    crowdGeometry,
-    crowdMaterial,
-    data.attendance.length / 4,
-  );
-  const tiles = new Float32Array(fans.count);
+  // Billboards use only the translation. Keep their atlas column in an
+  // unused matrix channel so one compact draw can serve all eight outfits.
+  const upper:THREE.Matrix4[]=[];
+  crowdGeometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.27,0),1.52);
   const lower = Array.from({ length: 8 }, () => [] as THREE.Matrix4[]);
-  let distant = 0;
   // The expanded bench has a glass wall at z = -17 m. Leave room for
   // a cheering fan's arms, tapering the setback over four rows. Use
   // the source coordinates for the occupancy lookup on both passes.
@@ -287,10 +285,10 @@ export function buildMatchNight(
     const [xx,yy,zz]=housePoint(house,x/100,y/100-.02,z/100);
     dummy.position.set(xx,yy+.82,zz);
     dummy.updateMatrix();
-    fans.setMatrixAt(distant, dummy.matrix);
-    tiles[distant++] = a[j + 3];
+    const seat=dummy.matrix.clone();
+    seat.elements[1]=a[j+3]/16;
+    upper.push(seat);
   }
-  fans.count = distant;
   // Follow the glass through the corners. Build in source-bowl metres.
   const railSeats: THREE.Matrix4[] = [], decks: THREE.Matrix4[] = [];
   for (let row = 0; row < 2; row++) {
@@ -491,13 +489,7 @@ export function buildMatchNight(
     const full=own(rinksideFan(i,homeColor,awayColor));
     seatSections(compact,nearMat,matrices,"Match Night | lower bowl fans "+i,full);
   });
-  crowdGeometry.setAttribute(
-    "tile",
-    new THREE.InstancedBufferAttribute(tiles, 1),
-  );
-  fans.layers.set(1);
-  bowl.add(fans);
-
+  seatSections(crowdGeometry,crowdMaterial,upper,"Match Night | upper bowl fans");
   // Occupied seats are covered by spectator portraits. Draw the original
   // three-dimensional seat shells in the visible gaps.
   const chair = own(new THREE.BufferGeometry());

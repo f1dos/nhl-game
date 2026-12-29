@@ -1,5 +1,12 @@
 import {MathUtils,Vector3} from "three";
 
+/** A long highlight can include a turnover. The puck decides which net
+ * to frame once it crosses a blue line. Keep the same rail through neutral
+ * ice, where a contested puck may change hands several times a second. */
+export function attackingEnd(previous:number,puckX:number){
+  return Math.abs(puckX)>8.5 ? Math.sign(puckX) : previous;
+}
+
 /** Look ahead through a diagonal release. A pass coming toward the
  * camera needs more setback than the same pass along the far boards.
  * Extend the lens before the puck leaves, then ease back after reception. */

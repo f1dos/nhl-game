@@ -1,3 +1,4 @@
+import {StickWear,type BrokenShaft} from "./stickWear";
 import {CELEBRATION_LENGTH, LINE_START, FIGHT_LENGTH, fightSchedule, fightAxis, fightBeat, ramp, type Fight} from "./afterWhistle";
 import { syncGoalieRoles } from "./ratings";
 import {CentreGuard} from "./centreGuard";
@@ -17,6 +18,7 @@ import {routeExchange,returnLane,startExchange,wallOffer,type PointExchange} fro
 import {gameStatePressure,lateSystem} from "./closingPlan";
 import {RushSupport,SupportRoutes,rotatePoints,neutralTrap} from "./supportRoutes";
 import {joinContest,reachIn,contestPressure,pryRim,type PuckContest} from "./puckContest";
+import {readLowPlay} from "./lowRotation";
 import {wallRead,steerWall,type WallRead} from "./wallRead";
 import {OutletSupport} from "./outletSupport";
 import {looseRoute,readRace,nextTouch,chaseCrease,reachCrease,inScramble,type CreaseReach} from "./puckRace";
@@ -59,6 +61,7 @@ import {absorbRail,finishShoulder,hitResponse,pinnedAtWall,shoulderMeet,type Sho
 import { planCover, coverRoute, type CoverRush } from "./coverRush";
 
 export interface SkaterBody {
+  missingStick?:boolean;
   /** Propulsion from the ice only, excluding knockback from other bodies. */
   push?: number;
   creaseReach?:CreaseReach;
@@ -88,6 +91,7 @@ export interface SpatialCue {
     | "pass"
     | "receive"
     | "tip"
+    | "stick-break"
     | "windup"
     | "shot"
     | "check"
@@ -170,6 +174,7 @@ export interface SpatialStoppage {
   reaction?: GoalReaction;
 }
 export interface SpatialFrame {
+  brokenShaft?:BrokenShaft;
   // Snapshot of the live assignment, shared by replay and real-time rigs.
   routes?:import("./unitPlay").Routes;
   laneView?:import("./cameraLane").LaneView;
@@ -351,6 +356,7 @@ export class SpatialMatch {
   private readonly support=new SupportRoutes();
   private readonly rush=new RushSupport();
   private third?:Rotation;
+  private lowPlay?:ReturnType<typeof readLowPlay>;
   private thirdArrival?:{passer:string;runner:string;until:number};
   private thirdPass?:SpatialMatch['flight'];
   private readonly power=new PowerUnit();
@@ -457,6 +463,7 @@ export class SpatialMatch {
   /** Work deferred to the end of a presentation stoppage. */
   private readonly aggregate?:SpatialMatchOptions["aggregate"];
   private finishAfterWhistle = false;
+  private readonly equipment:StickWear;
   constructor(
     home: Team,
     away: Team,
@@ -464,6 +471,7 @@ export class SpatialMatch {
     readonly playoffs = false,
     options: SpatialMatchOptions = {},
   ) {
+    this.equipment=new StickWear(seed^0x316c493c);
     this.aggregate=options.aggregate;
     this.clockRate = options.clockRate ?? 1;
     this.presentation = !!options.presentation;
@@ -1767,6 +1775,31 @@ export class SpatialMatch {
         this.cycle=undefined;
       else this.frame.cutting=play.cutter;
     }
+    // Read a possession along the goal line before the actual check.
+    // Called routes and assignments retain priority on both sides.
+    if(owner && !owner.goalie && !owner.missingStick && !play && !runner && !this.third && !hunt &&
+       !this.wrist && !this.pendingPass && !flight && !this.boardContact && !this.frame.duel &&
+       !this.penalties.length && !this.pullGoalie.some(Boolean) && this.frame.delayedOffside===undefined &&
+       (this.time<3600 || this.playoffs) && !this.changing.some(Boolean) &&
+       !this.manualStations[owner.side].get("5v5")?.size && !this.manualStations[1-owner.side].get("5v5")?.size &&
+       this.attackPlan(owner.side,this.actualLine[owner.side])!=="high"){
+      const read=this.frame.slotRead;
+      const rotation=this.lowPlay=readLowPlay({
+        carrier:owner,players:this.frame.bodies,spots,dir:this.direction(owner.side),wing:side(owner.z),
+        defender:id=>this.player(id).pos==="D",previous:this.lowPlay,occupied:read?.finisher,marker:read?.marker,
+        unavailable:b=>b.id===wallOutlet || b.id===read?.farPost || chasing.includes(b.id) ||
+          this.battles.recovery.has(b.id) || !!this.frame.routes?.[b.id] ||
+          (b.side!==owner.side && !!this.teams[b.side].tactics.markPlayer)
+      });
+      if(rotation){
+        const {far,high,cover}=rotation;
+        const roles:Record<string,import("./unitPlay").UnitRoute>={...this.frame.routes};
+        if(far)roles[far]="slip";
+        if(high)roles[high]="trail";
+        if(cover)roles[cover]="seal";
+        this.frame.routes=roles;
+      }
+    }else this.lowPlay=undefined;
     const tie=this.boardContact;
     if(tie?.outlet && tie.lane && owner?.id===tie.carrier && this.skatingTime<tie.until){
       spots.set(owner.id,{x:owner.x,z:owner.z});
@@ -1987,7 +2020,7 @@ export class SpatialMatch {
     b.vz += az;
     // Recover an edge before steering back toward the loose puck.
     const stagger=(this.battles.recovery.get(b.id)??0)-this.skatingTime;
-    if(stagger>0){
+    if(stagger>0 && !b.missingStick){
       const q=clamp(stagger/.42,0,1);
       const unable=q*q*(3-2*q)*.94;
       b.vx-=ax*unable;b.vz-=az*unable;
@@ -2086,6 +2119,7 @@ export class SpatialMatch {
   }
 
   private takePuck(b: SkaterBody, passer?: string, contact: Dot = this.frame.puck, reception?:SpatialCue["reception"], at:Dot=b) {
+    if(b.missingStick)return;
     // Do not keep a locked skate or a blocking blade on a new owner.
     for(const o of this.frame.bodies)if(o.brace && o.side===b.side)o.brace=undefined;
     this.netCycle=undefined;
@@ -2194,7 +2228,31 @@ export class SpatialMatch {
     if (passer || reception) this.cue("receive",b.id,passer,{...point,reception});
   }
 
+  private snapShaft(b:SkaterBody,broken:BrokenShaft){
+    this.frame.brokenShaft=broken;
+    b.missingStick=true;
+    this.battles.recovery.set(b.id,this.skatingTime+90);
+    this.cue("stick-break",b.id,undefined,{x:broken.x,z:broken.z,
+      release:broken.mode==="battle"?undefined:broken.mode});
+  }
+  private replaceShaft(){
+    const f=this.frame,broken=f.brokenShaft;
+    if(!broken)return;
+    const b=f.bodies.find(p=>p.id===broken.id);
+    // Keep the loose pieces on the ice after a bench exchange. Only
+    // remove them at a dead puck, never while a shot is still live.
+    const clear=f.stoppage && (f.stoppage.phase==="lineup" ||
+      f.stoppage.phase==="drop" || f.stoppage.t>1.3);
+    const received=b && f.tick-broken.tick>9 &&
+      Math.abs(b.x-BENCH.centerX[b.side])<5.4 && b.z<-RINK.boardsZ+1.6;
+    if(clear || received || !b){
+      if(b?.missingStick || !b)this.battles.recovery.delete(broken.id);
+      if(b)b.missingStick=undefined;
+      if(clear)f.brokenShaft=undefined;
+    }
+  }
   private canRecover(b: SkaterBody) {
+    if(b.missingStick)return false;
     if((this.battles.recovery.get(b.id)??0)>this.skatingTime)return false;
     const pin=this.boardContact;
     if (pin && this.skatingTime < pin.until && (b.id===pin.hitter || b.id===pin.carrier)) return false;
@@ -2542,8 +2600,9 @@ export class SpatialMatch {
           const index=Number(b.id===f.b),sign=index?1:-1;
           const beat=fightBeat(t,index,f.style);
           const radius=.49+.32*beat.guard-.31*beat.lock+.075*beat.pull+
-            .18*beat.recoil-.066*beat.extend+.93*beat.split;
-          const slip=.13*Math.sin(t*3.1)*beat.lock;
+            .168*beat.recoil-.052*beat.extend+.93*beat.split-.045*beat.tie+.052*beat.cover;
+          const slip=.109*Math.sin(t*3.1)*beat.lock+
+            sign*(.125*beat.dodge-.081*beat.hook+.058*Math.sin(t*4.54+index)*beat.tie);
           if(t>8.65)this.glide(b,PENALTY_BOX.centerX[b.side],PENALTY_BOX.doorZ-.4,3.8,dt);
           else this.glide(b,f.x+sign*dx*radius-dz*slip,f.z+sign*dz*radius+dx*slip,4.7,dt,6);
         }else{
@@ -2697,6 +2756,7 @@ export class SpatialMatch {
   step() {
     if (this.done || this.intermission) return;
     this.frame.tick++;
+    if(this.frame.brokenShaft)this.replaceShaft();
     this.frame.railContact=undefined;
     this.frame.postContact=undefined;
     this.frame.stickPlay=undefined;
@@ -3036,7 +3096,9 @@ export class SpatialMatch {
         const strain=this.keeperLoad(b);
         this.skate(b, spot.x, spot.z, (3.6 + (p.attributes.goaliePosition ?? 70) * 0.012)*(1-.042*strain), dt);
       } else {
-        const target = spots.get(b.id)!;
+        // An unarmed skater goes to his own bench for a fresh stick.
+        // Do not send an active substitute onto the ice as a sixth skater.
+        const target = b.missingStick?{x:BENCH.centerX[b.side],z:-RINK.boardsZ+.65}:spots.get(b.id)!;
         const tactics = this.teams[b.side].tactics;
         const top =
           (5.33 + (p.attributes.speed ?? 70) * 0.061) *
@@ -3675,6 +3737,9 @@ export class SpatialMatch {
         this.queueChip(carrier,lane,5.4);
       }else if(!freed && carrier===owner)this.challengeCarrier(carrier,previousSkaters,dt,impact,
         {x:previousX,z:previousZ},previousProbe);
+      // A poke, pin or fracture can release the puck in this very tick.
+      // Never let the dispossessed skater schedule a pass after contact.
+      if(carrier.id!==this.owner)carrier=undefined;
     }
     if (this.frame.delayedOffside !== undefined) {
       const side = this.frame.delayedOffside, dir = this.direction(side);
@@ -3891,7 +3956,14 @@ export class SpatialMatch {
       }
       this.cue("check", pressure.id, owner.id, { contact: body ? (pin?"pin":"body") : "stick",impact:{nx,nz,load} });
       if (hardHit) this.emit("hit", pressure, alongBoards ? "Силовой приём у борта" : "Силовой приём");
-      if(pin && !this.wrist && !this.pendingPass && load<.86){
+      // Only a shaft under a blade check or trapped at the wall can snap.
+      // Settle the live puck through the same loose-puck solver below.
+      if((pin || !body) && !this.frame.brokenShaft && !this.wrist && !this.pendingPass){
+        const broken=this.equipment.stress(this.frame.tick,owner.id,"battle",puck.x,puck.z,
+          owner.vx*.48+nx*1.6,owner.vz*.48+nz*1.6,load);
+        if(broken)this.snapShaft(owner,broken);
+      }
+      if(pin && !owner.missingStick && !this.wrist && !this.pendingPass && load<.86){
         // A carrier with his hips against the rail can protect the puck and
         // kick it to one available teammate instead of spilling it every time.
         const wall=boardEdge(owner.x,owner.z);
@@ -4000,6 +4072,20 @@ export class SpatialMatch {
       if(release!=="wrist"){
         this.frame.strike={id:owner.id,kind:release,age:0,low:!!tipper,load:this.wrist?.quick?.load??.1,
           axis:unitAxis(this.flight.vx,this.flight.vz),point:{x:origin.x,y:origin.y,z:origin.z}};
+      }
+      // Finish the loaded stroke. A snapped shaft delivers a weak,
+      // deflected loose puck, not a 34 m/s shot or an invented save.
+      if(!tipper && !this.frame.brokenShaft){
+        const broken=this.equipment.stress(this.frame.tick,owner.id,release,origin.x,origin.z,
+          dx/length*3+owner.vx*.33,dz/length*3+owner.vz*.33);
+        if(broken){
+          const drift=broken.spin*.16;
+          this.flight={vx:dx/length*3.35-drift*dz/length,vz:dz/length*3.35+drift*dx/length,
+            spin:broken.spin,vy:.24,remaining:.67,shooter:owner.id,side:owner.side,shot:false,kind:"loose"};
+          this.snapShaft(owner,broken);
+          this.releasePuck(owner);
+          return;
+        }
       }
       this.cue("shot", owner.id, undefined, { firstTouch:this.flight.firstTouch, launchVelocity:{x:this.flight.vx,z:this.flight.vz,y:this.flight.vy}, screened, height:Math.abs(tz)<GOAL_HALF_WIDTH ? this.flight.height : undefined,z:tz,release });
       this.releasePuck(owner);

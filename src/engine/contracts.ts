@@ -1,3 +1,5 @@
+import {hostedNhlPlayer} from "./nhlReserve";
+import {developmentAge} from "./expandedRules";
 import {agentProtection,agreeProtection,minorVeto,type TradeProtection} from "./tradeProtection";
 import {aiReleaseClause,clauseWage,setClause,validateClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
@@ -65,20 +67,22 @@ export function askingSalary(p: Player, g?: Game, teamId?: string, cap = g?.rule
   const minimum = nhlStarFloor(rating, cap);
   return Math.min(maxContractSalary(cap), Math.round(Math.max(salary, minimum, min) * 100) / 100);
 }
+export function nextSeasonCost(g:Game,p:Player) {
+  const next=g.year+1;
+  if(p.loan)return 0;
+  if(p.extension)return p.extension.salary;
+  if(p.years<=1 && p.firstPaidSeason!==next)return 0;
+  if(!g.competition && p.contractSource==="capwages" && p.annualContractKey){
+    const projection={...p};
+    if(applyAnnualContract(projection,p.annualContractKey,next))return capCharge({...projection,injury:0});
+  }
+  return clubCost(p);
+}
 export function committedNextSeason(g:Game,team:Team){
   const next=g.year+1;
   const retained=g.realTradeSnapshot?(retainedByClub[team.id]?.[next]??0)/1e6:0;
   let committed=(team.returningCharge??0)+chargeFor(team,next)+retained;
-  for(const p of team.players){
-    if(p.loan)continue;
-    if(p.extension){committed+=p.extension.salary;continue;}
-    if(p.years<=1 && p.firstPaidSeason!==next)continue;
-    if(!g.competition && p.contractSource==="capwages" && p.annualContractKey){
-      const projection={...p};
-      if(applyAnnualContract(projection,p.annualContractKey,next)){committed+=capCharge({...projection,injury:0});continue;}
-    }
-    committed+=clubCost(p);
-  }
+  for(const p of team.players)committed+=nextSeasonCost(g,p);
   return Math.round(committed*1e6)/1e6;
 }
 
@@ -88,7 +92,8 @@ export function signingPayroll(g:Game,team:Team){
 }
 
 export function canRenew(p: Player, g: Game) {
-  if(p.loan||p.extension||p.firstPaidSeason===g.year+1)return false;
+  if(p.age>=(developmentAge(g.competition)??Infinity))return false;
+  if(p.loan||hostedNhlPlayer(g,p)||p.extension||p.firstPaidSeason===g.year+1)return false;
   return p.years === 1 || !!g.playerRequests?.requests.some(r => r.playerId === p.id &&
     r.type === "contract" && r.context.askingAav && r.season === g.year && ["open","accepted"].includes(r.status) && p.salary < r.context.askingAav);
 }
@@ -295,7 +300,7 @@ function recruit(g:Game, owners:Map<Player,Team>, quota:number, previousPlan:Gam
   for (const t of g.teams) {
     const vacancies = units.reduce((sum, unit) =>
       sum + Math.max(0, minimum[unit] - t.players.filter(p => group(p) === unit).length), 0);
-    registerRoster(t, g.rules.cap - vacancies * wageFloor(g));
+    registerRoster(t, payrollLimit(g,t) - vacancies * wageFloor(g));
   }
   // Reserve the projected share of NHL contracts for extensions before opening bidding.
   const retained = new Map<Team,number>();

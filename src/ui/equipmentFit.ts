@@ -806,9 +806,11 @@ export function fitEquipment(mesh:THREE.SkinnedMesh, keeper:boolean, joined=fals
         const tuck=1-ease(edge,tip+.006,tip+.055);
         const cuff=1-ease(edge,tip+.012,.234);
         radial.addScaledVector(arm.axis,-along);
-        const r=radial.length(),opening=keeper?.071:.057;
-        if(r>.001)offset.addScaledVector(radial,tuck*.93*(opening/r-1));
-        offset.addScaledVector(arm.axis,cuff*(tip-.097));
+        const r=radial.length(),opening=keeper?.068:.057;
+        if(r>.001)offset.addScaledVector(radial,tuck*.976*(opening/r-1));
+        // Allow for relaxation of the two turned layers; otherwise the
+        // inside corner of the right cuff protrudes through the glove.
+        offset.addScaledVector(arm.axis,cuff*(tip-(low?.098:.103)));
       }
       // Break up a perfectly circular waist with a side gusset and vent.
       const gusset=ease(level,.886,1.06)*(1-ease(level,1.188,1.336));

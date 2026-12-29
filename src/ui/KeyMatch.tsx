@@ -28,7 +28,7 @@ class ArenaBoundary extends Component<{children:ReactNode;failed:()=>void}>{
   componentDidCatch(){this.props.failed()}
   render(){return this.state.failed?null:this.props.children}
 }
-const labels:Record<Action,string>={fight:"Драка · по 5 минут",penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
+const labels:Record<Action,string>={"stick-break":"Сломанная клюшка",fight:"Драка · по 5 минут",penalty:"Удаление",block:"Блокированный бросок",shot:"Бросок",hit:"Силовой приём",battle:"Борьба на пятаке",goal:"Гол",rush:"Выход на ворота",tip:"Подставление",review:"Видеопросмотр",overturned:"Гол отменён · помеха вратарю",save:"Сейв",shootout:"Победа по буллитам"};
 function eventTitle(row:Sample){
   if(row.event==="battle" && row.frame.duel?.zone==="boards")return "Борьба у борта";
   if(row.event==="penalty")return row.frame.stoppage?.infraction==="holding"?"2 мин · задержка":"2 мин · грубость";
@@ -169,7 +169,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
   const [started,setStarted]=useState(false);
   const arena=useArenaLoading();
   const [ready,setReady]=useState(false);
-  const [camera,angle]=useState<CameraMode>("close");
+  const [camera,angle]=useState<CameraMode>("broadcast");
   const ack=useRef(-1);
   const controls=useRef<HTMLDivElement>(null);
   const [log,setLog]=useState<Sample[]>([]);

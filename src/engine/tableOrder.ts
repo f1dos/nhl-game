@@ -1,7 +1,7 @@
 import type { Team, Result } from "./types";
 import { penaltyLog } from "./discipline";
 
-type Split = { pts: number; rw: number; w: number };
+type Split = { pts: number; rw: number; w: number; gf?:number; ga?:number };
 export interface SeasonSplits {
   opponents: Record<string, Split>;
   away: Split;
@@ -15,13 +15,17 @@ export function addSplits(
   points: number,
   win: boolean,
 ) {
-  if (t.competition !== "EIHL") return;
+  if (t.competition !== "EIHL" && t.competition!=="LAT2" && t.competition!=="OHLV") return;
   const data = (t.record.splits ??= { opponents: {}, away: empty(), pim: 0 });
   const versus = side === 0 ? res.away : res.home;
   const update = (s: Split) => {
     s.pts += points;
     s.rw += Number(win && !res.ot);
     s.w += Number(win);
+    if(t.competition!=="EIHL"){
+      s.gf=(s.gf??0)+res.goals[side];
+      s.ga=(s.ga??0)+res.goals[1-side];
+    }
   };
   update((data.opponents[versus] ??= empty()));
   if (side === 1) update(data.away);
@@ -38,11 +42,15 @@ const fallback = (a: Team, b: Team) => a.id.localeCompare(b.id);
 
 export function orderTeams(teams: Team[]) {
   const league = teams[0]?.competition;
+  if((league==="ROU"||league==="HUN2") && teams.every(t=>t.split)){
+    const cut=league==="HUN2"?6:4;
+    return teams.slice().sort((a,b)=>Number(a.split!.seed>cut)-Number(b.split!.seed>cut) ||
+      b.split!.points-a.split!.points || diff(a,b) || goals(a,b) || a.split!.seed-b.split!.seed);
+  }
   if (
     league === "SHL" ||
     league === "HA" ||
-    league === "DEL" ||
-    league === "DEL2"
+    league === "DEL"
   )
     return teams
       .slice()
@@ -53,7 +61,8 @@ export function orderTeams(teams: Team[]) {
           goals(a, b) ||
           fallback(a, b),
       );
-  if (league !== "EIHL")
+  const baltic = league==="DEL2" || league==="POL2" || league==="OHLV" || league==="LAT2";
+  if (league !== "EIHL" && !baltic)
     return teams
       .slice()
       .sort(
@@ -71,6 +80,7 @@ export function orderTeams(teams: Team[]) {
     .sort(
       (a, b) =>
         b.record.pts - a.record.pts ||
+        (league==="DEL2"?diff(a,b)||goals(a,b):0) ||
         a.record.gp - b.record.gp ||
         compare(a.record, b.record),
     );
@@ -78,8 +88,9 @@ export function orderTeams(teams: Team[]) {
     j = i + 1;
     while (
       j < table.length &&
-      table[i].record.gp === table[j].record.gp &&
-      !compare(table[i].record, table[j].record)
+      (league==="DEL2" ? table[i].record.pts===table[j].record.pts&&!diff(table[i],table[j])&&!goals(table[i],table[j]):
+       baltic ? table[i].record.pts===table[j].record.pts :
+        table[i].record.gp === table[j].record.gp && !compare(table[i].record, table[j].record))
     )
       j++;
     if (j === i + 1) continue;
@@ -94,11 +105,24 @@ export function orderTeams(teams: Team[]) {
           combined.pts += row.pts;
           combined.rw += row.rw;
           combined.w += row.w;
+          if(baltic){
+            combined.gf=(combined.gf??0)+(row.gf??0);
+            combined.ga=(combined.ga??0)+(row.ga??0);
+          }
         }
       }
       head.set(t, combined);
     }
-    pool.sort(
+    if(baltic)pool.sort((a,b)=>{
+      const x=head.get(a)!,y=head.get(b)!;
+      const goalDiff=(s:Split)=>(s.gf??0)-(s.ga??0);
+      if(league==="DEL2")return (tracked?y.pts-x.pts || goalDiff(y)-goalDiff(x) || (y.gf??0)-(x.gf??0):0) || fallback(a,b);
+      if(league==="POL2")return (tracked?y.pts-x.pts || goalDiff(y)-goalDiff(x):0) || diff(a,b) || goals(a,b) || b.record.rw-a.record.rw || fallback(a,b);
+      return (tracked ? y.pts-x.pts || goalDiff(y)-goalDiff(x) || (y.gf??0)-(x.gf??0) : 0) ||
+        b.record.w-a.record.w || diff(a,b) || goals(a,b) ||
+        (tracked ? a.record.splits!.pim-b.record.splits!.pim : 0) || fallback(a,b);
+    });
+    else pool.sort(
       (a, b) =>
         (tracked ? compare(head.get(a)!, head.get(b)!) : 0) ||
         a.record.l - b.record.l ||

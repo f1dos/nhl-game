@@ -1,3 +1,4 @@
+import {outfits,kitUniforms,type RosterInk} from "./kitInstances";
 import * as THREE from "three";
 
 // Each skater used to submit its own black radial alpha stamp. All stamps
@@ -45,10 +46,10 @@ export function collectContactShadows(scene:THREE.Scene,roots:THREE.Object3D[]){
 // own bone palette, handedness, team colour, per-eye visibility and world pose.
 type Part=THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
 type Entry={part:Part; root:THREE.Object3D};
-type Draw={group:THREE.InstancedMesh; palette?:THREE.DataTexture; bones?:{value:THREE.DataTexture}; frame:number; order:Part[]; changed:boolean};
+type Draw={personal?:ReturnType<typeof kitUniforms>;group:THREE.InstancedMesh; palette?:THREE.DataTexture; bones?:{value:THREE.DataTexture}; frame:number; order:Part[]; changed:boolean};
 type Batch={parts:Entry[]; positive:Draw; negative?:Draw; geometry:THREE.BufferGeometry;onIce:boolean};
 
-function makeDraw(scene:THREE.Scene,parts:Entry[],flip:boolean,onIce:boolean):Draw{
+function makeDraw(scene:THREE.Scene,parts:Entry[],flip:boolean,onIce:boolean,atlas?:RosterInk):Draw{
   const {part}=parts[0],source=part.material;
   const mat=source.clone();
   mat.onBeforeCompile=source.onBeforeCompile;
@@ -71,6 +72,9 @@ function makeDraw(scene:THREE.Scene,parts:Entry[],flip:boolean,onIce:boolean):Dr
     return draw;
   }
   // One RGBA32F row per rig. The inverse bind matrix occupies column 0..3.
+  const own=outfits.get(source);
+  const personal=own&&atlas?kitUniforms(own,atlas,Math.ceil(parts.length/4)*4):undefined;
+  if(personal){draw.personal=personal;group.renderOrder=part.renderOrder}
   const tape=!!source.userData.seatTape;
   if(part.morphTargetInfluences?.length){
     // Three allocates the texture for the current count on the first write.
@@ -82,9 +86,10 @@ function makeDraw(scene:THREE.Scene,parts:Entry[],flip:boolean,onIce:boolean):Dr
   const bind=part.bindMatrix;
   const palette=new THREE.DataTexture(new Float32Array(width*4*parts.length),width,parts.length,THREE.RGBAFormat,THREE.FloatType);
   const bones=draw.bones={value:palette};
-  mat.customProgramCacheKey=()=>"bench-bones/"+source.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>"bench-bones/"+(personal?.key??"")+"/"+source.customProgramCacheKey();
   mat.onBeforeCompile=(shader,renderer)=>{
     source.onBeforeCompile(shader,renderer);
+    personal?.install(shader);
     if(tape){
       shader.vertexShader="flat varying float seatWax;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
         #include <begin_vertex>
@@ -133,7 +138,7 @@ export class BenchDraw {
   private flip=new THREE.Matrix4().makeScale(-1,1,1);
   private local=new THREE.Matrix4();
 
-  constructor(scene:THREE.Scene,roots:THREE.Object3D[],onIce=false){
+  constructor(scene:THREE.Scene,roots:THREE.Object3D[],onIce=false,private atlas?:RosterInk){
     const groups=new Map<string,Entry[]>();
     for(const root of roots)root.traverse(obj=>{
       if(!(obj instanceof THREE.Mesh) || obj.children.length || (obj.castShadow&&!onIce) ||
@@ -142,8 +147,10 @@ export class BenchDraw {
       const mat=obj.material,name=mat.name;
       const skin=obj instanceof THREE.SkinnedMesh;
       let key:string;
-      if(obj.geometry.morphAttributes.position?.length && !(skin && (name==="skater Sock" || name==="skater Composite shaft")))return;
-      if(skin && name==="skater Blade tape" && mat.userData.seatTape){
+      const outfit=atlas&&skin?outfits.get(mat):undefined;
+      if(!outfit && obj.geometry.morphAttributes.position?.length && !(skin && (name==="skater Sock" || name==="skater Composite shaft")))return;
+      if(outfit)key="print:"+name+":"+outfit.key;
+      else if(skin && name==="skater Blade tape" && mat.userData.seatTape){
         key="tape:"+obj.geometry.uuid;
       }else if(skin && /^skater (Jersey|Trim|Knit collar|Wrist gusset|Sock|Composite shaft)$/.test(name)){
         key="skin:"+mat.uuid;
@@ -165,8 +172,8 @@ export class BenchDraw {
       if(first instanceof THREE.SkinnedMesh && !parts.every(({part})=>part instanceof THREE.SkinnedMesh &&
         first.geometry===part.geometry && first.bindMatrix.equals(part.bindMatrix) &&
         first.skeleton.bones.length===part.skeleton.bones.length))continue;
-      const positive=makeDraw(scene,parts,false,onIce);
-      const negative=first.material.name.startsWith("Game staff")?undefined:makeDraw(scene,parts,true,onIce);
+      const positive=makeDraw(scene,parts,false,onIce,atlas);
+      const negative=first.material.name.startsWith("Game staff")?undefined:makeDraw(scene,parts,true,onIce,atlas);
       this.batches.push({parts,positive,negative,geometry:first.geometry,onIce});
     }
   }
@@ -199,6 +206,7 @@ export class BenchDraw {
           if(group.count)continue;
           group.geometry=part.geometry;
         }
+        if(draw.personal && this.atlas!.layer(outfits.get(part.material)!.ink.value)<0)continue;
         const i=group.count++;
         part.visible=false;
         this.hidden.push(part);
@@ -207,6 +215,7 @@ export class BenchDraw {
         if(draw.frame===frame && draw.order[i]===part)continue;
         draw.changed=true;
         draw.order[i]=part;
+        draw.personal?.update(i,part.material);
         group.setMatrixAt(i,flip?this.local.multiplyMatrices(this.flip,world):world);
         if(palette && part instanceof THREE.SkinnedMesh){
           if(group.morphTexture)group.setMorphAt(i,part);

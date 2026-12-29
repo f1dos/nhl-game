@@ -1,3 +1,4 @@
+import {directNegotiationBlock} from "./nhlReserve";
 import {agreeProtection,type TradeProtection} from "./tradeProtection";
 import {clauseWage,setClause,validateClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
@@ -83,14 +84,7 @@ export function contactInternationalPlayer(g: Game, playerId: string) {
     (x) => x.player.id === playerId,
   );
   if (!candidate) throw Error("International player unavailable");
-  if (candidate.transferStatus === "rights-restricted")
-    throw Error(
-      tx(
-        g,
-        "Права NHL принадлежат другой организации — прямые переговоры запрещены",
-        "Another organization holds his NHL rights — direct negotiations are not allowed",
-      ),
-    );
+  const hold=directNegotiationBlock(g,candidate);if(hold)throw Error(hold);
   const level=coverage(g,playerId,candidate);
   if (level < 40)
     throw Error(
@@ -122,13 +116,12 @@ export function evaluateInternationalOffer(
   );
   const team = g.teams.find((x) => x.id === g.user)!;
   if (!candidate) throw Error("International player unavailable");
+  const hold=directNegotiationBlock(g,candidate);if(hold)throw Error(hold);
   validateClause(g,g.user,terms.releaseClause);
   if(g.competition && internationalClosed(g))throw Error(tx(g,"Окно закрыто","Window closed"));
   const invalid=movementBlock(g,team,candidate.player)||licenceBlock(g,team,candidate.player);if(invalid)throw Error(invalid);
   if(terms.signingBonus+terms.transferFee>transferAccount(g,team).available+1e-8)
     throw Error(tx(g,"Бонус и компенсация превышают трансферный бюджет","Bonus and fee exceed available transfer funds"));
-  if(candidate.transferStatus==="rights-restricted")
-    throw Error(tx(g,"Права на игрока закреплены за другим клубом","Another club holds this player’s rights"));
   if (candidate.contactedBy !== g.user)
     throw Error(
       tx(g, "Сначала установите контакт с агентом", "Contact the agent first"),
@@ -265,7 +258,7 @@ export function resolveInternationalOffers(g: Game, date=g.calendar?.date, close
       offer.message=tx(g,"Регистрация недоступна","Registration unavailable");
       continue;
     }
-    const invalid=movementBlock(g,team,candidate.player,[],date)||licenceBlock(g,team,candidate.player);
+    const invalid=directNegotiationBlock(g,candidate,team.id,date)||movementBlock(g,team,candidate.player,[],date)||licenceBlock(g,team,candidate.player);
     if(invalid){offer.status="rejected";offer.message=invalid;g.news.unshift(candidate.player.name+" · "+invalid);continue;}
     const minimumFee=internationalFee(candidate,g);
     const activated=!!internationalExit(g,candidate);

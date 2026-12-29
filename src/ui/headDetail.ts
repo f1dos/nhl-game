@@ -367,8 +367,13 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
     pupil.y+=.00008+.00036*expressionState.x;
     pupil.x+=eyeSide*.00046*faceLoad.x;
     float radius=length(pupil);
+    // A compact ice reflection underneath the iris. Unlike a light baked
+    // into the portrait it is occluded by both moving eyelids.
+    float irisRimLight=(1.-smoothstep(.00035,.0016,abs(radius-.00453)))*
+      smoothstep(.0012,.0045,-pupil.y)*opening;
+    float pupilShade=1.-smoothstep(.00179,.0025,radius);
     float aa=max(.00021,.62*fwidth(radius));
-    float iris=1.-smoothstep(.00587-aa,.00587+aa,radius);
+    float iris=1.-smoothstep(.00605-aa,.00605+aa,radius);
     float theta=atan(pupil.y,pupil.x+.0000001);
     float fibre=.18*sin(theta*29.+radius*980.)+.21*cos(theta*53.-radius*735.);
     vec3 pigmentEye=complexion.rgb;
@@ -553,7 +558,35 @@ export function skinDetail(shader:THREE.WebGLProgramParametersWithUniforms,eyes:
       float malarTint=resolve*softSkin;
       outgoingLight*=1.+malarTint*(.089*roll-.19*cheekBase+.11*columna-.29*nares-.17*alarShade
           -.14*gutter-.155*ciliary-.13*edgeMouth-.29*clamp(browHair,0.,1.));
+      // The reference photo supplies pigmentation. Occlusion and the
+      // split eyebrow ridge belong to the moving, deformed face instead.
       float toneFilm=resolve*(1.-opening)*(1.-mouth);
+      float archY=offset.y-.0128+.0022*faceLoad.x-.147*outer+15.*outer*outer;
+      float browBand=exp(-archY*archY*58400.)*smoothstep(-.022,-.012,outer)*(1.-smoothstep(.012,.026,outer));
+      float browFibres=strand(vec2(archY*606.,(outer+.45*archY)*198.),widthAA);
+      float browShadow=exp(-abs(archY+.005)*228.)*eyeField;
+      float socketCrease=exp(-abs(eyeAxis-.0061+.002*expressionState.x)*1260.)*eyeField;
+      float padRim=exp(-abs(eyeAxis+.0067+.0016*faceLoad.z)*978.)*eyeField;
+      float lidTrough=exp(-abs(eyeAxis+.0091+.002*faceLoad.z)*650.)*eyeField;
+      float upperLash=exp(-abs(eyeAxis-.0039+.0029*expressionState.x)*1470.)*
+        (1.-smoothstep(.012,.017,abs(offset.x)));
+      float shadingB=toneFilm*clamp(.19*browShadow+.28*socketCrease+.18*lidTrough+.59*upperLash,0.,.67);
+      outgoingLight*=vec3(1.)-vec3(.88,1.,1.02)*shadingB;
+      outgoingLight*=1.-toneFilm*browBand*(.39+.32*browFibres);
+      outgoingLight+=vec3(.075,.049,.036)*padRim*toneFilm;
+      outgoingLight*=1.-.47*resolve*opening*pupilShade;
+      outgoingLight+=vec3(.047,.065,.076)*irisRimLight*resolve*(1.-expressionState.x);
+      float iceBox=exp(-abs(pupil.x+.0016)*1100.-abs(pupil.y-.0011)*1980.);
+      outgoingLight+=vec3(.64,.77,.89)*opening*iceBox*fine*(1.-expressionState.x);
+      // Break up uniform skin with a cooler shaved jaw, directional stubble
+      // under the chin and warm flushed skin high on the cheek.
+      float follicle=strand(vec2(skinUV.x*1140.+skinUV.y*185.,skinUV.y*500.),widthAA);
+      float whiskers=toneFilm*beard*(.17+.59*hairLoad)*(.55+.45*fine);
+      outgoingLight*=vec3(1.)-vec3(.57,.48,.42)*whiskers*(.54+1.26*follicle);
+      float lipGrain=sin(mouthOffset.x*1690.+.43*sin(seamY*711.));
+      outgoingLight*=1.-lip*toneFilm*fine*(.036+.048*lipGrain);
+      float flushRoll=exp(-abs(eyeAxis+.028)*93.)*smoothstep(.016,.054,abs(local.x));
+      outgoingLight*=vec3(1.)+vec3(.12,-.054,-.065)*flushRoll*skinLift*(.64+.47*strain.x);
       float cheekBlood=roll*(.42+.45*strain.x)+.24*bridgeHeat+.25*ciliary;
       outgoingLight*=vec3(1.)+vec3(.093,-.056,-.055)*cheekBlood*malarTint;
       // Preserve jaw stubble while reducing the coarse speckle of the

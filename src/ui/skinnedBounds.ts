@@ -52,7 +52,7 @@ function envelope(mesh: THREE.SkinnedMesh) {
 }
 
 type Part = {mesh:THREE.SkinnedMesh;reach:Reach[]};
-type Group = {parts:Part[];transforms:THREE.Matrix4[];scales:number[]};
+type Group = {used:number[];parts:Part[];transforms:THREE.Matrix4[];scales:number[]};
 function outsideEnvelope(weight:number){return Math.abs(weight)>1}
 
 // Camera-independent bounds for all passes. Transparent surfaces keep
@@ -64,17 +64,18 @@ export class SkinnedBounds {
     const skeleton=mesh.skeleton;
     let group=this.groups.get(skeleton);
     if(!group){
-      group={parts:[],transforms:skeleton.bones.map(()=>new THREE.Matrix4()),scales:[]};
+      group={used:[],parts:[],transforms:skeleton.bones.map(()=>new THREE.Matrix4()),scales:[]};
       this.groups.set(skeleton,group);
     }
     const reach=envelope(mesh);
     partReach.set(mesh,reach);
+    for(const {joint} of reach)if(!group.used.includes(joint))group.used.push(joint);
     group.parts.push({mesh,reach});
   }
   update(){
-    for(const [skeleton,{parts,transforms,scales}] of this.groups){
+    for(const [skeleton,{used,parts,transforms,scales}] of this.groups){
       const inverse=parts[0].mesh.bindMatrixInverse;
-      for(let j=0;j<transforms.length;j++){
+      for(const j of used){
         scales[j]=stretch(transforms[j].multiplyMatrices(inverse,skeleton.bones[j].matrixWorld));
       }
       for(const {mesh,reach} of parts){
@@ -116,25 +117,41 @@ export class SkinnedBounds {
 // The horizontal mirror sees seated players from below. The solid portion
 // of the dasher, unlike the glass, is a guaranteed occluder. Test the live
 // pose rather than a fixed seat height so a raised glove is still reflected.
-// Only used on closed gates and seats inside the straight stretch of board.
+// A partly open gate exempts only objects whose rays could pass through it.
 export class BenchRail {
   private parts=new WeakMap<THREE.Object3D,THREE.Mesh[]>();
   private sphere=new THREE.Sphere();
   private slope=0;
   private length=0;
   private enabled=false;
+  private openings:number[]=[];
+  private eyeX=0;
+  private eyeZ=0;
 
   begin(camera:THREE.Camera,doors:readonly THREE.Object3D[]){
     const {x,y,z}=camera.position;
-    this.enabled=z>-12 && y>.1 && Math.abs(x)<22 &&
-      !doors.some(d=>Math.abs(d.rotation.y)>.0001);
+    this.enabled=z>-12 && y>.1 && Math.abs(x)<22;
+    this.eyeX=x;this.eyeZ=z;
+    this.openings.length=0;
+    for(const door of doors)if(Math.abs(door.rotation.y)>.0001)
+      this.openings.push(door.position.x+.675);
     // 1.08 m opaque rail, leaving 8 cm of margin for the edge and filtering.
     this.slope=(y+.024+1)/(z+13.27);
     this.length=Math.hypot(1,this.slope);
   }
   private hidden(x:number,y:number,z:number,r:number){
-    return Math.abs(x)+r<22 && z+r<-13.27 &&
-      y+this.slope*(z+13.27)+r*this.length<1;
+    if(Math.abs(x)+r>=22 || z+r>=-13.27 ||
+       y+this.slope*(z+13.27)+r*this.length>=1)return false;
+    if(this.openings.length){
+      // Project the sphere on the rail, enlarging it for grazing angles,
+      // the board depth, and the difference between front and back faces.
+      const dz=this.eyeZ-z;
+      const slope=(x-this.eyeX)/dz;
+      const hit=this.eyeX+slope*(this.eyeZ+13.2);
+      const width=1.03+.24*Math.abs(slope)+r*(1+Math.abs(slope))*dz/(dz-r);
+      for(const gap of this.openings)if(Math.abs(hit-gap)<width)return false;
+    }
+    return true;
   }
   private blocked(mesh:THREE.Mesh){
     if(mesh instanceof THREE.SkinnedMesh){

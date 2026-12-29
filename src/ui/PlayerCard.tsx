@@ -1,3 +1,4 @@
+import {nhlNotice} from "../engine/nhlReserve";
 import {ProtectionNote} from "./TradeProtection";
 import {ClauseNote} from "./ReleaseClause";
 import {funds,importedPay,clubCost} from "../engine/europePay";
@@ -925,6 +926,7 @@ export default function PlayerCard({
             {/* ---------------- Status & contract ---------------- */}
             {!retirement && <section className="pc-box">
               <h3>{tr("СТАТУС И КОНТРАКТ", "STATUS & CONTRACT")}</h3>
+              {nhlNotice(game,p)&&<p className="pc-nhl-reserve">{nhlNotice(game,p)}</p>}
               <dl>
                 <div>
                   <dt>{game.competition?payWords(game)[importedPay(p)&&importedPay(p)?.cost!==p.salary?5:6]:tr("Зарплата (AAV)", "Cap hit")}</dt>

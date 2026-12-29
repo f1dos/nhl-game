@@ -66,3 +66,14 @@
 .wr-rulebook dl div{display:contents}
 .wr-rulebook dt{color:#c6bed5}
 .wr-rulebook dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+
+.wr-rulebook a{color:#d8c6f7;text-decoration:underline;text-decoration-color:#c3b0eb85;text-underline-offset:3px}
+.wr-rulebook a:hover,.wr-rulebook a:focus-visible{color:#fff}
+.wr-financials summary b{float:right;font-variant-numeric:tabular-nums;color:#f6f1ff}
+.wr-financials .wr-salary-share{clear:both;display:flex;height:5px;border-radius:4px;overflow:hidden;background:#5dcbb5;margin:14px 0}
+.wr-financials .wr-salary-share i{background:#d7c7fa}
+.wr-financials dt:nth-of-type(-n+2)::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#d7c7fa;margin-right:7px}
+.wr-financials dt:nth-of-type(2)::before{background:#5dcbb5}
+.wr-financials dt:nth-of-type(3),.wr-financials dd:nth-of-type(3){padding-top:12px;border-top:1px solid #ffffff20}
+.wr-financials p{margin:12px 0 0;line-height:1.55}
+@container(max-width:390px){.wr-financials dl{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);column-gap:10px}.wr-financials dd{align-self:center}}

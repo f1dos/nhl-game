@@ -12,6 +12,8 @@ export class TrackSmoother {
   private impact?:{x:number;z:number;t:number};
   private tangentX=0;
   private tangentZ=0;
+  private exitX=0;
+  private exitZ=0;
   private smooth=false;
   private speedX=0;
   private speedZ=0;
@@ -35,7 +37,7 @@ export class TrackSmoother {
   x = 0;
   z = 0;
   push(tick: number, x: number, z: number, now: number, y = 0,
-    impact?:{x:number;z:number;t:number},smooth=false,lockedClock=false) {
+    impact?:{x:number;z:number;t:number},smooth=false,lockedClock=false,velocity?:{vx:number;vz:number}) {
     if (tick === this.lastTick) return;
     this.lastTick = tick;
     if (!this.started) {
@@ -85,8 +87,18 @@ export class TrackSmoother {
     const slope=(d:number,s:number)=>d*s<=0 ? 0 : Math.sign(d)*Math.min(1.7*Math.abs(d),Math.abs(s)*this.dur);
     this.tangentX=slope(x-this.x,this.speedX);
     this.tangentZ=slope(z-this.z,this.speedZ);
+    // The simulation publishes velocities in m/s on a 100 ms clock.
+    // Use the exit velocity as the other Hermite tangent. With both
+    // tangents bounded and monotone a hard stop can never slide past
+    // the boards. Do not bend the puck's path or the goalie's pad solve.
+    this.exitX=this.exitZ=0;
+    if(smooth && velocity){
+      const dx=x-this.x,dz=z-this.z;
+      this.exitX=slope(dx,velocity.vx*.1/this.dur)-dx;
+      this.exitZ=slope(dz,velocity.vz*.1/this.dur)-dz;
+    }
     if (Math.hypot(x - this.x, z - this.z) > this.jump) {
-      this.tangentX=this.tangentZ=0;
+      this.tangentX=this.tangentZ=this.exitX=this.exitZ=this.speedX=this.speedZ=0;
       this.impact=undefined;
       this.y = y;
       this.fromX = this.x = x;
@@ -104,6 +116,7 @@ export class TrackSmoother {
   /** Start the first flight segment at the rendered blade, discarding the carry track. */
   launch(x:number,z:number,vx:number,vz:number,now:number,speed:number,height = 0,vy = 0) {
     this.impact=undefined;this.smooth=false;
+    this.exitX=this.exitZ=0;
     this.y=this.fromY=height;
     this.toY=height+Math.max(0,vy)*.05;
     this.x=this.fromX=x;
@@ -128,11 +141,13 @@ export class TrackSmoother {
       this.z=u<t?this.fromZ+(a.z-this.fromZ)*f:a.z+(this.toZ-a.z)*f;
     }else{
       const k=this.smooth?u*(1-u)*(1-u):0;
-      this.x=this.fromX+x*u+(this.tangentX-x)*k;
-      this.z=this.fromZ+z*u+(this.tangentZ-z)*k;
-      const derivative=(1-u)*(1-3*u);
-      this.speedX=(x+(this.tangentX-x)*derivative)/this.dur;
-      this.speedZ=(z+(this.tangentZ-z)*derivative)/this.dur;
+      const e=u*u*(u-1);
+      this.x=this.fromX+x*u+(this.tangentX-x)*k+this.exitX*e;
+      this.z=this.fromZ+z*u+(this.tangentZ-z)*k+this.exitZ*e;
+      const derivative=this.smooth?(1-u)*(1-3*u):0;
+      const tail=u*(3*u-2);
+      this.speedX=(x+(this.tangentX-x)*derivative+this.exitX*tail)/this.dur;
+      this.speedZ=(z+(this.tangentZ-z)*derivative+this.exitZ*tail)/this.dur;
     }
     return this;
   }

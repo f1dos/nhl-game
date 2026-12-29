@@ -1,3 +1,4 @@
+import {standings} from "../engine/season";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, Play } from "lucide-react";
@@ -18,7 +19,7 @@ import KeyMatch from "./KeyMatch";
 const transition = (g: Game) =>
   (g.competition === "LIIGA" && g.teams.length === 17) ||
   (g.competition === "MESTIS" && g.teams.length === 9);
-export function dangerZone(g: Game, rank: number) {
+export function dangerZone(g: Game, rank: number, club?: Game["teams"][number]) {
   const pair = pathway(g.competition);
   if (!pair) return "";
   if (transition(g))
@@ -31,6 +32,14 @@ export function dangerZone(g: Game, rank: number) {
         : rank > 4
           ? "play"
           : "";
+  if(g.competition==="DEL2")return rank>=11?"play":"";
+  if(g.competition==="HET"&&club){
+    const pool=standings(g.teams.filter(t=>t.division===club.division));
+    return pool.indexOf(club)>=(pool.length===19?17:16)?"play":"";
+  }
+  if(g.competition==="HA")return rank>=13?"play":"";
+  if(g.competition==="NOR")return g.teams.length===10&&rank===10?"play":"";
+  if(g.competition==="FRA")return rank>=9?"play":"";
   if (g.competition !== pair.upper) return "";
   if (pair.upper === "LIIGA" || pair.upper === "DEL")
     return rank === g.teams.length ? "down" : "";
@@ -56,8 +65,10 @@ export function DivisionRules({ game: g }: { game: Game }) {
   const rule = transition(g)
     ? "Liiga places 15–17 go down. The top four in Mestis qualify automatically. Places 5–8 play for three spots. Ninth stays in tier three."
     : {
-        SHL: "The champion goes up. The loser of the series between 13th and 14th goes down.",
-        DEL: "The champion replaces the last team only if licensed.",
+        NOR: !g.pyramid?.history.length?(ru?"В сезоне 2026/27 девять клубов сохраняют места. Победитель плей-офф HockeyLiga1 становится десятым.":"All nine EHL clubs stay up in 2026/27. The HockeyLiga1 playoff winner becomes the tenth club."):(ru?"Победитель стыков получает место в EHL.":"The qualification winner plays in the EHL."),
+        FRA:ru?"Победитель Division 1 поднимается, последняя команда группы выживания вылетает.":"The Division 1 champion replaces the last team in the relegation round.",
+        SHL: ru?"Чемпионы двух нижестоящих лиг и четыре победителя регионов Hockeytvåan поднимаются выше. В SHL и HockeyAllsvenskan 13-я и 14-я команды играют до четырёх побед. В Hockeyettan серии за выживание идут до трёх побед.":"Champions of HockeyAllsvenskan and Hockeyettan go up, as do the four regional winners in Hockeytvåan. The bottom two in SHL and HockeyAllsvenskan play a best-of-seven. Hockeyettan playdowns are best-of-five.",
+        DEL: ru?"В DEL выходит чемпион DEL2 при наличии лицензии. Проигравшего второй раунд за выживание в DEL2 заменит чемпион Oberliga. Тилбург и Дорнбирн не претендуют на повышение.":"Only a licensed DEL2 champion can enter DEL. The Oberliga champion replaces the DEL2 playdown loser unless Tilburg or Dornbirn wins the title.",
         SVK: "The bottom two and both finalists play 12 games each. The top two earn a place in the top division.",
         NL: "The loser of the series between 13th and 14th faces the licensed champion.",
         ELH: "The last team faces the eligible champion in a best-of-seven series.",
@@ -71,7 +82,7 @@ export function DivisionRules({ game: g }: { game: Game }) {
       <ArrowUpDown aria-hidden="true" size={20} />
       <div>
         <strong>
-          {a} ↔ {b}
+          {a} ↔ {b}{p.upper==="SHL"&&" ↔ Hockeyettan ↔ Hockeytvåan"}{p.upper==="DEL"&&" ↔ Oberliga"}
         </strong>
         <p>{rule}</p>
         {approved.length < pool.length && (
@@ -112,10 +123,10 @@ export default function DivisionRace({
   const teams = promotionTeams(g);
   const f = d.pending;
   const own = nextDivision(p, g.user);
-  const name = (id: typeof p.upper | typeof p.lower) =>
+  const name = (id: typeof p.upper | typeof p.lower | "HET" | "OBER" | "HTV") =>
     id === "MESTIS" ? "Liiga II" : leagues[id].en;
   const title = (stage: string) =>
-    stage === "survival"
+    stage === "playout" ? (ru?"Серия за сохранение места":"Playdown") : stage === "survival"
       ? "Relegation playoff"
       : stage === "qualifier"
         ? "Qualification"
@@ -155,7 +166,7 @@ export default function DivisionRace({
     );
   const games = f
     ? d.games.filter(
-        (m) => m.stage === f.stage && [m.home, m.away].includes(g.user),
+        (m) => m.stage === f.stage && (f.stage==="group"?[m.home,m.away].includes(g.user):[f.home,f.away].includes(m.home)&&[f.home,f.away].includes(m.away)),
       )
     : [];
   const series = new Map<
@@ -184,7 +195,7 @@ export default function DivisionRace({
         <ArrowUpDown size={20} />
         <strong>{"Promotion and relegation"}</strong>
         <span>
-          {leagues[p.upper].en} ↔ {transition(g) ? "Mestis" : name(p.lower)}
+          {leagues[p.upper].en} ↔ {transition(g) ? "Mestis" : name(p.lower)}{d.thirdOrder&&" ↔ Hockeyettan"}{d.feeder&&" ↔ "+name(d.feeder.league)}
         </span>
       </header>
       {f ? (
@@ -217,6 +228,14 @@ export default function DivisionRace({
         </div>
       ) : (
         <>
+          {!!d.playOut?.length&&<>
+            <strong>{ru?"Проиграли серии за сохранение места":"Playdown losses"}</strong>
+            {d.playOut.map(club)}
+            {d.promoted?.length ? <>
+              <strong>{ru?"Повышение из лиги":"Promoted from"} {name(d.feeder!.league)}</strong>
+              {d.promoted.map(club)}
+            </> : <p>{ru?"Повышение не утверждено. Клуб сохраняет место.":"No promotion was approved. The club retains its place."}</p>}
+          </>}
           {d.unlicensed && (
             <p>
               <Badge id={d.unlicensed} /> {"Not eligible for promotion"}
@@ -227,13 +246,13 @@ export default function DivisionRace({
               <h4>
                 <ArrowUp size={16} /> {"Promoted"}
               </h4>
-              {d.up.length ? d.up.map(club) : "—"}
+              {d.up.length ? d.up.map(club) : "—"}{d.thirdChampion&&club(d.thirdChampion)}
             </article>
             <article>
               <h4>
                 <ArrowDown size={16} /> {"Relegated"}
               </h4>
-              {d.down.length ? d.down.map(club) : "—"}
+              {d.down.length ? d.down.map(club) : "—"}{d.thirdLoser&&club(d.thirdLoser)}
             </article>
             {d.outside.length > 0 && (
               <article>

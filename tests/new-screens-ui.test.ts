@@ -349,3 +349,37 @@ test("NHL renewal desk shows the required clubs, enforces them and saves the neg
     assert.ok(ext.tradeProtection!.teams.includes(chosen.textContent!));
   } finally {cleanup()}
 });
+test("incoming trade opens the exact counteroffer and requires explicit confirmation",async()=>{
+  const {generateInboxEvents}=await import("../src/engine/inbox");
+  const {openCalls}=await import("../src/engine/tradeCalls");
+  const {state,edit}=harness(ensureManagementState(newGame("TOR",5150,"en")));
+  const g=state.game;
+  g.calendar!.date="2026-11-22";g.calendar!.day=72;
+  for(const t of g.teams)if(t.id!==g.user)t.aiProfile!.strategy="stanley-cup";
+  generateInboxEvents(g);
+  const event=openCalls(g)[0],b=event.bid;
+  const before=g.transactions?.length??0;
+  const view=()=>React.createElement(TradeCenter,{game:state.game,edit});
+  const page=render(view());
+  try{
+    const click=(selector:string)=>{
+      const el=page.container.querySelector(selector);
+      assert.ok(el,selector);
+      fireEvent.click(el);
+    };
+    click(".fo-counter");
+    const names=g.teams.flatMap(t=>t.players.filter(p=>p.id===b.take||p.id===b.give).map(p=>p.name));
+    const contents=page.container.querySelector(".trade-offer-card")!.textContent!;
+    for(const n of names)assert.ok(contents.includes(n));
+    for(const id of b.picks){
+      const pick=g.draftAssets!.find(p=>p.id===id)!;
+      assert.ok(contents.includes(pick.year+" R"+pick.round));
+    }
+    click(".fo-accept");
+    assert.equal(state.game.transactions?.length??0,before);
+    click(".fo-confirm");
+    page.rerender(view());
+    assert.equal(state.game.transactions?.length,before+1);
+    assert.equal(page.container.querySelector(".call-desk"),null);
+  }finally{cleanup()}
+});

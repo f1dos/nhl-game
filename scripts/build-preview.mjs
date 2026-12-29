@@ -36,7 +36,7 @@ const downloads = path.join(root, "dist", "downloads");
 // reference can be reused by new URL(..., import.meta.url) in the app.
 const icon=html.match(/<link rel="icon"[^>]*href="(\.\/assets\/manager-icon-[^"]+\.jpg)"/)?.[1];
 if(icon)html=html.replaceAll(icon,"data:image/jpeg;base64,"+fs.readFileSync(path.join(out,icon)).toString("base64"));
-const loose=html.match(/\.\/assets\/[\w-]+\.(?:png|webp|jpg|glb|hdr|wav|bin|woff2?)/i);
+const loose=html.match(/\.\/assets\/[\w-]+\.(?:png|webp|jpg|svg|gif|glb|hdr|wav|bin|woff2?)/i);
 if(loose)throw Error("Offline game still references "+loose[0]);
 fs.mkdirSync(downloads, { recursive: true });
 fs.writeFileSync(path.join(downloads, "Hockey-Manager-27-preview.html"), html);

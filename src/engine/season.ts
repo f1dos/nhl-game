@@ -1,5 +1,10 @@
+import {finishNhlAssignments} from "./worldDatabase";
+import {developmentAge} from "./expandedRules";
+import {advanceSpengler} from "./spengler";
+import {reviewCalls} from "./tradeCalls";
+import {benchResult,balanceTriples} from "./benchWorld";
 import {archiveFinal} from "./honours";
-import { dateForRound } from "./seasonCalendar";
+import { dateForRound, preseasonStart } from "./seasonCalendar";
 export { dateForRound } from "./seasonCalendar";
 import {nextCap,entrySlides} from "./dealRules";
 import {reviewSigning} from "./freeAgency";
@@ -13,7 +18,7 @@ import {advanceEurope,europeSeason} from "./europe";
 import { firstHome, leagueCalendar, leagueFirstRound, leagueNextRound, leagues, registerSeriesResult, trophy } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
 import {arrangeCover} from "./reserveCover";
-import { processRoundTrades, pushEvent, reviewContracts } from "./management";
+import { adaptAiStrategies, prepareFrontOffices, processRoundTrades, pushEvent, reviewContracts } from "./management";
 import { registerRoster, salaryTotal } from "./contracts";
 import { autoLines, advanceOpeningAgeing, rankTeams } from "./database";
 import { tx } from "./text";
@@ -138,6 +143,7 @@ function recordResult(g: Game, res: Result) {
     const points=g.competition ? leagues[g.competition].points : 2;
     const earned=won ? (res.ot ? 2 : points) : res.ot ? 1 : 0;
     s.pts+=earned;
+    if(club.split)club.split.points+=earned;
     addSplits(club,res,i,earned,won);
     s.rw += +(won && !res.ot);
     s.pp += res.pp[i];
@@ -186,6 +192,7 @@ export function advance(
   const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
   // A direct round simulation may jump over the loan's return date.
   settleLoans(g, false, date);
+  prepareFrontOffices(g);
   const previousResult = g.last;
   const r = new RNG(g.seed);
   for(const t of g.teams)trainTeam(t,g.phase === "playoffs" ? g.year : undefined,t.id===g.user?g.operations?.levels.medical:0);
@@ -222,11 +229,19 @@ export function advance(
     return result;
   };
   if (g.phase === "regular") {
-    if(g.competition)advanceEurope(g,g.round);
+    if(g.competition){advanceEurope(g,g.round);advanceSpengler(g,date)}
     for (const f of g.schedule.filter((f) => f.round === g.round)) {
       const res = play(f.home, f.away, false);
       onMatch?.(res);
       recordResult(g, res);
+      for(const id of [f.home,f.away]){
+        const team=g.teams.find(t=>t.id===id)!;
+        const change=benchResult(g,team,res,date);
+        if(change)pushEvent(g,{date,category:"league",priority:"normal",teamId:id,publicNewsClubs:[id],
+          title:tx(g,id+" меняет главного тренера",id+" appoints a new head coach"),
+          body:tx(g,change.out+" покидает клуб. Команду возглавил "+change.hire+". Побед в последних "+change.games+" матчах — "+change.wins+".",
+            change.hire+" replaces "+change.out+" after "+change.wins+" wins in "+change.games+" games.")});
+      }
       const own = [f.home, f.away].includes(g.user);
       if (own) g.last = res;
       f.result = archiveMatch(
@@ -236,10 +251,26 @@ export function advance(
       );
     }
     arrangeCover(g,date);
+    adaptAiStrategies(g,date);
     reviewContracts(g,date,g.round===0);
     processRoundTrades(g,date);
+    reviewCalls(g,date);
     youthRound(g);loanDay(g,date);
     g.round++;settleLoans(g, false, date);
+    if(g.competition==="HUN2"&&g.round===14&&!g.teams[0].legacyDraw){
+      for(const [side,conference] of ["East","West"].entries()){
+        const table=standings(g.teams.filter(t=>t.conference===conference));
+        table.forEach((t,i)=>{t.split={seed:2*i+1+side,points:3-(i<3?i:i-3)}});
+      }
+      g.schedule.push(...leagueCalendar("HUN2",g.teams,g.year).filter(f=>f.round>=14));
+      g.news.unshift(tx(g,"Верхняя шестёрка вышла в плей-офф. Восемь команд нижней группы разыграют ещё два места.","The top six have qualified. The lower pool plays for the last two quarterfinal spots."));
+    }
+    if(g.competition==="ROU"&&g.round===14){
+      standings(g.teams).forEach((t,i)=>{t.split={seed:i+1,points:3-i%4}});
+      g.schedule.push(...leagueCalendar("ROU",g.teams,g.year).filter(f=>f.round>=14));
+      g.news.unshift(tx(g,"В Румынии определены две группы. Первые две команды верхней группы выйдут в полуфинал.","Romania splits into two pools. The top two in the upper pool advance to the semifinals."));
+    }
+    for(const t of g.teams)if(t.id!==g.user)balanceTriples(t);
     advanceOpeningAgeing(g);
     resolveInternationalOffers(g,dateForRound(g,g.round-1).toISOString().slice(0,10));
     if(!g.competition)progressScouting(g);
@@ -278,6 +309,7 @@ export function advance(
       const home = firstHome(g,s) ? s.a : s.b,
         away = home === s.a ? s.b : s.a;
       const res = play(home, away, true);
+      for(const id of [home,away])benchResult(g,g.teams.find(t=>t.id===id)!,res,date,true);
       const winner = res.goals[0] > res.goals[1] ? home : away;
       s.wins[winner === s.a ? 0 : 1]++;
       const own = [s.a, s.b].includes(g.user);
@@ -386,19 +418,23 @@ function rollover(g: Game) {
   g.leadershipStrategyChanged = false;
   g.round = 0;
   g.phase = "regular";
-  if (g.calendar) {
-    g.calendar.date = g.competition==="NED"?g.year+"-09-01":`${g.year}-09-15`;
-    g.calendar.preseasonStart = g.calendar.date;
-    g.calendar.seasonStart = `${g.year}-10-07`;
-    g.calendar.day = 0;
-    g.calendar.lastProcessedDate = g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`;
-  }
   g.preseasonFixtures = undefined;
   g.preseason = undefined;
   g.bracket = [];
   g.playoffRound = 0;
   g.last = undefined;
+  for(const t of g.teams){
+    delete t.split;delete t.postseasonBarred;
+    if(g.competition==="HUN2")delete t.legacyDraw;
+  }
   g.schedule = makeSchedule(g.teams, g.year);
+  if (g.calendar) {
+    g.calendar.date = preseasonStart(g);
+    g.calendar.preseasonStart = g.calendar.date;
+    g.calendar.seasonStart = dateForRound(g,0).toISOString().slice(0,10);
+    g.calendar.day = 0;
+    g.calendar.lastProcessedDate = new Date(Date.parse(g.calendar.date)-86400000).toISOString().slice(0,10);
+  }
   if (!g.competition && g.draftAssets) {
     g.draftAssets = g.draftAssets.filter(p => p.year > g.year);
     const newYear = g.year + 3;
@@ -422,13 +458,23 @@ function rollover(g: Game) {
   ageWorld(g, r);
   nextBudget(g);
   if(g.competition)g.internationalScouting=12;
+  finishNhlAssignments(g);
   refreshInternationalMarket(g, r);
   expireContracts(g, previousPlan,slides);
+  const maxAge=developmentAge(g.competition);
+  if(maxAge)for(const t of g.teams)for(const p of [...t.players,...t.farm??[]]){
+    if(p.years>maxAge+1-p.age){
+      p.years=Math.max(1,maxAge+1-p.age);
+      p.contractExpiryYear=g.year+p.years;
+      p.contractRemainingValue=Math.round(p.years*p.salary*1e6)/1e6;
+    }
+  }
   for (const team of g.teams) team.realWorldForm = undefined;
   if(g.competition)calibrateLeague(g.teams);
   rankTeams(g);
   g.teams.forEach((t) => {
     t.record = emptyRecord();
+    delete t.bench;
   });
   if(!g.competition)prepareNextDraft(g, r);
   g.seed = r.seed;

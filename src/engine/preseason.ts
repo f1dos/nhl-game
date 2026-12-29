@@ -1,3 +1,4 @@
+import { regionalOpener } from "./seasonCalendar";
 import {minorVeto} from "./tradeProtection";
 import {roundMoney} from "./europePay";
 import {wageFloor,juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
@@ -127,20 +128,17 @@ const HOSTS: I18nText[] = [
 ];
 
 /** Camp calendar for a season that starts in `year`. */
-export function campDates(year: number) {
+export function campDates(year: number,g?: Game) {
+  const start=(g&&regionalOpener(g)?.getTime())??Date.UTC(year,9,7);
+  const day=(offset:number)=>new Date(start+offset*86400000).toISOString().slice(0,10);
   return {
-    open: `${year}-09-15`,
-    exhibitions: [`${year}-09-20`, `${year}-09-23`, `${year}-10-02`],
-    firstCuts: `${year}-09-24`,
-    cupGroup: [`${year}-09-26`, `${year}-09-27`, `${year}-09-28`],
-    cupFinal: `${year}-09-30`,
-    finalCuts: `${year}-10-05`,
-    opener: `${year}-10-07`,
+    open: day(-22), exhibitions: [-17,-14,-5].map(day), firstCuts:day(-13),
+    cupGroup:[-11,-10,-9].map(day), cupFinal:day(-7), finalCuts:day(-2), opener:day(0),
   };
 }
 
 export function campPhase(g: Game, date = g.calendar?.date ?? ""): CampPhase {
-  const d = campDates(g.year);
+  const d = campDates(g.year,g);
   if (g.phase !== "regular" || g.round > 0 || date >= d.opener) return "season";
   if (date < d.exhibitions[0]) return "medicals";
   if (date < d.cupGroup[0]) return "camp";
@@ -281,13 +279,14 @@ function pickOpponents(g: Game) {
   const others = order(g.teams.filter((club) => club.id !== g.user));
   const sameConference = others.filter((club) => club.conference === team.conference);
   const otherConference = others.filter((club) => club.conference !== team.conference);
-  const cup = (otherConference.length>=2 ? [sameConference[0], otherConference[0], otherConference[1]] : others.slice(0,3)).map(
+  const cup = (sameConference.length>0&&otherConference.length>=2 ? [sameConference[0], otherConference[0], otherConference[1]] : others.slice(0,3)).map(
     (club) => club.id,
   );
   const exhibition = sameConference
     .filter((club) => !cup.includes(club.id))
     .slice(0, 3)
     .map((club) => club.id);
+  for(const club of others)if(exhibition.length<3&&!exhibition.includes(club.id))exhibition.push(club.id);
   return { cup, exhibition };
 }
 
@@ -297,7 +296,7 @@ function pickOpponents(g: Game) {
  */
 export function seedPreseasonCamp(g: Game) {
   if (g.preseasonFixtures) return false;
-  const d = campDates(g.year);
+  const d = campDates(g.year,g);
   const date = g.calendar?.date ?? d.open;
   if (g.phase !== "regular" || g.round > 0 || date > d.exhibitions[0]) {
     g.preseasonFixtures = [];
@@ -763,7 +762,7 @@ function scheduleCupFinals(g: Game, state: PreseasonState) {
   if (cup.fixtures.some((f) => f.stage !== "group")) return;
   if (cup.fixtures.some((f) => f.stage === "group" && !f.goals)) return;
   const table = cupStandings(cup);
-  const date = campDates(state.year).cupFinal;
+  const date = campDates(state.year,g).cupFinal;
   const finals: CupFixture[] = [
     { id: `cup-${state.year}-final`, date, stage: "final", home: table[0].team, away: table[1].team },
     { id: `cup-${state.year}-third`, date, stage: "third", home: table[2].team, away: table[3].team },
@@ -892,7 +891,7 @@ function pruneCandidates(g: Game, state: PreseasonState) {
  */
 export function processPreseasonDay(g: Game, date: string, completed?: Result) {
   const state = g.preseason?.year === g.year ? g.preseason : undefined;
-  const d = campDates(g.year);
+  const d = campDates(g.year,g);
   if (state && date === d.open) openCamp(g, state, date);
   if (state) pruneCandidates(g, state);
   const fixture = g.preseasonFixtures?.find(
@@ -986,7 +985,7 @@ export function setCampOverride(
 
 /** Days until a camp milestone, for the preseason page. */
 export function campCountdown(g: Game) {
-  const d = campDates(g.year);
+  const d = campDates(g.year,g);
   const today = g.calendar?.date ?? d.open;
   const days = (to: string) =>
     Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);

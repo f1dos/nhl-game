@@ -1,3 +1,4 @@
+import {nhlBlock} from "./nhlReserve";
 import {wageMin, payrollLimit} from "./europePay";
 import type { Game, Player, Team } from "./types";
 import { fixedCharge, rosterCharge } from "./cap";
@@ -81,7 +82,8 @@ export function entryQuote(
 ) {
   const terms = rookieTerms(p, g.year);
   const rights = unsignedRights(p);
-  let issue = "";
+  let issue = nhlBlock(g,p,team.id);
+  if (issue) return { ...terms, issue };
   if (
     g.competition ||
     !team.prospects?.includes(p) ||

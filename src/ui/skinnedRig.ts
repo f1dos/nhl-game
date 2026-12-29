@@ -991,6 +991,7 @@ export interface RigLike {
   releaseWrist?(toward?: {x:number; z:number}):void;
   alignBlade?(target: THREE.Vector3): void;
   handPoint?(target:THREE.Vector3):boolean;
+  discardShaft?():void;
   bladePoint?(target: THREE.Vector3): boolean;
   refitStrike?():void;
   stickPriority?():number;
@@ -1009,7 +1010,7 @@ export interface RigLike {
   update(dt: number, animDt: number, inp: RigInput): void;
   dispose(): void;
   /** Hard stop in progress (for snow spray) and current speed. */
-  readonly motion?: { stopping: boolean; speed: number; x: number; z: number; yaw: number };
+  readonly motion?: { phase?:number; drive?:number; stopping: boolean; speed: number; x: number; z: number; yaw: number };
 }
 
 interface Built {

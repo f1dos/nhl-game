@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
@@ -48,14 +48,6 @@ function careerAssets(): Plugin {
           const image=/^data:image\/(png|webp|jpeg);base64,(.+)$/.exec(uri);
           if (!image) return this.error("Invalid club crest "+code);
           add(code,image[1]==="jpeg"?"jpg":image[1],Buffer.from(image[2],"base64"));
-        }
-        const dir=new URL("marks/",file);
-        for (const name of readdirSync(dir).sort()) {
-          if (!/^[A-Z0-9]+\.(png|webp|jpg)$/.test(name)) continue;
-          const path=new URL(name,dir);
-          this.addWatchFile(fileURLToPath(path));
-          const [code,ext]=name.split(".");
-          add(code,ext,readFileSync(path));
         }
         return "export default {"+[...entries.values()].join(",")+"};";
       }

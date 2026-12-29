@@ -1,3 +1,4 @@
+import {coachIndex} from "../engine/staff";
 import {funds} from "../engine/europePay";
 import { PlayerLink } from "./links";
 import { useState } from "react";
@@ -60,6 +61,9 @@ function boostText(m: StaffMember, ru: boolean) {
 }
 
 function StaffCard({ game,member, ru, action }: { game:Game; member: StaffMember; ru: boolean; action?: React.ReactNode }) {
+  const origin=member.origin?game.teams.find(t=>t.id===member.origin):undefined;
+  const appointment=origin?.staff?.["head-coach"]?.id===member.id?coachIndex[origin.id]:undefined;
+  const playing=appointment?.playerCoach&&origin&&[...origin.players,...(origin.farm??[])].some(p=>p.name===member.name);
   return (
     <article className={`staff-card ${tier(member.rating)}`}>
       <div className="staff-avatar" aria-hidden>
@@ -67,7 +71,7 @@ function StaffCard({ game,member, ru, action }: { game:Game; member: StaffMember
       </div>
       <div className="staff-main">
         <b>
-          {member.id.startsWith("alumni-") ? <PlayerLink id={member.id.slice(7)} name={member.name}/> : member.name}
+          {member.id.startsWith("alumni-") ? <PlayerLink id={member.id.slice(7)} name={member.name}/> : (ru&&member.origin&&coachIndex[member.origin]?.ru)||member.name}
           {member.real && (
             <BadgeCheck size={14} className="staff-real" aria-label={ru ? "Реальный специалист" : "Real person"} />
           )}
@@ -76,6 +80,9 @@ function StaffCard({ game,member, ru, action }: { game:Game; member: StaffMember
           {flagOf(member.nation)} {member.nation}
           {member.age ? ` · ${member.age} ${ru ? "лет" : "yrs"}` : ""} · {ru ? member.trait.ru : member.trait.en}
         </small>
+        {appointment?.joint&&<small>+ {appointment.joint}</small>}
+        {appointment?.matchSheet&&<small>{playing?(ru?"Играющий тренер":"Player-coach"):(ru?"Тренер в протоколе матча":"Match sheet coach")}</small>}
+        {member.record&&<small>{member.record.club} · {member.record.year}/{String(member.record.year+1).slice(-2)} · {member.record.wins} {ru?"побед из":"wins in"} {member.record.gp}</small>}
         <span className="staff-boost">{boostText(member, ru)}</span>
       </div>
       <div className="staff-side">
@@ -212,8 +219,8 @@ export default function StaffCenter({ game, edit }: { game: Game; edit: Edit }) 
           </div>
           <p className="note">
             {ru
-              ? "Главные тренеры на старте — реальные специалисты (рейтинги — игровая оценка, состав штабов может устареть). Остальной персонал и все новые кандидаты сгенерированы игрой; рынок обновляется каждый сезон."
-              : "Opening head coaches are real people (ratings are game estimates; staffs may be outdated). Other staff and all new candidates are generated; the market refreshes every season."}
+              ? "Галочка отмечает реальных тренеров из базы сезона 2026/27. Рейтинги, стиль и условия контрактов моделирует игра."
+              : "A check marks a real coach in the 2026/27 database. Ratings, styles and contracts are simulated."}
           </p>
         </section>
       </div>

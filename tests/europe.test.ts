@@ -6,7 +6,7 @@ import {validateSave} from "../src/engine/saves";
 import {advance,standings,nextSeason} from "../src/engine/season";
 import {worldClub,worldClubs} from "../src/engine/worldDatabase";
 import {advanceEurope,cupFor,cupTeams,europeanTable,europeSeason,playEuropeanFixture,slots,winnerOf} from "../src/engine/europe";
-import {firstDivisionIds as leagueIds,isSecondDivision} from "../src/engine/worldRules";
+import {leagueIds,openingChampionsLeague} from "../src/engine/europe";
 import {SpatialMatch} from "../src/engine/spatialMatch";
 
 test("European draws give all clubs six distinct foreign opponents and three home games",()=>{
@@ -15,8 +15,12 @@ test("European draws give all clubs six distinct foreign opponents and three hom
     if(season)g.year++;
     europeSeason(g);
     const e=g.europe!;
-    assert.equal(new Set([...e.chl.field,...e.ihl.field]).size,worldClubs.filter(c=>!isSecondDivision(c.league)).length);
-    for(const l of leagueIds)assert.equal(e.chl.field.filter(k=>worldClub(k)!.league===l).length,slots[l]);
+    assert.equal(new Set([...e.chl.field,...e.ihl.field]).size,worldClubs.filter(c=>leagueIds.some(l=>c.league===l)&&c.league!=="ROU"&&c.league!=="HUN").length);
+    if(!season)assert.deepEqual(new Set(e.chl.field),new Set(openingChampionsLeague));
+    else {
+      assert.ok(e.chl.field.includes(e.past.at(-1)!.chl));
+      for(const l of leagueIds)assert.equal(e.chl.field.filter(k=>worldClub(k)!.league===l).length,slots[l]+Number(worldClub(e.past.at(-1)!.chl)!.league===l));
+    }
     for(const c of [e.chl,e.ihl]){
       for(const id of c.field){
         const games=c.games.filter(f=>f.home===id||f.away===id);
@@ -42,7 +46,7 @@ test("European draws give all clubs six distinct foreign opponents and three hom
   assert.equal(g.europe!.past.length,15);
 });
 test("manual and automatic European matches are isolated, idempotent and saveable",()=>{
-  const g=newGame("NNT",1201,"ru");
+  const g=newGame("HER",1201,"ru");
   ensureManagementState(g);
   selectFranchiseStrategy(g,"draft-lottery");
   const c=cupFor(g.europe!,g.user);
@@ -75,7 +79,7 @@ test("manual and automatic European matches are isolated, idempotent and saveabl
   assert.equal(newGame("TOR",12,"ru").europe,undefined);
 });
 test("two-leg matches use aggregate scores at the horn, without touching domestic data",()=>{
-  const g=newGame("NNT",42,"ru");
+  const g=newGame("PAR",42,"ru");
   const c=cupFor(g.europe!,g.user);
   const f=c.games.find(f=>[f.home,f.away].includes(g.user))!;
   const [a,b]=cupTeams(g,f);

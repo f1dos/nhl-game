@@ -42,19 +42,36 @@ const exchanges=[
   [2.64,3.33,4.61,5.26,6.38],
 ];
 export function fightBeat(t:number,index:number,style:number){
-  let load=0,extend=0,recoil=0;
+  let load=0,extend=0,recoil=0,hook=0,cover=0,dodge=0,cross=0,drive=0;
   const beats=exchanges[style%3];
   for(let n=0;n<beats.length;n++){
     const d=t-beats[n];
     const puncher=(n+Number(n>=2 && style%3===0)+(style>>1))%2;
+    // Mix a short straight, a looping outside hand and a body shot.
+    // The defender sees the shoulder load first. A guarded punch moves
+    // his forearm, while a clean one transfers through the skates.
+    const type=(n*2+style+Math.floor(n/3))%4;
+    const guarded=type===1;
+    const changeLevel=type===3;
+    const turn=ramp((d+.33)/.29)*(1-ramp((d-.04)/.32));
     if(index===puncher){
       load+=ramp((d+.41)/.22)*(1-ramp((d+.19)/.16));
       extend+=ramp((d+.18)/.18)*(1-ramp(d/.29));
-    }else recoil+=ramp((d+.04)/.16)*(1-ramp((d-.12)/.37));
+      drive+=turn;
+      if(type===2)hook+=ramp((d+.29)/.22)*(1-ramp((d+.065)/.26));
+      if(changeLevel)cross+=turn;
+    }else{
+      const answer=ramp((d+.22)/.17)*(1-ramp((d-.04)/.35));
+      if(guarded)cover+=answer;
+      dodge+=answer*(guarded?.87:changeLevel?-.39:.29);
+      recoil+=(guarded?.34:changeLevel?.64:1)*ramp((d+.04)/.16)*(1-ramp((d-.12)/.37));
+    }
   }
   const lock=ramp((t-.97)/.84)*(1-ramp((t-7)/.88));
   const guard=ramp((t-.24)/.68)*(1-ramp((t-7.35)/.97));
-  return {guard,lock,load,extend,recoil,
+  const tie=lock*(1-Math.max(extend,load,recoil,cover,drive));
+  const fatigue=ramp((t-3.1)/3.9)*guard;
+  return {guard,lock,load,extend,recoil,hook,cross,cover,dodge,drive,tie,fatigue,
     pull:lock*Math.sin(t*5.13+style+index*Math.PI),
     split:ramp((t-7.05)/1.31)};
 }

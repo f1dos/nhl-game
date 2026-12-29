@@ -54,6 +54,7 @@ import "./ui/polish.css";
 import "./ui/select.css";
 
 import "./ui/frontOffice.css";
+import "./ui/finance.css";
 import "./ui/league-center.css";
 import "./ui/trade-deadline.css";
 import "./ui/brand.css";
@@ -84,5 +85,6 @@ import "./ui/releaseClause.css";
 import "./ui/tradeProtection.css";
 import "./ui/dealRoom.css";
 import "./ui/leaguePulse.css";
+import "./ui/coachWatch.css";
 import "./ui/discussion.css";
 import "./ui/clubHonours.css";

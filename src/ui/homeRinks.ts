@@ -1,4 +1,6 @@
-import catalog from "../data/world-2026-27.json";
+import original from "../data/world-2026-27.json";
+import additions from "../data/expanded-2026-27.json";
+const catalog=[...original,...additions];
 // Home rinks for the 2026/27 starting season. Dimensions are art direction
 // in the game's coordinate space, not architectural survey measurements.
 // See docs/home-rinks.md for venue maps and architectural references.

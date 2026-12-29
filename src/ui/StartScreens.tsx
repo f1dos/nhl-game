@@ -1,3 +1,4 @@
+import {northCompetitions,independentIds,northCareer} from "../engine/expandedRules";
 import { clubTitle, leagues, firstDivisionIds, secondDivisionIds, isSecondDivision, clubGames, matchNounRu, type LeagueId } from "../engine/worldRules";
 import { leagueTeams, worldClub } from "../engine/worldDatabase";
 import { useMemo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
@@ -251,17 +252,17 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
         </button>
         <div className="tier-switch">
           <button aria-pressed={competition==="NHL"} onClick={()=>switchLeague("NHL")}>NHL</button>
-          {[upper,lower].map((id,i)=><button key={i} aria-pressed={id===competition}
-            title={divisionLabels[i]} aria-label={divisionLabels[i]} onClick={()=>switchLeague(id)}>
-            <b>{i?"II":"I"}</b><span>{divisionLabels[i]}</span>
+          {!northCareer(competition)&&(competition==="HET"||upper==="SHL"?["SHL","HA","HET"]:[upper,...(lower?[lower]:[])]).map((id,i)=><button key={i} aria-pressed={id===competition}
+            title={leagues[id as LeagueId].en} aria-label={divisionLabels[i]??"Hockeyettan"} onClick={()=>switchLeague(id as LeagueId)}>
+            <b>{["I","II","III"][i]}</b><span>{divisionLabels[i]??"Hockeyettan"}</span>
           </button>)}
         </div>
         <div className="league-choice">
           <Select aria-label={tr("Лига","League")} value={competition}
             onChange={e=>switchLeague(e.target.value as LeagueId|"NHL")}>
             <option value="NHL">NHL · Canada & USA</option>
-            {[firstDivisionIds,secondDivisionIds].map((ids,index)=>
-              <optgroup key={index} label={divisionLabels[index]}>
+            {[[...firstDivisionIds,...independentIds],secondDivisionIds.filter(id=>!["HET","KAZ2"].includes(id)),northCompetitions.slice(0,4),northCompetitions.slice(4),["HET","KAZ2"] as const].map((ids,index)=>
+              <optgroup key={index} label={divisionLabels[index]??[tr("Северная Америка","North American pro"),tr("Юниоры и университеты","Junior & college"),tr("Другие дивизионы","Other divisions")][index-2]}>
                 {ids.map(id=><option key={id} value={id}>{ru?leagues[id].name:leagues[id].en} · {leagues[id].region}</option>)}
               </optgroup>)}
           </Select>
@@ -343,7 +344,7 @@ export function ClubChooser({teams:nhl, year, language, changeLanguage, onBack, 
           </button>
         </aside>
       </div>
-      <small className="picker-source">{league?tr("Составы сезона 2026/27. Рейтинги, бюджеты и контракты рассчитаны для игры. Фото из открытых составов при подключении к сети.","2026/27 roster snapshot. Ratings, budgets and contracts are modeled. Roster photos load online when available."):tr(
+      <small className="picker-source">{league?tr("Сезон 2026/27. Неполные заявки дополнены игроками академии. Рейтинги, бюджеты и часть контрактов рассчитаны для игры.","2026/27 season. Academy players fill gaps in published rosters. Ratings, budgets and some contracts are modeled."):tr(
         "Составы и статистика из NHL API. Контракты из базы CapWages за 2026/27. Несовпавшие записи отмечены в игре.",
         "Rosters and stats from NHL API. Contracts from CapWages 2026/27. Unmatched records are marked in game.",
       )}</small>

@@ -1,3 +1,4 @@
+import {BladeTrails,readGrooves} from "./bladeTrails";
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -146,18 +147,17 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
     ice.receiveShadow = true;
   } else if (ice) ice.receiveShadow = true;
 
-  // Scratch layer: a canvas the skates draw into, multiplied onto the ice.
-  const canvas = document.createElement("canvas");
-  canvas.width = 2048;
-  canvas.height = 896;
-  const ctx = canvas.getContext("2d");
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  disposables.push(tex);
+  const grooves=new BladeTrails();
+  const tex=grooves.target.texture;
+  disposables.push(grooves);
   const layer = new THREE.Mesh(
     new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2),
     new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.6, color: "#dfe8ee" }),
   );
+  layer.material.onBeforeCompile=shader=>{
+    shader.fragmentShader=readGrooves+shader.fragmentShader.replace("#include <map_fragment>",
+      "diffuseColor *= rinkWear(texture2D(map,vMapUv));");
+  };
   layer.rotation.x = -Math.PI / 2;
   layer.position.y = 0.004;
   layer.renderOrder = 1;
@@ -168,12 +168,11 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
   if(ice)ice.userData.bladeWear=tex;
   layer.visible=scaleNow<=.38;
   const last = new Map<string, [number, number]>();
-  let dirty = 0;
-  let marked=false;
-  const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * canvas.width, ((z + HALF_Z) / (HALF_Z * 2)) * canvas.height];
+  const toCanvas = (x: number, z: number): [number, number] => [((x + HALF_X) / (HALF_X * 2)) * grooves.target.width, ((z + HALF_Z) / (HALF_Z * 2)) * grooves.target.height];
   return {
     cut(){last.clear();tick=0;lastX=Infinity;},
     reflect(renderer,cam,frame){
+      grooves.upload(renderer);
       if(!reflector || !mirror || !reflector.visible)return;
       const pos=cam.position;
       const moved=Math.abs(pos.x-lastX)+Math.abs(pos.z-lastZ)+Math.abs(pos.y-lastHeight)>.32 ||
@@ -197,7 +196,6 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
       reflector?.getRenderTarget().setSize(Math.max(256,Math.round(window.innerWidth*scale)),Math.max(144,Math.round(window.innerHeight*scale)));
     },
     skate(points, dt) {
-      if (!ctx) return;
       for(const id of last.keys())if(!points.some(p=>p.id===id))last.delete(id);
       points.forEach((p) => {
         const at = toCanvas(p.x, p.z);
@@ -207,33 +205,13 @@ export function buildIceFx(scene: THREE.Scene, ice: THREE.Mesh | undefined, refl
         const jump = Math.hypot(at[0] - prev[0], at[1] - prev[1]);
         if (jump > 60) return;
         if(jump<.15)return;
-        ctx.lineCap="round";
-        if(p.stopping){
-          ctx.strokeStyle="rgba(215,232,247,.08)";ctx.lineWidth=3.4;
-          ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(at[0],at[1]);ctx.stroke();
-        }
-        // A hard stop leaves a shaving of frost. Repeated passes can build
-        // it up, but a single edge must not paint a white stripe on the ice.
-        ctx.strokeStyle=p.stopping ? "rgba(229,238,244,.19)" : "rgba(117,153,172,.13)";
-        ctx.lineWidth=p.stopping?1.35:.65;
-        ctx.beginPath();
-        ctx.moveTo(prev[0],prev[1]);
-        ctx.lineTo(at[0],at[1]);
-        ctx.stroke();
-        marked=true;
+        grooves.stroke(prev,at,!!p.stopping);
       });
-      dirty += dt;
-      // Uploading a 2K canvas is costly: refresh a few times per second.
-      if (marked && dirty > 0.25) {
-        dirty = 0;
-        marked=false;
-        tex.needsUpdate = true;
-      }
+      grooves.advance(dt);
     },
     resurface() {
-      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      grooves.reset();
       last.clear();
-      tex.needsUpdate = true;
     },
     dispose() {
       if(ice)delete ice.userData.bladeWear;
@@ -307,16 +285,20 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
     }finally{driver.autoClear=auto}
   };
   composer.addPass(bloomPass);
-  // Use the opaque pass depth once. Never submit the entire stadium again for
-  // a depth-only draw. Both ping-pong targets can become the source.
+  // Only the scene target ever holds rink geometry. Bloom has private
+  // buffers and the final pass writes to the screen. Don't rotate a second
+  // full-resolution multisample colour/depth pair into the next frame.
   const pixel={value:new THREE.Vector2(1,1)};
   const optics={value:new THREE.Vector4(camera.near,camera.far,9,0)};
   const sampleCount=()=>renderer.toneMapping===THREE.AgXToneMapping && renderer.getPixelRatio()<=1.35 ? Math.min(4,renderer.capabilities.maxSamples):0;
-  for(const buffer of [composer.readBuffer,composer.writeBuffer]){
-    buffer.samples=sampleCount();
-    buffer.depthTexture=new THREE.DepthTexture(buffer.width,buffer.height,THREE.UnsignedIntType);
-  }
+  const source=composer.readBuffer;
+  source.samples=sampleCount();
+  source.depthTexture=new THREE.DepthTexture(source.width,source.height,THREE.UnsignedIntType);
+  composer.writeBuffer.depthBuffer=false;
   const output=new OutputPass();
+  output.needsSwap=false;
+  output.material.depthTest=false;
+  output.material.depthWrite=false;
   const depth={value:composer.readBuffer.depthTexture};
   const focalPixels={value:0};
   Object.assign(output.material.uniforms,{rinkDepth:depth,invPixels:pixel,optics,focalPixels,arenaGlow:{value:horizontal[0].texture}});
@@ -502,9 +484,7 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
     },
     render() {
       const samples=sampleCount();
-      if(composer.readBuffer.samples!==samples)for(const buffer of [composer.readBuffer,composer.writeBuffer]){
-        buffer.dispose();buffer.samples=samples;
-      }
+      if(source.samples!==samples){source.dispose();source.samples=samples}
       depth.value=composer.readBuffer.depthTexture;
       focalPixels.value=renderer.toneMapping===THREE.AgXToneMapping ? composer.readBuffer.height*camera.projectionMatrix.elements[5]*.5:0;
       pixel.value.set(1/composer.readBuffer.width,1/composer.readBuffer.height);

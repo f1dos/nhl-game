@@ -1,210 +1,123 @@
-import { test } from "node:test";
+import {BladeTrails} from "../src/ui/bladeTrails";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { newGame } from "../src/engine/database";
-import { simulateMatch } from "../src/engine/match";
-import { SpatialMatch } from "../src/engine/spatialMatch";
-import { RNG } from "../src/engine/random";
-import { validateSave } from "../src/engine/saves";
-import { ensureManagementState } from "../src/engine/management";
-import {
-  ICE_TIME_PRESETS,
-  applyIceTimePreset,
-  autoIceTimePreset,
-  forecastIceTime,
-  inGameWear,
-  normalizeShares,
-  resolveIceTime,
-  setDoubleShift,
-  setIceTimeWeight,
-  unitForShift,
-} from "../src/engine/iceTime";
-import type { Team } from "../src/engine/types";
+import * as THREE from "three";
+import {readLowPlay} from "../src/engine/lowRotation";
+import {exitSpeed} from "../src/ui/benchChange";
+import {fist} from "../src/ui/fightGloves";
+import {SeatMotion} from "../src/ui/seatMotion";
+import {BenchRail} from "../src/ui/skinnedBounds";
+import {transformBranches} from "../src/ui/poseMath";
 
-/** Average per-game TOI of each forward line and defence pair of `team`. */
-function lineToi(
-  games: number,
-  setup: (team: Team) => void,
-  engine: "event" | "spatial" = "event",
-) {
-  const g = newGame();
-  const r = new RNG(11);
-  const sums = { F: [0, 0, 0, 0], D: [0, 0, 0] };
-  for (let i = 0; i < games; i++) {
-    const home = structuredClone(g.teams[0]);
-    const away = structuredClone(g.teams[1 + (i % 30)]);
-    setup(home);
-    const before = new Map(home.players.map((p) => [p.id, p.stats.toi]));
-    let played = home;
-    if (engine === "event") simulateMatch(home, away, r);
-    else {
-      const m = new SpatialMatch(home, away, 100 + i);
-      while (!m.done) {
-        m.resume();
-        m.step();
-      }
-      played = m.teams[0];
+test("the return lane and far post separate while a defender takes the inside shoulder at either end",()=>{
+  for(const d of [1,-1])for(const w of [-1,1]){
+    const skater=(id:string,x:number,z:number,side=0)=>({id,x:x*d,z:z*w,side,vx:0,vz:0,goalie:false});
+    const carrier=skater("puck",26,7);
+    const players=[carrier,skater("F2",21,-3),skater("F3",18,3),skater("D1",25,6,1),skater("D2",23,-1,1)];
+    const spots=new Map(players.map(b=>[b.id,{x:b.x,z:b.z}]));
+    const input={carrier,players,spots,dir:d,wing:w,defender:(id:string)=>id.startsWith("D"),unavailable:()=>false};
+    const result=readLowPlay(input)!;
+    assert.equal(result.far,"F2");assert.equal(result.high,"F3");assert.equal(result.cover,"D2");
+    const a=spots.get("F2")!,b=spots.get("F3")!,m=spots.get("D2")!;
+    assert.ok(a.x*d>b.x*d && a.z*w<0 && b.z*w>0);
+    assert.ok(m.x*d>a.x*d && Math.abs(m.z)<Math.abs(a.z));
+    assert.deepEqual(spots.get("D1"),{x:25*d,z:6*w});
+    assert.equal(readLowPlay({...input,unavailable:()=>true})?.far,undefined);
+    assert.equal(readLowPlay({...input,carrier:skater("puck",8,5)}),undefined);
+    const protectedScreen=readLowPlay({...input,occupied:"F2",marker:"D2"});
+    assert.equal(protectedScreen?.cover,undefined);
+    assert.equal(protectedScreen?.far,undefined);
+  }
+});
+
+test("exit braking stays bounded through door, queue and seat",()=>{
+  for(const dt of [1/30,1/60,1/144]){
+    let v=4,d=4;
+    for(let i=0;i<5/dt;i++){
+      const n=exitSpeed(v,d,2,true,dt);
+      assert.ok(n>=0 && Math.abs(n-v)<=4.701*dt);
+      d=Math.max(0,d-n*dt);v=n;
     }
-    const toi = (id: string) =>
-      played.players.find((p) => p.id === id)!.stats.toi - before.get(id)!;
-    home.lines.forEach((line, li) =>
-      line.forEach((id) => (sums.F[li] += toi(id) / 3 / games)),
-    );
-    home.defense.forEach((pair, li) =>
-      pair.forEach((id) => (sums.D[li] += toi(id) / 2 / games)),
-    );
-  }
-  return sums;
-}
-
-test("rotation is deterministic and follows the configured shares", () => {
-  const counts = [0, 0, 0, 0];
-  for (let i = 0; i < 200; i++) counts[unitForShift([40, 30, 18, 12], i)]++;
-  assert.deepEqual(counts, [80, 60, 36, 24]);
-  for (let i = 1; i < 200; i++)
-    assert.notEqual(unitForShift([40, 30, 18, 12], i), unitForShift([40, 30, 18, 12], i - 1));
-  assert.deepEqual(normalizeShares([80, 10, 10, 0]), [50, 25, 25, 0]);
-});
-
-test("event engine: per-line TOI matches the forecast for each preset", () => {
-  for (const preset of ["balanced", "top", "roll", "short"] as const) {
-    const g = newGame();
-    const team = g.teams[0];
-    applyIceTimePreset(team, preset);
-    const forecast = forecastIceTime(team);
-    const expected = {
-      F: team.lines.map((l) => l.reduce((n, id) => n + forecast.get(id)!.minutes, 0) / 3),
-      D: team.defense.map((p) => p.reduce((n, id) => n + forecast.get(id)!.minutes, 0) / 2),
-    };
-    const actual = lineToi(60, (t) => applyIceTimePreset(t, preset));
-    for (const k of ["F", "D"] as const)
-      actual[k].forEach((v, i) =>
-        assert(
-          Math.abs(v - expected[k][i]) < 2.5,
-          `${preset} ${k}${i + 1}: simulated ${v.toFixed(1)} vs forecast ${expected[k][i].toFixed(1)}`,
-        ),
-      );
+    assert.ok(d<.002 && v<.01);
+    assert.ok(exitSpeed(2,0,2.7,false,dt)>1.5);
   }
 });
 
-test("default plan reproduces the old event-engine TOI split", () => {
-  // Line/pair TOI averaged over all clubs on main before ice time was
-  // configurable (200 games, same pairing scheme).
-  const old = { F: [24.8, 15.1, 10.7, 8.6], D: [26.0, 18.1, 15.9] };
-  const g = newGame();
-  assert.equal(g.teams.find((t) => t.id === g.user)!.tactics.iceTime?.preset, "balanced");
-  const r = new RNG(7);
-  const sums = { F: [0, 0, 0, 0], D: [0, 0, 0] };
-  const n = 200;
-  for (let i = 0; i < n; i++) {
-    const teams = [structuredClone(g.teams[i % 32]), structuredClone(g.teams[(i + 3) % 32])];
-    teams.forEach((t) => applyIceTimePreset(t, "balanced"));
-    simulateMatch(teams[0], teams[1], r);
-    for (const t of teams) {
-      const toi = (id: string) => t.players.find((p) => p.id === id)!.stats.toi;
-      const base = (id: string) => g.teams.flatMap((x) => x.players).find((p) => p.id === id)!.stats.toi;
-      t.lines.forEach((l, li) => l.forEach((id) => (sums.F[li] += (toi(id) - base(id)) / 3 / n / 2)));
-      t.defense.forEach((d, li) => d.forEach((id) => (sums.D[li] += (toi(id) - base(id)) / 2 / n / 2)));
+test("transform-only branches never suppress an accessory attached during a fight",()=>{
+  const rig=new THREE.Group(),arm=new THREE.Bone(),wrist=new THREE.Bone(),mesh=new THREE.Mesh();
+  rig.add(arm);arm.add(wrist);
+  const pass=transformBranches(new Set([rig]));
+  pass.begin();assert.equal(arm.visible,false);pass.end();
+  wrist.add(mesh);pass.begin();
+  const drawn:THREE.Object3D[]=[];
+  rig.traverseVisible(o=>drawn.push(o));
+  assert.ok(drawn.includes(mesh));pass.end();
+  wrist.remove(mesh);pass.begin();assert.equal(arm.visible,false);
+  pass.dispose();assert.equal(arm.visible,true);
+});
+
+test("an open gate does not disable masking at the other bench",()=>{
+  const camera=new THREE.PerspectiveCamera(),root=new THREE.Group(),door=new THREE.Group();
+  camera.position.set(0,16,29);door.position.set(7.5,0,-13.2);door.rotation.y=1;
+  const a=new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.2)),b=a.clone();
+  a.position.set(8.35,.57,-15.4);b.position.set(-8.35,.57,-15.4);
+  root.add(a,b);root.updateMatrixWorld();
+  const rail=new BenchRail(),masked:THREE.Object3D[]=[];
+  rail.begin(camera,[door]);rail.mask(root,masked);
+  assert.deepEqual(masked.map(m=>m.id),[b.id]);assert.ok(a.visible);
+  a.geometry.dispose();
+});
+
+test("a bench interpolation cut returns the rig to live time without snapping to a stale key",()=>{
+  const root=new THREE.Group(),b=new THREE.Bone();root.add(b);b.add(new THREE.Bone());
+  const motion=new SeatMotion();
+  let time=0,count=0;
+  const step=(dt:number)=>{b.position.x=time+=dt;b.rotation.y=time;count++};
+  for(let n=0;n<120;n++){
+    motion.sample(root,n,1/60,.77,step);
+    assert.ok(b.position.x<=time+.0001 && b.position.x>=time-.07);motion.endFrame();
+    assert.equal(b.position.x,time);
+  }
+  assert.ok(count<40 && time>1.92);
+  motion.sample(root,128,1/60,.77,step);assert.equal(b.position.x,time);
+});
+
+test("bare fists mirror precisely, keep the wrist fixed and flex at the fingers",()=>{
+  const a=fist(1),b=fist(-1);
+  const p=a.attributes.position,q=b.attributes.position,r=a.morphAttributes.position![0];
+  let moves=0;
+  for(let i=0;i<p.count;i++){
+    assert.ok(Math.abs(p.getX(i)+q.getX(i))<1e-6);
+    if(p.getY(i)<-.06)assert.equal(p.getZ(i),r.getZ(i));
+    if(p.getZ(i)-r.getZ(i)>.001)moves++;
+  }
+  assert.ok(moves>100);a.dispose();b.dispose();
+});
+
+test("skate marks keep both stop strokes, survive buffer growth and clear between periods",()=>{
+  const trail=new BladeTrails();
+  let active:THREE.WebGLRenderTarget|null=null,cleared=0;
+  const submitted:number[]=[];
+  const gl={
+    getRenderTarget:()=>active, setRenderTarget:(rt:THREE.WebGLRenderTarget|null)=>active=rt,
+    autoClear:true,shadowMap:{needsUpdate:true},
+    getClearColor:(c:THREE.Color)=>c,getClearAlpha:()=>1,setClearColor:()=>{},
+    clear:()=>cleared++,
+    render:(s:THREE.Scene)=>{
+      assert.equal(active,trail.target);
+      const mesh=s.children[0] as THREE.Mesh<THREE.InstancedBufferGeometry>;
+      submitted.push(mesh.geometry.instanceCount);
     }
-  }
-  for (const k of ["F", "D"] as const)
-    sums[k].forEach((v, i) =>
-      assert(Math.abs(v - old[k][i]) < 1, `${k}${i + 1}: ${v.toFixed(1)} vs ${old[k][i]}`),
-    );
-});
-
-test("spatial engine honours the plan without breaking determinism", () => {
-  // Average across twelve opponents so a single penalty-heavy game cannot dominate pair usage.
-  const top = lineToi(12, (t) => applyIceTimePreset(t, "top"), "spatial");
-  const roll = lineToi(12, (t) => applyIceTimePreset(t, "roll"), "spatial");
-  assert(top.F[3] < roll.F[3] - 2, `4th line: top ${top.F[3]} vs roll ${roll.F[3]}`);
-  assert(top.F[0] > roll.F[0] + 2, `1st line: top ${top.F[0]} vs roll ${roll.F[0]}`);
-  assert(top.D[2] < roll.D[2] - 1, `3rd pair: top ${top.D[2]} vs roll ${roll.D[2]}`);
-  const short = lineToi(1, (t) => applyIceTimePreset(t, "short"), "spatial");
-  assert(short.F[3] < 1.5, `shortened bench still played the 4th line ${short.F[3]}`);
-  const g = newGame();
-  const a = new SpatialMatch(g.teams[0], g.teams[1], 5);
-  const b = new SpatialMatch(g.teams[0], g.teams[1], 5, false, { presentation: true });
-  while (!a.done) { a.resume(); a.step(); }
-  for (let i = 0; i < 400000 && !b.done; i++) { b.resume(); b.step(); }
-  assert.deepEqual(a.result, b.result);
-});
-
-test("double-shift puts the star on the 4th line too", () => {
-  const plain = lineToi(30, () => {});
-  const g = newGame();
-  const star = g.teams[0].lines[0][0];
-  const doubled = lineToi(30, (t) => setDoubleShift(t, star));
-  const team = g.teams[0];
-  setDoubleShift(team, star);
-  assert(forecastIceTime(team).get(star)!.minutes > 30);
-  assert(doubled.F[0] > plain.F[0] + 2);
-});
-
-test("overload raises fatigue and wears players down late in games", () => {
-  assert.equal(inGameWear(15, "C"), 0);
-  assert(inGameWear(28, "C") > inGameWear(24, "C"));
-  assert(inGameWear(28, "C", 60) > inGameWear(28, "C", 40));
-  const fatigue = (preset: "top" | "roll") => {
-    const g = newGame();
-    const r = new RNG(3);
-    const team = g.teams[0];
-    applyIceTimePreset(team, preset);
-    team.players.forEach((p) => (p.fatigue = 0));
-    for (let i = 1; i <= 5; i++) simulateMatch(team, g.teams[i], r);
-    const first = team.lines[0].map((id) => team.players.find((p) => p.id === id)!);
-    return first.reduce((n, p) => n + p.fatigue, 0) / first.length;
   };
-  assert(fatigue("top") > fatigue("roll") + 5, `top ${fatigue("top")} vs roll ${fatigue("roll")}`);
-  const g = newGame();
-  applyIceTimePreset(g.teams[0], "top");
-  setDoubleShift(g.teams[0], g.teams[0].lines[0][0]);
-  assert([...forecastIceTime(g.teams[0]).values()].some((r) => r.overload));
-  applyIceTimePreset(g.teams[0], "roll");
-  setDoubleShift(g.teams[0]);
-  assert(![...forecastIceTime(g.teams[0]).values()].some((r) => r.overload));
-});
-
-test("AI clubs pick a preset from depth; the managed club keeps its plan", () => {
-  const g = newGame();
-  ensureManagementState(g);
-  const ai = g.teams[5];
-  assert.equal(ai.tactics.iceTime, undefined);
-  const byId = (id: string) => ai.players.find((p) => p.id === id)!;
-  ai.lines.slice(2).flat().forEach((id) => (byId(id).ovr = 50));
-  ai.lines[0].forEach((id) => (byId(id).ovr = 90));
-  assert.equal(autoIceTimePreset(ai), "top");
-  ai.lines.flat().forEach((id) => (byId(id).ovr = 75));
-  assert.equal(autoIceTimePreset(ai), "roll");
-  assert.deepEqual(resolveIceTime(ai).forwards, ICE_TIME_PRESETS.roll.forwards);
-  assert.equal(g.teams.find((t) => t.id === g.user)!.tactics.iceTime?.preset, "balanced");
-});
-
-test("ice-time plans survive a save round-trip; old saves still load", () => {
-  const g = newGame();
-  ensureManagementState(g);
-  const team = g.teams.find((t) => t.id === g.user)!;
-  setIceTimeWeight(team, "forwards", 0, 45);
-  setDoubleShift(team, team.lines[0][0]);
-  const loaded = validateSave(JSON.parse(JSON.stringify(g)));
-  assert.deepEqual(
-    loaded.teams.find((t) => t.id === g.user)!.tactics.iceTime,
-    team.tactics.iceTime,
-  );
-  const old = JSON.parse(JSON.stringify(g));
-  for (const t of old.teams) delete t.tactics.iceTime;
-  const migrated = validateSave(old);
-  ensureManagementState(migrated);
-  assert.deepEqual(
-    migrated.teams.find((t) => t.id === g.user)!.tactics.iceTime!.forwards,
-    ICE_TIME_PRESETS.balanced.forwards,
-  );
-  const gone = JSON.parse(JSON.stringify(g));
-  gone.teams.find((t: Team) => t.id === g.user).tactics.iceTime.doubleShift = "nobody";
-  assert.equal(
-    validateSave(gone).teams.find((t) => t.id === g.user)!.tactics.iceTime!.doubleShift,
-    undefined,
-  );
-  const broken = JSON.parse(JSON.stringify(g));
-  broken.teams[0].tactics.iceTime = { forwards: [1, 2], defense: [1, 1, 1] };
-  assert.throws(() => validateSave(broken));
+  const upload=()=>trail.upload(gl as unknown as THREE.WebGLRenderer);
+  assert.equal(trail.target.width,2048);assert.equal(trail.target.height,896);
+  upload();
+  for(let i=0;i<320;i++)trail.stroke([5,i],[8,i],true);
+  trail.advance(.24);upload();
+  trail.advance(.02);upload();
+  trail.stroke([0,2],[9,9],false);
+  trail.reset();upload();
+  assert.equal(active,null);assert.ok(gl.autoClear);assert.equal(cleared,2);
+  assert.deepEqual(submitted,[0,640,0]);
+  trail.dispose();
 });

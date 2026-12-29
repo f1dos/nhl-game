@@ -1,3 +1,4 @@
+import {hostedNhlPlayer} from "./nhlReserve";
 import {clubCost, payrollLimit} from "./europePay";
 import { dateForRound, defaultCalendarDate } from "./seasonCalendar";
 import { waiverWindow } from "./leagueMarket";
@@ -163,7 +164,7 @@ export function loanQuote(
       "Loans closed until next season",
     );
   else if (
-    p.loan ||
+    p.loan || hostedNhlPlayer(g,p) ||
     p.lastLoanYear === g.year ||
     p.extension ||
     p.id === from.captainId ||

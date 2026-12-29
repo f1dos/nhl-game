@@ -1,7 +1,9 @@
-import {useState} from "react";
+import Spengler,{DavosBadge} from "./Spengler";
+import {davosTitle,pendingSpengler} from "../engine/spengler";
+import {useState,useEffect} from "react";
 import {createPortal} from "react-dom";
 import {ArrowRight,Globe2,Play,Trophy} from "lucide-react";
-import {aggregateLead,cupFor,cupSeed,cupTeams,cupTitle,europeanTable,playEuropeanFixture,slots,stageName,winnerOf,type CupId,type EuropeanGame} from "../engine/europe";
+import {aggregateLead,cupFor,cupSeed,cupTeams,cupTitle,europeanTable,playEuropeanFixture,cupRound,stageName,winnerOf,type CupId,type EuropeanGame} from "../engine/europe";
 import {worldClub} from "../engine/worldDatabase";
 import {worldMarks} from "../engine/worldMarks";
 import {isSecondDivision,leagues} from "../engine/worldRules";
@@ -11,7 +13,7 @@ import KeyMatch from "./KeyMatch";
 
 const owns=(id:string,f:EuropeanGame)=>f.home===id||f.away===id;
 function Badge({id,size=28}:{id:string;size?:number}){
-  return <img loading="lazy" alt="" width={size} height={size} src={worldMarks[id]}/>;
+  return <img data-club={id} loading="lazy" alt="" width={size} height={size} src={worldMarks[id]}/>;
 }
 function score(f:EuropeanGame){
   return f.goals ? f.goals.join(" – ")+(f.so?" SO":f.ot?" OT":"") : "vs";
@@ -23,9 +25,11 @@ export function EuroNext({game:g,open}:{game:Game;open:()=>void}){
   const own=c.games.filter(f=>owns(g.user,f));
   const next=own.find(f=>!f.goals)??own.at(-1)!;
   const ru=g.language==="ru";
-  const active=!next.goals && g.round===next.round;
+  const f=pendingSpengler(g);
+  if(f)return <button className="euro-next euro-ready" onClick={open}><Trophy size={20}/><span><b>{davosTitle(ru)}</b><small>{ru?"Давос":"Davos"} · {f.time} CET</small></span><strong><DavosBadge id={f.home}/>{f.home} vs {f.away}<DavosBadge id={f.away}/></strong><span>{ru?"Сыграть сейчас":"Play now"}</span><ArrowRight size={17}/></button>;
+  const active=!next.goals && g.round===cupRound(g,next.round);
   return <button className={"euro-next "+(active?"euro-ready":"")} onClick={open}>
-    <Trophy size={20}/><span><b>{cupTitle(c.id,ru)}</b><small>{stageName(next.stage,ru)} · {ru?"после тура":"after round"} {next.round}</small></span>
+    <Trophy size={20}/><span><b>{cupTitle(c.id,ru)}</b><small>{stageName(next.stage,ru)} · {ru?"после тура":"after round"} {cupRound(g,next.round)}</small></span>
     <strong><Badge id={next.home}/>{next.home}　{score(next)}　{next.away}<Badge id={next.away}/></strong>
     <span>{active?(ru?"Сыграть сейчас":"Play now"):(ru?"Еврокубки":"European cups")}</span><ArrowRight size={17}/>
   </button>
@@ -35,6 +39,10 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
   if(!g.competition||isSecondDivision(g.competition)||!g.europe)return null;
   const season=g.europe,ru=g.language==="ru";
   const own=cupFor(season,g.user);
+  const davosDay=pendingSpengler(g)?.day;
+  const [davos,setDavos]=useState(!!davosDay);
+  useEffect(()=>{if(davosDay)setDavos(true)},[davosDay]);
+  const clubCount=(n:number)=>n+" "+(!ru?"clubs":n%100>=11&&n%100<=14?"клубов":n%10===1?"клуб":n%10>=2&&n%10<=4?"клуба":"клубов");
   const [id,choose]=useState<CupId>(own.id);
   const [view,setView]=useState<"table"|"games"|"playoffs">(own.games.some(f=>f.stage)?"playoffs":"table");
   const [live,setLive]=useState<EuropeanGame>();
@@ -46,8 +54,8 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
   const next=games.find(f=>!f.goals);
   const featured=next??games.at(-1);
   const last=cup.games.at(-1)!;
-  const ready=!!next&&g.round===next.round && g.phase==="regular" && g.managerEmployment?.status!=="fired";
-  const time=(f:Pick<EuropeanGame,"round">)=>t("После тура ","After round ")+f.round;
+  const ready=!!next&&g.round===cupRound(g,next.round) && g.phase==="regular" && g.managerEmployment?.status!=="fired";
+  const time=(f:Pick<EuropeanGame,"round">)=>t("После тура ","After round ")+cupRound(g,f.round);
   const schedule=[...new Set(cup.games.map(f=>f.round))];
   const show=round||cup.games.find(f=>!f.goals)?.round||last.round;
   const rank=table.findIndex(a=>a.id===g.user)+1;
@@ -76,9 +84,10 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
   return <section className={"ec-page "+id}>
     <header><span>{t("Еврокубки","European cups")}</span><b>{g.year} / {String(g.year+1).slice(-2)}</b></header>
     <div className="ec-switch">{(["chl","ihl"] as const).map(key=>
-      <button key={key} aria-pressed={key===id} onClick={()=>{choose(key);selectRound(0);setView(season[key].games.some(m=>m.stage)?"playoffs":"table")}}>
-        {key==="chl"?<Trophy/>:<Globe2/>}<span>{cupTitle(key,ru)}<small>{season[key].field.length} {t("клубов","clubs")}{key===own.id?" · "+t("Ваш турнир","Your competition"):""}</small></span>
-      </button>)}</div>
+      <button key={key} aria-pressed={!davos&&key===id} onClick={()=>{setDavos(false);choose(key);selectRound(0);setView(season[key].games.some(m=>m.stage)?"playoffs":"table")}}>
+        {key==="chl"?<Trophy/>:<Globe2/>}<span>{cupTitle(key,ru)}<small>{clubCount(season[key].field.length)}{key===own.id?" · "+t("Ваш турнир","Your competition"):""}</small></span>
+      </button>)}{season.spengler&&<button aria-pressed={davos} onClick={()=>setDavos(true)}><Trophy/><span>{davosTitle(ru)}<small>{ru?"Давос · 26–31 дек":"Davos · 26–31 Dec"}</small></span></button>}</div>
+    {davos&&season.spengler?<Spengler game={g} edit={edit} go={go}/>:<>
     <div className="ec-hero">
       <div><small>{cup.champion?t("Чемпион","Champion"):mine?(next?t("Ближайшая встреча","Next fixture"):t("Последняя игра","Last fixture")):stageName(last.stage,ru)}</small>
         <h1>{cup.champion?<><Badge id={cup.champion} size={65}/>{name(cup.champion)}</>:featured?
@@ -106,11 +115,11 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
            [4,3,2,1].map(s=><div key={s} className="ec-ties">{cup.games.filter(f=>f.stage===s).sort((a,b)=>[a.home,a.away].sort().join().localeCompare([b.home,b.away].sort().join())).map(fixture)}</div>)}
     </div>
     <aside><h3>{mine?t("Путь клуба","Club fixtures"):t("Квалификация","Qualification")}</h3>
-      <p>{t("В вашей лиге мест в ЛЧ","CHL places in your league")} · {slots[g.competition]}<br/>{t("Первый сезон — по форме клубов в базе. Далее — чемпион и лучшие в регулярке. Остальные играют в Международной лиге.","Opening seeds use club form. Then the domestic champion and top finishers qualify. Other clubs enter the International League.")}</p>
+      <p>{t("В вашей лиге мест в ЛЧ","CHL places in your league")} · {g.teams.filter(t=>season.chl.field.includes(t.id)).length}<br/>{t("В первом сезоне участвуют 24 клуба розыгрыша 2026/27. Затем действуют квоты лиг и отдельное место для победителя. Остальные играют в Международной лиге.","The 2026/27 field is followed by league berths and a place for the defending champion. Other clubs enter the International League.")}</p>
       {mine && <p>{t("Сыграйте после указанного тура. При продолжении календаря оставшиеся встречи пройдут автоматически.","Play after the listed round. Remaining fixtures simulate automatically as the calendar advances.")}</p>}
       {games.map(fixture)}
       {!!season.past.length && <h3>{t("Чемпионы","Champions")}</h3>}
       {[...season.past].reverse().map(h=><article key={h.year}>{h.year}/{String(h.year+1).slice(-2)} {club(h[id])}</article>)}
-    </aside></div>
+    </aside></div></>}
   </section>;
 }

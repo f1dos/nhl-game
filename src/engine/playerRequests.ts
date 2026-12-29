@@ -1,3 +1,4 @@
+import {tradeWindowOpen} from "./trades";
 import {blockedTrade} from "./tradeProtection";
 import {funds} from "./europePay";
 import {wageMarkets} from "./europePay";
@@ -1645,9 +1646,10 @@ function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
     }
   }
   // Rival GMs call about listed players.
-  if (g.phase !== "regular" || g.calendar!.day % 6 !== 4) return;
+  if (g.phase !== "regular" || g.calendar!.day % 6 !== 4 || !tradeWindowOpen(g,date)) return;
   for (const listing of s.listed) {
     if (!ready(s, `listinq:${listing.playerId}`, 12, date)) continue;
+    if(g.events?.some(e=>e.bid?.status==="open"&&e.bid.give===listing.playerId))continue;
     const player = team.players.find((item) => item.id === listing.playerId);
     if (!player) continue;
     const clubs = g.teams
@@ -1661,10 +1663,11 @@ function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
       date,
       category: "trade",
       priority: "normal",
+      inquiryFrom:club.id,
       title: t(`${club.id} интересуется ${player.name}`, `${club.id} enquire about ${player.name}`),
       body: t(
-        `${club.city} ${club.name} знают, что ${player.name} просил обмен, и готовы говорить${listing.public ? " — но после публичного скандала рассчитывают на скидку" : ""}. Откройте центр обменов.`,
-        `${club.city} ${club.name} know ${player.name} asked to be moved and want to talk${listing.public ? " — after the public demand they expect a discount" : ""}. Open the Trade Center.`,
+        `${club.city} ${club.name} уточняют, на каких условиях вы готовы отпустить игрока. Официального предложения пока нет.`,
+        `${club.city} ${club.name} want to know your price. They haven't made a firm offer yet.`,
       ),
       action: "trades",
       teamId: g.user,

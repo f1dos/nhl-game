@@ -446,8 +446,20 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
 
   // --- centre-hung scoreboard with the live score
   const logos = new Map<string, HTMLImageElement>();
-  const screen = canvasTexture(1536, 512, () => {});
-  own(screen.tex);
+  // A GPU-backed canvas upload every time the game clock ticks forces
+  // ANGLE to drain the render queue. Keep the score artwork CPU-resident
+  // and transfer it as bytes, at the same resolution and anisotropy.
+  const panel=document.createElement("canvas");
+  panel.width=1536;panel.height=512;
+  const pixels=new Uint8Array(panel.width*panel.height*4);
+  const screen={ctx:panel.getContext("2d",{willReadFrequently:true}),
+    tex:own(new THREE.DataTexture(pixels,panel.width,panel.height))};
+  screen.tex.colorSpace=THREE.SRGBColorSpace;
+  screen.tex.magFilter=THREE.LinearFilter;
+  screen.tex.minFilter=THREE.LinearMipmapLinearFilter;
+  screen.tex.generateMipmaps=true;
+  screen.tex.anisotropy=8;
+  screen.tex.flipY=true;
   const screenMat = own(new THREE.MeshBasicMaterial({ map: screen.tex, toneMapped: false }));
   group.name=house.name;
   const interior=installHomeInterior(house,home,own,venue.gallery,venue.overhead,screenMat,venue.landings);
@@ -503,9 +515,14 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
       c.fillText(team.id,1300,y,129);
       c.font="900 108px Arial,sans-serif";c.fillText(String(goals),1445,y,116);
     }
+    pixels.set(c.getImageData(0,0,panel.width,panel.height).data);
     screen.tex.needsUpdate = true;
   };
-  drawScore({ home: 0, away: 0, clock: "20:00", period: "1ST" }, false, 0);
+  // The TV lens can miss the whole overhead assembly. Draw the latest
+  // value before the first eye that can see it, including a mirror view.
+  let score:NonNullable<ArenaReactions["score"]>={home:0,away:0,clock:"20:00",period:"1ST"};
+  let goalFlash=false,screenTime=0;
+  screenMat.onBeforeRender=()=>drawScore(score,goalFlash,screenTime);
   for (const t of [home, away])
     void markOf(t).then((img) => {
       if (img && !disposed) {
@@ -575,7 +592,7 @@ export function buildArena(scene: THREE.Scene, home: Team, away: Team, textureSc
         m.emissiveIntensity = on ? 1.5 + 1.5 * Math.abs(Math.sin(clock * 6)) : 0;
         m.color.set(on ? "#ff4a3a" : "#5a1414");
       });
-      if (r.score) drawScore(r.score, r.goalSide !== 0, clock);
+      if(r.score){score=r.score;goalFlash=r.goalSide!==0;screenTime=clock}
       venue.react(clock, !!r.homeScored, !!r.danger, !!r.playing, r.puckX??0, r.puckZ??0,r.goalSide!==0);
     },
     /** Hide the rafters and scoreboard for cameras that look down from above them. */

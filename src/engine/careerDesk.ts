@@ -2,7 +2,8 @@ import {clubCost,payrollLimit} from "./europePay";
 import { leagueOutlook } from "./leagueOutlook";
 import {expiredNotice} from "./agenda";
 import { pledgedDraftPick } from "./pledgedDraftPick";
-import { capCharge, fixedCharge } from "./cap";
+import { fixedCharge, rosterCharge } from "./cap";
+import { committedNextSeason } from "./contracts";
 import { chargeFor } from "./leagueMarket";
 import type { Game, ManagementEvent, Player, Result, Team } from "./types";
 import { addDays, pushEvent } from "./management";
@@ -337,21 +338,25 @@ export function projectedPayroll(
   aav: number,
   years = 2,
   activate?:string,
-  season?:number,
+  context?:number|Game,
 ) {
-  const list = t.players.filter((p) => p.id !== remove);
-  if (add && !list.some((p) => p.id === add.id)) list.push(add);
+  const g=typeof context==="object"?context:undefined;
+  const season=typeof context==="number"?context:g?.year;
+  const list=t.players.filter(p=>p.id!==remove);
+  if(add&&!list.some(p=>p.id===add.id))list.push(add);
+  // Match signContract: an extension on an expiring contract starts next
+  // season. A one-year extension therefore counts in full next season.
+  const players=list.map(p=>{
+    const active=p.id===activate?{...p,injury:0}:p;
+    return p.id===extend && p.years===1 && !p.loan && !p.extension &&
+      (season===undefined||p.firstPaidSeason!==season+1)
+      ? {...active,extension:{salary:aav,years,start:(season??0)+1}} : active;
+  });
   return {
-    today: list.reduce((sum, p) => {
-      const wage=p.id===extend && !t.competition ? aav : p.salary;
-      return sum+(p.id===activate?wage:capCharge(p,wage));
-    }, season===undefined ? 0 : fixedCharge(t)),
-    summer: list.filter(p=>!p.loan).reduce(
-      (n, p) =>
-        n +
-        (p.id === extend ? (t.competition || years > 1 ? aav : 0) :
-          p.extension?.salary ?? (p.years > 1 || (season!==undefined && p.firstPaidSeason===season+1) ? clubCost(p) : 0)),
-      season===undefined ? 0 : chargeFor(t,season+1)+(t.returningCharge??0),
+    today: rosterCharge(players)+(season===undefined?0:fixedCharge(t)),
+    summer: g?committedNextSeason(g,{...t,players}):players.filter(p=>!p.loan).reduce(
+      (n,p)=>n+(p.extension?.salary??(p.years>1||(season!==undefined&&p.firstPaidSeason===season+1)?clubCost(p):0)),
+      season===undefined?0:chargeFor(t,season+1)+(t.returningCharge??0),
     ),
   };
 }

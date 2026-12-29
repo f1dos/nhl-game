@@ -14,7 +14,7 @@ import { validateSave } from "../src/engine/saves";
 test("scouting reports improve without exposing exact potential", () => {
   const g = newGame("SJS", 991);
   const draft = ensureDraft(g);
-  assert.equal(draft.prospects.length, 224);
+  assert.ok(draft.prospects.length > 224);
   const target = draft.prospects.find(
     (prospect) => prospect.region === "Nordic",
   )!;

@@ -417,8 +417,11 @@ export function simulateMatch(
     // The setup only helps a teammate. No playmaker can set up his own shot.
     const options = ice[side].filter(a=>a.id!==p.id);
     const setup=options.reduce((best,a)=>Math.max(best,weights.get(a)!.play),0);
+    // Tight coverage takes away time for the marked shooter, but opens a lane for his linemates.
+    const mark=five && teams[other].tactics.markPlayer;
+    const coverage=mark && ice[side].some(a=>a.id===mark) ? (p.id===mark ? -.012 : .003) : 0;
     const xg = clamp(
-      RULES.baseExpectedGoal + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
+      RULES.baseExpectedGoal + coverage + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
         (chemistry - 75) * 0.0004 + setup*.008 +

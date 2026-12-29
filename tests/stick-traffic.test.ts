@@ -29,6 +29,19 @@ function stick(id:string,side:number){
   return {x:.74*side,z:0,rig,goalie:false,knob,heel,toe,base,end,restore(){heel.copy(base);toe.copy(end)}};
 }
 
+test("dropping a stick removes an active clearance correction until a replacement is held",()=>{
+  const carrier=stick("puck",1), defender=stick("check",-1);
+  const solve=new StickTraffic();
+  const body={...defender,unarmed:false};
+  for(let i=0;i<42;i++){
+    body.unarmed=i>=14 && i<28;
+    carrier.restore();defender.restore();
+    solve.resolve([carrier,body],"puck",1/60);
+    if(body.unarmed)assert.ok(defender.base.equals(defender.heel)&&defender.end.equals(defender.toe));
+    if(i===13 || i===41)assert.ok(defender.toe.distanceTo(defender.end)>.02);
+  }
+});
+
 test("a stick check clears the carrier without changing tool length, hand or handedness",()=>{
   for(const side of [1,-1])for(const fps of [30,60,120]){
     const a=stick("puck",side),b=stick("check",-side),solve=new StickTraffic();

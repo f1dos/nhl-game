@@ -1,3 +1,4 @@
+import {CoachBrief} from "./FrontOffice";
 import {mounted} from "./contentLibrary";
 import {homeRink} from "./homeRinks";
 import ShootoutRecap from "./Shootout";
@@ -70,8 +71,7 @@ export default function MatchdayHub({
   const fixture = nextClubFixture(game);
   const preseason = fixture?.kind === "preseason";
   const tonight=fixture && !preseason ? rotationPlan(game,team,[fixture])[0] : undefined;
-  const opponentId = fixture?.home === game.user ? fixture.away : fixture?.home;
-  const opponent = game.teams.find((club) => club.id === opponentId);
+  const opponent = fixture ? clubMatchTeams(game,fixture)[fixture.home===team.id?1:0] : undefined;
   const preDone = !prePressSkipped && pressConferenceComplete(
     game,
     buildPressConference(game, "pre-match", matchDate),
@@ -276,6 +276,7 @@ export default function MatchdayHub({
               history={game.clubMatchHistory} camp={preseason} opponent={opponent} home={fixture.home===team.id} ru={ru}
               prep={game.matchPreparation?.date===matchDate && game.matchPreparation.opponent===opponent.id ? game.matchPreparation : {date:matchDate,opponent:opponent.id}}
               save={p=>edit(current=>{current.matchPreparation=p})}/>}
+            {!preseason && opponent && fixture && <CoachBrief game={game} opponent={opponent} fixture={fixture}/>}
             {opponent && fixture && <OpponentBrief opponent={opponent} tr={(a,b)=>ru?a:b}
               marked={game.matchCoverage?.date===matchDate ? game.matchCoverage.target : undefined}
               change={target=>edit(current=>{current.matchCoverage=target?{target,date:matchDate,opponent:opponent.id}:undefined;})}/>}

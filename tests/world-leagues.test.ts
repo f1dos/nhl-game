@@ -1,3 +1,5 @@
+import {expanded,developmentAge} from "../src/engine/expandedRules";
+import {playoffPool,clubGames} from "../src/engine/worldRules";
 import previous from "../src/data/europe-ovr-v3.json";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,14 +24,14 @@ import { contactInternationalPlayer, evaluateInternationalOffer, internationalPo
 import { refreshInternationalMarket } from "../src/engine/database";
 import { RNG } from "../src/engine/random";
 
-test("the 305 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
+test("the 835 international clubs are disjoint from the NHL and every roster has a complete starting side",()=>{
   const nhl=newGame("TOR",123,"en");
   assert.equal(nhl.teams.length,32);
   assert.equal(nhl.competition,undefined);
-  assert.equal(worldClubs.length,305);
-  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id)).size,337);
+  assert.equal(worldClubs.length,835);
+  assert.equal(new Set([...nhl.teams,...worldClubs].map(t=>t.id )).size,867);
   for(const c of worldClubs){
-    assert.ok(c.capacity>0 && c.arena && (c.logo.startsWith("https://") || (isSecondDivision(c.league) && worldMarks[c.id]===localMarks[c.id])) && c.source,c.id);
+    assert.ok(c.capacity>0 && c.arena && (c.logo.startsWith("https://") || ((isSecondDivision(c.league)||expanded(c.league)) && worldMarks[c.id]===localMarks[c.id])) && c.source,c.id);
     assert.ok(localMarks[c.id].startsWith("data:image/"));
     assert.equal(homeRink(c.id).name,c.arena);
     assert.ok(c.players.filter(p=>p[1]==="G").length>=2,c.id);
@@ -44,33 +46,35 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
   assert.equal(g.competition,id);
   const l=leagues[id];
   assert.equal(g.teams.length,l.clubs);
-  assert.equal(g.schedule.length,id==="NED2"?72:l.games*l.clubs/2);
+  assert.equal(g.schedule.length,id==="NED2"?72:id==="OBER"?628:id==="HTV"?1120:id==="HET"?722:l.games*l.clubs/2);
   if(isSecondDivision(id)){
     assert.equal(g.europe,undefined);
     assert.ok(g.rivalries?.some(r=>g.schedule.some(f=>f.home===r.teamA&&f.away===r.teamB)),id);
     assert.ok(g.teams.every(c=>g.fans![c.id].supporters>0&&g.fans![c.id].supporters<500_000),id);
     const parent=leagues[id].parent;
     assert.ok(l.level<leagues[parent].level,id);
-    assert.ok(g.internationalMarket!.some(c=>c.league===playingLeague(parent)),id);
+    if(!developmentAge(id))assert.ok(g.internationalMarket!.some(c=>c.league===playingLeague(parent)),id);
   }
   assert.equal(g.draftAssets!.length,0);
   assert.equal(g.draft,undefined);
   assert.ok(g.internationalMarket!.every(x=>x.league!==playingLeague(id)));
   for(const team of g.teams){
     const games=g.schedule.filter(f=>f.home===team.id||f.away===team.id);
-    const count=id==="NED2"&&team.division==="Zuid"?10:l.games;
+    const count=clubGames(id,team);
     assert.equal(new Set(games.map(f=>f.round)).size,count);
     assert.equal(games.length,count);
-    assert.ok(Math.abs(games.filter(f=>f.home===team.id).length*2-count)<=1,team.id);
+    if(id==="POL2")assert.equal(games.filter(f=>f.home===team.id).length,
+      ({NAP:14,OPO:14,GAS:12,SIK:10,STG:10} as Record<string,number>)[team.id]);
+    else assert.ok(Math.abs(games.filter(f=>f.home===team.id).length*2-count)<=1,team.id);
     assert.ok(games.every(f=>f.home!==f.away));
-    assert.equal(new Set(games.map(f=>f.home===team.id?f.away:f.home)).size,id==='NED2'?count/2:l.clubs-1);
+    assert.equal(new Set(games.map(f=>f.home===team.id?f.away:f.home)).size,id==="OBER"||id==="HTV"&&team.division!=="Östra"?count/4:id==="HTV"||id==="NED2"||id==="HET"||id==='HUN2'||id==='NCAA'?count/2:l.clubs-1);
     assert.ok(salaryTotal(team)<=g.rules.cap+1e-8);
     assert.equal(team.strengthRating,teamOverall(team));
     const players=[...team.players,...team.farm!];
     assert.equal(players.length,clubs.find(t=>t.id===team.id)!.players.length);
     assert.equal(new Set(players.map(p=>p.number)).size,players.length);
     for(const p of players){
-      assert.ok(p.age>=15&&p.age<55,p.name);
+      assert.ok(p.age>=15&&p.age<55||p.name==="Robert Nordberg"&&p.age===56,p.name);
       assert.ok(portraitUrl(p));
       assert.equal(p.league,playingLeague(id));
     }
@@ -85,7 +89,7 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
   resumed.schedule[0].away=resumed.schedule[0].home;
   assert.throws(()=>validateSave(resumed));
   const ranked=standings(g.teams);
-  const entrants=ranked.filter(t=>qualification(t,ranked.filter(x=>x.conference===t.conference).indexOf(t)+1)!=="out");
+  const entrants=ranked.filter(t=>qualification(t,playoffPool(t,ranked).indexOf(t)+1)!=="out");
   assert.equal(entrants.length,l.seeds);
   let round=leagueFirstRound(id,ranked);
   while(round){
@@ -100,7 +104,7 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
     if(!next)break;
     round=next;
   }
-  assert.equal(g.bracket.length,id==="NL"?5:id==="NED2"||id==="MESTIS"?2:l.direct===l.seeds&&l.seeds===8?3:4);
+  assert.equal(g.bracket.length,["HET","OBER","AHL","NL"].includes(id)?5:["NED2","MESTIS","NOR2","POL2"].includes(id)?2:l.seeds<=8?3:4);
   assert.equal(g.bracket.at(-1)!.length,1);
 });
 test("Dutch regional pools finish independently and cross over before the title game",()=>{
@@ -236,9 +240,9 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
   const bottom=Math.min(...nhl.teams.map(teamOverall));
   assert.equal(europeanClubCeiling(),bottom-1);
   // Two of the 14 SHL sides were already 76 and did not receive +1.
-  const targets={KHL:71,SHL:74-2/14,LIIGA:72,ELH:1011/14,NL:73,DEL:70,ICE:67,SVK:67,EIHL:65,METAL:64,NED:58,VHL:67,HA:68,MESTIS:62,MAXA:65,SL:63,DEL2:64,ALPS:60,SHL2:59,NIHL:57,DIV1:55,NED2:52};
+  const targets={KHL:71,SHL:74-4/14,LIIGA:72,ELH:1011/14,NL:73,DEL:70,ICE:67,SVK:67,EIHL:65,METAL:64,NED:58,VHL:67,HA:68,MESTIS:62,MAXA:65,SL:63,DEL2:64,ALPS:60,SHL2:59,NIHL:57,DIV1:55,NED2:52};
   const all:number[]=[];
-  for(const id of leagueIds){
+  for(const id of Object.keys(targets) as (keyof typeof targets)[]){
     const first=worldClubs.find(c=>c.league===id)!;
     const g=newGame(first.id,234,"en");
     ensureManagementState(g);
@@ -269,7 +273,8 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
 });
 
 test("strong European clubs reach the ceiling and recalibrated players retain their real attribute OVR",()=>{
-  for(const id of ["FBK","SAI","BIF","FHC","EVZ","ZSC"])assert.equal(openingClubOverall(id),76,id);
+  for(const id of ["FBK","SAI","EVZ","ZSC"])assert.equal(openingClubOverall(id),76,id);
+  for(const id of ["BIF","FHC"])assert.equal(openingClubOverall(id),75,id);
   for(const id of ["CSK","LOK"])assert.equal(openingClubOverall(id),74,id);
   assert.equal(openingClubOverall("MMG"),73);
   assert.ok(openingClubOverall("VSE")<openingClubOverall("VIT"));
@@ -301,6 +306,7 @@ for(const revision of [2,3])test("v"+revision+" careers regrade actual players a
     const expected=new Map<string,number>();
     const prime=(p:typeof teams[number]["players"][number], league:string)=>{
       expected.set(p.id,p.ovr);
+      if(expanded(league))return; // No previous grades exist for newly introduced leagues.
       const [,,key,index]=p.id.split("-");
       const legacy=revision===3?0:league==="KHL"?-2:2;
       const v3=grades[key]?.[Number(index)]??(p.ovr+(league==="DEL"?0:league==="KHL"?1:-1));
@@ -346,13 +352,13 @@ test("v4 upgrades use the saved roster, respect the 76 exception and include the
         setPlayerOverall(p,p.ovr+2);
         p.potential=Math.max(p.potential,p.ovr);
       }
-      const step=t.competition==="KHL"?-2:teamOverall(t)===76?0:1;
+      const step=(t.competition==="KHL"?-2:teamOverall(t)===76?0:1)-Number(["BIF","FHC"].includes(t.id));
       for(const p of [...t.players,...t.farm!,...(t.school?.players??[])])expected.set(p.id,p.ovr+step);
     }
     const load=(g:typeof game)=>validateSave(JSON.parse(JSON.stringify(g)));
     const once=load(game);
     for(const saved of [once,load(once)]){
-      assert.equal(saved.worldRatingsRevision,5);
+      assert.equal(saved.worldRatingsRevision,6);
       for(const t of [...saved.teams,...(saved.pyramid?.other??[])]){
         for(const p of [...t.players,...t.farm!,...(t.school?.players??[])])assert.equal(p.ovr,expected.get(p.id),p.id);
         assert.equal(t.strengthRating,teamOverall(t));

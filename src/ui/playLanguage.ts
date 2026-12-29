@@ -1,4 +1,5 @@
 const en:Record<string,string> = {
+  "Сломанная клюшка": "Broken stick",
   "Удаление": "Penalty",
   "Блокированный бросок": "Blocked shot",
   "Бросок": "Shot",

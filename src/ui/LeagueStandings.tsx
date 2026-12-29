@@ -1,3 +1,4 @@
+import {playoffPool} from "../engine/worldRules";
 import {embeddedMarks} from '../engine/worldMarks';
 import { useState, type ReactNode, type CSSProperties } from "react";
 import { GitBranch, ListOrdered, Trophy } from "lucide-react";
@@ -33,8 +34,10 @@ const confName = (conf: string, t: Translate) =>
 function playoffSeeds(g: Game) {
   const labels = new Map<string, string>();
   if(g.competition){
-    for(const conf of new Set(g.teams.map(t=>t.conference)))
-      standings(g.teams.filter(t=>t.conference===conf)).forEach((t,i)=>{
+    const ranked=standings(g.teams);
+    ranked.forEach(t=>{
+        const i=playoffPool(t,ranked).indexOf(t);
+        if(t.competition==="HUN2"&&!t.split&&!t.legacyDraw){if(i<3)labels.set(t.id,"↑");return;}
         const q=qualification(t,i+1);
         if(q!=="out")labels.set(t.id,(q==="in"?"":"WC")+(i+1));
       });
@@ -73,8 +76,8 @@ export default function LeagueStandings({
   const started = complete || g.teams.some((team) => team.record.gp > 0);
   const labels = (club: Team, rank:number) => {
     if (!started) return "—";
-    const zone=dangerZone(g,rank);
-    if(zone)return zone==="down"?"Relegation zone":"Relegation playoff";
+    const zone=dangerZone(g,rank,club);
+    if(zone)return zone==="down"?t("Зона вылета","Relegation zone"):t("Матчи за выживание","Relegation playoff");
     const code = seeds.get(club.id);
     if (!code)
       return complete
@@ -89,8 +92,19 @@ export default function LeagueStandings({
   const conference = standings(
     g.teams.filter((team) => team.conference === conf),
   );
-  const groups = g.competition==="NED2"
-    ? ["Noord","Zuid"].map(title=>({title,clubs:standings(g.teams.filter(c=>c.division===title))}))
+  const separate=!!g.competition&&g.competition!=="KHL";
+  const poolKey=(c:Team)=>{
+    if(c.split)return c.split.seed<=(g.competition==="HUN2"?6:4)?t("Верхняя группа","Upper pool"):t("Нижняя группа","Lower pool");
+    if(["NED2","AHL","ECHL","HET","HTV","OBER","NCAA"].includes(g.competition??""))return c.division;
+    return c.conference;
+  };
+  const pools=separate?[...new Set(g.teams.map(poolKey))].sort():[];
+  if(own.split)pools.sort((a,b)=>Number(b===t("Верхняя группа","Upper pool"))-Number(a===t("Верхняя группа","Upper pool")));
+  const byGroup=pools.length>1&&scope!=="league";
+  const ownPool=pools.length>1?standings(g.teams.filter(c=>poolKey(c)===poolKey(own))):conference;
+  const groups = byGroup ? pools.map(key=>({
+    title:confName(key,t),clubs:standings(g.teams.filter(c=>poolKey(c)===key))
+  }))
     : scope === "division"
       ? [...new Set(conference.map((c) => c.division))]
           .sort()
@@ -129,15 +143,12 @@ export default function LeagueStandings({
               <span>
                 {started
                   ? "#" +
-                    (standings(
-                      g.teams.filter((c) => c.conference === own.conference),
-                    ).indexOf(own) +
-                      1) +
+                    (ownPool.indexOf(own) + 1) +
                     " · " +
-                    confName(own.conference, t) +
+                    confName(pools.length>1?poolKey(own):own.conference, t) +
                     " · " +
-                    labels(own,conference.indexOf(own)+1)
-                  : confName(own.conference, t)}
+                    labels(own,ownPool.indexOf(own)+1)
+                  : confName(pools.length>1?poolKey(own):own.conference, t)}
               </span>
             </div>
           </div>
@@ -162,7 +173,12 @@ export default function LeagueStandings({
       </div>
       {view === "standings" ? (
         <>
-          {g.competition&&g.competition!=="KHL"? <div className="league-tools"><span>{g.competition==="NED2"?"10–12":seasonGames(g)} {t("игр на клуб","games per club")} · {leagues[g.competition].points} {t("очка за победу","points per win")} · {leagues[g.competition].seeds} {t("мест в плей-офф","postseason spots")}</span></div> : <div className="league-tools">
+          {g.competition&&g.competition!=="KHL"? <div className="league-tools"><span>{g.competition==="NED2"?"10–12":g.competition==="HTV"?"16–36":g.competition==="OBER"?"44–52":g.competition==="HET"?"36–38":g.competition==="ROU"?"20–26":g.competition==="HUN2"&&!own.legacyDraw?"17–19":seasonGames(g)} {t("игр на клуб","games per club")} · {leagues[g.competition].points} {t("очка за победу","points per win")} · {leagues[g.competition].seeds} {t("мест в плей-офф","postseason spots")}</span>
+            {pools.length>1&&!own.split&&<div className="league-switch">
+              <button aria-pressed={byGroup} onClick={()=>setScope("conference")}>{t("По группам","Groups")}</button>
+              <button aria-pressed={!byGroup} onClick={()=>setScope("league")}>{t("Вся лига","Entire league")}</button>
+            </div>}
+          </div> : <div className="league-tools">
             <div className="league-switch">
               {[
                 ["conference", t("Конференции", "Conferences")],
@@ -198,7 +214,7 @@ export default function LeagueStandings({
               <header>
                 <h2>{title}</h2>
                 <span>
-                  {complete
+                  {own.split?t("Очки второго этапа · игры и шайбы за сезон","Stage two points · full-season games and goals"):complete
                     ? t("Итоги регулярного сезона", "Final standings")
                     : t("Регулярный сезон", "Regular season")}
                 </span>
@@ -231,10 +247,11 @@ export default function LeagueStandings({
                     {clubs.map((club, i) => {
                       const r = club.record;
                       const diff = r.gf - r.ga;
+                      const points=club.split?.points??r.pts;
                       return (
                         <tr
                           key={club.id}
-                          className={[(club.id===g.user?"league-mine":""),started?"dv-"+dangerZone(g,i+1):""].join(" ")}
+                          className={[(club.id===g.user?"league-mine":""),started?"dv-"+dangerZone(g,i+1,club):""].join(" ")}
                         >
                           <td>{i + 1}</td>
                           <td>
@@ -244,7 +261,7 @@ export default function LeagueStandings({
                           <td>{r.w}</td>
                           <td>{r.l}</td>
                           <td>{r.otl}</td>
-                          <td className="league-points"><span>{r.pts}</span><i aria-hidden="true" style={{width: Math.min(100, r.pts/Math.max(1,clubs[0].record.pts)*100)*.34+"px"}}/></td>
+                          <td className="league-points"><span>{points}</span><i aria-hidden="true" style={{width: Math.min(100, points/Math.max(1,clubs[0].split?.points??clubs[0].record.pts)*100)*.34+"px"}}/></td>
                           <td>{r.gf}</td>
                           <td>{r.ga}</td>
                           <td>

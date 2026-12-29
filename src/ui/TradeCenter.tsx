@@ -1,3 +1,4 @@
+import {IncomingCall} from "./FrontOffice";
 import {ProtectionBadge} from "./TradeProtection";
 import {protectionFor,vetoes} from "../engine/tradeProtection";
 import {funds,payrollLimit} from "../engine/europePay";
@@ -206,6 +207,13 @@ export default function TradeCenter({
   const incoming = selectedAssets(partner, take, takePicks);
   return (
     <div className="trade-workbench">
+      {!game.competition&&<IncomingCall game={game} edit={edit} clear={clear} load={b=>{
+        setOther(b.team);setGive([b.give]);setTake([b.take]);
+        setGivePicks([]);setTakePicks([...b.picks]);setReply(undefined);
+        setQuoted("");setCounter(undefined);setPick(undefined);
+        setLeftTab("nhl");setRightTab("nhl");
+        window.requestAnimationFrame?.(()=>document.querySelector(".trade-builder")?.scrollIntoView?.({block:"start",behavior:"smooth"}));
+      }}/>}
       {game.competition&&<DomesticMarket game={game} edit={edit}/>}
       {game.competition&&<LoanOffice game={game} edit={edit}/>}
       <details className="agent-meeting">
