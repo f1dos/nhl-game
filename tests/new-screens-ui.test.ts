@@ -50,6 +50,34 @@ const career = () => {
 };
 const tr = (_ru: string, en: string) => en;
 
+test("academy charges use the same gross cost as roster moves", async () => {
+  const { WorldAcademy } = await import("../src/ui/WorldAcademy");
+  const game = newGame("PAR", 49175, "en");
+  ensureManagementState(game);
+  const team = game.teams.find(t => t.id === game.user)!;
+  const subban = team.players.find(p => p.name === "Malcolm Subban")!;
+  assert.equal(subban.salary, 0.0975);
+  // Keep the comparison deterministic even in clubs with no reserve goalies.
+  const backup = team.players.find(p => p.pos === "G" && p !== subban)!;
+  assert.ok(backup);
+  team.players = team.players.filter(p => p !== backup);
+  team.farm = [backup];
+  const { edit } = harness(game);
+  try {
+    const page = render(React.createElement(WorldAcademy, { game, edit, onClub() {}, onPlayer() {} }));
+    const tabs = within(page.container.querySelector<HTMLElement>(".hmac-tabs")!);
+    fireEvent.click(tabs.getByText("First team"));
+    const goalie = screen.getByText(subban.name).closest<HTMLElement>(".hmac-player")!;
+    assert.equal(within(goalie).getByText("Cap hit").nextElementSibling?.textContent, "€115,000");
+    fireEvent.click(tabs.getByText("Reserves"));
+    const reserve = screen.getByText(backup.name).closest<HTMLElement>(".hmac-player")!;
+    assert.ok(within(reserve).getByText("On call-up"));
+    fireEvent.click(within(reserve).getByLabelText("Compare replacements"));
+    const option = page.container.querySelector<HTMLOptionElement>(`.hmac-exchange option[value="${subban.id}"]`);
+    assert.ok(option?.text.endsWith("€115,000"));
+  } finally { cleanup(); }
+});
+
 test("draft center: open a real prospect, ask questions and see the answers", () => {
   const { state, edit } = harness(career());
   const view = () => React.createElement(DraftCenter, { game: state.game, edit, tr });

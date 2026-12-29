@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, GraduationCap, Check } from "lucide-react";
 import { academyEligible, academyTarget, nominate, operations } from "../engine/clubOperations";
 import { salaryTotal } from "../engine/contracts";
+import { capCharge } from "../engine/cap";
 import { baseOverall, scoutedPotentialFor } from "../engine/potential";
 import { domesticLevel } from "../engine/domesticBalance";
 import { teamOverall } from "../engine/ratings";
@@ -89,7 +90,7 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
           </button>
           <div><small>OVR</small><b>{p.ovr}{growth!==0&&<em>{growth>0?"+":""}{growth}</em>}</b></div>
           <div><small>POT</small><b>{pot.exact?pot.low:pot.low+"–"+pot.high}</b></div>
-          <div><small>Cap hit</small><b>{money(p.salary)}</b></div>
+          <div><small>{active ? "Cap hit" : g.language==="ru" ? "При вызове" : "On call-up"}</small><b>{money(capCharge(p))}</b></div>
           <div className="hmac-programme">
             {enrollment && <span><progress value={enrollment.games} max={target}/>{enrollment.games}/{target}</span>}
             {completed?<Check size={16}/>:g.phase==="regular"&&(ready||enrollment)?
@@ -105,7 +106,7 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
         </div>
         {outgoing && swap && <div className="hmac-exchange">
           <label><span>To reserves</span><select value={outgoing.id} onChange={e=>setPair({in:p.id,out:e.target.value})}>
-            {peers.map(q=><option key={q.id} value={q.id}>{q.name} · {q.pos} · {q.ovr} OVR · {money(q.salary)}</option>)}
+            {peers.map(q=><option key={q.id} value={q.id}>{q.name} · {q.pos} · {q.ovr} OVR · {money(capCharge(q))}</option>)}
           </select></label>
           <span><small>{team.id} · OVR</small>{overall} → {swap.overall}</span>
           <span><small>Cap space</small>{money(space)} → {money(swap.available)}</span>
