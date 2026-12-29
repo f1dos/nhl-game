@@ -1,3 +1,4 @@
+import { ageOnDate, careerDate, syncPlayerAges } from "./playerAge";
 import {reportedExit} from "./releaseClauses";
 import {localCover,foreignDemand,usdPerEuro} from "./europePay";
 import {priceOpeningClub} from "./europePay";
@@ -222,8 +223,9 @@ export function visitingClub(g:Game,id:string){
 function available(g:Game,c:ClubRow,known:ReturnType<typeof knownPlayers>){
   const partner=g.pyramid?.other.find(t=>t.id===c.id);
   const team=partner??makeClub(c);
+  const today=careerDate(g);
   return [...team.players,...(team.farm??[])].filter(p=>{
-    const age=p.age+(partner?0:g.year-2026);
+    const age=ageOnDate(p,today,p.age+(partner?0:g.year-2026));
     if(!g.competition&&age<=20&&(!p.birthDate||p.birthDate>"2008-09-15"))return false;
     return !p.loan&&!p.extension&&!known(p)&&age>=18&&age<39;
   });
@@ -231,7 +233,7 @@ function available(g:Game,c:ClubRow,known:ReturnType<typeof knownPlayers>){
 function candidate(g:Game,c:ClubRow,player:Player,term:number,free:boolean):InternationalCandidate{
   const linked=g.pyramid?.other.some(t=>t.id===c.id);
   if(linked)player=structuredClone(player);
-  else player.age+=g.year-2026;
+  player.age=ageOnDate(player,careerDate(g),player.age+(linked?0:g.year-2026));
   player.currentClub=c.name;
   const option=reportedExit(player,g.year);
   // A real option or a live second-division contract must never be randomly
@@ -323,6 +325,7 @@ export function startWorldCareer(id:LeagueId,user:string,seed:number,language:Lo
   game.internationalMarket=foreignWindow(game);
   ensurePotentialModel(game);
   ensureUserIceTime(game);
+  syncPlayerAges(game);
   return game;
 }
 // A fresh class is drawn from actual club identities first. Once the opening

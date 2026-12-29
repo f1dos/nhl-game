@@ -1,3 +1,4 @@
+import { syncPlayerAges } from "./playerAge";
 import {blockedTrade} from "./tradeProtection";
 import {reviewForeignExits} from "./releaseMarket";
 import {funds} from "./europePay";
@@ -253,6 +254,7 @@ export function ensureManagementState(g: Game) {
   restoreEurope(g);
   ensureStaff(g);
   const start = `${g.year}-10-07`;
+  const opening = !g.calendar;
   g.calendar ??= {
     date: defaultCalendarDate(g),
     seasonStart: start,
@@ -263,6 +265,7 @@ export function ensureManagementState(g: Game) {
         ? (g.competition==="NED"?g.year+"-08-31":`${g.year}-09-14`)
         : addDays(iso(dateForRound(g, g.round)), -1),
   };
+  if (opening) syncPlayerAges(g);
   g.calendar.preseasonStart ??= preseasonStart(g);
   ensureInternationalSeason(g);
   seedPreseasonCamp(g);
@@ -1076,6 +1079,7 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   closeIncompleteTrials(g);
   g.calendar!.date = addDays(g.calendar!.date, 1);
   g.calendar!.day++;
+  syncPlayerAges(g);
   // Update the roster as the calendar turns, even on a rest day or before a match.
   settleLoans(g, false, g.calendar!.date);
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, g.calendar!.date);

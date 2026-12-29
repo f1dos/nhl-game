@@ -299,7 +299,7 @@ test("junior competitions, progression, senior contract and graduation preserve 
   assert(
     next.school!.players.find((x) => x.id === junior.id)!.ovr >= junior.ovr,
   );
-  assert.equal(next.school!.players.filter((p) => p.age === 14).length, 12);
+  assert.equal(next.school!.players.filter((p) => p.birthDate.startsWith(String(g.year - 14) + "-")).length, 12);
   reload(g);
 });
 test("draft screens respect the cutoff and players keep their club contract", () => {

@@ -1,3 +1,4 @@
+import { ageOnDate, careerDate } from "./playerAge";
 import {roundMoney,wageRound,foreignDemand,usdPerEuro} from "./europePay";
 import type { Game, Player, InternationalCandidate as Candidate } from "./types";
 import { createPlayer, northReference, setPlayerOverall } from "./database";
@@ -63,7 +64,7 @@ export function marketClubs(g:Game,league:MarketLeague):Destination[]{
 function fromNorth(g:Game,league:North,club:Club,p:Player):Candidate{
   const junior=league!=="NHL"&&league!=="AHL";
   const local=!g.competition && (league==="NHL"||league==="AHL"||league==="OHL");
-  const age=p.age+(local?0:g.year-2026);
+  const age=ageOnDate(p,careerDate(g),p.age+(local?0:g.year-2026));
   const player={...p,age,currentClub:club.name,league};
   const source=/^(ahl|ohl|whl|ushl)-(\d+)$/.exec(p.id);
   if(!player.headshot&&source)player.headshot=`https://assets.leaguestat.com/${source[1]}/120x160/${source[2]}.jpg`;

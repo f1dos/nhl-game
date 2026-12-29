@@ -1,3 +1,4 @@
+import { ageOnDate, assignBirthday, careerDate } from "./playerAge";
 import { familyName } from "./familyName";
 import { europeanClass } from "./worldDatabase";
 import { tx } from "./text";
@@ -318,6 +319,13 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
         league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:generatedStats(id,pos,player.ovr),
         ...profile,shoots:player.shoots??profile.shoots};
       index--;
+    }
+  }
+  if (g) {
+    const date = careerDate(g);
+    for (const { player } of prospects) {
+      assignBirthday(player, date, year);
+      player.age = ageOnDate(player, date);
     }
   }
   rankDraftClass(prospects);

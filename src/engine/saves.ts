@@ -1,3 +1,4 @@
+import { syncPlayerAges } from "./playerAge";
 import {validateTradeProtection} from "./tradeProtection";
 import {validateReleaseClauses} from "./releaseClauses";
 import {migrateWorldPay} from "./worldPayMigration";
@@ -971,6 +972,7 @@ export function validateSave(value: unknown): Game {
     rankTeams(g);
     if(g.phase==="offseason"&&!g.pyramid?.current)preparePromotion(g);
   }
+  syncPlayerAges(g);
   return g;
 }
 // Hockey Manager 27 uses a new database name, but legacy 26 careers are

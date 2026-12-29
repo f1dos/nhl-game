@@ -1,3 +1,4 @@
+import { ageOnDate, careerDate } from "./playerAge";
 import {aiReleaseClause,setClause} from "./releaseClauses";
 import {divisionWages, localCover, roundMoney} from "./europePay";
 import {
@@ -255,9 +256,12 @@ export function preparePromotion(g: Game) {
     history: [],
     outside: [],
   });
-  if (!p.history.length && g.year > 2026)
+  if (!p.history.length) {
+    const date = careerDate(g);
     for (const t of p.other)
-      for (const q of [...t.players, ...(t.farm ?? [])]) q.age += g.year - 2026;
+      for (const q of [...t.players, ...(t.farm ?? [])])
+        q.age = ageOnDate(q, date, q.age + g.year - 2026);
+  }
   reconcilePartner(g, p.other);
   const seed = stableHash(
     [g.marketSeed ?? g.seed, pair.upper, g.year, "promotion"].join("/"),
@@ -439,7 +443,7 @@ function refreshPartner(g: Game, team: Team) {
             ? { stage: "playoffs" as const }
             : {}),
         });
-      q.age++;
+      q.age = ageOnDate(q, (g.year + 1) + "-09-15", q.age + 1);
       q.stats = emptyStats();
       q.injury = q.fatigue = q.performanceForm = 0;
       if (q.age >= 40 || (q.age >= 36 && r.next() < 0.14)) {

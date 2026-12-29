@@ -15,6 +15,7 @@ test("released prospects age once and playoff counters add to the archived seaso
   const p = structuredClone(t.players[0]);
   p.id = "unsigned-prospect";
   p.age = 22;
+  delete p.birthDate; // This synthetic unsigned player has no recorded birthday.
   t.prospects = [p];
   g.rules.cap = salaryTotal(t);
   ageWorld(g, new RNG(123));

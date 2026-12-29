@@ -1,3 +1,4 @@
+import { syncPlayerAges } from "./playerAge";
 import {archiveFinal} from "./honours";
 import { dateForRound } from "./seasonCalendar";
 export { dateForRound } from "./seasonCalendar";
@@ -184,6 +185,7 @@ export function advance(
 ) {
   if (g.phase === "offseason") return;
   const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
+  if (date !== g.calendar?.date) syncPlayerAges(g, date);
   // A direct round simulation may jump over the loan's return date.
   settleLoans(g, false, date);
   const previousResult = g.last;
@@ -431,6 +433,7 @@ function rollover(g: Game) {
     t.record = emptyRecord();
   });
   if(!g.competition)prepareNextDraft(g, r);
+  syncPlayerAges(g);
   g.seed = r.seed;
   g.news.unshift(
     tx(
