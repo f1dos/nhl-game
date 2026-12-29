@@ -1,5 +1,6 @@
 import { linkEntryIdentity } from "./prospectIndex";
 import {refreshNhlHolds} from "./nhlReserve";
+import { ageOnDate, careerDate, syncPlayerAges } from "./playerAge";
 import {minorVeto} from "./tradeProtection";
 import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
 import { europeanPlayerMean, worldRatingsRevision } from "./worldRules";
@@ -441,6 +442,7 @@ export function newGame(
   applyOpeningRatings(game, seed);
   for (const p of allPlayers(game)) p.seasonOpeningOverall = p.ovr;
   ensureUserIceTime(game);
+  syncPlayerAges(game);
   return game;
 }
 
@@ -755,7 +757,7 @@ export function refreshInternationalMarket(g: Game, r: RNG) {
   const pending=(g.internationalMarket??[]).filter(c=>open.some(o=>o.playerId===c.player.id)||
     !!c.departedTo&&c.contractUntil>=g.year);
   for(const entry of pending){
-    entry.player.age++;
+    entry.player.age = ageOnDate(entry.player, careerDate(g), entry.player.age + 1);
     if(entry.departedTo){
       const p=entry.player;
       p.years=Math.max(0,entry.contractUntil-g.year);

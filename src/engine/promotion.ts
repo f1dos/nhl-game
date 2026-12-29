@@ -1,3 +1,4 @@
+import { ageOnDate, careerDate } from "./playerAge";
 import {aiReleaseClause,setClause} from "./releaseClauses";
 import {divisionWages, localCover, roundMoney} from "./europePay";
 import {
@@ -264,9 +265,10 @@ export function preparePromotion(g: Game) {
   const p:Pyramid = g.pyramid ??= {...pair,other:[],history:[],outside:[]};
   const added=tiers.filter(id=>id!==g.competition&&!p.other.some(t=>t.competition===id)).flatMap(id=>leagueTeams(id));
   p.other.push(...added);
-  if (g.year > 2026)
-    for (const t of p.history.length ? added : p.other)
-      for (const q of [...t.players, ...(t.farm ?? [])]) q.age += g.year - 2026;
+  const date = careerDate(g);
+  for (const t of added)
+    for (const q of [...t.players, ...(t.farm ?? [])])
+      q.age = ageOnDate(q, date, q.age + g.year - 2026);
   reconcilePartner(g, p.other);
   const seed = stableHash(
     [g.marketSeed ?? g.seed, pair.upper, g.year, "promotion"].join("/"),
@@ -534,7 +536,7 @@ function refreshPartner(g: Game, team: Team) {
             ? { stage: "playoffs" as const }
             : {}),
         });
-      q.age++;
+      q.age = ageOnDate(q, (g.year + 1) + "-09-15", q.age + 1);
       q.stats = emptyStats();
       q.injury = q.fatigue = q.performanceForm = 0;
       if (q.age >= 40 || (q.age >= 36 && r.next() < 0.14)) {

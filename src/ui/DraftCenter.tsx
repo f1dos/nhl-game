@@ -1,4 +1,4 @@
-import {selectedAge} from "../engine/draft";
+import {ageOnDate, careerDate} from "../engine/playerAge";
 import { searchKey, entryIdentity } from "../engine/prospectIndex";
 import { portraitUrl, initialsUrl } from "./portrait";
 import {base, juniorRestriction, unsignedRights} from "../engine/dealRules";
@@ -428,7 +428,7 @@ function ProspectTable({
                       <span>
                         <b>{player.name}</b>
                         <small>
-                          {selectedAge(player,game.calendar?.date??game.year+"-09-15")} · {player.nation}
+                          {ageOnDate(player,careerDate(game))} · {player.nation}
                           {prospect.source === "real" ? <em className="real-tag">{tr("реальный", "real")}</em> : null}
                         </small>
                       </span>
@@ -557,7 +557,7 @@ function ProspectProfile({
             </span>
             <h2>{p.name}</h2>
             <p>
-              {selectedAge(p,game.calendar?.date??game.year+"-09-15")} {tr("лет", "yrs")} · {p.birthDate&&p.birthDate+" · "} {nation ? (ru ? nation.ru : nation.en) : p.nation}
+              {ageOnDate(p,careerDate(game))} {tr("лет", "yrs")} · {p.birthDate&&p.birthDate+" · "} {nation ? (ru ? nation.ru : nation.en) : p.nation}
               {home ? ` · ${home.city}${home.region && home.region !== home.city ? `, ${home.region}` : ""}${prospect.hometownModeled ? "*" : ""}` : ""}
             </p>
           </div>

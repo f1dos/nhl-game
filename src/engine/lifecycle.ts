@@ -1,5 +1,6 @@
+import { ageOnDate, careerDate } from "./playerAge";
 import {graduateSchool} from "./academy";
-import {signProspect, signingAge, unsignedRights, entryQuote} from "./dealRules";
+import {signProspect, unsignedRights, entryQuote} from "./dealRules";
 import { intakeOverall, seasonShare } from "./domesticBalance";
 import {academyGrowth} from "./clubOperations";
 
@@ -85,6 +86,7 @@ export function ageWorld(g: Game, r: RNG) {
   g.freeAgents ??= [];
   g.retired ??= [];
   const reviewSeason = seasonReviews(g);
+  const date = careerDate(g);
   const age = (p: Player, context: DevelopmentContext) => {
     const before = p.ovr;
     const potentialBefore = p.potential;
@@ -119,7 +121,7 @@ export function ageWorld(g: Game, r: RNG) {
     }
     if (archived && p.stats.gp > 0) p.history.push({year:g.year-1, stage:"playoffs", ovr:before, stats:{...p.stats}});
     setPlayerOverall(p, clamp(target, 30, 99));
-    p.age++;
+    p.age = ageOnDate(p, date, p.age + 1);
     p.trainingStartOverall = undefined;
     p.potential = Math.max(p.potential, Math.min(99, p.ovr));
     if (p.injury > 0) resolveOpeningInjury(p);
@@ -164,7 +166,7 @@ export function ageWorld(g: Game, r: RNG) {
       const rights=unsignedRights(p);
       if(rights?.year===g.year) {
         // June picks have not played an extra season between the draft and camp.
-        p.age=p.birthDate?signingAge(p,g.year):Math.max(18,p.age);
+        p.age = ageOnDate(p, date, Math.max(18, p.age));
       }else age(p,{kind:"prospect",team:t});
     }
     for (const p of [...t.prospects].sort((a,b)=>b.ovr-a.ovr)) {

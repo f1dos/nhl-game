@@ -3,6 +3,7 @@ import {developmentAge} from "./expandedRules";
 import {advanceSpengler} from "./spengler";
 import {reviewCalls} from "./tradeCalls";
 import {benchResult,balanceTriples} from "./benchWorld";
+import { syncPlayerAges } from "./playerAge";
 import {archiveFinal} from "./honours";
 import { dateForRound, preseasonStart } from "./seasonCalendar";
 export { dateForRound } from "./seasonCalendar";
@@ -190,6 +191,7 @@ export function advance(
 ) {
   if (g.phase === "offseason") return;
   const date=g.phase==="regular" ? dateForRound(g).toISOString().slice(0,10) : playoffDate(g);
+  if (date !== g.calendar?.date) syncPlayerAges(g, date);
   // A direct round simulation may jump over the loan's return date.
   settleLoans(g, false, date);
   prepareFrontOffices(g);
@@ -477,6 +479,7 @@ function rollover(g: Game) {
     delete t.bench;
   });
   if(!g.competition)prepareNextDraft(g, r);
+  syncPlayerAges(g);
   g.seed = r.seed;
   g.news.unshift(
     tx(

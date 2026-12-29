@@ -1,6 +1,7 @@
 import { entryIdentity } from "./prospectIndex";
 import {openingNhlRecord} from "./nhlReserve";
 import {localPlayerName} from "./names";
+import { ageOnDate } from "./playerAge";
 import {funds} from "./europePay";
 import {localPay, roundMoney} from "./europePay";
 import type { Game, Player, Team, Position } from "./types";
@@ -193,8 +194,11 @@ export function validateSchools(g: Game) {
           p.potential,
           p.improved,
         ].every(num) ||
-        p.age < 14 ||
-        p.age >= p.level ||
+        // Cohorts stay together until graduation, even after a birthday.
+        p.age < 13 ||
+        p.age > p.level ||
+        s.year - Number(p.birthDate.slice(0, 4)) < 14 ||
+        s.year - Number(p.birthDate.slice(0, 4)) >= p.level ||
         p.ovr > p.potential ||
         p.potential > 99 ||
         (p.focus && !["skill", "speed", "defence"].includes(p.focus))
@@ -334,8 +338,8 @@ export function graduateSchool(g: Game, t: Team) {
   while (s.year < g.year) {
     s.year++;
     for (const p of s.players) {
-      p.age++;
-      p.level = band(p.age);
+      p.age = ageOnDate(p, s.year + (g.competition === "NED" ? "-09-01" : "-09-15"));
+      p.level = band(s.year - Number(p.birthDate.slice(0, 4)));
       const gain = Math.max(
         0,
         Math.min(
@@ -352,7 +356,7 @@ export function graduateSchool(g: Game, t: Team) {
       p.g = p.a = p.gp = p.ga = p.sa = 0;
     }
     const grads = s.players
-      .filter((x) => x.age >= 20)
+      .filter((x) => s.year - Number(x.birthDate.slice(0, 4)) >= 20)
       .sort(
         (a, b) =>
           (Number(!!b.nhlRights) - Number(!!a.nhlRights)) * 100 +
@@ -380,7 +384,7 @@ export function graduateSchool(g: Game, t: Team) {
         }
       }
     s.players = [
-      ...s.players.filter((x) => x.age < 20),
+      ...s.players.filter((x) => !grads.includes(x)),
       ...intake(t, s.year, 14, g.marketSeed ?? 0),
     ];
     s.table = table();

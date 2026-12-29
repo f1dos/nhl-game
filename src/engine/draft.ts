@@ -1,5 +1,6 @@
 import { entryRegister, entryIdentity, entryYears, registeredProspects, linkEntryIdentity, type EntryIdentity } from "./prospectIndex";
 import {openingNhlRecord} from "./nhlReserve";
+import { ageOnDate, assignBirthday, careerDate } from "./playerAge";
 import { familyName } from "./familyName";
 import { europeanClass } from "./worldDatabase";
 import { tx } from "./text";
@@ -225,9 +226,6 @@ const GENERATED_CLUBS: Record<string, [string, string][]> = {
 // A snapshot is an additional set of eligible people, not a change to the
 // number of draft picks. Evaluate in game units, without exposing a fixed
 // future order to the GM. Class-specific draws do not advance career RNG.
-export function selectedAge(p:Player,date:string){
-  return p.birthDate ? Number(date.slice(0,4))-Number(p.birthDate.slice(0,4))-Number(date.slice(5)<p.birthDate.slice(5)):p.age;
-}
 function fromRegister(row:EntryIdentity,seed:number): DraftProspect {
   const id="draft-"+row.year+"-"+row.key;
   const rng=new RNG(seeded(id+":"+seed));
@@ -282,6 +280,7 @@ function addRegistered(d:DraftState,g?:Game) {
   for(const row of entryRegister) {
     if(row.year!==d.year || claimed.has(row.key))continue;
     const fresh=fromRegister(row,g?.seed??d.year);
+    if(g)fresh.player.age=ageOnDate(fresh.player,careerDate(g));
     if(openingNhlRecord(fresh.player))continue;
     const current=present.get(row.key);
     if(current) {
@@ -402,6 +401,13 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
         league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:generatedStats(id,pos,player.ovr),
         ...profile,shoots:player.shoots??profile.shoots};
       index--;
+    }
+  }
+  if (g) {
+    const date = careerDate(g);
+    for (const { player } of prospects) {
+      assignBirthday(player, date, year);
+      player.age = ageOnDate(player, date);
     }
   }
   rankDraftClass(prospects);
@@ -931,7 +937,7 @@ function assignPick(g: Game, prospectId: string) {
   drafted.draftYear=pick.year;
   drafted.draftLeague=prospect.league;
   // Returning players can have a shorter rights window.
-  const ageAtDraft=entryIdentity(drafted)?selectedAge(drafted,pick.year+"-09-15"):drafted.age;
+  const ageAtDraft=entryIdentity(drafted)?ageOnDate(drafted,pick.year+"-09-15"):drafted.age;
   drafted.rightsThrough=pick.year+(ageAtDraft>=19?3:4);
   drafted.currentClub=prospect.club;
   drafted.contractRemainingValue=0;
@@ -1038,7 +1044,7 @@ export function prepareNextDraft(g: Game, r: RNG) {
       if(!row||assigned.has(row.key)||available.has(row.key)||openingNhlRecord(old.player))continue;
       if(row.birth<(g.draft.year-20)+"-01-01")continue;
       const p=old.player;
-      p.age=selectedAge(p,g.year+"-09-15");
+      p.age=ageOnDate(p,careerDate(g));
       const growth=new RNG(seeded(row.key+"-"+g.year)).int(0,3);
       setPlayerOverall(p,Math.min(p.potential,70,p.ovr+growth));
       p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
