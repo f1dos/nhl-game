@@ -4,7 +4,7 @@ import {calculateTeamNeeds} from "./franchiseWorld";
 import {leagueOutlook} from "./leagueOutlook";
 import {fitsPlan} from "./payrollPlan";
 import {pledgedDraftPick} from "./pledgedDraftPick";
-import {bidFloor,tradeWindowOpen,tradeDeadlineDate,evaluateTrade,executeTrade,tradeValue,tradeRating,starFirstRounds,starReturnRating,premiumTradeRating} from "./trades";
+import {coreReturnFits,bidFloor,tradeWindowOpen,tradeDeadlineDate,evaluateTrade,executeTrade,tradeValue,tradeRating,starFirstRounds,starReturnRating,premiumTradeRating} from "./trades";
 import {blockedTrade} from "./tradeProtection";
 import {tx} from "./text";
 
@@ -21,7 +21,7 @@ export function openCalls(g:Game){
   return (g.events??[]).filter((e):e is BidEvent=>e.bid?.status==="open"&&!e.resolved&&e.teamId===g.user);
 }
 const movable=(g:Game,p:Player,to:string)=>!p.injury&&!p.loan&&!p.extension&&!blockedTrade(g,p,to);
-const fair=(rating:number,replacement:number,rounds:number[])=>rating<premiumTradeRating||
+const fair=(rating:number,replacement:number,rounds:number[])=>rating<premiumTradeRating ? coreReturnFits(rating,replacement,rounds.filter(r=>r===1).length) :
   replacement>=starReturnRating(rating)&&rounds.filter(r=>r===1).length>=starFirstRounds(rating);
 
 export function playerView(g:Game,b:TradeCall){

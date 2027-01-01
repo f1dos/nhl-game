@@ -32,9 +32,20 @@ export const premiumTradeRating = 84;
 export const starReturnRating = (rating: number) => rating >= 90 ? 82 : 79;
 export const starFirstRounds = (rating: number) => rating >= 90 ? 2 : 1;
 
-export function tradeValue(p: Player) {
+// Between depth and stars, an NHL regular cannot be bought with a stack
+// of minor-leaguers. A near-peer costs no mandatory pick, a downgrade does.
+export const coreTradeRating = 80;
+export const coreReturnRating = (rating: number) => Math.max(74, rating - 8);
+export function coreReturnFits(rating: number, replacement: number, netFirsts: number) {
+  return rating < coreTradeRating || replacement >= rating - 3 ||
+    (replacement >= coreReturnRating(rating) && netFirsts > 0);
+}
+
+export function tradeValue(p: Player, nhl = true) {
   const rating = tradeRating(p);
-  const premium = rating >= premiumTradeRating ? 115 + (rating-86)*14 + (p.age < 27 ? 15 : 0) : 0;
+  const youth = p.age < 27 ? 15 : 0;
+  const premium = rating >= premiumTradeRating ? 115 + (rating-86)*14 + youth :
+    nhl && rating >= coreTradeRating ? 32 + (rating-coreTradeRating)*12 + youth : 0;
   const value = Math.max(
     1,
     premium + (rating - 40) * 2 +
@@ -140,12 +151,19 @@ export function evaluateTrade(
   if (payroll(nextA) + fixedCharge(a) > g.rules.cap || payroll(nextB) + fixedCharge(b) > g.rules.cap)
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
   // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
-  const cutoff = g.competition ? domesticLevel(b)+7 : premiumTradeRating;
+  const cutoff = g.competition ? domesticLevel(b)+7 : coreTradeRating;
   const stars = incoming.map(tradeRating).filter(r => r >= cutoff).sort((x,y)=>y-x);
   const centers = outgoingNhl.map(tradeRating).sort((x,y)=>y-x);
   let firsts = givePicks.filter(p=>p.round === 1).length - takePicks.filter(p=>p.round === 1).length;
   for (const rating of stars) {
     const centerpiece = centers.shift() ?? 0;
+    if (!g.competition && rating < premiumTradeRating) {
+      if (!coreReturnFits(rating, centerpiece, firsts)) return reject(tx(g,
+        `За игрока ${rating} OVR нужен игрок основы ${rating-3}+ или игрок основы ${coreReturnRating(rating)}+ и пик первого раунда.`,
+        `For ${rating} OVR, offer an NHL player rated ${rating-3}+ or a ${coreReturnRating(rating)}+ regular and a first-round pick.`));
+      if (centerpiece < rating - 3) firsts--;
+      continue;
+    }
     if (centerpiece >= Math.min(86, rating) && centerpiece >= rating-2) continue;
     if(g.competition)return reject(tx(g,
       "Клуб готов обсуждать уход лидера только за сопоставимого игрока основы.",
@@ -164,7 +182,7 @@ export function evaluateTrade(
     ps.reduce((n,p) => {
       const fit=acquiring ? buyerWeight(plan,b,p) : -sellerWeight(plan,b,p);
       const premium=acquiring ? Math.max(-.1,Math.min(.08,fit*.006)) : Math.max(-.04,fit*.006);
-      return n+tradeValue(p)*(1+premium);
+      return n+tradeValue(p,!g.competition)*(1+premium);
     },0);
   // Buyers know a player who asked out has to be moved: they pay less.
   const listed = new Set(
@@ -174,7 +192,7 @@ export function evaluateTrade(
     value(outgoing, true) -
     outgoing
       .filter((p) => listed.has(p.id))
-      .reduce((sum, p) => sum + tradeValue(p) * 0.1, 0) +
+      .reduce((sum, p) => sum + tradeValue(p,!g.competition) * 0.1, 0) +
     givePicks.reduce((sum, pick) => sum + pick.value, 0);
   const incomingValue =
     value(incoming, false) + takePicks.reduce((sum, pick) => sum + pick.value, 0);

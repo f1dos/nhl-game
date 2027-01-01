@@ -254,8 +254,8 @@ export const englishLegacyPatterns: [RegExp, string][] = [
   [/^Клуб нашёл замену травмированному игроку\.$/, "The club signed cover for an injured player."],
   [/^(.+?) · Роль в команде соответствует договорённости$/, "$1 · Agreed role delivered"],
   [/^(.+?) · Игрок недоволен ролью после подписания$/, "$1 · Player unhappy with deployment since signing"],
-  [/^С сезона (\d{4}) · 1 год · (.+) за сезон$/, "Starting in $1 · 1 year · $2 per season"],
-  [/^С сезона (\d{4}) · (\d+) (?:года|лет) · (.+) за сезон$/, "Starting in $1 · $2 years · $3 per season"],
+  [/^С сезона (\d{4}) · 1 год · (.+) за сезон(?=$| We covered )/, "Starting in $1 · 1 year · $2 per season"],
+  [/^С сезона (\d{4}) · (\d+) (?:года|лет) · (.+) за сезон(?=$| We covered )/, "Starting in $1 · $2 years · $3 per season"],
   [/^(.+) · ([A-Z0-9]+) освобождает под потолком (.+)$/, "$1 · $2 frees up $3 in cap space"],
   [/^(.+?) продлил контракт с (.+?)$/, "$1 extended $2"],
   [

@@ -184,7 +184,7 @@ export default function TradeCenter({
                     </small>
                   </span>
                   {grade&&!grade.exact?<span className="sc-rating">{grade.ovr}</span>:<Rating value={player.ovr} />}
-                  <em>{grade&&!grade.exact?"—":tradeValue(player).toFixed(0)}</em>
+                  <em>{grade&&!grade.exact?"—":tradeValue(player,!game.competition).toFixed(0)}</em>
                   {selected.includes(player.id) ? (
                     <Check size={15} />
                   ) : (

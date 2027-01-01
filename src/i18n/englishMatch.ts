@@ -409,6 +409,13 @@ function chainedEnglish(value: string): string {
     .replace(/^Предсезонный матч: (.+)$/, "Preseason game: $1")
     .replace(/^Игровой день (\d+) завершён$/, "Game day $1 completed")
     .replace(/^(.+) меняет курс: (.+)$/, "$1 changes direction: $2")
+    .replace(/^(.+) меняет ориентир — (.+)$/, "$1 changes course · $2")
+    .replace(/^Результат (\d+–\d+–\d+)\. Задача на старте — (.+)\.$/, "$1 so far. Opening target · $2.")
+    .replace(/^(.+) предлагает обмен за (.+)$/, "$1 make an offer for $2")
+    .replace(/^Хотим усилить позицию /, "We want to upgrade at ")
+    .replace(/^Из-за травмы нам нужна замена на позиции /, "Injuries have left us short at ")
+    .replace(/^Нам нужно усиление до конца сезона на позиции /, "We need help down the stretch at ")
+    .replace(/Готовы отдать (.+)\. Ждём ответа до (\d{4}-\d{2}-\d{2})\.$/, "We can offer $1. Let us know by $2.")
     .replace(/^Стратегия клуба утверждена: (.+)$/, "Club strategy approved: $1")
     .replace(
       /^Риск потери ключевых игроков: (\d+)$/,

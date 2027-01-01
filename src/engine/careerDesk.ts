@@ -309,7 +309,7 @@ export function counterOffer(
   const fit = (p: Player) =>
     (p.pos === need.position ? 24 : 0) +
     (youth ? Math.max(0, 28 - p.age) * 2 : p.ovr * 0.15) -
-    tradeValue(p) * 0.18;
+    tradeValue(p,!g.competition) * 0.18;
   if (path !== "pick")
     for (const p of candidates.sort((a, b) => fit(b) - fit(a))) {
       if (evaluateTrade(g, id, [...give, p.id], take, assets).accepted)

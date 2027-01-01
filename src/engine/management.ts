@@ -42,7 +42,7 @@ import {pendingCupMatch,restoreEurope} from "./europe";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { peakStretch } from "./gameFlow";
 import { RNG } from "./random";
-import { premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
+import { coreReturnFits, coreTradeRating, premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers, counterDeadline, roleLabel } from "./freeAgency";
 import { ensureTrainingSchedule, treatmentDay, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
@@ -357,10 +357,13 @@ function processDeadlines(g: Game, date: string) {
 
 export function prepareFrontOffices(g:Game) {
   if(g.staffYear!==g.year || !g.staffMarket)ensureStaff(g);
+  // Some older saves marked every NHL profile as already planned, with the
+  // same default goal. Repair only that preseason state, never a live race.
+  const resetGoals = !g.competition && g.teams.length >= 4 &&
+    g.teams.every(t => !t.record.gp && (t.id===g.user || t.aiProfile?.strategy==="wild-card-hunt"));
   for(const t of g.teams){
     const p=t.aiProfile??=createProfile(t);
-    if(t.id===g.user||p.planYear===g.year)continue;
-    p.planYear=g.year;
+    if(t.id===g.user || (p.planYear===g.year && !resetGoals))continue;
     if(!t.record.gp){
       // A relative preseason assessment keeps an above-average league from
       // turning every second club into a self-declared Cup favourite.
@@ -369,6 +372,8 @@ export function prepareFrontOffices(g:Game) {
       p.strategy=window<=.21?"stanley-cup":window<=.5?"playoff-breakthrough":
         window<=.78?"wild-card-hunt":"draft-lottery";
     }
+    if(p.planYear===g.year)continue;
+    p.planYear=g.year;
     balanceTriples(t);
   }
 }
@@ -698,8 +703,8 @@ function availablePicks(g: Game, team: Team, date: string) {
 const pickLabel = (p: DraftAsset) => `${p.year} R${p.round} (${p.originalTeam})`;
 
 // Scarce top-line talent commands a premium over several replaceable players.
-function marketValue(p: Skater) {
-  return Math.max(5, tradeValue(p) - 35 + Math.max(0,baseRating(p)-74)**2 * 0.48);
+function marketValue(p: Skater, nhl = false) {
+  return Math.max(5, tradeValue(p, nhl) - 35 + Math.max(0,baseRating(p)-74)**2 * 0.48);
 }
 
 function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
@@ -797,7 +802,10 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
             return completeSwap(g,date,a,b,pa,pb,packagePicks);
           continue;
         }
-        const gap = marketValue(pa)-marketValue(pb);
+        const rating = baseRating(pa);
+        const replacement = baseRating(pb);
+        if (!coreReturnFits(rating, replacement, 1)) continue;
+        const gap = marketValue(pa,true)-marketValue(pb,true);
         if (straight) {
           if (tierFor(baseRating(pb))===tier && Math.abs(gap)<=5 && Math.abs(baseRating(pa)-baseRating(pb))<=3)
             return completeSwap(g,date,a,b,pa,pb,[]);
@@ -808,14 +816,14 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
           ? [rng.pick(buyer.farm), undefined] : [undefined];
         for (const extra of extras) {
           if(extra&&blockedTrade(g,extra,a.id,date))continue;
-          const balance = gap - (extra ? marketValue(extra) : 0);
+          const balance = gap - (extra ? marketValue(extra,true) : 0);
           if (balance < 11) continue;
           const fits = (value:number) => Math.abs(balance-value) <= Math.max(4,balance*0.12);
-          const singles = buyer.picks.filter(p => fits(p.value));
+          const singles = buyer.picks.filter(p => fits(p.value) && coreReturnFits(rating,replacement,Number(p.round===1)));
           if (singles.length) return completeSwap(g,date,a,b,pa,pb,[rng.pick(singles)],extra);
           if (balance < 30) continue;
           const pairs = buyer.picks.flatMap((p,j) => buyer.picks.slice(j+1)
-            .filter(q => fits(p.value+q.value)).map(q => [p,q]));
+            .filter(q => fits(p.value+q.value) && coreReturnFits(rating,replacement,Number(p.round===1 || q.round===1))).map(q => [p,q]));
           if (pairs.length) return completeSwap(g,date,a,b,pa,pb,rng.pick(pairs),extra);
         }
       }
@@ -890,6 +898,8 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
     for (const take of returns) {
       if (baseRating(take) >= baseRating(give)) continue;
       for (const pick of picks) {
+        if (baseRating(give)>=coreTradeRating && (group !== "players" ||
+          !coreReturnFits(baseRating(give),baseRating(take),Number(pick.round===1)))) continue;
         if (baseRating(give)>=premiumTradeRating && (group !== "players" ||
           baseRating(take)<starReturnRating(baseRating(give)) || pick.round!==1)) continue;
         if (tradeValue(take)+pick.value > tradeValue(give)*1.15) continue;

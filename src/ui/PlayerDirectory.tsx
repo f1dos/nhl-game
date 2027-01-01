@@ -9,7 +9,7 @@ import { PlayerLink } from "./links";
 import { AbilityRating } from "./components";
 import { baseOverall, formatPotential, scoutedPotentialFor } from "../engine/potential";
 
-const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+import { searchKey as normalize, playerMatchRank } from "./playerSearch";
 type Entry = { player: Player; club: string; level: string; grade?:ReturnType<typeof scoutingGrade> };
 
 export default function PlayerDirectory({ game, onNegotiate }: {
@@ -18,13 +18,13 @@ export default function PlayerDirectory({ game, onNegotiate }: {
 }) {
   const ru = game.language === "ru";
   const tr = (r: string, e: string) => ru ? r : e;
+  const market = !!onNegotiate;
   const [query,setQuery] = useState("");
   const [agent,setAgent] = useState("");
   const [position,setPosition] = useState("");
   const [level,setLevel] = useState("");
-  const [order,setOrder] = useState("rating");
+  const [order,setOrder] = useState(market?"rating":"relevance");
   const [limit,setLimit] = useState(25);
-  const market = !!onNegotiate;
   const rows = useMemo(() => {
     const entries = new Map<string,Entry>();
     function add(players: Player[] | undefined, club: string, level: string) {
@@ -32,8 +32,8 @@ export default function PlayerDirectory({ game, onNegotiate }: {
     }
     if (!market) for (const team of game.teams) {
       add(team.players,`${team.id} · ${team.name}`,game.competition??"NHL");
-      add(team.farm,team.name,game.competition?"RES":"AHL");
-      add(team.prospects,team.name,"RES");
+      add(team.farm,`${team.id} · ${team.name}`,game.competition?"RES":"AHL");
+      add(team.prospects,`${team.id} · ${team.name}`,"RES");
     }
     add(game.freeAgents,"","UFA");
     if (!market) {
@@ -46,14 +46,21 @@ export default function PlayerDirectory({ game, onNegotiate }: {
   },[game,market]);
   const levels = [...new Set(rows.map(x=>x.level))];
   const needle = normalize(query);
+  const terms = needle.split(" ");
+  const matches=(value:string)=>terms.every(word=>value.includes(word));
   const chosenAgent = rows.some(x => x.player.id === agent) ? agent : "";
   const filtered = rows.filter(({player:p,club,level:league}) =>
     (!market || !chosenAgent || p.id === chosenAgent) && (!level || league === level) && (!position || p.pos === position) &&
-    normalize([p.name,club,league,p.nation].join(" ")).includes(needle));
+    (!needle || matches(normalize([p.name,club,league,p.nation].join(" ")))));
   const cost = (p:Player) => market ? askingSalary(p,game,game.user) : p.salary;
   const sortCost=(e:Entry)=>e.grade&&!e.grade.exact?Infinity:cost(e.player);
   const gradeValue=(e:Entry)=>e.grade?.mid??baseOverall(e.player);
-  filtered.sort((a,b) => (order === "age" ? a.player.age-b.player.age :
+  const rank=(e:Entry)=>{
+    if(!needle || order!=="relevance")return 0;
+    const level=e.level===(game.competition??"NHL") ? "active" : e.level==="RET" ? "retired" : "reserve";
+    return playerMatchRank(e.player.name,needle,level,e.club.startsWith(game.user+" · "));
+  };
+  filtered.sort((a,b) => rank(a)-rank(b) || (order === "age" ? a.player.age-b.player.age :
     order === "salary" ? sortCost(a)-sortCost(b) : gradeValue(b)-gradeValue(a)) || a.player.name.localeCompare(b.player.name));
   function change(set:(v:string)=>void,v:string) {set(v);setLimit(25)}
   return <section className="player-directory">
@@ -65,7 +72,7 @@ export default function PlayerDirectory({ game, onNegotiate }: {
       </Select></label> : <label>{tr("Поиск","Search")}<input type="search" value={query} placeholder={tr("Фамилия, клуб или страна","Name, club or country")} onChange={e=>change(setQuery,e.target.value)}/></label>}
       <label>{tr("Позиция","Position")}<select value={position} onChange={e=>{change(setPosition,e.target.value);setAgent("")}}><option value="">{tr("Все позиции","All positions")}</option>{["C","LW","RW","D","G"].map(v=><option key={v}>{v}</option>)}</select></label>
       {!market && <label>{tr("Лига / статус","League / status")}<select value={level} onChange={e=>change(setLevel,e.target.value)}><option value="">{tr("Весь мир","Worldwide")}</option>{levels.map(v=><option key={v} value={v}>{v==="RET"?tr("Завершил карьеру","Retired"):v}</option>)}</select></label>}
-      <label>{tr("Сортировка","Sort by")}<select value={order} onChange={e=>change(setOrder,e.target.value)}><option value="rating">{tr("Сильнейшие","Highest rating")}</option><option value="age">{tr("Самые молодые","Youngest")}</option><option value="salary">{tr("По зарплате ↑","Lowest salary")}</option></select></label>
+      <label>{tr("Сортировка","Sort by")}<select value={order} onChange={e=>change(setOrder,e.target.value)}>{!market&&<option value="relevance">{tr("По совпадению","Best match")}</option>}<option value="rating">{tr("Сильнейшие","Highest rating")}</option><option value="age">{tr("Самые молодые","Youngest")}</option><option value="salary">{tr("По зарплате ↑","Lowest salary")}</option></select></label>
     </div>
     <p aria-live="polite">{tr("Найдено игроков","Players found")} · {filtered.length}</p>
     {market && !rows.length && <p className="market-empty">{tr("Сейчас свободных агентов нет. Продления доступны во вкладке «Переговоры».", "No free agents are available. Open Negotiations to extend expiring contracts.")}</p>}

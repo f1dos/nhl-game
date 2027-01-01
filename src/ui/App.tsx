@@ -88,6 +88,7 @@ import PlayerDirectory from "./PlayerDirectory";
 import ContractCenter from "./ContractCenter";
 import { TrainingCenter } from "./TrainingCalendar";
 import PlayerCard from "./PlayerCard";
+import { searchKey } from "./playerSearch";
 import { ClubLink, EntityLinkProvider, PlayerLink, findPlayer } from "./links";
 import { lineChemistry, tacticalAssessment } from "../engine/tactics";
 import { ensureDraft, prepareLottery } from "../engine/draft";
@@ -675,7 +676,7 @@ export default function App() {
   const roster = team.players.filter(
     (p) =>
       (filter === "all" || p.pos === filter) &&
-      p.name.toLowerCase().includes(search.toLowerCase()),
+      searchKey(p.name).includes(searchKey(search)),
   );
   const leader = [...team.players].sort(
     (a, b) => b.stats.g + b.stats.a - a.stats.g - a.stats.a || b.stats.g-a.stats.g || b.ovr-a.ovr,
