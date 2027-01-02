@@ -42,7 +42,7 @@ import {pendingCupMatch,restoreEurope} from "./europe";
 import { nextClubFixture, quickClubMatch } from "./careerMatch";
 import { peakStretch } from "./gameFlow";
 import { RNG } from "./random";
-import { coreReturnFits, coreTradeRating, premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
+import { prospectFirsts, tradeProtectionRating, coreReturnFits, coreTradeRating, premiumTradeRating, starReturnRating, starFirstRounds, evaluateTrade, executeTrade, payroll, tradeValue, tradeDeadlineDate, tradeWindowOpen } from "./trades";
 import { processFreeAgentOffers, counterDeadline, roleLabel } from "./freeAgency";
 import { ensureTrainingSchedule, treatmentDay, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
@@ -642,7 +642,7 @@ export function seekCapRelief(g:Game,date:string){
   for(const id of calls)moved.add(id);
   const eligible=(t:Team,p:Skater)=>p.age>=25&&p.years>0&&!p.injury&&!p.loan&&!p.extension&&
     !p.roleCommitment&&p.contractType!=="AHL"&&p.id!==t.captainId&&!t.alternateCaptainIds?.includes(p.id)&&
-    !moved.has(p.id)&&baseRating(p)<77;
+    !moved.has(p.id)&&baseRating(p)<77&&tradeProtectionRating(p)<coreTradeRating;
   const pool=g.teams.filter(t=>nhlAI(g,t)).map(t=>({t,plan:payrollYear(g,t,0,t.players.filter(p=>!calls.has(p.id)))}))
     .sort((a,b)=>a.plan.room-b.plan.room);
   for(const {t,plan} of pool){
@@ -782,13 +782,16 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
           }
           continue;
         }
-        if (star || baseRating(pa) >= premiumTradeRating) {
-          const rating = baseRating(pa);
+        // Do not let a buyer attach an elite prospect to an ordinary deal.
+        if (tradeProtectionRating(pb) > baseRating(pa) && tradeProtectionRating(pb) >= coreTradeRating) continue;
+        const rating = tradeProtectionRating(pa);
+        if (star || rating >= premiumTradeRating) {
           if (baseRating(pb) < starReturnRating(rating)) continue;
           const firsts = buyer.picks.filter(p=>p.round === 1);
-          if (firsts.length < starFirstRounds(rating)) continue;
+          const needed = rating > baseRating(pa) ? prospectFirsts(rating) : starFirstRounds(rating);
+          if (firsts.length < needed) continue;
           const packagePicks = [rng.pick(firsts)];
-          if (rating >= 90) packagePicks.push(rng.pick(firsts.filter(p=>p!==packagePicks[0])));
+          if (needed === 2) packagePicks.push(rng.pick(firsts.filter(p=>p!==packagePicks[0])));
           const price = tradeValue(pa)*1.08;
           let paid = tradeValue(pb) + packagePicks.reduce((sum,p)=>sum+p.value,0);
           while (paid < price && packagePicks.length < 3) {
@@ -802,12 +805,11 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
             return completeSwap(g,date,a,b,pa,pb,packagePicks);
           continue;
         }
-        const rating = baseRating(pa);
         const replacement = baseRating(pb);
         if (!coreReturnFits(rating, replacement, 1)) continue;
         const gap = marketValue(pa,true)-marketValue(pb,true);
         if (straight) {
-          if (tierFor(baseRating(pb))===tier && Math.abs(gap)<=5 && Math.abs(baseRating(pa)-baseRating(pb))<=3)
+          if (coreReturnFits(rating,replacement,0) && tierFor(baseRating(pb))===tier && Math.abs(gap)<=5 && Math.abs(baseRating(pa)-baseRating(pb))<=3)
             return completeSwap(g,date,a,b,pa,pb,[]);
           continue;
         }
@@ -815,7 +817,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
         const extras = buyer.farm.length && rng.next() < 0.4
           ? [rng.pick(buyer.farm), undefined] : [undefined];
         for (const extra of extras) {
-          if(extra&&blockedTrade(g,extra,a.id,date))continue;
+          if(extra&&(tradeProtectionRating(extra)>=coreTradeRating||blockedTrade(g,extra,a.id,date)))continue;
           const balance = gap - (extra ? marketValue(extra,true) : 0);
           if (balance < 11) continue;
           const fits = (value:number) => Math.abs(balance-value) <= Math.max(4,balance*0.12);
@@ -898,13 +900,14 @@ function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolea
     for (const take of returns) {
       if (baseRating(take) >= baseRating(give)) continue;
       for (const pick of picks) {
-        if (baseRating(give)>=coreTradeRating && (group !== "players" ||
-          !coreReturnFits(baseRating(give),baseRating(take),Number(pick.round===1)))) continue;
-        if (baseRating(give)>=premiumTradeRating && (group !== "players" ||
-          baseRating(take)<starReturnRating(baseRating(give)) || pick.round!==1)) continue;
+        const price = tradeProtectionRating(give);
+        if (price>=coreTradeRating && (group !== "players" ||
+          !coreReturnFits(price,baseRating(take),Number(pick.round===1)))) continue;
+        if (price>=premiumTradeRating && (group !== "players" ||
+          baseRating(take)<starReturnRating(price) || pick.round!==1)) continue;
         if (tradeValue(take)+pick.value > tradeValue(give)*1.15) continue;
         const bundle = [pick];
-        if (baseRating(give)>=90) {
+        if (price>=90 || (price>baseRating(give) && prospectFirsts(price)===2)) {
           const second = picks.find(p=>p.round===1 && p!==pick);
           if (!second) continue;
           bundle.push(second);

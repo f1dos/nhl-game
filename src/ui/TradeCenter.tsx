@@ -309,11 +309,11 @@ export default function TradeCenter({
                     key={i}
                     onClick={() => {
                       if (c.player) setGive([...give, c.player]);
-                      else if (c.pick) setGivePicks([...givePicks, c.pick]);
+                        if (c.pick) setGivePicks([...givePicks, c.pick]);
                       setReply(undefined);
                     }}
                   >
-                    {i
+                      {c.pick && c.player ? tr("Добавить игрока и пик", "Include player and pick") : i
                       ? tr("Добавить пик", "Include pick")
                       : tr("Добавить игрока", "Include player")}{" "}
                     · {c.name}

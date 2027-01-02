@@ -315,13 +315,13 @@ export function counterOffer(
       if (evaluateTrade(g, id, [...give, p.id], take, assets).accepted)
         return { player: p.id, name: p.name };
     }
-  if (path === "player") return;
+  if (path === "player" && g.competition) return;
   const picks = (g.draftAssets ?? [])
     .filter(
       (p) => p.currentTeam === g.user && !pledgedDraftPick(g, p.id) && !assets.givePicks?.includes(p.id),
     )
     .sort((a, b) => a.value - b.value);
-  for (const p of picks)
+  if (path !== "player") for (const p of picks)
     if (
       evaluateTrade(g, id, give, take, {
         ...assets,
@@ -329,6 +329,22 @@ export function counterOffer(
       }).accepted
     )
       return { pick: p.id, name: `${p.year} · R${p.round}` };
+  // When neither single addition closes the gap, pair a real centerpiece
+  // with the cheapest transferable pick that makes the package legal.
+  if (g.competition || path === "pick") return;
+  const distinct = picks.filter((p,i) => !i || p.value !== picks[i-1].value || p.round !== picks[i-1].round);
+  for (const player of candidates) {
+    const offer = [...give, player.id];
+    // A pick cannot repair a cap or roster violation. Only a first can
+    // change the mandatory return when the value check was never reached.
+    const quote = evaluateTrade(g,id,offer,take,assets);
+    for (const pick of distinct) {
+      if (!quote.ratio && pick.round !== 1) continue;
+      const withPick = { ...assets, givePicks: [...(assets.givePicks ?? []),pick.id] };
+      if (evaluateTrade(g,id,offer,take,withPick).accepted)
+        return { player: player.id, pick: pick.id, name: `${player.name} + ${pick.year} R${pick.round} (${pick.originalTeam})` };
+    }
+  }
 }
 export function projectedPayroll(
   t: Team,

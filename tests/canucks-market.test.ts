@@ -51,7 +51,12 @@ test("Vancouver cannot buy a core player with a depth player and a second", () =
     }).reason,
     /OVR/,
   );
-  assert(evaluateTrade(g, "MTL", offer, target, { givePicks: first }).accepted);
+  assert(!evaluateTrade(g, "MTL", offer, target, { givePicks: first }).accepted);
+  const fair = [offer[0],player("VAN","Willander").id];
+  assert(!evaluateTrade(g,"MTL",fair,target,{givePicks:first}).accepted);
+  assert(evaluateTrade(g,"MTL",fair,target,{givePicks:[...first,"2029-1-VAN"]}).accepted);
+  assert(!evaluateTrade(g,"CBJ",[player("VAN","Rossi").id],[player("CBJ","Fantilli").id],{givePicks:first}).accepted);
+  assert(!evaluateTrade(g,"CBJ",[offer[0]],[player("CBJ","Jet Greaves").id],{givePicks:["2027-2-DAL"]}).accepted);
 });
 
 test("finance shows one millions suffix per NHL balance for both seasons", () => {
@@ -88,4 +93,23 @@ test("name searches match diacritics and punctuation, with exact surnames before
     playerMatchRank("J.T. Miller", "jt miller") <
       playerMatchRank("T.J. Miller", "jt miller"),
   );
+});
+
+test("upside affects both depth and NHL value, without relying on short-term form", () => {
+  const team = newGame("VAN",270630,"en").teams.find(t=>t.id==="VAN")!;
+  const junior = {...team.players[0], pos:"C" as const, age:20, ovr:74, potential:89, formAdjustment:0};
+  const veteran = {...junior,age:30};
+  assert(tradeValue(junior)>tradeValue({...junior,potential:77})+70);
+  assert(tradeValue(junior)>tradeValue(veteran)+70);
+  assert.equal(tradeValue(junior),tradeValue({...junior,ovr:76,formAdjustment:2,potentialBeforeForm:89,potential:91}));
+  assert(tradeValue({...junior,age:25,pos:"G"})>tradeValue({...junior,age:25}));
+});
+
+test("stockpiling picks alone cannot buy a high-ceiling farm player", () => {
+  const g=newGame("VAN",270630,"en");
+  ensureManagementState(g);
+  const prospect=g.teams.find(t=>t.id==="CBJ")!.farm![0];
+  Object.assign(prospect,{ovr:71,age:19,potential:91,formAdjustment:0,contractSource:"generated"});
+  const assets={givePicks:["2027-1-VAN","2028-1-VAN","2029-1-VAN"]};
+  assert.throws(()=>executeTrade(g,"CBJ",[],[prospect.id],assets),/High upside/);
 });

@@ -4,7 +4,7 @@ import {calculateTeamNeeds} from "./franchiseWorld";
 import {leagueOutlook} from "./leagueOutlook";
 import {fitsPlan} from "./payrollPlan";
 import {pledgedDraftPick} from "./pledgedDraftPick";
-import {coreReturnFits,bidFloor,tradeWindowOpen,tradeDeadlineDate,evaluateTrade,executeTrade,tradeValue,tradeRating,starFirstRounds,starReturnRating,premiumTradeRating} from "./trades";
+import {prospectFirsts,tradeProtectionRating,coreReturnFits,bidFloor,tradeWindowOpen,tradeDeadlineDate,evaluateTrade,executeTrade,tradeValue,tradeRating,starFirstRounds,starReturnRating,premiumTradeRating} from "./trades";
 import {blockedTrade} from "./tradeProtection";
 import {tx} from "./text";
 
@@ -21,8 +21,15 @@ export function openCalls(g:Game){
   return (g.events??[]).filter((e):e is BidEvent=>e.bid?.status==="open"&&!e.resolved&&e.teamId===g.user);
 }
 const movable=(g:Game,p:Player,to:string)=>!p.injury&&!p.loan&&!p.extension&&!blockedTrade(g,p,to);
-const fair=(rating:number,replacement:number,rounds:number[])=>rating<premiumTradeRating ? coreReturnFits(rating,replacement,rounds.filter(r=>r===1).length) :
-  replacement>=starReturnRating(rating)&&rounds.filter(r=>r===1).length>=starFirstRounds(rating);
+const requiredFirsts = (target: Player) => {
+  const price = tradeProtectionRating(target);
+  return price>tradeRating(target) ? prospectFirsts(price) : starFirstRounds(price);
+};
+function fair(target:Player,replacement:number,rounds:number[]) {
+  const price=tradeProtectionRating(target), firsts=rounds.filter(r=>r===1).length;
+  return price<premiumTradeRating ? coreReturnFits(price,replacement,firsts) :
+    replacement>=starReturnRating(price)&&firsts>=requiredFirsts(target);
+}
 
 export function playerView(g:Game,b:TradeCall){
   const here=g.teams.find(t=>t.id===g.user),there=g.teams.find(t=>t.id===b.team);
@@ -39,7 +46,7 @@ export function callAvailable(g:Game,b:TradeCall){
   const own=g.teams.find(t=>t.id===g.user),other=g.teams.find(t=>t.id===b.team);
   const target=own?.players.find(p=>p.id===b.give),offered=other?.players.find(p=>p.id===b.take);
   if(!own||!other||!target||!offered||!movable(g,target,b.team)||!movable(g,offered,g.user))return false;
-  if(!fair(tradeRating(target),tradeRating(offered),b.picks.map(id=>g.draftAssets?.find(a=>a.id===id)?.round??0)))return false;
+  if(!fair(target,tradeRating(offered),b.picks.map(id=>g.draftAssets?.find(a=>a.id===id)?.round??0)))return false;
   if(!fitsPlan(g,other,other.players.map(x=>x===offered?target:x)))return false;
   return evaluateTrade(g,b.team,[b.give],[b.take],{takePicks:b.picks}).accepted;
 }
@@ -101,7 +108,7 @@ export function incomingPackage(g:Game,own:Team,date:string,canAsk:(p:Player)=>b
   for(const {buyer,target,injury} of options.sort((a,b)=>b.priority-a.priority)){
     const picks=(g.draftAssets??[]).filter(p=>p.currentTeam===buyer.id&&p.year>g.year&&
       !pledgedDraftPick(g,p.id)&&!p.history?.some(h=>h.date===date)).sort((a,b)=>a.year-b.year);
-    const rating=tradeRating(target),star=rating>=premiumTradeRating;
+    const rating=tradeRating(target),price=tradeProtectionRating(target),star=price>=premiumTradeRating;
     const rounds=[...new Set(picks.map(p=>p.round))];
     const budget=tradeValue(target);
     const pool=buyer.players.filter(p=>p.id!==buyer.captainId&&!buyer.alternateCaptainIds?.includes(p.id)&&
@@ -123,8 +130,8 @@ export function incomingPackage(g:Game,own:Team,date:string,canAsk:(p:Player)=>b
         if(!star&&drop>6&&returning.age>=30&&round>3)continue;
         if(!star&&returning.salary>target.salary+2.5&&round>3)continue;
         if(!star&&rating>=80&&drop>5&&round>4)continue;
-        const bundle=picks.filter(p=>p.round===round).slice(0,star?starFirstRounds(rating):1);
-        if(!fair(rating,tradeRating(returning),bundle.map(p=>p.round)))continue;
+        const bundle=picks.filter(p=>p.round===round).slice(0,star?requiredFirsts(target):1);
+        if(!fair(target,tradeRating(returning),bundle.map(p=>p.round)))continue;
         if(previous.some(x=>x.team===buyer.id&&x.give===target.id&&x.take===returning.id&&
           x.picks.length===bundle.length&&bundle.every(p=>x.picks.includes(p.id))))continue;
         const worth=tradeValue(returning)+bundle.reduce((s,p)=>s+p.value,0);

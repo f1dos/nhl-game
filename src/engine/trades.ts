@@ -1,3 +1,4 @@
+import {developmentAge} from "./potential";
 import {hostedNhlPlayer} from "./nhlReserve";
 import {blockedTrade} from "./tradeProtection";
 import {reservePressure} from "./payrollPlan";
@@ -41,15 +42,45 @@ export function coreReturnFits(rating: number, replacement: number, netFirsts: n
     (replacement >= coreReturnRating(rating) && netFirsts > 0);
 }
 
+// Discount upside by development time remaining. Goalies mature later.
+// Only real growth changes a quote, not the temporary ceiling bump from form.
+function futureValue(p: Player) {
+  const age = developmentAge(p.age, p.pos);
+  const runway = Math.min(1, Math.max(0, (27 - age) / 5));
+  const rating = tradeRating(p);
+  const ceiling = Math.max(rating, p.potentialBeforeForm ?? p.potential);
+  const upside = ceiling - rating;
+  const quality = Math.max(0, ceiling - 78);
+  const premium = runway * Math.min(1, Math.max(0, (ceiling - 74) / 8)) * (Math.min(upside, 14) * 2.4 + quality * 3 +
+    Math.max(0, ceiling - 84) * 5 + Math.min(upside, 10) * Math.min(quality, 10) * .52);
+  // Treat young high-ceiling players as core assets well before they hit
+  // 80 OVR. This also covers farm players and inexpensive rookie contracts.
+  const projected = age >= 26 ? rating : Math.round(rating + runway * (upside * .68 + 1.25));
+  return { premium, floor: Math.max(rating, Math.min(ceiling, projected)) };
+}
+
+export const tradeProtectionRating = (p: Player) => futureValue(p).floor;
+
+// A real blue-chip prospect can anchor a return. Keep a discount to
+// developed players, and never let this bypass an established star's floor.
+export const prospectReturnRating = (p: Player) =>
+  Math.max(tradeRating(p), tradeProtectionRating(p) - 3);
+export const prospectFirsts = (rating: number) => rating >= 88 ? 2 : 1;
+
 export function tradeValue(p: Player, nhl = true) {
   const rating = tradeRating(p);
   const youth = p.age < 27 ? 15 : 0;
   const premium = rating >= premiumTradeRating ? 115 + (rating-86)*14 + youth :
     nhl && rating >= coreTradeRating ? 32 + (rating-coreTradeRating)*12 + youth : 0;
+  // The replacement market has plenty of low-OVR players. Discount only
+  // their present production, so a young prospect keeps the upside premium.
+  const production = (rating - 40) * 2;
+  const depthDiscount = nhl ? Math.max(0, Math.min(.45, (75-rating)*.035)) : 0;
+  const bridge = nhl && rating < coreTradeRating ? Math.max(0,rating-74)*5 : 0;
   const value = Math.max(
     1,
-    premium + (rating - 40) * 2 +
-      Math.max(0, p.potential - rating) * (p.age < 26 ? 1.8 : 0.3) -
+    premium + bridge + (nhl ? futureValue(p).premium : 0) + production * (1-depthDiscount) +
+      Math.max(0, (p.potentialBeforeForm ?? p.potential) - rating) * (p.age < 26 ? 1.8 : 0.3) -
       Math.max(0, p.age - 30) * 3 -
       p.salary * 2 +
       p.years,
@@ -152,11 +183,27 @@ export function evaluateTrade(
     return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
   // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
   const cutoff = g.competition ? domesticLevel(b)+7 : coreTradeRating;
-  const stars = incoming.map(tradeRating).filter(r => r >= cutoff).sort((x,y)=>y-x);
-  const centers = outgoingNhl.map(tradeRating).sort((x,y)=>y-x);
+  const stars = incoming.map(p => ({
+    base: tradeRating(p), rating: g.competition ? tradeRating(p) : tradeProtectionRating(p),
+  })).filter(p => p.rating >= cutoff).sort((x,y)=>y.rating-x.rating);
+  const centers = [...outgoingNhl];
   let firsts = givePicks.filter(p=>p.round === 1).length - takePicks.filter(p=>p.round === 1).length;
-  for (const rating of stars) {
-    const centerpiece = centers.shift() ?? 0;
+  for (const {base, rating} of stars) {
+    const grade = rating > base ? prospectReturnRating : tradeRating;
+    centers.sort((a,b) => grade(b) - grade(a));
+    const centerpiece = centers.length ? grade(centers.shift()!) : 0;
+    if (rating > base) {
+      const star = rating >= premiumTradeRating;
+      const peer = star ? Math.max(rating-2, Math.min(86,rating)) : rating-3;
+      const floor = star ? starReturnRating(rating) : coreReturnRating(rating);
+      const picks = prospectFirsts(rating);
+      if (centerpiece >= peer) continue;
+      if (centerpiece < floor || firsts < picks) return reject(tx(g,
+        `Высокий потенциал при ${base} OVR. Нужен лидер ${peer}+ либо игрок основы ${floor}+ или равноценный проспект с ${picks===1?"пиком первого раунда":"двумя пиками первого раунда"}.`,
+        `High upside at ${base} OVR. Offer a star rated ${peer}+, or a regular rated ${floor}+ or equivalent prospect plus ${picks===1?"a first-round pick":"two first-round picks"}.`));
+      firsts -= picks;
+      continue;
+    }
     if (!g.competition && rating < premiumTradeRating) {
       if (!coreReturnFits(rating, centerpiece, firsts)) return reject(tx(g,
         `За игрока ${rating} OVR нужен игрок основы ${rating-3}+ или игрок основы ${coreReturnRating(rating)}+ и пик первого раунда.`,
