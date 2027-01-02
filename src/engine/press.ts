@@ -2044,6 +2044,22 @@ function nextPractice(ctx:PressCtx):Draft{
     ]};
 }
 
+// A quiet game can have just a result and no individual headline. Use
+// coaching questions instead of inventing a hero or a bad goalie outing.
+function coachingQuestion(workload: boolean): Draft {
+  const lines = rinkReporters[workload ? 4 : 0];
+  return {
+    topic: workload ? "workload" : "breakout",
+    priority: 0,
+    text: lines[workload ? 0 : 1],
+    answers: [
+      a("balanced", {ru:"Говорить о деталях",en:"Focus on details"}, lines[9], pressReaction[1], 0, 1, 0),
+      a("protective", {ru:"Доверять игрокам",en:"Trust their read"}, lines[10], pressReaction[2], 0, 0, 1),
+      a("ambitious", {ru:"Объяснить решение",en:"Explain the call"}, lines[workload ? 11 : 12], pressReaction[4], 1, 0, 0),
+    ],
+  };
+}
+
 const POST_GENERATORS = [
   benchDecisionQuestion,
   resultQuestion,
@@ -2083,6 +2099,13 @@ export function buildPressConference(
   if (type === "pre-match" && unique.length < 3) unique.push(messageQuestion());
   if(type==="post-match" && ctx.result && unique.length<4)unique.push(nextPractice(ctx));
   const count = type === "pre-match" ? 3 : 4;
+  if (type === "post-match" && ctx.result && unique.length < count) {
+    const workloadFirst = !!(ctx.result?.so || ctx.result?.ot);
+    for (const workload of [workloadFirst, !workloadFirst]) {
+      if (unique.length >= count) break;
+      unique.push(coachingQuestion(workload));
+    }
+  }
   // Don't fill consecutive interviews with the very same secondary topics.
   // Never move a question mid-interview, even if a reply changes morale.
   const recent = new Set((game.pressHistory ?? [])
