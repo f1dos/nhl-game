@@ -82,6 +82,17 @@ const popularity: Record<string, number> = {
   LAK: 86,
 };
 
+export function recommendedPlan(game: Game, team: Team, nextSeason = false): FranchiseStrategy {
+  if (game.competition || team.id !== game.user) return likelyStrategy(team);
+  const review = game.managerEmployment?.rebuild;
+  const year = game.year + Number(nextSeason);
+  const plan = game.seasonSummit;
+  if (plan?.year === year - 1 && plan.plan) return plan.plan;
+  if (review?.team === team.id && review.year === year - 1 && year - review.start < 3)
+    return "draft-lottery";
+  return likelyStrategy(team);
+}
+
 export function likelyStrategy(team: Team): FranchiseStrategy {
   const size=team.competition==="LIIGA"&&team.domesticGames===52?14:team.competition==="MESTIS"&&team.domesticGames===54?10:team.competition?leagues[team.competition].clubs:32;
   const rank = team.competition ? (team.strengthRank??1)*32/size : team.strengthRank ?? 16;

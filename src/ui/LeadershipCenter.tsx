@@ -12,7 +12,7 @@ import type { FranchiseStrategy, Game, Player } from "../engine/types";
 import { portraitUrl } from "./portrait";
 import { Crest } from "./components";
 import { strategyLabels, reconsiderSeasonStrategy } from "../engine/strategy";
-import { likelyStrategy } from "../engine/franchiseWorld";
+import { recommendedPlan } from "../engine/franchiseWorld";
 import { clamp } from "../engine/random";
 import {
   FACTOR_LABELS,
@@ -134,7 +134,7 @@ export default function LeadershipCenter({
   const evaluation = complete
     ? evaluateLeadershipChoice(game, group[0], group.slice(1))
     : undefined;
-  const suggestedStrategy = likelyStrategy(team);
+  const suggestedStrategy = recommendedPlan(game, team);
   const approved = game.strategySeason === game.year ? game.franchiseStrategy : undefined;
   const strategyMismatch = !!approved && approved !== suggestedStrategy;
   const meeting = useRef<HTMLDialogElement>(null);
@@ -201,7 +201,7 @@ export default function LeadershipCenter({
     edit((current) =>
       reconsiderSeasonStrategy(
         current,
-        likelyStrategy(current.teams.find((t) => t.id === current.user)!),
+        recommendedPlan(current, current.teams.find((t) => t.id === current.user)!),
       ),
     );
     setCaptainDecision("aligned");

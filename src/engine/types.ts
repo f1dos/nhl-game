@@ -411,6 +411,8 @@ export type FranchiseStrategy =
   "draft-lottery" | "wild-card-hunt" | "playoff-breakthrough" | "stanley-cup";
 export type ObjectiveTier = "critical" | "major" | "supporting";
 export type ObjectiveMetric =
+  | "young-regulars"
+  | "season-points"
   | "conference-finish"
   | "playoff-qualification"
   | "playoff-round-wins"
@@ -438,6 +440,13 @@ export interface ManagerEmployment {
   seasonsReviewed: number;
   criticalFailures: number;
   lastReview?: string;
+  rebuild?: {
+    team: string;
+    start: number;
+    year: number;
+    points: number;
+    extensionUsed: boolean;
+  };
 }
 export interface FanState {
   supporters: number;

@@ -47,7 +47,7 @@ import {
   refreshObjectives,
   strategyPolicy,
 } from "../engine/strategy";
-import { likelyStrategy } from "../engine/franchiseWorld";
+import { recommendedPlan } from "../engine/franchiseWorld";
 import { ClubLink, EventLinks } from "./links";
 import { requestForEvent } from "../engine/playerRequests";
 import { PromisesPanel, RequestLetter, type TalkHandler } from "./PlayerRequests";
@@ -63,9 +63,9 @@ const initialCopy: Record<
     ru: "Перестройка через драфт",
     en: "Draft Lottery Team",
     ruText:
-      "Осознанная перестройка: высокий пик, молодёжь и финансовая гибкость.",
+      "Дайте молодёжи играть, набирайте очки и сохраняйте пики и запас под потолком.",
     enText:
-      "A deliberate rebuild built around lottery odds, youth and cap flexibility.",
+      "Develop young regulars, compete for points and protect picks and cap space.",
   },
   "wild-card-hunt": {
     ru: "Борьба за уайлд-кард",
@@ -369,7 +369,7 @@ export function StrategyCenter({ game, edit }: { game: Game; edit: Edit }) {
     (asset) => asset.currentTeam === game.user,
   );
   const team = game.teams.find((club) => club.id === game.user)!;
-  const recommended = likelyStrategy(team);
+  const recommended = recommendedPlan(game, team);
   const labels=strategyLabels(game);
   const strategyCopy=game.competition?{
     "draft-lottery":{...labels["draft-lottery"],ruText:"Развивайте молодых игроков основы и сохраняйте запас бюджета.",enText:"Build around young players and keep room in the budget."},

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowLeft, ArrowRight, Trophy } from "lucide-react";
 import { honours } from "../engine/awards";
 import { standings } from "../engine/season";
-import { likelyStrategy } from "../engine/franchiseWorld";
+import { recommendedPlan } from "../engine/franchiseWorld";
 import { strategyLabels } from "../engine/strategy";
 import type { Game, FranchiseStrategy } from "../engine/types";
 import { Crest } from "./components";
@@ -34,7 +34,7 @@ export default function SeasonSummit({game, edit, finish}: {
   const objectives = (game.franchiseObjectives ?? []).filter(o=>o.season === game.year);
   const met = objectives.filter(o=>o.completed).length;
   const series = game.bracket.flat().filter(s=>s.a === club.id || s.b === club.id);
-  const recommended = likelyStrategy(club);
+  const recommended = recommendedPlan(game, club, true);
   const [proposal,setProposal] = useState<FranchiseStrategy>(entry?.plan ?? recommended);
   const status = game.managerEmployment?.status;
   const fired = status === "fired";
@@ -96,9 +96,13 @@ export default function SeasonSummit({game, edit, finish}: {
       <CoachRecord game={game}/>
     </>}
     {stage==="board" && <>
-      <div className={"summit-feature board-verdict "+(fired?"dismissed":status==="under-pressure"?"warning":"")}><div><small>{tr("Решение руководства","Board decision")}</small><h2>{fired?tr("Вы уволены","You have been dismissed"):status==="under-pressure"||status==="final-warning"?tr("Руководство недовольно","The board is dissatisfied"):objectives.length?tr("Совет принимает итоги сезона","The board accepts your season"):tr("Обсуждение сезона","Season assessment")}</h2><span>{tr("Доверие совета","Board confidence")} · {game.managerEmployment?.confidence ?? 50}%</span></div>
+      <div className={"summit-feature board-verdict "+(fired?"dismissed":status==="under-pressure"||status==="final-warning"?"warning":"")}><div><small>{tr("Решение руководства","Board decision")}</small><h2>{fired?tr("Вы уволены","You have been dismissed"):status==="under-pressure"||status==="final-warning"?tr("Руководство недовольно","The board is dissatisfied"):objectives.length?tr("Совет принимает итоги сезона","The board accepts your season"):tr("Обсуждение сезона","Season assessment")}</h2><span>{tr("Доверие совета","Board confidence")} · {game.managerEmployment?.confidence ?? 50}%</span></div>
       {objectives.length>0 && <div className="board-total"><b>{met} / {objectives.length}</b><small>{tr("задач выполнено","objectives met")}</small></div>}</div>
-      <p>{tr("Начиная со второго сезона, для продолжения работы необходимо выполнить не менее половины сезонных задач.","From season two, you must meet at least half of your season objectives to keep your job.")}</p>
+      {status==="final-warning" ? <p>{tr("За рост очков и доверие молодёжи вы получили последний шанс. В следующем сезоне выполните хотя бы половину задач.", "Improved results and regular roles for young players earned one last chance. Meet at least half the objectives next season.")}</p>
+      : !game.competition && game.franchiseStrategy==="draft-lottery" && !fired ?
+        <p>{tr("Выполните хотя бы половину задач. В первые три сезона перестройки один раз можно получить отсрочку за рост на 2 очка и 40 матчей у трёх игроков до 24 лет включительно.",
+          "Meet half the objectives. In the first three seasons of a rebuild, gain two points over last season and give three players aged 24 or under 40 games each to qualify for a one-time reprieve.")}</p>
+      : <p>{tr("Начиная со второго сезона, для продолжения работы необходимо выполнить не менее половины сезонных задач.","From season two, you must meet at least half of your season objectives to keep your job.")}</p>}
       <div className="summit-objectives">{objectives.map(o=><div key={o.id}><span data-met={o.completed}>{o.completed?tr("Выполнено","Met"):tr("Не выполнено","Missed")}</span><strong>{o.title}</strong><b>{o.progress} / {o.target}</b></div>)}</div>
       {!fired && <><label className="summit-plan">{tr("Какой курс вы предлагаете на следующий сезон?","What direction do you propose for next season?")}
         <select value={proposal} onChange={e=>setProposal(e.target.value as FranchiseStrategy)}>{(Object.keys(STRATEGY_LABELS) as FranchiseStrategy[]).map(k=><option key={k} value={k}>{STRATEGY_LABELS[k][lang]}</option>)}</select></label>

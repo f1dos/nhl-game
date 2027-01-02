@@ -53,6 +53,7 @@ import { ensureTrainingSchedule, treatmentDay, trainTeam } from "./training";
 import { ensureSpecialTeams } from "./tactics";
 import { ensureUserIceTime } from "./iceTime";
 import {
+  updateRebuildObjectives,
   chooseSeasonStrategy,
   defaultEmployment,
   strategyLabels,
@@ -104,12 +105,14 @@ function trait(team: string, name: string) {
 }
 
 export function initialStrategy(team: Team): FranchiseStrategy {
-  if(team.competition)return likelyStrategy(team);
+  // strengthRating includes a display bonus. Compare ranked NHL teams
+  // with their peers, as the strategy and captain screens already do.
+  if (team.competition || team.strengthRank != null) return likelyStrategy(team);
   const core = [...team.players].sort((a, b) => b.ovr - a.ovr).slice(0, 18);
   const rating =
     core.reduce((sum, player) => sum + player.ovr, 0) / core.length;
   const age = core.reduce((sum, player) => sum + player.age, 0) / core.length;
-  const modeled = team.strengthRating ?? rating;
+  const modeled = rating;
   if (modeled >= 82 || rating >= 81.5) return "stanley-cup";
   if (modeled >= 79 || rating >= 79) return "playoff-breakthrough";
   if (modeled < 76 || rating < 76) return "draft-lottery";
@@ -293,6 +296,7 @@ export function ensureManagementState(g: Game) {
     g.franchiseObjectives = [];
   }
   g.managerEmployment ??= defaultEmployment();
+  updateRebuildObjectives(g);
   ensurePotentialModel(g);
   ensureFranchiseWorld(g);
   g.draftAssets ??= initialDraftAssets(g);

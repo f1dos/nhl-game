@@ -229,6 +229,7 @@ export function simulateMatch(
       ...defenders,
     ].slice(0, count);
   }
+  const nhlMatch = !home.competition && !away.competition;
   function effective(p: Player, a: string) {
     // Heavy usage wears a skater down as the game goes on.
     const wear =
@@ -239,7 +240,7 @@ export function simulateMatch(
       p.attributes[a] *
       (1 - (p.pos==="G"?0:p.fatigue * 0.002) - Math.min(40, wear) * 0.004) *
       (p.injury ? 0.8 : 1) *
-      (0.92 + p.morale * 0.001) *
+      (nhlMatch ? 0.96 + p.morale * 0.0005 : 0.92 + p.morale * 0.001) *
       (0.97 + (p.motivation ?? 50) * 0.0006)
     );
   }
@@ -247,7 +248,6 @@ export function simulateMatch(
     ps.reduce((s, p) => s + effective(p, a), 0) / Math.max(1, ps.length);
   // A starter can stop shots, but can't carry a weak third pair through
   // its shifts. Use the actual five on the ice, excluding scratches and G.
-  const nhlMatch = !home.competition && !away.competition;
   function unitRating(unit: Player[]) {
     return unit.reduce((sum, p) => sum + p.ovr, 0) / Math.max(1, unit.length);
   }
@@ -257,7 +257,8 @@ export function simulateMatch(
     const position = goalie.attributes.goaliePosition == null ? reflexes : effective(goalie, "goaliePosition");
     const rebounds = goalie.attributes.reboundControl == null ? reflexes : effective(goalie, "reboundControl");
     const skill = 0.32 * reflexes + 0.28 * position + 0.2 * rebounds + 0.2 * goalie.ovr;
-    return (75 - skill) * 0.001;
+    // Preserve technique differences without extrapolating linearly at the extremes.
+    return 0.016 * Math.tanh((75 - skill) / 18);
   }
   const situationFor = (
     count: number,
@@ -372,19 +373,21 @@ export function simulateMatch(
     const matchup = five && nhlMatch
       ? clamp(unitRating(ice[0]) - unitRating(ice[1]), -12, 12)
       : 0;
+    // Passing and speed already contribute to the unit OVR and to shot
+    // quality. Compress the combined personnel advantage once, before
+    // applying tactics, home ice or penalties. No score/standings feedback.
+    const puckSkill = ice.map(unit => avg(unit, "passing") + avg(unit, "speed") * 0.25);
+    const possessionEdge = 9 * Math.tanh((puckSkill[0] - puckSkill[1] + matchup * 0.85) / 14);
     const control = teams.map(
       (t, i) =>
-        avg(ice[i], "passing") +
-        avg(ice[i], "speed") * 0.25 +
+        (five && nhlMatch ? (i === 0 ? possessionEdge : -possessionEdge) / 2 : puckSkill[i]) +
         checkCommitment(t.tactics.physical)*1.6 +
         (t.tactics.forecheck === "2-1-2"
           ? 4
           : t.tactics.forecheck === "1-3-1"
             ? -3
             : 0) +
-        (five && nhlMatch
-          ? (i === 0 ? matchup : -matchup) * 0.58
-          : ((t.strengthRating ?? 75) - 75) * 0.35) +
+        (five && nhlMatch ? 0 : ((t.strengthRating ?? 75) - 75) * 0.35) +
         (counts[i] > counts[1 - i] ? 15 : 0) +
         specialStyles[i].control + (fit?.[i].control??0) + (five?transition[i].control:0) + (late?.[i]??0)*2.5,
     );
@@ -449,11 +452,13 @@ export function simulateMatch(
     // Tight coverage takes away time for the marked shooter, but opens a lane for his linemates.
     const mark=five && teams[other].tactics.markPlayer;
     const coverage=mark && ice[side].some(a=>a.id===mark) ? (p.id===mark ? -.012 : .003) : 0;
+    const supportEdge = avg(ice[side], "passing") - defense;
     const xg = clamp(
       RULES.baseExpectedGoal + coverage + (fit ? fit[side].danger+fit[other].counter : 0) + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
         (effective(p, "accuracy") - 75) * 0.0016 +
-        (avg(ice[side], "passing") - defense) * 0.0012 +
-        (side === 0 ? matchup : -matchup) * 0.0007 +
+        (five && nhlMatch
+          ? 0.013 * Math.tanh((supportEdge + (side === 0 ? matchup : -matchup) * 0.55) / 16)
+          : supportEdge * 0.0012) +
         (chemistry - 75) * 0.0004 + setup*.008 +
         (pp ? RULES.powerPlayExpectedGoalBonus : emptyNet[side] ? .04 : 0) +
         specialStyles[side].attack -

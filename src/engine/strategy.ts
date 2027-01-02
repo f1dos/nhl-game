@@ -119,6 +119,10 @@ export function strategyPolicy(
 
 /** English versions of the objective titles and details (keyed by Russian). */
 const OBJECTIVE_EN: Record<string, string> = {
+  "Доверить место молодым": "Give young players regular roles",
+  "Три хоккеиста не старше 24 лет должны сыграть по 40 матчей регулярного сезона.": "Give three players aged 24 or younger at least 40 regular season games each.",
+  "Конкурентный состав": "Stay competitive",
+  "Набрать не менее 75 очков в регулярном сезоне.": "Earn at least 75 regular season points.",
   "Молодая основа":"Young core",
   "Оставить в основе минимум шесть игроков до 24 лет включительно.":"Keep six players aged 24 or younger on the first team.",
   "Сохранить в основе четверых игроков до 24 лет включительно.":"Keep four players aged 24 or younger on the first team.",
@@ -223,17 +227,17 @@ function templates(strategy: FranchiseStrategy): ObjectiveTemplate[] {
     return [
       objective(
         "critical",
-        "conference-finish",
-        "Не жертвовать перестройкой",
-        "Завершить сезон не выше 12-го места конференции и сохранить шанс на высокий пик.",
-        12,
+        "young-regulars",
+        "Доверить место молодым",
+        "Три хоккеиста не старше 24 лет должны сыграть по 40 матчей регулярного сезона.",
+        3,
       ),
       objective(
         "major",
-        "young-nhl-players",
-        "Омолодить основу",
-        "Дать постоянное место в NHL минимум шести игрокам не старше 24 лет.",
-        6,
+        "season-points",
+        "Конкурентный состав",
+        "Набрать не менее 75 очков в регулярном сезоне.",
+        75,
       ),
       objective(
         "supporting",
@@ -392,6 +396,15 @@ function conferencePosition(g: Game) {
 
 export function objectiveProgress(g: Game, metric: ObjectiveMetric) {
   const team = g.teams.find((club) => club.id === g.user)!;
+  if (metric === "season-points") return team.record.pts;
+  if (metric === "young-regulars") {
+    // At playoff seeding the game archives the regular season and resets stats.
+    return team.players.filter(p => {
+      if (p.age > 24) return false;
+      const season = p.history.find(h => h.year === g.year && h.stage !== "playoffs");
+      return (season?.stats.gp ?? (g.phase === "regular" ? p.stats.gp : 0)) >= 40;
+    }).length;
+  }
   if (metric === "conference-finish") return conferencePosition(g);
   if (metric === "playoff-qualification")
     return g.bracket.some(round=>round.some((series) => [series.a, series.b].includes(g.user)))
@@ -417,7 +430,7 @@ export function objectiveProgress(g: Game, metric: ObjectiveMetric) {
     );
   if (metric === "premium-draft-picks")
     return (g.draftAssets ?? []).filter(
-      (asset) => asset.currentTeam === g.user && asset.round <= 3,
+      (asset) => asset.currentTeam === g.user && asset.round <= 3 && asset.year > g.year && asset.year <= g.year + 3,
     ).length;
   if (metric === "rivalry-wins")
     return (g.rivalries ?? [])
@@ -442,7 +455,21 @@ function objectiveMet(objective: FranchiseObjective, progress: number) {
   return progress >= objective.target;
 }
 
+// Retire the old incentive to finish low, without rewriting a completed review.
+export function updateRebuildObjectives(g: Game) {
+  if (g.competition || g.franchiseStrategy !== "draft-lottery" || g.strategySeason !== g.year) return;
+  const items = g.franchiseObjectives;
+  if (!items?.some(o => !o.evaluated && o.id === `${g.year}-draft-lottery-0` && o.metric === "conference-finish")) return;
+  const updated = createSeasonObjectives("draft-lottery", g.year, g.language);
+  for (const o of items) {
+    const replacement = updated.find(n => n.id === o.id);
+    if (!o.evaluated && replacement && (o.metric === "conference-finish" || o.metric === "young-nhl-players"))
+      Object.assign(o, replacement, {progress:objectiveProgress(g, replacement.metric)});
+  }
+}
+
 export function refreshObjectives(g: Game, evaluated = false) {
+  updateRebuildObjectives(g);
   for (const item of g.franchiseObjectives ?? []) {
     item.progress = Number(objectiveProgress(g, item.metric).toFixed(1));
     item.completed = objectiveMet(item, item.progress);
@@ -506,7 +533,29 @@ export function reviewSeasonStrategy(g: Game) {
   const met = g.franchiseObjectives.filter(o => o.completed).length;
   const total = g.franchiseObjectives.length;
   const firstSeason = employment.seasonsReviewed === 1 && !g.history.some(h => h.year < g.year);
-  employment.status = met * 2 >= total ? "secure" : firstSeason ? "under-pressure" : "fired";
+  const previous = employment.rebuild;
+  let extension = false;
+  if (!g.competition && g.franchiseStrategy === "draft-lottery") {
+    const team = g.teams.find(t => t.id === g.user)!;
+    const continuing = previous?.team === g.user && previous.year === g.year - 1;
+    const start = continuing ? previous.start : g.year;
+    const used = continuing && previous.extensionUsed;
+    // One extra review for a genuine rebuild. A new strategy, a single
+    // veteran signing or a repeat failure cannot reset the warning.
+    extension = met * 2 < total && met > 0 && continuing && !used &&
+      g.year - start < 3 && team.record.pts >= previous.points + 2 &&
+      objectiveProgress(g, "young-regulars") >= 3;
+    employment.rebuild = { team:g.user, start, year:g.year, points:team.record.pts, extensionUsed:used || extension };
+  } else {
+    delete employment.rebuild;
+  }
+  employment.status = met * 2 >= total ? "secure" : firstSeason ? "under-pressure" : extension ? "final-warning" : "fired";
+  if (extension) {
+    g.news.unshift(tx(g,
+      "Руководство даёт ещё один сезон за рост очков и игровое время молодёжи. Следующий провал задач приведёт к увольнению.",
+      "The board grants one more season for improved results and regular roles for young players. Another failed review will cost you the job."));
+    return;
+  }
   g.news.unshift(
     employment.status === "fired"
       ? tx(
