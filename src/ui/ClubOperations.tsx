@@ -1,5 +1,5 @@
 import { useState } from "react";
-import {textFor} from "../engine/text";
+import { textFor } from "../engine/text";
 import {
   Building2,
   Crosshair,
@@ -7,13 +7,15 @@ import {
   GraduationCap,
   Ticket,
   Check,
-  Plus,
+  ChevronRight,
+  X,
 } from "lucide-react";
 import {
   academyEligible,
   academyTarget,
   venueCapacity,
   gateQuote,
+  premiumMinimumCrowd,
   improve,
   nominate,
   operations,
@@ -48,12 +50,13 @@ export default function ClubOperations({
   const state = operations(g, team);
   const [confirm, review] = useState<Project>();
   const [gateKey, inspect] = useState<string>();
-  const gate =
-    state.last.find((m) => m.date + m.opponent === gateKey) ?? state.last[0];
+  const gateId = (m: (typeof state.last)[number]) =>
+    [m.date, m.opponent, m.cup, m.postseason].join(":");
+  const gate = state.last.find((m) => gateId(m) === gateKey) ?? state.last[0];
   const fans = g.fans?.[g.user];
   const locale = intlLocale(g.language),
     num = (v: number) => Math.round(v).toLocaleString(locale);
-  const cash = (v: number) => (g.competition?"€":"$") + num(v);
+  const cash = (v: number) => (g.competition ? "€" : "$") + num(v);
   const next = upcomingClubFixtures(g, 30).find(
     (m) => m.home === g.user && m.kind !== "preseason",
   );
@@ -63,10 +66,11 @@ export default function ClubOperations({
   const quote = forecast();
   const fill = Math.round((100 * quote.attendance) / quote.capacity);
   const level = state.levels;
-  const tr=textFor(g);
-  const built=projects.reduce((n,k)=>n+level[k],0);
-  const injured=team.players.concat(team.farm??[]).filter(p=>p.injury>0).length;
-  const nextCredit=quote.credit;
+  const tr = textFor(g);
+  const injured = team.players
+    .concat(team.farm ?? [])
+    .filter((p) => p.injury > 0).length;
+  const minimumCrowd = premiumMinimumCrowd(team, quote.capacity);
   const cup = g.competition === "SL" || g.competition === "DEL2";
   const academy = (team.farm ?? [])
     .filter(
@@ -79,10 +83,24 @@ export default function ClubOperations({
   }));
   const target = state.target ?? academyTarget(g);
   const labels = {
-    arena: tr("Расширение арены","Arena expansion"),
-    academy: tr("Молодёжная академия","Youth academy"),
-    medical: tr("Реабилитация","Rehabilitation"),
-    scouts: tr("Скаутская сеть","Scouting network"),
+    arena: tr("Расширение арены", "Arena expansion"),
+    academy: tr("Молодёжная академия", "Youth academy"),
+    medical: tr("Реабилитация", "Rehabilitation"),
+    scouts: tr("Скаутская сеть", "Scouting network"),
+  };
+  const details = {
+    medical: tr("На лечении", "In treatment") + " · " + injured,
+    arena: tr("Заполняемость", "Projected occupancy") + " · " + fill + "%",
+    scouts:
+      tr("Международные отчёты", "International reports") +
+      " · " +
+      Object.values(g.internationalReports ?? {}).filter(
+        (x) => x.year === g.year && x.club === g.user,
+      ).length,
+    academy:
+      tr("Игроков до 23 лет в резерве", "Under-23 reserves") +
+      " · " +
+      (team.farm ?? []).filter((p) => p.age <= 22).length,
   };
   const date = (day: string) =>
     new Date(day + "T00:00:00Z").toLocaleDateString(locale, {
@@ -107,273 +125,175 @@ export default function ClubOperations({
           <strong>{cash(state.budget)}</strong>
         </div>
       </header>
-      <div className="op-grid">
-        <article className="op-arena">
-          <div className="op-cap">
-            <div>
-              <small>{next ? "Next home game" : "Attendance forecast"}</small>
-              <h2>
-                {against ? (
-                  <>
-                    <span translate="no">
-                      {team.id}　·　{against.id}
-                    </span>{" "}
-                    <em>{date(next!.date)}</em>
-                  </>
-                ) : (
-                  (worldClub(team.id)?.arena ?? team.name)
-                )}
-              </h2>
-              <span>
-                {num(quote.attendance)} / {num(quote.capacity)}
-              </span>
-            </div>
-            <svg viewBox="0 0 196 102" role="img" aria-label={fill + "%"}>
-              <rect
-                x="8"
-                y="8"
-                width="180"
-                height="86"
-                rx="39"
-                fill="none"
-                stroke="#484453"
-                strokeWidth="10"
-              />
-              <rect
-                x="8"
-                y="8"
-                width="180"
-                height="86"
-                rx="39"
-                fill="none"
-                pathLength="100"
-                stroke="#9be5cb"
-                strokeWidth="10"
-                strokeDasharray={fill + " 100"}
-              />
-              <text
-                x="98"
-                y="61"
-                fill="currentColor"
-                textAnchor="middle"
-                fontSize="30"
-                fontWeight="760"
-              >
-                {fill}%
-              </text>
-            </svg>
-          </div>
-          <div className="op-prices">
-            {tariffs.map((price, i) => {
-              const choice = forecast(price);
-              return (
-                <button
-                  key={price}
-                  disabled={closed}
-                  aria-pressed={price === state.price}
-                  onClick={() => edit((s) => setTariff(s, price))}
-                >
-                  <small>{["Family", "Standard", "Premium"][i]}</small>
-                  <b>{cash(choice.ticket)}</b>
-                  <span>
-                    <Ticket size={13} />
-                    {num(choice.attendance)}
-                  </span>
-                  <em>+{cash(choice.credit)}</em>
-                </button>
-              );
-            })}
-          </div>
-          <p>
-            {
-              "15% of gate receipts goes into development. The salary cap stays fixed."
-            }
-          </p>
-          {fans && (
-            <div className="op-fans">
-              <span>
-                {"Fans"} <strong>{num(fans.supporters)}</strong>
-              </span>
-              <span>
-                {"Fan satisfaction"} <strong>{num(fans.happiness)}%</strong>
-              </span>
-            </div>
-          )}
-          <p>
-            {state.price === "premium"
-              ? "Below 80% attendance, supporter satisfaction drops."
-              : state.price === "family"
-                ? "Family prices improve supporter satisfaction every second home game."
-                : null}
-          </p>
-        </article>
-        <article className="op-ledger">
-          <small>
-            {"Home games"} · {state.games}
-          </small>
-          <div className="op-numbers">
-            {[
-              ["Gate receipts", state.gross],
-              ["Fund income", state.earned],
-              ["Invested", state.spent],
-            ].map(([k, v]) => (
-              <div key={k}>
-                <span>{k}</span>
-                <b>{cash(Number(v))}</b>
-              </div>
-            ))}
-          </div>
-          <div className="op-chart">
-            {history.length > 0 ? (
-              history.map((m) => (
-                <button
-                  type="button"
-                  aria-pressed={gate === m}
-                  onClick={() => inspect(m.date + m.opponent)}
-                  key={m.date + m.opponent}
-                  title={
-                    date(m.date) +
-                    " · " +
-                    num(m.attendance) +
-                    " · " +
-                    cash(m.income)
-                  }
-                >
-                  <em>{Math.round((m.attendance / m.capacity) * 100)}%</em>
-                  <i
-                    style={{
-                      height: Math.round((70 * m.attendance) / m.capacity),
-                    }}
-                  />
-                  <b translate="no">{m.opponent}</b>
-                </button>
-              ))
-            ) : (
-              <p>{"The first home game will appear here."}</p>
-            )}
-          </div>
-          {gate && (
-            <div className="op-gate" aria-live="polite">
-              <strong translate="no">
-                {date(gate.date)} · {gate.cup && gate.cup.toUpperCase()+" · "}{gate.opponent}
-              </strong>
-              <span>
-                <Ticket size={14} />
-                {num(gate.attendance)} / {num(gate.capacity)}
-              </span>
-              <span>{cash(gate.income)}</span>
-              <b>+{cash(gate.credit)}</b>
-            </div>
-          )}
-        </article>
-      </div>
-      <header className="facility-intro">
-        <div><small>{tr("Инфраструктура клуба","Facilities")}</small>
-          <h2>{tr("Инвестиции","Investment plan")}</h2></div>
-        <span>{built} / 12 · {tr("уровней открыто","levels unlocked")}</span>
-        <div><small>{tr("Доступно сейчас","Available now")}</small><strong>{cash(state.budget)}</strong></div>
-      </header>
-      <div className="op-projects">
+      <div
+        className="op-projects"
+        role="table"
+        aria-label={tr("Инфраструктура", "Facilities")}
+      >
+        <div className="facility-intro" role="row">
+          <h2 role="columnheader">{tr("Инфраструктура", "Facilities")}</h2>
+          <span role="columnheader">{tr("Уровень", "Level")}</span>
+          <span role="columnheader">{tr("Что изменится", "Next upgrade")}</span>
+          <span role="columnheader">{tr("Стоимость", "Cost")}</span>
+          <span role="columnheader">
+            {tr("Остаток", "Balance after upgrade")}
+          </span>
+          <span role="columnheader" aria-label={tr("Улучшить", "Upgrade")} />
+        </div>
         {projects.map((k) => {
-          const Icon = icons[k],
-            cost = projectCost(state, k),
-            l = level[k],
-            step = Math.min(3, l + 1);
-          const shortfall=Math.max(0,cost-state.budget);
-          const games=nextCredit>0?Math.ceil(shortfall/nextCredit):0;
-          const detail={
-            medical:tr("На лечении","In treatment")+" · "+injured,
-            arena:tr("Заполняемость","Projected occupancy")+" · "+fill+"%",
-            scouts:tr("Отчёты о легионерах","International reports")+" · "+Object.values(g.internationalReports??{}).filter(x=>x.year===g.year&&x.club===g.user).length,
-            academy:tr("Игроков до 23 лет в резерве","Under-23 reserves")+" · "+(team.farm??[]).filter(p=>p.age<=22).length,
-          }[k];
-          const effect = (value: (n: number) => string | number) =>
-            l === step ? (
-              value(l)
-            ) : (
-              <>
-                {value(l)} <span className="op-next">→ {value(step)}</span>
-              </>
-            );
+          const Icon = icons[k];
+          const cost = projectCost(state, k);
+          const l = level[k];
+          const step = Math.min(3, l + 1);
+          const shortfall = Math.max(0, cost - state.budget);
+          const games =
+            quote.credit > 0 ? Math.ceil(shortfall / quote.credit) : 0;
+          const available = !!cost && !closed && !shortfall;
+          const reviewing = available && confirm === k;
+          const effect = (
+            label: string,
+            value: (n: number) => string | number | null,
+          ) => (
+            <div>
+              {label}{" "}
+              <span>
+                {value(l)}
+                {l !== step && (
+                  <>
+                    {value(l) !== null && " → "}
+                    <b>{value(step)}</b>
+                  </>
+                )}
+              </span>
+            </div>
+          );
           return (
-            <article key={k} className={"facility facility-"+k+(confirm===k?" is-review":"")}>
-              <div className="op-heading">
-                <i className="facility-glyph"><Icon size={25} /></i>
-                <span>{tr("Уровень","Level")} {l} / 3</span>
+            <div
+              key={k}
+              role="row"
+              className={
+                "facility facility-" + k + (reviewing ? " is-review" : "")
+              }
+            >
+              <div role="rowheader" className="op-name">
+                <Icon aria-hidden="true" size={22} strokeWidth={1.6} />
+                <div>
+                  <h3 id={"facility-" + k}>{labels[k]}</h3>
+                  <small>{details[k]}</small>
+                </div>
               </div>
-              <h3>{labels[k]}</h3>
-              <small>{detail}</small>
-              <div className="op-progress">
-                {[0, 1, 2].map((n) => (
-                  <i key={n} className={n < l ? "on" : ""} />
-                ))}
+              <div role="cell" className="op-level">
+                {l} / 3
+                <div className="op-progress" aria-hidden="true">
+                  {[0, 1, 2].map((n) => (
+                    <i key={n} className={n < l ? "on" : ""} />
+                  ))}
+                </div>
               </div>
-              <p>
-                {k === "arena" ? (
+              <div role="cell" className="op-effects">
+                {k === "arena" &&
+                  effect(tr("Вместимость", "Capacity"), (n) =>
+                    num(venueCapacity(team, n)),
+                  )}
+                {k === "academy" &&
+                  effect(tr("Места в академии", "Academy places"), (n) => n)}
+                {k === "medical" && (
                   <>
-                    {tr("Вместимость","Capacity")} · {effect((n) => num(venueCapacity(team, n)))}
-                  </>
-                ) : k === "medical" ? (
-                  <>
-                    {tr("Восстановление за день","Daily recovery")} {effect((n) => "+" + n)}
-                    <br />
-                    {tr("Дней до ускоренного лечения","Training days per treatment")} ·{" "}
-                    {effect((n) => ["—", 12, 8, 6][n])}
-                  </>
-                ) : k === "academy" ? (
-                  <>
-                    {tr("Места в академии","Academy places")} · {effect((n) => n)}
-                  </>
-                ) : (
-                  <>
-                    {tr("Международный скаутинг","International scouting")} {effect((n) => "+" + n * 5)}{" "}
-                    {g.competition ? null : (
-                      <>
-                        <br />
-                        {tr("Скаутинг драфта","Draft scouting")} {effect((n) => "+" + n * 2)}
-                      </>
+                    {effect(
+                      tr("Восстановление за день", "Daily recovery"),
+                      (n) => (n ? "+" + n : null),
+                    )}
+                    {effect(
+                      tr(
+                        "Дней до ускоренного лечения",
+                        "Training days per treatment",
+                      ),
+                      (n) => [null, 12, 8, 6][n],
                     )}
                   </>
                 )}
-              </p>
-              <div className="facility-budget">
-                <small>{l===3?tr("Максимальный уровень","Maximum level"):closed?tr("Доступно в новом сезоне","Reopens next season"):shortfall?tr("Не хватает","Shortfall"):tr("Останется в фонде","Funds left after upgrade")}</small>
-                {cost>0&&!closed&&<b>{cash(shortfall||state.budget-cost)}</b>}
-                {shortfall>0&&games>0&&!closed&&<small>{tr("Домашних игр по прогнозу","Est. home games")} · {games}</small>}
+                {k === "scouts" && (
+                  <>
+                    {effect(
+                      tr("Международный скаутинг", "International scouting"),
+                      (n) => (n ? "+" + n * 5 : null),
+                    )}
+                    {!g.competition &&
+                      effect(tr("Скаутинг драфта", "Draft scouting"), (n) =>
+                        n ? "+" + n * 2 : null,
+                      )}
+                  </>
+                )}
               </div>
-              {confirm === k ? (
-                <div className="op-confirm">
+              <div role="cell" className="op-cost">
+                <small>{tr("Стоимость", "Cost")}</small>
+                {cost ? cash(cost) : "—"}
+              </div>
+              <div role="cell" className="facility-budget">
+                {!cost ? (
+                  <small>{tr("Максимальный уровень", "Maximum level")}</small>
+                ) : closed ? (
+                  <small>
+                    {tr("Доступно в новом сезоне", "Reopens next season")}
+                  </small>
+                ) : shortfall ? (
+                  <>
+                    <span>
+                      {tr("Не хватает", "Shortfall")} {cash(shortfall)}
+                    </span>
+                    {games > 0 && (
+                      <small>
+                        {tr("Домашних игр по прогнозу", "Est. home games")} ·{" "}
+                        {games}
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <small className="op-inline-label">
+                      {tr("Остаток", "Balance after upgrade")}
+                    </small>
+                    {cash(state.budget - cost)}
+                  </>
+                )}
+              </div>
+              <div role="cell" className="op-actions">
+                {reviewing ? (
+                  <div className="op-confirm">
+                    <button
+                      className="primary"
+                      aria-describedby={"facility-" + k}
+                      onClick={() => {
+                        edit((s) => improve(s, k));
+                        review(undefined);
+                      }}
+                    >
+                      {tr("Подтвердить", "Confirm")}
+                    </button>
+                    <button
+                      onClick={() => review(undefined)}
+                      aria-label={tr("Отмена", "Cancel")}
+                      title={tr("Отмена", "Cancel")}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                ) : !cost ? (
+                  <span>
+                    <Check size={15} />
+                    {tr("Завершено", "Completed")}
+                  </span>
+                ) : (
                   <button
-                    className="primary"
-                    onClick={() => {
-                      edit((s) => improve(s, k));
-                      review(undefined);
-                    }}
+                    disabled={!available}
+                    aria-describedby={"facility-" + k}
+                    onClick={() => review(k)}
                   >
-                    <Check size={14} />
-                    {cash(cost)}
+                    {tr("Улучшить", "Upgrade")} <ChevronRight size={14} />
                   </button>
-                  <button onClick={() => review(undefined)}>{tr("Отмена","Cancel")}</button>
-                </div>
-              ) : (
-                <button
-                  disabled={!cost || closed || state.budget < cost}
-                  onClick={() => review(k)}
-                >
-                  {l === 3 ? (
-                    <>
-                      <Check size={15} />
-                      {tr("Завершено","Completed")}
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={14} />
-                      {tr("Улучшить","Upgrade")} · {cash(cost)}
-                    </>
-                  )}
-                </button>
-              )}
-            </article>
+                )}
+              </div>
+            </div>
           );
         })}
       </div>
@@ -450,6 +370,157 @@ export default function ClubOperations({
           )}
         </article>
       )}
+      <article className="op-box-office">
+        <div className="op-grid">
+          <div className="op-arena">
+            <div className="op-caption">
+              <h2>{next ? "Next home game" : "Attendance forecast"}</h2>
+              {next && <time dateTime={next.date}>{date(next.date)}</time>}
+            </div>
+            {against ? (
+              <div className="op-match" translate="no">
+                <Crest team={team} size={48} />
+                <strong>{team.id}</strong>
+                <span>–</span>
+                <strong>{against.id}</strong>
+                <Crest team={against} size={48} />
+              </div>
+            ) : (
+              <h3 translate="no">{worldClub(team.id)?.arena ?? team.name}</h3>
+            )}
+            <div className="op-cap" aria-live="polite">
+              <span>{tr("Прогноз посещаемости", "Attendance forecast")}</span>
+              <b>
+                {num(quote.attendance)} / {num(quote.capacity)}
+              </b>
+              <strong>{fill}%</strong>
+            </div>
+            <div className="op-track" aria-hidden="true">
+              <i style={{ width: fill + "%" }} />
+            </div>
+            {fans && (
+              <div className="op-fans">
+                <span>
+                  {"Fans"} <strong>{num(fans.supporters)}</strong>
+                </span>
+                <span>
+                  {"Fan satisfaction"} <strong>{num(fans.happiness)}%</strong>
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="op-prices">
+            <div className="op-tariff-head">
+              <h2>{"Ticket sales"}</h2>
+              <span>{tr("Цена билета", "Ticket price")}</span>
+              <span>{tr("Зрители", "Attendance")}</span>
+              <span>{"Fund income"}</span>
+            </div>
+            {tariffs.map((price, i) => {
+              const choice = forecast(price);
+              return (
+                <button
+                  key={price}
+                  disabled={closed}
+                  aria-pressed={price === state.price}
+                  onClick={() => edit((s) => setTariff(s, price))}
+                >
+                  <span>
+                    <i aria-hidden="true" />
+                    {["Family", "Standard", "Premium"][i]}
+                  </span>
+                  <b>{cash(choice.ticket)}</b>
+                  <span>{num(choice.attendance)}</span>
+                  <strong>+{cash(choice.credit)}</strong>
+                </button>
+              );
+            })}
+            <p>
+              {tr(
+                "В фонд развития идёт 15% билетной выручки.",
+                "15% of ticket sales goes into the investment fund.",
+              )}
+              {state.price === "premium" && (
+                <>
+                  {" "}
+                  {tr(
+                    "Порог посещаемости для сохранения лояльности",
+                    "Minimum attendance to maintain fan satisfaction",
+                  )}{" "}
+                  · {num(minimumCrowd)}
+                </>
+              )}
+              {state.price === "family" && (
+                <>
+                  {" "}
+                  {
+                    "Family prices improve supporter satisfaction every second home game."
+                  }
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="op-numbers">
+          <div>
+            <span>{"Home games"}</span>
+            <b>{state.games}</b>
+          </div>
+          <div>
+            <span>{"Gate receipts"}</span>
+            <b>{cash(state.gross)}</b>
+          </div>
+          <div>
+            <span>{"Fund income"}</span>
+            <b>{cash(state.earned)}</b>
+          </div>
+          <div>
+            <span>{"Invested"}</span>
+            <b>{cash(state.spent)}</b>
+          </div>
+        </div>
+        {gate && (
+          <>
+            <div className="op-chart">
+              {history.map((m) => (
+                <button
+                  type="button"
+                  aria-pressed={gate === m}
+                  onClick={() => inspect(gateId(m))}
+                  key={gateId(m)}
+                  title={
+                    date(m.date) +
+                    " · " +
+                    num(m.attendance) +
+                    " · " +
+                    cash(m.income)
+                  }
+                >
+                  <em>{Math.round((m.attendance / m.capacity) * 100)}%</em>
+                  <i
+                    style={{
+                      height: Math.round((70 * m.attendance) / m.capacity),
+                    }}
+                  />
+                  <b translate="no">{m.opponent}</b>
+                </button>
+              ))}
+            </div>
+            <div className="op-gate" aria-live="polite">
+              <strong translate="no">
+                {date(gate.date)} · {gate.cup && gate.cup.toUpperCase() + " · "}
+                {gate.opponent}
+              </strong>
+              <span>
+                <Ticket size={14} />
+                {num(gate.attendance)} / {num(gate.capacity)}
+              </span>
+              <span>{cash(gate.income)}</span>
+              <b>+{cash(gate.credit)}</b>
+            </div>
+          </>
+        )}
+      </article>
       {state.history.length > 0 && (
         <article className="op-ledger">
           <h3>{"Previous seasons"}</h3>

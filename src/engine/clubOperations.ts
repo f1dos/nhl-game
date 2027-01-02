@@ -164,7 +164,8 @@ export function academyGrowth(g: Game, player: Player, team?: Team) {
   return entry && entry.games >= (state.target ?? academyTarget(g)) ? 1 : 0;
 }
 export function venueCapacity(team: Team, level: number) {
-  return Math.round(baseSeats(team) * (1 + level * 0.045));
+  // Keep half-seat ties exact until rounding (7,700 × 1.045 = 8,046.5).
+  return Math.round(baseSeats(team) * (1000 + level * 45) / 1000);
 }
 export function gateQuote(
   g: Game,
@@ -217,6 +218,10 @@ export function gateQuote(
   const credit = Math.round(income * 0.15);
   return { ticket, attendance, capacity, income, credit };
 }
+// Express the threshold as a whole number of fans for both the forecast and settlement.
+export function premiumMinimumCrowd(team: Team, capacity: number) {
+  return Math.ceil(((gateBaseline(team) ?? capacity) * 4) / 5);
+}
 export function recordGate(
   g: Game,
   home: string,
@@ -262,7 +267,7 @@ export function recordGate(
   if (fans) {
     if (state.price === "family" && state.games % 2 === 0)
       fans.happiness = clamp(fans.happiness + 1, 0, 100);
-    if (state.price === "premium" && attendance < (gateBaseline(g.teams.find(t=>t.id===home)!)??capacity) * 0.8)
+    if (state.price === "premium" && attendance < premiumMinimumCrowd(g.teams.find(t=>t.id===home)!, capacity))
       fans.happiness = clamp(fans.happiness - 1, 0, 100);
   }
   if (!cup && !postseason && state.prospects.length) {

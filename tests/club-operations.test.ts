@@ -7,6 +7,9 @@ import {
   improve,
   operations,
   gateQuote,
+  gateBaseline,
+  premiumMinimumCrowd,
+  venueCapacity,
   setTariff,
   recordGate,
   nominate,
@@ -36,6 +39,27 @@ function setup(club = "TOR") {
   const team = g.teams.find((t) => t.id === club)!;
   return { g, team };
 }
+test("The ticket desk and gate share one premium attendance threshold after expansion", () => {
+  const { g, team } = setup("IKO");
+  assert.equal(venueCapacity({ ...team, arenaCapacity: 7700 }, 1), 8047);
+  const baseline = gateBaseline(team);
+  assert.ok(baseline);
+  improve(g, "arena");
+  setTariff(g, "premium");
+  const away = g.teams.find(t => t.id !== g.user)!.id;
+  const fans = g.fans![g.user];
+  for (const demand of [40, 100]) {
+    fans.attendance = demand;
+    const before = fans.happiness;
+    const quote = gateQuote(g, away);
+    const threshold = premiumMinimumCrowd(team, quote.capacity);
+    assert.equal(threshold, Math.ceil(baseline * 4 / 5));
+    assert.equal(quote.attendance < threshold, demand === 40);
+    recordGate(g, g.user, away, demand === 40 ? "2026-10-12" : "2026-10-19", false);
+    assert.equal(fans.happiness, before - Number(quote.attendance < threshold));
+  }
+});
+
 test("Matchday gate is credited once at home and independent of salary cap", () => {
   const { g } = setup();
   const initial = operations(g).budget,
