@@ -184,7 +184,7 @@ export default function TradeCenter({
                     </small>
                   </span>
                   {grade&&!grade.exact?<span className="sc-rating">{grade.ovr}</span>:<Rating value={player.ovr} />}
-                  <em>{grade&&!grade.exact?"—":tradeValue(player).toFixed(0)}</em>
+                  <em>{grade&&!grade.exact?"—":tradeValue(player,!game.competition).toFixed(0)}</em>
                   {selected.includes(player.id) ? (
                     <Check size={15} />
                   ) : (
@@ -313,7 +313,7 @@ export default function TradeCenter({
                       setReply(undefined);
                     }}
                   >
-                    {c.player && c.pick ? tr("Добавить обоих", "Include both") : i
+                    {c.pick && c.player ? tr("Добавить игрока и пик", "Include player and pick") : i
                       ? tr("Добавить пик", "Include pick")
                       : tr("Добавить игрока", "Include player")}{" "}
                     · {c.name}

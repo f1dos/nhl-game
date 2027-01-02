@@ -5,13 +5,11 @@ import { ArrowUpRight, Search, X, type LucideIcon } from "lucide-react";
 import type { Game, Player } from "../engine/types";
 import { badgeFor } from "./ClubBriefing";
 
+import { searchKey as normalize, playerMatchRank } from "./playerSearch";
+
 type Entry = {
   key:string; ru:string; en:string; groupRu:string; groupEn:string; Icon:LucideIcon;
 };
-
-function normalize(text:string){
-  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[-'.]/g,"");
-}
 
 export default function OfficeSearch({game,nav,go,viewPlayer,viewClub}:{
   game:Game;
@@ -47,7 +45,8 @@ export default function OfficeSearch({game,nav,go,viewPlayer,viewClub}:{
   function close(){
     dialog.current?.close();toggle(false);change("");focus(0);
   }
-  const terms=normalize(query.trim()).split(/\s+/);
+  const key=normalize(query);
+  const terms=key.split(" ");
   const matches=(value:string)=>terms.every(w=>normalize(value).includes(w));
   const rows:{id:string;name:string;detail:string;icon:React.ReactNode;select:()=>void}[]=[];
   if(open){
@@ -56,17 +55,27 @@ export default function OfficeSearch({game,nav,go,viewPlayer,viewClub}:{
       rows.push({id:entry.key,name:ru?entry.ru:entry.en,detail:ru?entry.groupRu:entry.groupEn,
         icon:<entry.Icon size={18}/>,select:()=>go(entry.key)});
     }
-    if(query.trim().length>=2){
+    if(key.length>=2){
+      const players: {row: typeof rows[number]; rank: number; rating: number}[]=[];
       for(const team of game.teams){
         const icon=<img width="28" height="28" src={badgeFor(team.id)} alt=""/>;
         if(matches([team.id,team.city,team.name].join(" "))){
           rows.push({id:team.id,name:clubTitle(team),detail:team.id,icon,select:()=>viewClub(team.id)});
         }
-        for(const player of [...team.players,...team.farm??[]]){
+        for(const [level,group] of [team.players,team.farm??[]].entries()) for(const player of group){
           if(!matches(player.name))continue;
-          rows.push({id:player.id,name:player.name,detail:team.id+" · "+player.pos+" · "+(isOutsideLeague(game,player)?scoutingGrade(game,player).ovr:player.ovr)+" OVR",icon,select:()=>viewPlayer(player)});
+          const grade=isOutsideLeague(game,player)?scoutingGrade(game,player):undefined;
+          const league=level ? (game.competition?"RES":"AHL") : (game.competition??"NHL");
+          const detail=[team.id,league,player.pos,(grade?.ovr??player.ovr)+" OVR"].join(" · ");
+          players.push({
+            rank:playerMatchRank(player.name,key,level?"reserve":"active",team.id===game.user),
+            rating:grade?.mid??player.ovr,
+            row:{id:player.id,name:player.name,detail,icon,select:()=>viewPlayer(player)},
+          });
         }
       }
+      players.sort((a,b)=>a.rank-b.rank || b.rating-a.rating || a.row.name.localeCompare(b.row.name));
+      rows.push(...players.map(p=>p.row));
     }
   }
   const pick=(at:number)=>{

@@ -16,7 +16,6 @@ import { worldMarks } from "../engine/worldMarks";
 import type { Game } from "../engine/types";
 import KeyMatch from "./KeyMatch";
 
-
 export function DavosBadge({ id, size = 28 }: { id: string; size?: number }) {
   return id === "USC" ? (
     <span

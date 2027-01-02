@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./ui/App";
 import { installDomLocalization } from "./i18n/runtime";
+import "./ui/spengler.css";
 import "./ui/europe.css";
 import "./ui/spengler.css";
 import "./ui/coachRecord.css";

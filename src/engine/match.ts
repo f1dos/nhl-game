@@ -245,6 +245,20 @@ export function simulateMatch(
   }
   const avg = (ps: Player[], a: string) =>
     ps.reduce((s, p) => s + effective(p, a), 0) / Math.max(1, ps.length);
+  // A starter can stop shots, but can't carry a weak third pair through
+  // its shifts. Use the actual five on the ice, excluding scratches and G.
+  const nhlMatch = !home.competition && !away.competition;
+  function unitRating(unit: Player[]) {
+    return unit.reduce((sum, p) => sum + p.ovr, 0) / Math.max(1, unit.length);
+  }
+  function goalieChanceAdjustment(goalie: Player) {
+    const reflexes = effective(goalie, "reflexes");
+    if (!nhlMatch) return (75 - reflexes) * 0.0015;
+    const position = goalie.attributes.goaliePosition == null ? reflexes : effective(goalie, "goaliePosition");
+    const rebounds = goalie.attributes.reboundControl == null ? reflexes : effective(goalie, "reboundControl");
+    const skill = 0.32 * reflexes + 0.28 * position + 0.2 * rebounds + 0.2 * goalie.ovr;
+    return (75 - skill) * 0.001;
+  }
   const situationFor = (
     count: number,
     opponentCount: number,
@@ -354,6 +368,10 @@ export function simulateMatch(
       res.goals[i]-res.goals[1-i]+(i?-1:1)*(aggregate?.lead??0))):undefined;
     const fit=five?teams.map((team,i)=>execution(team.tactics,teams[1-i].tactics.forecheck,
       avg(ice[i],"passing"),avg(ice[1-i],"defensivePosition"))):undefined;
+    // Keep special teams and European league calibration independent.
+    const matchup = five && nhlMatch
+      ? clamp(unitRating(ice[0]) - unitRating(ice[1]), -12, 12)
+      : 0;
     const control = teams.map(
       (t, i) =>
         avg(ice[i], "passing") +
@@ -364,7 +382,9 @@ export function simulateMatch(
           : t.tactics.forecheck === "1-3-1"
             ? -3
             : 0) +
-        ((t.strengthRating ?? 75) - 75) * 0.35 +
+        (five && nhlMatch
+          ? (i === 0 ? matchup : -matchup) * 0.58
+          : ((t.strengthRating ?? 75) - 75) * 0.35) +
         (counts[i] > counts[1 - i] ? 15 : 0) +
         specialStyles[i].control + (fit?.[i].control??0) + (five?transition[i].control:0) + (late?.[i]??0)*2.5,
     );
@@ -433,6 +453,7 @@ export function simulateMatch(
       RULES.baseExpectedGoal + coverage + (fit ? fit[side].danger+fit[other].counter : 0) + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
+        (side === 0 ? matchup : -matchup) * 0.0007 +
         (chemistry - 75) * 0.0004 + setup*.008 +
         (pp ? RULES.powerPlayExpectedGoalBonus : emptyNet[side] ? .04 : 0) +
         specialStyles[side].attack -
@@ -446,7 +467,7 @@ export function simulateMatch(
       minutes.get(goalie.id)??0,goalie.stats.sa-statsBefore[goalie.id].sa);
     const chance = emptyNet[other] ? .28 : clamp(
       xg +
-        (75 - effective(goalie, "reflexes")) * 0.0015 + strain*.016,
+        goalieChanceAdjustment(goalie) + strain*.016,
       0.018,
       0.28,
     );

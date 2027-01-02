@@ -1,4 +1,5 @@
 import { styleLabel } from "../engine/playingStyle";
+import { searchKey } from "./playerSearch";
 import { portraitUrl } from "./portrait";
 import {DevelopmentDesk} from "./CareerDesk";
 import { useState } from "react";
@@ -21,7 +22,7 @@ export default function FarmCenter({
   const [sort, setSort] = useState<"ovr" | "potential" | "age">("ovr");
   const visible = farm.filter((p) =>
     (position === "ALL" || p.pos === position) &&
-    (p.name + " " + (p.currentClub || "")).toLowerCase().includes(query.toLowerCase()),
+    searchKey(p.name + " " + (p.currentClub || "")).includes(searchKey(query)),
   ).sort((a, b) => sort === "potential" ? potentialSortValue(game, b) - potentialSortValue(game, a) :
     sort === "age" ? a.age - b.age : baseOverall(b) - baseOverall(a));
 
