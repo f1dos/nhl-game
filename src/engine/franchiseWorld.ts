@@ -140,7 +140,7 @@ function unitAverage(team: Team, position: Position) {
 
 export function calculateTeamNeeds(game: Game, team: Team): TeamNeed[] {
   const positions: Position[] = ["C", "LW", "RW", "D", "G"];
-  const payroll = rosterCharge(team.players) + fixedCharge(team);
+  const payroll = rosterCharge(team.players,team.khlYear) + fixedCharge(team);
   const capSpace = Math.max(0, payrollLimit(game,team) - payroll);
   const average = team.competition ? leagues[team.competition].level : 74;
   const budgetScale = team.competition ? payrollLimit(game,team) / 104 : 1;
@@ -226,6 +226,7 @@ function changeFans(
 }
 
 export function applyWorldMatchReaction(game: Game, result: Result) {
+  if(result.goals[0]===result.goals[1])return;
   // Initialization migrates every roster. Once the world exists, a single
   // result should only touch the two dressed rosters involved.
   if (!game.fans || !game.rivalries || !game.teamNeeds) ensureFranchiseWorld(game);

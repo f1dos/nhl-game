@@ -123,16 +123,17 @@ export function lineChemistry(players: Player[]) {
 }
 
 export function tacticalAssessment(t: Tactics) {
+  const risk=(t.passingRisk??50)-50, spread=(t.width??50)-50;
   const forecheck =
     t.forecheck === "2-1-2" ? 8 : t.forecheck === "1-3-1" ? -5 : 1;
   return {
     possession: Math.round(
-      Math.max(0, Math.min(100, 50 + forecheck + (t.pace - 50) * 0.18)),
+      Math.max(0, Math.min(100, 50 + forecheck + (t.pace - 50) * 0.18 - risk*.19)),
     ),
     chanceVolume: Math.round(
       Math.max(
         0,
-        Math.min(100, 45 + (t.shooting - 50) * 0.45 + (t.pace - 50) * 0.12),
+        Math.min(100, 45 + (t.shooting - 50) * 0.45 + (t.pace - 50) * 0.12 + spread*.1 - risk*.12),
       ),
     ),
     defensiveStability: Math.round(
@@ -141,7 +142,7 @@ export function tacticalAssessment(t: Tactics) {
         Math.min(
           100,
           54 -
-            (t.pace - 50) * 0.2 +
+            (t.pace - 50) * 0.2 - risk*.23 - Math.max(0,spread)*.09 +
             (t.forecheck === "1-3-1" ? 12 : t.forecheck === "2-1-2" ? -7 : 2),
         ),
       ),

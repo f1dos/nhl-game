@@ -1,4 +1,4 @@
-import {seriesFormat} from "./worldRules";
+import {seriesFormat,seriesTotals} from "./worldRules";
 import type {Game, Series, Team} from "./types";
 import {orderTeams} from "./tableOrder";
 
@@ -10,14 +10,9 @@ export type ClubYear={year:number;champion:string;points:number;league?:string;c
 function archiveRound(g:Game,s:Series,i:number):CupFinal{
   const format=seriesFormat(g.competition,i);
   let [a,b]=s.wins;
-  if(format==="aggregate"&&s.games.length===2){
-    a=b=0;
-    for(const match of s.games){
-      const home=match.home===s.a?0:1;
-      a+=match.goals[home];
-      b+=match.goals[1-home];
-    }
-  }
+  if((format==="aggregate"&&s.games.length===2&&!(g.competition==="NL"&&s.tiebreak))||
+     (format===1&&s.games.length===1))
+    [a,b]=seriesTotals(s);
   if(a===b&&s.tiebreak){
     if(s.tiebreak===s.a)a++;else b++;
   }
@@ -32,7 +27,7 @@ export function archiveFinal(g:Game,final:Series):ClubYear{
       code:id,gp:r.gp,w:r.w,l:r.l,ot:r.otl,gf:r.gf,ga:r.ga,pts:r.pts,rank:i+1,
     })),
     series:g.bracket.flatMap((round,i)=>round.filter(s=>s.winner).map(s=>archiveRound(g,s,i))),
-    final:[g.playoffRound+1,final.a,final.wins[0],final.wins[1],final.b],
+    final:archiveRound(g,final,g.playoffRound),
   };
 }
 

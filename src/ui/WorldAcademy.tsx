@@ -24,7 +24,7 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
   const [sort,setSort]=useState("POT");
   const [pair,setPair]=useState({in:"",out:""});
   const squad=team.players, farm=team.farm??[], all=[...squad,...farm];
-  const options=[["U23",all.filter(p=>p.age<=23)],["Reserves",farm],["First team",squad]] as const;
+  const options=[["U23",all.filter(p=>p.age<23)],["Reserves",farm],["First team",squad]] as const;
   const reports=new Map(all.map(p=>[p,scoutedPotentialFor(g,p)]));
   const order=(p:Player)=>sort==="Age"?-p.age:sort==="POT"?reports.get(p)!.mid:p.ovr;
   const players=options.find(([label])=>scope===label)![1]
@@ -43,7 +43,9 @@ export function WorldAcademy({game:g, edit, onPlayer, onClub}:Props){
         <h1>Youth & reserves</h1></div>
       <div><small>OVR</small><strong>{overall}</strong></div>
       <div><small>Cap space</small><strong>{money(space)}</strong></div>
-      <button onClick={onClub}><GraduationCap size={21}/><span>Youth academy</span><b>{state.prospects.length} / {seats}</b></button>
+      <button onClick={onClub}><GraduationCap size={21}/><span>Youth academy</span>
+        {seats>0?<b>{state.prospects.length} / {seats}</b>:<b>Upgrade</b>}
+      </button>
     </header>
       <YouthHub game={g} edit={edit}/>
     <div className="hmac-depth">

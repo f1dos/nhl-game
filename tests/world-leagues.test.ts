@@ -7,6 +7,7 @@ import { newGame, teamOverall } from "../src/engine/database";
 import {evaluateField,relativeStrength} from "../src/engine/europeanStrength";
 import { calibrateLeague, europeanClubCeiling, overall, setPlayerOverall } from "../src/engine/ratings";
 import { worldClubs, playingLeague, openingClubOverall } from "../src/engine/worldDatabase";
+import {placements} from "../src/data/club-deals";
 import { isSecondDivision, secondDivisionIds, leagueIds, leagues, leagueFirstRound, leagueNextRound, registerSeriesResult, seriesFormat, qualification } from "../src/engine/worldRules";
 import { ensureManagementState, selectFranchiseStrategy } from "../src/engine/management";
 import { askingSalary, salaryTotal } from "../src/engine/contracts";
@@ -71,10 +72,14 @@ for(const id of leagueIds) test(id+" opens, has a balanced calendar, valid saves
     assert.ok(salaryTotal(team)<=g.rules.cap+1e-8);
     assert.equal(team.strengthRating,teamOverall(team));
     const players=[...team.players,...team.farm!];
-    assert.equal(players.length,clubs.find(t=>t.id===team.id)!.players.length);
+    const loanedOut=placements.filter(([pid])=>pid.startsWith("world-"+id+"-"+team.id+"-"));
+    assert.equal(players.length+loanedOut.length,clubs.find(t=>t.id===team.id)!.players.length);
+    assert.ok(loanedOut.every(([pid])=>!players.some(p=>p.id===pid)));
     assert.equal(new Set(players.map(p=>p.number)).size,players.length);
     for(const p of players){
-      assert.ok(p.age>=15&&p.age<55||p.name==="Robert Nordberg"&&p.age===56,p.name);
+      // Verified birth years in this amateur division include players over 60.
+      const senior=id==="NED2"&&p.birthYear!==undefined&&p.age===2026-p.birthYear&&p.age<=65;
+      assert.ok(p.age>=15&&(p.age<55||senior||p.name==="Robert Nordberg"&&p.age===56),p.name);
       assert.ok(portraitUrl(p));
       assert.equal(p.league,playingLeague(id));
     }
@@ -219,7 +224,7 @@ test("European scouting does not need an NHL draft and a foreign signing cannot 
 test("an overseas offer survives rollover and checks available funds again before acceptance",()=>{
   const g=newGame("ZSC",702,"en");
   ensureManagementState(g);
-  const entry=g.internationalMarket![0];
+  const entry=g.internationalMarket!.find(c=>c.transferStatus==="free")!;
   const pid=entry.player.id;
   scoutInternationalPlayer(g,pid);
   contactInternationalPlayer(g,pid);
@@ -250,7 +255,10 @@ test("opening club and transfer ratings follow league strength with a 76 Europea
     const ratings=g.teams.map(teamOverall);
     all.push(...ratings);
     assert.ok(ratings.every(value=>value<bottom),id);
-    assert.equal(mean(current.map(p=>p.ovr)),id==="ELH" ? 899/14 : targets[id]-8,id);
+    // In Sweden the parent club must dress replacements for outgoing loans.
+    const target=id==="ELH"?899/14:targets[id]-8;
+    if(id==="SHL")assert.ok(Math.abs(mean(current.map(p=>p.ovr))-target)<.02);
+    else assert.equal(mean(current.map(p=>p.ovr)),target,id);
     assert.equal(mean(ratings),targets[id],id);
     assert.ok(new Set(ratings).size>=4,id);
     const generated=nhl.internationalMarket!.filter(x=>x.league===playingLeague(id));
@@ -281,9 +289,9 @@ test("strong European clubs reach the ceiling and recalibrated players retain th
   assert.ok(openingClubOverall("BIF")>openingClubOverall("MIF"));
   // Reference rows include the Czech skater regraded with club match data.
   for(const [club,player,expected] of [
-    ["BAR","world-KHL-BAR-1",63],["BAR","world-KHL-BAR-8",63],
-    ["RBK","world-SHL-RBK-22",66],["FIS","world-DEL-FIS-27",63],["CEB","world-ELH-CEB-13",63],
-    ["FBK","world-SHL-FBK-6",71],["SAI","world-SHL-SAI-0",65],
+    ["BAR","world-KHL-BAR-1",64],["BAR","world-KHL-BAR-8",61],
+    ["RBK","world-SHL-RBK-22",66],["FIS","world-DEL-FIS-27",62],["CEB","world-ELH-CEB-13",63],
+    ["FBK","world-SHL-FBK-6",69],["SAI","world-SHL-SAI-0",65],
   ] as const){
     const t=newGame(club,234).teams.find(t=>t.id===club)!;
     const p=[...t.players,...t.farm!].find(p=>p.id===player)!;

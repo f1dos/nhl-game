@@ -94,11 +94,12 @@ test("AI grants several kinds of negotiated exits, never to its own club or in N
 });
 
 test("a foreign destination pays the selling club and the departing player remains in the market",()=>{
-  const g=start(),t=g.teams.find(x=>x.id===g.user)!,p=t.players[0];
+  const g=start(),t=g.teams.find(x=>x.id===g.user)!,p=t.players.find(x=>x.age<29&&!x.injury&&x.years&&!x.loan)!;
   p.releaseClause={scope:"club",target:"LAU",fee:.03};
   assert.equal(foreignExit(g,t,p,"GSH",g.calendar!.date),undefined);
   assert.ok(t.players.includes(p));
   assert.ok(foreignExit(g,t,p,"LAU",g.calendar!.date));
+  assert.equal(p.years,2);
   assert.equal(transferAccount(g,t).income,.03);
   assert.equal(foreignExit(g,t,p,"LAU",g.calendar!.date),undefined);
   const save=validateSave(structuredClone(g));

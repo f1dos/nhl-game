@@ -1,4 +1,6 @@
+import { styleLabel } from "../engine/playingStyle";
 import {ageOnDate, careerDate} from "../engine/playerAge";
+import {draftPeerRank,prospectForm} from "../engine/prospectForm";
 import { searchKey, entryIdentity } from "../engine/prospectIndex";
 import { portraitUrl, initialsUrl } from "./portrait";
 import {base, juniorRestriction, unsignedRights} from "../engine/dealRules";
@@ -518,6 +520,9 @@ function ProspectProfile({
   const p = prospect.player;
   const draftYear=game.draft?.year??game.year+1;
   const statsYear=prospect.statsYear??draftYear-1;
+  const date=careerDate(game);
+  const {total:line,last}=prospectForm(prospect,draftYear-1,date);
+  const peer=draftPeerRank(game.draft?.prospects??[],prospect,draftYear-1,date);
   const club=game.teams.find(t=>t.id===game.user)!;
   const established=club.players.filter(x=>x.pos===p.pos && base(x)>report.estimatedOvr);
   const prospects=club.prospects?.filter(x=>x.pos===p.pos).length??0;
@@ -545,9 +550,7 @@ function ProspectProfile({
         </button>
         <header className="prospect-head">
           <div className="prospect-avatar">
-            {prospect.source==="real"
-              ? <img alt="" src={portraitUrl(p)} onError={e=>{e.currentTarget.src=initialsUrl(p.name)}}/>
-              : <span>{flagOf(p.nation)}</span>}
+            <img alt="" src={portraitUrl(p)} onError={e=>{e.currentTarget.src=initialsUrl(p.name)}}/>
             <b>{p.pos}</b>
           </div>
           <div>
@@ -612,14 +615,33 @@ function ProspectProfile({
               </span>
               {p.epId&&<span className="ep-number">Elite Prospects · #{p.epId}</span>}
               <span>{tr("Хват", "Shoots")}: {prospect.shoots ?? "—"}</span>
-              <span>{tr("Амплуа", "Type")}: {p.archetype ?? "—"}</span>
-              {prospect.stats && (
-                <span>
-                  {statsYear}/{String(statsYear+1).slice(-2)} · {prospect.stats.gp} GP
-                  {p.pos!=="G"&&<> · {prospect.stats.g} G · {prospect.stats.a} A · {prospect.stats.g + prospect.stats.a} PTS</>}
-                </span>
-              )}
+              <span>{tr("Амплуа", "Type")}: {styleLabel(p) ?? "—"}</span>
             </div>
+            {line&&<section className="df-card">
+              <header><b>{prospect.league} · {statsYear}/{String(statsYear+1).slice(-2)}</b>
+                {line.modeled&&<span>{tr("Симуляция","Simulated")}</span>}
+              </header>
+              <div className="df-table">
+                <div><small>{tr("Матчи","Games")}</small><strong>{line.gp}</strong></div>
+                {p.pos==="G" ? line.shotsAgainst && line.minutes && line.goalsAgainst!==undefined ? <>
+                  <div><small>SV%</small><strong>{((1-line.goalsAgainst/line.shotsAgainst)*100).toFixed(1)}</strong></div>
+                  <div><small>GAA</small><strong>{(60*line.goalsAgainst/line.minutes).toFixed(2)}</strong></div>
+                  <div><small>SA</small><strong>{line.shotsAgainst}</strong></div>
+                </> : null : <>
+                  <div><small>G + A</small><strong>{line.g} + {line.a}</strong></div>
+                  <div><small>PTS</small><strong>{line.g+line.a}</strong></div>
+                  <div><small>PTS / GP</small><strong>{line.gp?((line.g+line.a)/line.gp).toFixed(2):"—"}</strong></div>
+                </>}
+                {last&&(p.pos!=="G"||last.saveRate!==undefined)&&<div className="df-last">
+                  <small>{tr("Последние 5 матчей","Last 5 games")}</small>
+                  <strong>{p.pos==="G"?((last.saveRate??0)*100).toFixed(1)+"% SV":last.g+" + "+last.a}</strong>
+                </div>}
+              </div>
+              {peer&&<footer>
+                <span>{tr("Среди кандидатов на драфт","Among draft candidates")} · {prospect.league} · {peer.group} · {peer.group==="G"?"SV%":"PTS / GP"} · 10+ GP</span>
+                <b>#{peer.rank} / {peer.count}</b>
+              </footer>}
+            </section>}
             <div className="dr-watch">
               <div><small>{club.id} · {p.pos} · {tr("По оценке скаута","Scout estimate")}</small><b>#{established.length+1} · {tr("в иерархии","on depth chart")}</b></div>
               <div><small>{tr("Другие проспекты","Other prospects")} · {p.pos}</small><b>{prospects}</b></div>
@@ -732,7 +754,7 @@ function Pipeline({ players, game, tr }: { players: Player[]; game: Game; tr: Tr
               <h3>
                 <PlayerLink player={player} />
               </h3>
-              <p>{player.archetype} · {player.draftLeague??player.currentClub}</p>
+              <p>{styleLabel(player)} · {player.draftLeague??player.currentClub}</p>
               {unsignedRights(player)&&<small>{tr("Права до","Rights through")} 01.06.{unsignedRights(player)!.through}</small>}
               <div>
                 <b>

@@ -1,3 +1,4 @@
+import {clubPlacement} from "../data/club-deals";
 import { entryIdentity } from "./prospectIndex";
 import snapshot from "../data/nhl-reserve-2026-27.json";
 import type {Game,Player,InternationalCandidate} from "./types";
@@ -15,7 +16,25 @@ export interface NHLReserve {
   capHit?:number;
   feedIds?:string[];
 }
-const entries:Record<string,NHLReserve>=snapshot as Record<string,NHLReserve>;
+const entries:Record<string,NHLReserve>={
+  ...snapshot as Record<string,NHLReserve>,
+  "world-KHL-SYU-29":{name:"Александр Жаровский",team:"MTL",kind:"rights",until:null,
+    year:2025,pick:34,born:"2007-02-22"},
+  // cap hit excludes the $500k performance incentives. See contract-evidence.md.
+  "world-SHL-HV7-27":{name:"Malte Gustafsson",team:"NYI",kind:"contract",until:"2029-06-30",
+    year:2026,pick:13,loanThrough:2027,capHit:1.075,born:"2008-06-11",feedIds:["shl-qgc4nxo0wj"]},
+};
+// Club and league provider IDs differ. Resolve only checked aliases, never
+// another player based on surname, approximate age or a former team.
+const verifiedFeeds:Record<string,[string,string]>={
+  "whl-29458":["world-WHL-REG-22","Zachary Lansard"],
+  "ushl-10947":["world-USHL-OMA-26","Artem Prima"],
+  "shl-czldufw1si":["world-SHL-FHC-19","Mads Kongsbak Klyvø"],
+  "liiga-40032907":["world-HA-VRO-2","Sebastian Soini"],
+  "liiga-40101227":["world-OHL-LON-9","Juho Piiparinen"],
+  "shl-qbQ-Ak6WgXffF":["world-HA-IKO-15","Olof Glifford"],
+  "liiga-61115105":["world-HA-IKO-15","Olof Glifford"],
+};
 const feeds=new Map<string,NHLReserve>();
 const byName=new Map<string,NHLReserve[]>();
 const normalized=(name:string)=>name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f. ’'-]/g,"");
@@ -29,6 +48,8 @@ for(const r of Object.values(entries)){
 export function openingNhlRecord(p:Pick<Player,"id"|"name"|"identitySource"|"birthDate">){
   if(p.identitySource==="generated")return;
   const id=p.id.replace(/^draft-\d{4}-/,"");
+  const alias=verifiedFeeds[id];
+  if(alias&&normalized(alias[1])===normalized(p.name))return entries[alias[0]];
   const row=entries[id]??feeds.get(id);
   if(row&&normalized(row.name)===normalized(p.name))return row;
   // Same real prospect may have a separate HockeyTech identifier. Never
@@ -42,6 +63,10 @@ function cutoff(g:Game,date?:string) {
   return d&&d>=g.year+"-07-01"?d:g.year+"-07-01";
 }
 export function nhlReserve(g:Game,p:Player,date?:string):NHLReserve|undefined{
+  // A stale draft row must never turn a signed NHL assignment into
+  // unsigned rights. The parent cannot offer a second contract either.
+  const signed=openingNhlRecord(p);
+  if(signed?.kind==="contract"&&(!signed.until||cutoff(g,date)<=signed.until))return signed;
   const right=p.nhlRights;
   const row=right?{
     name:p.name,team:right.nhl,year:right.year,pick:right.pick,kind:"rights" as const,
@@ -76,11 +101,35 @@ export function nhlBlock(g:Game,p:Player,buyer=g.user,date?:string,nhl=!g.compet
     :tx(g,"Сначала приобретите права у клуба НХЛ.","Acquire the NHL rights before negotiating."));
 }
 export function hostedNhlPlayer(g:Game,p:Player){
-  return !!g.competition && p.id.startsWith("world-") && nhlReserve(g,p)?.kind==="contract" &&
-    !!openingNhlRecord(p)?.loanThrough;
+  // An NHL assignment to a minor-league or junior side need not have an
+  // international loan-through date. Only the NHL parent can change the SPC.
+  return !!g.competition && nhlReserve(g,p)?.kind==="contract";
+}
+export function assignmentBlock(g:Game,p:Player,date?:string){
+  if(p.loan)return tx(g,"Аренда. Контракт принадлежит клубу ","On loan. Contract held by ")+p.loan.parent;
+  const placement=clubPlacement(p,g.year);
+  if(placement?.reported)return tx(g,"В заявке как арендованный игрок","Listed on loan")+" · "+placement.host+" · 2026/27";
+  if(placement)return tx(g,"Аренда","On loan")+" · "+placement.parent+" → "+placement.host+" · 2026/27";
+  const record=openingNhlRecord(p);
+  if(record?.loanThrough&&g.year<record.loanThrough&&nhlReserve(g,p,date)?.kind==="contract")
+    return nhlNotice(g,p,date);
+  return "";
+}
+// Recheck the live host rather than trusting a cached market card.
+export function loanConflict(g:Game,p:Player,date?:string){
+  const held=assignmentBlock(g,p,date);
+  if(held)return held;
+  if(g.competition&&nhlReserve(g,p,date)?.kind==="contract")return nhlNotice(g,p,date);
+  for(const team of [...g.teams,...g.pyramid?.other??[]]){
+    const same=(q:Player)=>!!q.loan&&(q.id===p.id||
+      (!!p.birthDate&&q.birthDate===p.birthDate&&normalized(p.name)===normalized(q.name)));
+    const loan=team.players.find(same)??team.farm?.find(same);
+    if(loan)return assignmentBlock(g,loan,date);
+  }
+  return "";
 }
 export function withNhlStatus(g:Game,c:InternationalCandidate):InternationalCandidate{
-  const held=!!nhlBlock(g,c.player);
+  const held=!!assignmentBlock(g,c.player)||!!nhlBlock(g,c.player);
   if(held&&c.transferStatus!=="rights-restricted")
     return {...c,beforeNhlHold:c.transferStatus,transferStatus:"rights-restricted"};
   if(!held&&c.beforeNhlHold){
@@ -91,6 +140,8 @@ export function withNhlStatus(g:Game,c:InternationalCandidate):InternationalCand
   return c;
 }
 export function directNegotiationBlock(g:Game,c:InternationalCandidate,buyer=g.user,date?:string){
+  const rental=loanConflict(g,c.player,date);
+  if(rental)return rental;
   const hold=nhlBlock(g,c.player,buyer,date);
   if(hold)return hold;
   if(c.transferStatus==="rights-restricted"&&!c.beforeNhlHold)
@@ -116,7 +167,7 @@ export function refreshNhlHolds(g:Game){
       if(updated.beforeNhlHold)c.beforeNhlHold=updated.beforeNhlHold;
       else delete c.beforeNhlHold;
     }
-    const reason=nhlBlock(g,c.player);
+    const reason=assignmentBlock(g,c.player)||nhlBlock(g,c.player);
     if(!reason)continue;
     delete c.contactedBy;
     for(const o of g.internationalOffers??[]){

@@ -219,23 +219,28 @@ test("contract desk finds a Czech name without accents and keeps loan and transf
   try {
     const nav = within(page.container.querySelector("nav.dr-nav") as HTMLElement);
     fireEvent.click(nav.getByText("Transfers"));
-    fireEvent.change(page.container.querySelector('input[type="search"]')!,{target:{value:"Kostalek"}});
-    assert.match(page.container.querySelector(".dr-list")!.textContent!,/Košťálek/);
+    // Košťálek now has a protected long-term deal. Test accented search
+    // and a completed transfer with a player the selling club will release.
+    fireEvent.change(page.container.querySelector('input[type="search"]')!,{target:{value:"Vrablik"}});
+    assert.match(page.container.querySelector(".dr-list")!.textContent!,/Vráblík/);
     const confirm=()=>fireEvent.click(page.container.querySelector(".hm-action .hm-submit")!);
     confirm();confirm();
     page.rerender(view());
-    assert.ok(state.game.teams.find(t=>t.id===state.game.user)!.players.some(p=>p.name.includes("Košťálek")));
+    assert.ok(state.game.teams.find(t=>t.id===state.game.user)!.players.some(p=>p.name.includes("Vráblík")));
     fireEvent.click(nav.getByText("Loans"));
     assert.equal(page.container.querySelectorAll(".dr-loan-pair strong").length,2);
     const duration=page.container.querySelectorAll<HTMLSelectElement>(".eu-controls select")[2];
     assert.deepEqual(Array.from(duration.options, o=>o.textContent),["Season end","1 month","2 months","3 months","6 months"]);
     fireEvent.change(duration,{target:{value:"2"}});
-    assert.match(page.container.querySelector(".eu-feature")!.textContent!,/Nov 15, 2026/);
+    // The Czech preseason begins 22 days before the September 15 opener.
+    assert.equal(state.game.calendar!.date,"2026-08-24");
+    assert.match(page.container.querySelector(".eu-feature")!.textContent!,/Oct 24, 2026/);
     fireEvent.click(screen.getByText("Confirm loan"));
     page.rerender(view());
     const loan=state.game.teams.find(t=>t.id===state.game.user)!.players.find(p=>p.loan)!;
-    assert.equal(loan.loan?.returnDate,"2026-11-15");
-    assert.match(page.container.querySelector(".eu-item")!.textContent!,/Nov 15, 2026/);
+    assert.equal(loan.loan?.returnDate,"2026-10-24");
+    const activeLoan=Array.from(page.container.querySelectorAll(".eu-item")).find(row=>row.textContent?.includes(loan.name));
+    assert.match(activeLoan?.textContent??"",/Oct 24, 2026/);
     fireEvent.click(nav.getByText("Negotiations"));
     const options=(screen.getByLabelText("Contract player") as HTMLSelectElement).options;
     assert.ok(!Array.from(options).some(option=>option.value===loan.id));

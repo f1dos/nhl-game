@@ -1,6 +1,8 @@
 import { regionalOpener } from "./seasonCalendar";
+import {assignmentBlock,nhlBlock} from "./nhlReserve";
+import {needsWaivers} from "./waivers";
 import {minorVeto} from "./tradeProtection";
-import {roundMoney} from "./europePay";
+import {roundMoney,payrollLimit} from "./europePay";
 import {wageFloor,juniorRestriction,registerRookie,rookieTerms,nhlMinimum} from "./dealRules";
 import {recordContract} from "./contractLedger";
 import {capCharge} from "./cap";
@@ -608,6 +610,14 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
   const team = userTeam(g);
   const promoted: string[] = [];
   const demoted: string[] = [];
+  const blocked: string[]=[];
+  function restriction(down:Player){
+    if(down.injury)return {ru:"Нужен медицинский допуск",en:"Medical clearance required"};
+    if(minorVeto(down,g.year,date))return {ru:"Действует запрет на перемещение",en:"No-move clause in effect"};
+    if(juniorRestriction(down,g.year))return {ru:"Недоступна отправка в АХЛ из-за возраста",en:"Too young for an AHL assignment"};
+    if(assignmentBlock(g,down,date))return {ru:"Игрок в аренде",en:"On loan"};
+    if(needsWaivers(g,down,date))return {ru:"Сначала решите вопрос с драфтом отказов в разделе состава",en:"Waivers required. Review the move on the roster page"};
+  }
   for (const group of ["F", "D"] as CampGroup[]) {
     const spots = battleSpots(state, group);
     const list = state.candidates
@@ -618,7 +628,11 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
           // Staff will not bury a big contract in the minors.
           const protectedDeal =
             c.source === "nhl" && ((p?.salary ?? 0) >= 2.5 || (p?.age ?? 0) >= 32);
-          return c.override === "keep" || protectedDeal ? 0 : c.override === "cut" ? 2 : 1;
+          if(c.override==="keep")return -1;
+          // Prefer the eligible demotion. Never volunteer a protected
+          // player for waivers to make space on the last day of camp.
+          if(c.source==="nhl"&&p&&restriction(p))return -.5;
+          return c.override==="cut" ? 2 : protectedDeal ? 0 : 1;
         };
         return weight(a) - weight(b) || a.rank - b.rank;
       });
@@ -654,24 +668,29 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
       const faller = fallers[index];
       const up = findOrgPlayer(team, riser.playerId);
       const down = faller && team.players.find((p) => p.id === faller.playerId);
+      const hold=down&&restriction(down);
+      const unavailable=up&&(assignmentBlock(g,up,date)||(riser.source==="prospect"&&nhlBlock(g,up,team.id,date)));
       const salary =
         g.competition ? Math.max(up?.salary??0,wageFloor(g)) : riser.source === "prospect" && up ? rookieTerms(up,g.year).salary : Math.max(up?.salary ?? 0, nhlMinimum(g.year));
       if (
         !up ||
-        !down || minorVeto(down,g.year,date) || juniorRestriction(down,g.year) ||
-        salaryTotal(team) - capCharge(down) + capCharge(up,salary) > g.rules.cap + 1e-8
+        !down || hold || unavailable || up.injury ||
+        salaryTotal(team) - capCharge(down) + capCharge(up,salary) > payrollLimit(g,team) + 1e-8
       ) {
         riser.status = riser.source === "prospect" ? "junior" : "farm";
         if (faller) faller.status = "made";
+        const reason=hold?{ru:down!.name+" · "+hold.ru,en:down!.name+" · "+hold.en}
+          :up?.injury?{ru:"Игрок ещё травмирован.",en:"Player has not been medically cleared."}
+          :unavailable?{ru:"Необходимо урегулировать права на игрока или дождаться окончания аренды.",en:"Resolve the player's rights or wait for the loan to end."}
+          :!down||!up?{ru:"Нет доступного места в составе.",en:"No available roster spot."}
+          :{ru:"Вызов превысит потолок зарплат.",en:"This call-up would exceed the salary cap."};
+        if(riser.override==="keep")blocked.push(riser.name+" · "+t(reason.ru,reason.en));
         state.decisions.push({
           date,
           playerId: riser.playerId,
           name: riser.name,
           to: riser.status,
-          reason: {
-            ru: "Заслужил место, но не помещается под потолок зарплат.",
-            en: "Earned a spot but does not fit under the salary cap.",
-          },
+          reason,
         });
         return;
       }
@@ -689,6 +708,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
         recordContract(g,team.id,up,"sign");
       }
       up.league = "NHL";
+      if(up.clearance)up.clearance.checked=date;
       up.currentClub = team.id;
       moveOut(team.players, down.id);
       team.players.push(up);
@@ -743,7 +763,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
     category: "organization",
     priority: "high",
     title: t("Финальные сокращения: состав на старт сезона", "Final cuts: opening-night roster set"),
-    body: promoted.length
+    body: (promoted.length
       ? t(
           `Место в составе заработали: ${promoted.join(", ")}. В AHL отправлены: ${demoted.join(", ")}.`,
           `Earned a roster spot: ${promoted.join(", ")}. Assigned to the AHL: ${demoted.join(", ")}.`,
@@ -751,7 +771,7 @@ function finalCuts(g: Game, state: PreseasonState, date: string) {
       : t(
           "Ветераны удержали свои места. Приглашённые игроки вернулись в фарм-клуб и юниоры.",
           "The veterans kept their spots. The invitees went back to the farm and junior teams.",
-        ),
+        ))+(blocked.length?"\n"+blocked.join("\n"):""),
     teamId: g.user,
     action: "preseason",
   });

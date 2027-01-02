@@ -1,3 +1,4 @@
+import { styleLabel } from "../engine/playingStyle";
 import {payrollLimit} from "../engine/europePay";
 import { nextClubFixture } from "../engine/careerMatch";
 import { autoLines } from "../engine/database";
@@ -505,11 +506,11 @@ export function InboxWork({
           {compare && (
             <div>
               <p>
-                {p.name} · {p.archetype} · {p.ovr} OVR
+                {p.name} · {styleLabel(p)} · {p.ovr} OVR
               </p>
               {peers.map((x) => (
                 <p key={x.id}>
-                  {x.name} · {x.archetype} · {x.ovr} OVR ·{" "}
+                  {x.name} · {styleLabel(x)} · {x.ovr} OVR ·{" "}
                   {t.players.includes(x)
                     ? "NHL"
                     : x.contractType === "AHL"

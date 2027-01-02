@@ -309,11 +309,11 @@ export default function TradeCenter({
                     key={i}
                     onClick={() => {
                       if (c.player) setGive([...give, c.player]);
-                      else if (c.pick) setGivePicks([...givePicks, c.pick]);
+                      if (c.pick) setGivePicks([...givePicks, c.pick]);
                       setReply(undefined);
                     }}
                   >
-                    {i
+                    {c.player && c.pick ? tr("Добавить обоих", "Include both") : i
                       ? tr("Добавить пик", "Include pick")
                       : tr("Добавить игрока", "Include player")}{" "}
                     · {c.name}
@@ -368,10 +368,9 @@ export default function TradeCenter({
               onClick={() => {
                 setReply(evaluation.reason);
                 setQuoted(signature);
-                setCounter(
-                  counterOffer(game, other, give, take, assets, "player"),
-                );
-                setPick(counterOffer(game, other, give, take, assets, "pick"));
+                const pickOnly=counterOffer(game, other, give, take, assets, "pick");
+                setCounter(counterOffer(game, other, give, take, assets, pickOnly?"player":"either"));
+                setPick(pickOnly);
                 edit((g) => {
                   const log = (g.gmDiscussions ??= []);
                   const entry = {

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 
 const target = new URL("../src/data/scouting-leagues-2026-27.ts", import.meta.url);
 const season = "2026/27";
+const positionCorrections = JSON.parse(await readFile(new URL("../src/data/scout-position-corrections-2026-27.json", import.meta.url), "utf8"));
 const leagues = ["WHL", "USHL", "SHL", "Liiga"];
 const config = {
   WHL: { client: "whl", key: "f1aa699db3d81487", leagueId: 7, siteId: 0 },
@@ -122,6 +123,9 @@ async function hockeyPlayers(league) {
           club:String(t.name ?? ""),pos:position(p.position),number:number(p.tp_jersey_number),
           nation:String(p.nationality ?? p.nation ?? "—"),age:age(p.birthdate),
         };
+        // Some WHL rows have no position in the feed and defaulted to centre.
+        const correction = positionCorrections[x.id];
+        if (correction?.[0] === x.name) x.pos = correction[1];
         players.set(x.id,x);
       }
   }

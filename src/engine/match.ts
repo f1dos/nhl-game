@@ -1,8 +1,9 @@
 import { syncGoalieRoles, teamOverall } from "./ratings";
 import { finishGoalieShift, gameGoalieLoad, logGoalieUse } from "./creaseRotation";
 import { creationSkill } from "./playmaking";
-import { resolveShootout } from "./shootout";
+import { overtimeRules,resolveShootout,shootoutRounds } from "./shootout";
 import {gameStatePressure} from "./closingPlan";
+import { execution, skatingLoad } from "./systemFit";
 import { transitionMatchup } from "./transition";
 import { RULES } from "./rules";
 import { fightSchedule } from "./afterWhistle";
@@ -41,8 +42,10 @@ export function simulateMatch(
   r: RNG,
   playoffs = false,
   date?: string,
+  aggregate?:import("./worldRules").AggregateLeg,
 ): Result {
   const teams = [home, away];
+  const overtime=overtimeRules(playoffs,aggregate);
   teams.forEach(syncGoalieRoles);
   // Roster changes between rounds can leave the preseason snapshot stale.
   for(const team of teams)if(team.competition)team.strengthRating=teamOverall(team);
@@ -88,6 +91,9 @@ export function simulateMatch(
       t.players.find((p) => p.pos === "G" && p.injury === 0)!,
   );
   res.startingGoalies = goalies.map(p=>p?.id??"");
+  res.startingUnits = Object.fromEntries(teams.flatMap(team =>
+    [team.lines, team.defense].flatMap(units =>
+      units.flatMap((ids, i) => ids.map(id => [id, i+1])))));
   const appeared = new Set<string>();
   // Weight involvement within the current unit; chances and ice time still come from play.
   const involvement = (player: Player, skill: string) => {
@@ -287,15 +293,15 @@ export function simulateMatch(
     if(majors[0].length)expireMinors(majors,time-dt);
     const counts = skaterCounts(
       penalty,
-      !playoffs && time > RULES.regulationSeconds,
+      overtime.three && time > RULES.regulationSeconds,
     );
     const emptyNet = [false, false];
-    if (time >= 3390 && time <= RULES.regulationSeconds) {
-      const trailing =
-        res.goals[0] < res.goals[1] ? 0 : res.goals[1] < res.goals[0] ? 1 : -1;
+    if (!aggregate?.first && time >= 3390 && time <= RULES.regulationSeconds) {
+      const margin=res.goals[0]-res.goals[1]+(aggregate?.lead??0);
+      const trailing = margin<0 ? 0 : margin>0 ? 1 : -1;
       if (
         trailing >= 0 &&
-        Math.abs(res.goals[0] - res.goals[1]) <= 2 &&
+        Math.abs(margin) <= 2 &&
         counts[trailing] === 5 && (teams[trailing].tactics.emptyNetSeconds??120)>0 &&
         time>=3600-(teams[trailing].tactics.emptyNetSeconds??120)
       ) {
@@ -344,7 +350,10 @@ export function simulateMatch(
       });
       return;
     }
-    const late=five && time>=2400?teams.map((team,i)=>gameStatePressure(team.tactics,time,res.goals[i]-res.goals[1-i])):undefined;
+    const late=five && time>=2400?teams.map((team,i)=>gameStatePressure(team.tactics,time,
+      res.goals[i]-res.goals[1-i]+(i?-1:1)*(aggregate?.lead??0))):undefined;
+    const fit=five?teams.map((team,i)=>execution(team.tactics,teams[1-i].tactics.forecheck,
+      avg(ice[i],"passing"),avg(ice[1-i],"defensivePosition"))):undefined;
     const control = teams.map(
       (t, i) =>
         avg(ice[i], "passing") +
@@ -357,7 +366,7 @@ export function simulateMatch(
             : 0) +
         ((t.strengthRating ?? 75) - 75) * 0.35 +
         (counts[i] > counts[1 - i] ? 15 : 0) +
-        specialStyles[i].control + (five?transition[i].control:0) + (late?.[i]??0)*2.5,
+        specialStyles[i].control + (fit?.[i].control??0) + (five?transition[i].control:0) + (late?.[i]??0)*2.5,
     );
     const side =
       r.next() < clamp(0.515 + (control[0] - control[1]) * 0.004, 0.3, 0.7)
@@ -404,7 +413,7 @@ export function simulateMatch(
     }
     if (
       roll >
-      RULES.baseShotThreshold + (five?transition[side].volume:0) + (late?.[side]??0)*.042 +
+      RULES.baseShotThreshold + (fit?.[side].volume??0) + (five?transition[side].volume:0) + (late?.[side]??0)*.042 +
         (t.tactics.shooting - 50) * 0.001 +
         (t.tactics.pace - 50) * 0.0005
     )
@@ -421,7 +430,7 @@ export function simulateMatch(
     const mark=five && teams[other].tactics.markPlayer;
     const coverage=mark && ice[side].some(a=>a.id===mark) ? (p.id===mark ? -.012 : .003) : 0;
     const xg = clamp(
-      RULES.baseExpectedGoal + coverage + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
+      RULES.baseExpectedGoal + coverage + (fit ? fit[side].danger+fit[other].counter : 0) + (five?transition[side].danger:0) + (late?.[other]??0)*.007 - Math.max(0,late?.[side]??0)*.002 +
         (effective(p, "accuracy") - 75) * 0.0016 +
         (avg(ice[side], "passing") - defense) * 0.0012 +
         (chemistry - 75) * 0.0004 + setup*.008 +
@@ -460,7 +469,7 @@ export function simulateMatch(
       // A broken play and a shorthanded rush have fewer touches than
       // an organised unit. Scale the extra pass with the available support.
       const linked=clamp((avg(ice[side],"passing")-75)/25,-.4,.8);
-      const support=pp?.055:advantage[other]?-.12:0;
+      const support=pp?.055:advantage[other]?-.12:fit?.[side].link??0;
       if (r.next() < .79+setup*.066+support+linked*.05 && options.length) {
         const a = pickContributor(options, "pass");
         a.stats.a++;helpers.push(a.name);
@@ -473,9 +482,15 @@ export function simulateMatch(
       }
       if (pp) {
         res.pp[side]++;
-        releaseMinor(penalty, other);
-        advantage[side] = false;
+        if(!aggregate?.chl){
+          releaseMinor(penalty, other);
+          advantage[side] = false;
+        }
       } else {
+        if(aggregate?.chl&&advantage[other]){
+          releaseMinor(penalty,side);
+          advantage[other]=false;
+        }
         ice[side].forEach((a) => a.stats.plus++);
         ice[other].forEach((a) => a.stats.plus--);
       }
@@ -491,6 +506,8 @@ export function simulateMatch(
       res.events.at(-1)!.assists=helpers;
       if(emptyNet[other])res.events.at(-1)!.emptyNet=true;
     } else emit(time, "shot", side, p, "Бросок — сейв / Shot saved", xg);
+    // The successful PP may already have released a minor above.
+    if(pp || advantage[other]) res.events.at(-1)!.specialTeam=pp ? "PP" : "SH";
   }
   for (
     let time = RULES.eventStepSeconds;
@@ -498,29 +515,30 @@ export function simulateMatch(
     time += RULES.eventStepSeconds
   )
     step(time);
-  if (res.goals[0] === res.goals[1]) {
+  const level=()=>res.goals[0]+(aggregate?.lead??0)===res.goals[1];
+  if (!aggregate?.first && level()) {
     res.ot = true;
-    const limit = playoffs
-      ? Infinity
-      : RULES.regulationSeconds + RULES.regularOvertimeSeconds;
+    const limit=overtime.until;
     let time = 3620;
-    while (res.goals[0] === res.goals[1] && time <= limit) {
+    while (level() && time <= limit) {
       step(time);
       res.duration = time;
       time += 20;
     }
-    if (res.goals[0] === res.goals[1]) {
+    if (level()) {
       res.so = true;
-      const blocked=penalty.map((ps,i)=>[...ps,...majors[i]].filter(p=>p.expires>3900).map(p=>p.playerId));
-      const series=res.shootout=resolveShootout(teams,goalies,new RNG(r.int(0,0xffffffff)^0x3c6ef372),[],blocked);
+      const blocked=penalty.map((ps,i)=>[...ps,...majors[i]].filter(p=>p.expires>limit).map(p=>p.playerId));
+      const series=res.shootout=resolveShootout(teams,goalies,new RNG(r.int(0,0xffffffff)^0x3c6ef372),[],blocked,shootoutRounds(home,!!aggregate?.chl));
       const winner=series.attempts[series.deciding];
       res.goals[winner.side]++;
-      emit(3900,"shootout",winner.side,teams[winner.side].players.find(p=>p.id===winner.player)!,
+      emit(limit,"shootout",winner.side,teams[winner.side].players.find(p=>p.id===winner.player)!,
         "Победа по буллитам / Shootout winner");
     }
   }
+  res.iceMinutes=Object.fromEntries(minutes);
+  const draw=res.goals[0]===res.goals[1];
   const winner = res.goals[0] > res.goals[1] ? 0 : 1;
-  goalies[winner].stats.wins++;
+  if(!draw)goalies[winner].stats.wins++;
   teams.forEach((t) =>
     t.players
       .filter((p) => appeared.has(p.id))
@@ -531,16 +549,16 @@ export function simulateMatch(
           finishGoalieShift(p,played,shots);
           if(date)logGoalieUse(p,{date,minutes:played,shots,start:true});
         } else {
-          p.fatigue=clamp(p.fatigue+7+played*.1+overloadFatigue(played,p.pos),0,100);
+          p.fatigue=clamp(p.fatigue+(7+played*.1)*skatingLoad(t.tactics)+overloadFatigue(played,p.pos),0,100);
         }
         p.morale = clamp(
-          p.morale + (teams[winner].players.includes(p) ? 2 : -1),
+          p.morale + (draw?0:teams[winner].players.includes(p) ? 2 : -1),
           20,
           100,
         );
       }),
   );
-  updateMatchPerformance(teams, statsBefore, teams[winner].id);
-  rateMatch(teams, statsBefore, teams[winner].id, res);
+  updateMatchPerformance(teams, statsBefore, draw?"":teams[winner].id);
+  rateMatch(teams, statsBefore, draw?"":teams[winner].id, res);
   return res;
 }

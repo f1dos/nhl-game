@@ -3,7 +3,7 @@ import {davosTitle,pendingSpengler} from "../engine/spengler";
 import {useState,useEffect} from "react";
 import {createPortal} from "react-dom";
 import {ArrowRight,Globe2,Play,Trophy} from "lucide-react";
-import {aggregateLead,cupFor,cupSeed,cupTeams,cupTitle,europeanTable,playEuropeanFixture,cupRound,stageName,winnerOf,type CupId,type EuropeanGame} from "../engine/europe";
+import {cupRules,cupFor,cupSeed,cupTeams,cupTitle,europeanTable,playEuropeanFixture,cupRound,cupDate,stageName,winnerOf,type CupId,type EuropeanGame} from "../engine/europe";
 import {worldClub} from "../engine/worldDatabase";
 import {worldMarks} from "../engine/worldMarks";
 import {isSecondDivision,leagues} from "../engine/worldRules";
@@ -55,7 +55,7 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
   const featured=next??games.at(-1);
   const last=cup.games.at(-1)!;
   const ready=!!next&&g.round===cupRound(g,next.round) && g.phase==="regular" && g.managerEmployment?.status!=="fired";
-  const time=(f:Pick<EuropeanGame,"round">)=>t("После тура ","After round ")+cupRound(g,f.round);
+  const time=(f:Pick<EuropeanGame,"round">)=>cupDate(g,f.round)+" · "+t("после тура ","after round ")+cupRound(g,f.round);
   const schedule=[...new Set(cup.games.map(f=>f.round))];
   const show=round||cup.games.find(f=>!f.goals)?.round||last.round;
   const rank=table.findIndex(a=>a.id===g.user)+1;
@@ -73,7 +73,7 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
     createMatch={()=>{
       const [home,away]=cupTeams(g,live);
       return new SpatialMatch(home,away,cupSeed(g,live),!!live.stage,{presentation:true,openingDraw:true,clockRate:2,
-        aggregate:live.leg?{first:live.leg===1,lead:aggregateLead(cup,live)}:undefined});
+        aggregate:cupRules(cup,live)});
     }} finishLabel={t("Вернуться к еврокубкам","Return to European cups")}
     again={m=>{
       if(!m.done)return;
@@ -100,7 +100,7 @@ export default function Europe({game:g,edit,go}:{game:Game;edit:(fn:(game:Game)=
         mine?<><small>{t("Общий этап","League phase")}</small><strong>#{rank} · {table[rank-1].pts} {t("очк.","pts")}</strong></>:<strong>{table.length} → 16</strong>}</div>
     </div>
     <p>{t("Шесть соперников, три игры дома. 16 лучших выходят в плей-офф.","Six different opponents, three home games. The top 16 advance.")}
-      {" "}{id==="chl"?t("До финала играют дома и в гостях. При равной сумме голов во втором матче будет овертайм.","Two legs before the final. Ties on aggregate go to overtime in the return leg."):t("В плей-офф одна игра на вылет.","Single-elimination playoffs.")}
+      {" "}{id==="chl"?t("До финала играют дома и в гостях. При равной сумме шайб после ответной встречи — 10 минут 3 на 3, затем по пять буллитов.","Two legs before the final. If level on aggregate, play 10 minutes of 3-on-3, then a five-round shootout."):t("В плей-офф одна игра на вылет.","Single-elimination playoffs.")}
     </p>
     <div className="ec-layout"><div className="ec-data">
       <div className="ec-tabs">{(["table","games","playoffs"] as const).map((v,i)=>

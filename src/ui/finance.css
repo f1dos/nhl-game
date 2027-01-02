@@ -1,3 +1,9 @@
+.cf-review{border:1px solid var(--cf-line);background:#26242f;border-radius:12px;padding:18px 22px}
+.cf-review header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:12px}
+.cf-review header span,.cf-review dt{color:var(--cf-low);font-size:12px}
+.cf-review dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:16px;margin:0}
+.cf-review dl div{border-top:1px solid var(--cf-line);padding-top:10px}
+.cf-review dd{font-weight:650;margin:5px 0 0;font-size:17px}
 .cf-page {
   --cf-ink:#f4f1fa;
   --cf-low:#bdb8cc;
@@ -56,7 +62,12 @@
 .cf-balance strong {font-size:clamp(27px,3.2cqi,43px);line-height:1.2;color:var(--tone);letter-spacing:-.035em;font-weight:700}
 .cf-balance span,.cf-balance b {font-size:14px}
 .cf-balance b {margin-left:auto}
-.cf-track {height:7px;overflow:hidden;border-radius:5px;background:#ffffff20}
+.cf-floor-plan{display:grid;gap:6px;border-top:1px solid #ffffff1a;padding-top:12px;color:var(--cf-low);font-size:12px}
+.cf-floor-plan b{color:var(--cf-ink);font-weight:550;white-space:nowrap}
+.cf-floor-plan .cf-line{gap:4px 12px;flex-wrap:wrap}
+.cf-floor-plan .cf-floor-gap,.cf-floor-plan .cf-floor-gap b{color:#f7d291}
+.cf-floor-tick{position:absolute;inset-block:0;border-left:2px solid #fff3cc;box-shadow:0 0 0 1px #14161977}
+.cf-track {position:relative;height:7px;overflow:hidden;border-radius:5px;background:#ffffff20}
 .cf-track i {display:block;height:100%;border-radius:5px;background:var(--tone)}
 .cf-spent {color:var(--cf-low);font-size:13px;margin-top:12px}
 .cf-spent b,.cf-period p b {color:var(--cf-ink);font-weight:550;margin-inline:3px}

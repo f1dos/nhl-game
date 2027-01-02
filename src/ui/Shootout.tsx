@@ -1,9 +1,9 @@
 import type {Shootout} from "../engine/shootout";
-import {contenders,finishing} from "../engine/shootout";
+import {contenders,finishing,shootoutRounds} from "../engine/shootout";
 import type {Team} from "../engine/types";
 
-export function ShootoutOrder({team,order,update,ru}:{
-  team:Team;order:string[];update:(v:string[])=>void;ru:boolean
+export function ShootoutOrder({team,order,update,ru,rounds=shootoutRounds(team)}:{
+  team:Team;order:string[];update:(v:string[])=>void;ru:boolean;rounds?:3|5
 }){
   const pool=contenders(team,order);
   function pick(i:number,id:string){
@@ -11,14 +11,14 @@ export function ShootoutOrder({team,order,update,ru}:{
     const j=ids.indexOf(id);
     if(j<0)return;
     [ids[i],ids[j]]=[ids[j],ids[i]];
-    update(ids.slice(0,3));
+    update(ids.slice(0,rounds));
   }
   return <section className="so-queue">
-    <div><h3>{ru?"Буллиты · первая тройка":"Shootout · first three"}</h3>
+    <div><h3>{rounds===5?(ru?"Буллиты · первая пятёрка":"Shootout · first five"):(ru?"Буллиты · первая тройка":"Shootout · first three")}</h3>
       <button disabled={!order.length} onClick={()=>update([])}>{ru?"Автоподбор":"Auto-select"}</button></div>
     <p>{ru?"Оценка учитывает точность, контроль шайбы и хладнокровие. Травмированных и отбывающих штраф на сирене заменим автоматически.":
       "Finishing weighs accuracy, puck control and composure. Injured players and skaters in the box at the horn are replaced automatically."}</p>
-    <div>{pool.slice(0,3).map((p,i)=><label key={i}>
+    <div>{pool.slice(0,rounds).map((p,i)=><label key={i}>
       <span>{ru?"Попытка":"Attempt"} {i+1}</span>
       <select value={p.id} onChange={event=>pick(i,event.target.value)}>
         {pool.map(candidate=><option key={candidate.id} value={candidate.id}>

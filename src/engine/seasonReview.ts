@@ -37,8 +37,13 @@ export function seasonReviews(g: Game, year = g.year - 1) {
   const names=honours(g);
   const fraction=(team?:Team)=>seasonShare(team,team?.record.gp);
   const leaders = new Set<string>();
+  let attempts = 0, conceded = 0;
   for (const team of g.teams) {
     const entries = team.players.map((p) => ({ p, stats: totals(p, year) }));
+    for (const {p,stats} of entries) if (p.pos === "G") {
+      attempts += stats.shots;
+      conceded += stats.allowed;
+    }
     for (const defense of [true, false]) {
       const candidates = entries.filter(
         ({ p, stats }) =>
@@ -52,6 +57,11 @@ export function seasonReviews(g: Game, year = g.year - 1) {
         leaders.add(p.id);
     }
   }
+  // League-wide scoring varies with the generation. A low-scoring year
+  // should not turn most starters into perennial award-level goalies.
+  const typical = attempts >= 300 * g.teams.length ? 1 - conceded/attempts : .91;
+  const strongSave = Math.max(.916, typical + .006);
+  const eliteSave = Math.max(.922, typical + .012);
   return (p: Player, team: Team | undefined, active: boolean) => {
     const s = totals(p, year);
     const share=fraction(team);
@@ -71,13 +81,13 @@ export function seasonReviews(g: Game, year = g.year - 1) {
     const strong =
       sample &&
       (goalie
-        ? saves >= 0.916
+        ? saves >= strongSave
         : scoring >= (p.pos === "D" ? 0.58 : 0.78) ||
           (s.rated >= gate(30) && avg >= 7.35));
     const star =
       sample &&
       (goalie
-        ? saves >= 0.922 && s.gp >= gate(40)
+        ? saves >= eliteSave && s.gp >= gate(40)
         : leaders.has(p.id) && (strong || s.stars >= gate(10)));
     const regular = goalie
       ? s.gp >= gate(25) && s.minutes >= gate(1200)
@@ -86,7 +96,7 @@ export function seasonReviews(g: Game, year = g.year - 1) {
     const poor = belowRole ||
       sample &&
       (goalie
-        ? saves < 0.89
+        ? saves < Math.max(.89, typical - .022)
         : s.rated >= gate(25) &&
           avg < 6.4 &&
           scoring < (p.pos === "D" ? 0.16 : 0.22));

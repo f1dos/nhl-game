@@ -2,7 +2,7 @@ import { NHL_ROSTERS } from "../data/nhl-2026-27";
 import { AHL_ROSTERS, OHL_ROSTERS } from "../data/minor-leagues-2026-27";
 import { SCOUT_LEAGUE_PLAYERS } from "../data/scouting-leagues-2026-27";
 
-const words = (s: string) => s.split(" ");
+const words = (s: string) => s.trim().split(/\s+/);
 const compounds = (roots: string, endings: string) =>
   words(roots).flatMap(root => words(endings).map(ending => root + ending));
 
@@ -50,6 +50,18 @@ for (const p of [...AHL_ROSTERS,...OHL_ROSTERS,...Object.values(SCOUT_LEAGUE_PLA
   const parts=p.name.trim().split(/\s+/);
   for(let i=1;i<parts.length;i++) known.add(fold(parts.slice(i).join(" ")));
 }
+// Prefer familiar family names over artificial place-name compounds.
+// Keep the larger fallback pools for long careers and unusually deep intakes.
+const northAmericanNames={
+  CAN:words(`Babin Beaudry Beaudoin Beaulieu Bégin Bélanger Bellefeuille Bérard Bernier Boisvert Boulanger Bourque Breton Brisson Brunelle Côté Chartrand Charest Champagne Chaput Charette Charron Chevalier Corbeil Cyr Cormier Cousineau Couture Dagenais Daviau Deveau Demers Dion Drouin Duchesne Dufresne Dupuis Dupré Durand Émond Éthier Fabre Fontaine Fortier Gagné Gaudet Gauthier Gendron Giroux Gravel Guay Hamelin Hébert Houle Jean Labbé Laberge Labonté Lacroix Leduc Lévesque Longpré Lussier Martel Masson Mercier Michaud Moreau Morissette Nadeau Normand Ouellet Paquette Parent Pelletier Picard Plante Poirier Poulin Robichaud Renaud Rioux Rochette Rousseau Savard Simard St-Pierre Thériault Tremblay Vallée Vigneault Villeneuve
+    Angus Aitken Allison Aylward Barr Beattie Benson Blair Bowden Brennan Brodie Burch Burke Cameron Carmichael Carson Chapman Christie Clarke Coates Connelly Courtney Craig Crawford Creighton Cullen Daley Davidson Delaney Dempsey Dickson Doherty Doucette Dunlop Dunne Ellison Ferguson Fitzpatrick Fleming Foley Forrest Fraser Gallagher Gibbons Gillespie Goodwin Gordon Graham Greene Griffith Hamilton Harding Harrington Hawkins Henderson Hinton Howe Howlett Hume Hunter Jamieson Johnston Kavanagh Kennedy Kerr Kilpatrick Kirkland Knox Lacey Lambert Landry Langley Lawson LeBlanc Lindsay Linton Lynch MacKay MacKinnon MacLean MacLeod MacMillan MacNeil MacPherson Madden Malone Marshall Maxwell McBride McCall McCann McCoy McDougall McGee McGrath McLellan McNaughton Mercer Millar Monaghan Moore Morrison Morton Murphy Murray Nicholson Nolan O'Brien O'Donnell Patterson Peters Phillips Porter Preston Reid Richardson Ridley Robertson Robinson Ritchie Ross Saunders Scott Sinclair Smith Spencer Stanley Stewart Sutherland Taylor Thompson Tobin Walsh Warren Watson Webster Wilson Young
+    Antoniuk Babiuk Baran Chorney Chubak Danyluk Demchuk Dmytruk Hnatiuk Horvat Hrytsak Koval Kowalchuk Kozak Kravchuk Melnyk Melnichuk Michaluk Novak Pankiw Petryk Sawchuk Semeniuk Shewchuk Sikora Tymchuk Varga Wasylyk Zubko`),
+  USA:words(`Abbott Adams Aldrich Alexander Andersen Armstrong Arnold Atkins Bailey Baker Barnes Barrett Bates Bauer Beck Bell Bennett Benson Bishop Blake Boone Boyle Bradley Brady Braun Brooks Bryant Burke Butler Byrnes Callahan Carey Carlson Carr Carter Chandler Chapman Clark Cole Coleman Collins Conley Cooper Costello Crane Crawford Cross Daniels Davidson Davis Dawson Dean Delaney DeLuca Dennis Diaz Dixon Donahue Douglas Doyle Duncan Dunn Edwards Elliott Erickson Evans Farley Farrell Faulkner Ferguson Fischer Fitzgerald Fleming Flynn Ford Foster Fox Freeman Frost Garrett Gibson Gilbert Gill Gonzalez Grant Gray Griffin Hall Hansen Harper Harris Hart Hayes Henderson Henry Hernandez Hill Hoffman Holland Hughes Jackson Jacobs Jensen Johnson Jones Jordan Kelley Kelly Kennedy King Klein Kramer Larson Lawson Lee Lewis Logan Lopez Lynch Marks Martin Mason Matthews McCarthy McDonald McGuire McKenna McLaughlin Meyer Miller Mitchell Moore Morgan Morris Nelson Nichols Olson O'Connor O'Neill Parker Patterson Peterson Phillips Pierce Porter Price Quinn Reed Reynolds Richards Riley Rivera Roberts Rodriguez Rogers Russell Ryan Sanders Schmidt Schneider Schultz Scott Shaw Silva Smith Spencer Stewart Stone Sullivan Taylor Thomas Thompson Turner Wagner Walker Walsh Walters Ward Warren Watson Weber Wells White Wilkins Williams Wilson Woods Wright Zimmerman
+    Abernathy Alden Alvarado Ambrose Anderson Archer Avery Babcock Bacon Bauer Bender Bennett Berg Bergman Benson Bergstrom Blair Blanchard Boland Bradford Brandt Brooks Buck Carlson Cavanaugh Chapman Choi Churchill Connelly Conway Cooper Corbett Cotton Cummings Dalton Daugherty Decker Ericksen Erickson Erickstad Erickson Esposito Favreau Fitzgerald Gallagher Garcia Gardner Goodman Gorman Greene Hagen Halvorsen Hanson Harlow Hartman Hewitt Higgins Hoffman Hopkins Iverson Jennings Johansen Kim Larsen Larson LaSalle Lind Lindstrom Madison Magnuson Manning Marino McMahon Mitchell Mueller Nystrom Olson Palmer Pappas Pearson Peters Pratt Raymond Reynolds Rowe Russo Sherman Silva Stanton Swanson Torres Vaughn Wallace West Winters Wolfe York Zimmerman`)
+};
+export const commonFamilies=Object.fromEntries(Object.entries(northAmericanNames).map(([code,names])=>
+  [code,[...new Set(names)].filter(name=>!known.has(fold(name)))]));
+for(const code of ["CAN","USA"])families[code]=[...commonFamilies[code],...families[code]];
 // Reject duplicated roots (e.g. Woodwood) and real roster surnames before sampling.
 export const regenSurnames = Object.fromEntries(Object.entries(families).map(([code,list])=>
   [code,[...new Set(list)].filter(name=>!/^(.+)\1$/i.test(name) && !known.has(fold(name)))]));

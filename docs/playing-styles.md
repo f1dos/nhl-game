@@ -1,0 +1,26 @@
+# Hockey Manager 27 playing styles
+
+The 2026/27 roster uses one primary archetype per player. These are game classifications. Leagues do not certify a player as a Playmaker or an Offensive Defenseman.
+
+## Data
+
+- `nhl-styles-2026-27.json` contains 872 personal profiles keyed by NHL player ID. The second field is the game role. The name is retained for review. Player ID takes precedence over club and jersey number.
+- `international-styles-2026-27.json` contains additional individual assessments for other leagues and prospects. Keys are normalized names. Generated players cannot inherit a namesake's profile.
+- `style-samples-2026-27.json` contains 23,854 statistical records. The key is a roster or prospect ID. Values are ordered as player name, games played, goals, assists, penalty minutes, shots on goal, blocks and draws. Trailing fields are optional. A goals value of −1 means that the next field contains total points. The engine cannot infer a scorer's goal share from that form.
+- `goalie-usage-2026-27.json` contains 2,282 workload records. Each row gives the registered name, competition, season start year, appearances, GAA, save fraction, minutes and saves. A second registration can use the same record.
+- `style-links-2026-27.json` links registrations with the same normalized name and full date of birth. Each value carries the shared NHL player ID or the source sample ID and the registered weight for physical-style estimates. Regenerate it with `node --import tsx scripts/build-style-links.ts` when refreshing the roster. This command uses only local data. The game checks the position group before applying a profile.
+- `scout-position-corrections-2026-27.json` reconciles WHL scouting rows against the club register by ID and name. The feed import also applies the corrections.
+
+## Evidence and limits
+
+NHL.com describes [McDavid's passing](https://www.nhl.com/news/connor-mcdavid-nearing-400-goal-milestone-with-edmonton) and [Hughes's production from the blue line](https://www.nhl.com/canucks/news/quinn-hughes-becomes-franchise-leader-in-assists-from-a-defenceman). The role assignments are editorial interpretations, including the additional personal profiles.
+
+The statistical samples combine the game’s previous regular-season records, draft and minor-league data and public competition statistics. Additional sources include [College Hockey Inc.](https://www.collegehockeyinc.com/conferences/national/natplayer27.php), [DEL](https://www.penny-del.org/statistik/saison-2026-27/hauptrunde/playerstats), [Mestis](https://mestis.fi/fi/tilastot/pelaajat), [EIHL](https://www.eliteleague.co.uk/stats/players), [Swedish federation](https://stats.swehockey.se/Players/Statistics/ScoringLeaders/20961), [Kometa](https://www.hc-kometa.cz/statistiky.asp?sezona=2027&cast=1), [Sparta](https://www.hcsparta.cz/statistics/1?season=2027) and the existing club, Czech, Polish and Dutch registration sources. Some records represent only part of a season. A roster entry is not necessarily a unique individual.
+
+A position-compatible personal profile wins over scoring estimates. Statistical inference uses sample size, points per game, scoring share and additional evidence when available. Insufficient evidence leaves a visibly provisional estimate (≈). Save percentage alone cannot identify a goaltending technique. The game reviews provisional skaters at regular-season rollover using up to two completed seasons, with at least 20 games. Authored profiles stay fixed. Fictional players derive roles from their strongest skill groups.
+
+The second review also used [individual team records](https://www.eliteprospects.com/team/18535/adirondack-thunder/stats/2025-2026), [German league scoring](https://www.eliteprospects.com/league/del2/stats/2026-2027), [Swedish skaters](https://stats.swehockey.se/Teams/Info/PlayersByTeam/20961), [Swedish goalies](https://stats.swehockey.se/Players/Statistics/LeadingGoaliesSVS/20961), [Latvian records](https://www.lhf.lv/lv/turniri/optibet-hokeja-liga/individuala-statistika), [Danish league stats](https://stats.sportsadmin.dk/playerstatistics.aspx?tournamentID=2318), [NHL Central Scouting reports](https://media.nhl.com/site/asset/public/ext/2023-24/2024NHLDraft_ProspectProfiles.pdf) and other public rosters. A single line per player and season was selected where feeds overlap. Direct matches use roster identity, position and club or league. Secondary matches include name variants and transliteration. An estimate can still be wrong, especially after changes of league or limited ice time.
+
+The `sample` classification retains the approximation mark and uses a smaller attribute bonus until the simulated player has a sufficient track record. A `projection` has no specialist bonus. Recorded goalie minutes can break a close AI rotation decision in 2026/27. This influence disappears after 15 games or at season rollover. It never sets a save technique.
+
+Loading a legacy save moves the old style bonus once, reconciles the position-weighted rating and leaves development and contracts in place. Goalies temporarily deployed as skaters keep their goalie profile. Run `node --import tsx --test tests/playing-style.test.ts tests/goalie-roles.test.ts` to check assignment, cross-registration consistency and migration.

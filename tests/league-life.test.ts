@@ -27,6 +27,26 @@ function problem(){
   return {g,t};
 }
 
+test("the medical centre can delegate injury cover without authorising waivers",()=>{
+  const {g,t}=problem();
+  g.user=t.id;
+  const size=t.players.length;
+  arrangeCover(g,"2026-10-12");
+  assert.equal(t.players.length,size);
+  g.injuryCoverClub=t.id;
+  arrangeCover(g,"2026-10-13");
+  const entry=g.coverLog?.find(e=>e.team===t.id)!;
+  assert.ok(entry);
+  assert.equal(t.players.length,size+1);
+  const q=t.players.find(x=>x.id===entry.player)!;
+  for(const p of t.players)p.injury=0;
+  delete g.injuryCoverClub;
+  arrangeCover(g,"2026-10-15");
+  assert.ok(entry.returned);
+  assert.ok(t.farm?.includes(q));
+  assert.ok(!g.waivers?.some(w=>w.owner===t.id));
+});
+
 test("a replacement covers only an AI shortage, survives reload and returns without losing stats",()=>{
   const {g,t}=problem(), user=g.teams.find(t=>t.id===g.user)!;
   hurt(user);

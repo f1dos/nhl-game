@@ -13,6 +13,17 @@ import {ensureDraft} from "../src/engine/draft";
 import rows from "../src/data/nhl-reserve-2026-27.json";
 
 const jack="world-SHL-FBK-6";
+test("the scouting feed respects existing draft rights, including alternate spellings and the HV71 loan",()=>{
+  assert.equal(openingNhlRecord({id:"ushl-10947",name:"Artem Prima"})?.team,"UTA");
+  assert.equal(openingNhlRecord({id:"liiga-40101227",name:"Juho Piiparinen"})?.kind,"contract");
+  assert.equal(openingNhlRecord({id:"ushl-11324",name:"Adam Novotny"}),undefined);
+  const g=newGame("HV7",827,"en");
+  const team=g.teams.find(t=>t.id===g.user)!;
+  const p=[...team.players,...team.farm??[]].find(p=>p.name==="Malte Gustafsson")!;
+  assert.equal(openingNhlRecord(p)?.team,"NYI");
+  assert.equal(openingNhlRecord({id:"shl-qgc4nxo0wj",name:p.name})?.capHit,1.075);
+  assert.equal(canRenew(p,g),false);
+});
 const offer={salary:1.075,years:3,signingBonus:.1,role:"rotation" as const,developmentPlan:true,transferFee:4};
 function legacy(team="TOR"){
   const g=newGame(team,234,"en");
@@ -79,7 +90,8 @@ test("a recalled player reports to the parent affiliate once, on his existing co
 });
 test("unsigned draft rights only bind other NHL clubs and expire after the listed deadline",()=>{
   const g=newGame("TOR",234,"en");
-  const c=marketRoster(g,"SHL","BIF").find(c=>c.player.name==="Charlie Forslund")!;
+  assert.ok(!marketRoster(g,"SHL","BIF").some(c=>c.player.name==="Charlie Forslund"));
+  const c=marketRoster(g,"HA","AIS").find(c=>c.player.name==="Charlie Forslund")!;
   assert.equal(c.transferStatus,"rights-restricted");
   assert.ok(nhlBlock(g,c.player,"TOR","2028-06-01"));
   assert.equal(nhlBlock(g,c.player,"DET"),"");

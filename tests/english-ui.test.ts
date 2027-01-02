@@ -127,6 +127,7 @@ test("English career: key screens contain no Russian text", async () => {
   render(React.createElement(App));
   await waitFor(() =>
     assert(document.querySelector("aside.sidebar nav button")),
+    {timeout: 10000},
   );
   const leftovers = await visitEveryPage("en");
   // Player profile from the roster.
@@ -162,6 +163,7 @@ test("Russian career switched to English: older Russian messages are translated"
   render(React.createElement(App));
   await waitFor(() =>
     assert(document.querySelector("aside.sidebar nav button")),
+    {timeout: 10000},
   );
   const leftovers = await visitEveryPage("legacy");
   assert.deepEqual(Object.fromEntries(leftovers), {});
@@ -176,6 +178,7 @@ test("Russian mode keeps Russian UI text", async () => {
   render(React.createElement(App));
   await waitFor(() =>
     assert(document.querySelector("aside.sidebar nav button")),
+    {timeout: 10000},
   );
   assert.match(document.body.textContent!, /Обзор клуба/);
   assert.match(

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import {textFor} from "../engine/text";
 import {
   Building2,
   Crosshair,
@@ -62,6 +63,10 @@ export default function ClubOperations({
   const quote = forecast();
   const fill = Math.round((100 * quote.attendance) / quote.capacity);
   const level = state.levels;
+  const tr=textFor(g);
+  const built=projects.reduce((n,k)=>n+level[k],0);
+  const injured=team.players.concat(team.farm??[]).filter(p=>p.injury>0).length;
+  const nextCredit=quote.credit;
   const cup = g.competition === "SL" || g.competition === "DEL2";
   const academy = (team.farm ?? [])
     .filter(
@@ -74,10 +79,10 @@ export default function ClubOperations({
   }));
   const target = state.target ?? academyTarget(g);
   const labels = {
-    arena: "Arena expansion",
-    academy: "Youth academy",
-    medical: "Rehabilitation",
-    scouts: "Scouting network",
+    arena: tr("Расширение арены","Arena expansion"),
+    academy: tr("Молодёжная академия","Youth academy"),
+    medical: tr("Реабилитация","Rehabilitation"),
+    scouts: tr("Скаутская сеть","Scouting network"),
   };
   const date = (day: string) =>
     new Date(day + "T00:00:00Z").toLocaleDateString(locale, {
@@ -250,7 +255,7 @@ export default function ClubOperations({
           {gate && (
             <div className="op-gate" aria-live="polite">
               <strong translate="no">
-                {date(gate.date)} · {gate.opponent}
+                {date(gate.date)} · {gate.cup && gate.cup.toUpperCase()+" · "}{gate.opponent}
               </strong>
               <span>
                 <Ticket size={14} />
@@ -262,12 +267,26 @@ export default function ClubOperations({
           )}
         </article>
       </div>
+      <header className="facility-intro">
+        <div><small>{tr("Инфраструктура клуба","Facilities")}</small>
+          <h2>{tr("Инвестиции","Investment plan")}</h2></div>
+        <span>{built} / 12 · {tr("уровней открыто","levels unlocked")}</span>
+        <div><small>{tr("Доступно сейчас","Available now")}</small><strong>{cash(state.budget)}</strong></div>
+      </header>
       <div className="op-projects">
         {projects.map((k) => {
           const Icon = icons[k],
             cost = projectCost(state, k),
             l = level[k],
             step = Math.min(3, l + 1);
+          const shortfall=Math.max(0,cost-state.budget);
+          const games=nextCredit>0?Math.ceil(shortfall/nextCredit):0;
+          const detail={
+            medical:tr("На лечении","In treatment")+" · "+injured,
+            arena:tr("Заполняемость","Projected occupancy")+" · "+fill+"%",
+            scouts:tr("Отчёты о легионерах","International reports")+" · "+Object.values(g.internationalReports??{}).filter(x=>x.year===g.year&&x.club===g.user).length,
+            academy:tr("Игроков до 23 лет в резерве","Under-23 reserves")+" · "+(team.farm??[]).filter(p=>p.age<=22).length,
+          }[k];
           const effect = (value: (n: number) => string | number) =>
             l === step ? (
               value(l)
@@ -277,12 +296,13 @@ export default function ClubOperations({
               </>
             );
           return (
-            <article key={k}>
+            <article key={k} className={"facility facility-"+k+(confirm===k?" is-review":"")}>
               <div className="op-heading">
-                <Icon size={21} />
-                <span>{l} / 3</span>
+                <i className="facility-glyph"><Icon size={25} /></i>
+                <span>{tr("Уровень","Level")} {l} / 3</span>
               </div>
               <h3>{labels[k]}</h3>
+              <small>{detail}</small>
               <div className="op-progress">
                 {[0, 1, 2].map((n) => (
                   <i key={n} className={n < l ? "on" : ""} />
@@ -291,31 +311,36 @@ export default function ClubOperations({
               <p>
                 {k === "arena" ? (
                   <>
-                    {"Capacity"} · {effect((n) => num(venueCapacity(team, n)))}
+                    {tr("Вместимость","Capacity")} · {effect((n) => num(venueCapacity(team, n)))}
                   </>
                 ) : k === "medical" ? (
                   <>
-                    {"Daily recovery"} {effect((n) => "+" + n)}
+                    {tr("Восстановление за день","Daily recovery")} {effect((n) => "+" + n)}
                     <br />
-                    {"Training days per treatment"} ·{" "}
+                    {tr("Дней до ускоренного лечения","Training days per treatment")} ·{" "}
                     {effect((n) => ["—", 12, 8, 6][n])}
                   </>
                 ) : k === "academy" ? (
                   <>
-                    {"Academy places"} · {effect((n) => n)}
+                    {tr("Места в академии","Academy places")} · {effect((n) => n)}
                   </>
                 ) : (
                   <>
-                    {"International scouting"} {effect((n) => "+" + n * 5)}{" "}
+                    {tr("Международный скаутинг","International scouting")} {effect((n) => "+" + n * 5)}{" "}
                     {g.competition ? null : (
                       <>
                         <br />
-                        {"Draft scouting"} {effect((n) => "+" + n * 2)}
+                        {tr("Скаутинг драфта","Draft scouting")} {effect((n) => "+" + n * 2)}
                       </>
                     )}
                   </>
                 )}
               </p>
+              <div className="facility-budget">
+                <small>{l===3?tr("Максимальный уровень","Maximum level"):closed?tr("Доступно в новом сезоне","Reopens next season"):shortfall?tr("Не хватает","Shortfall"):tr("Останется в фонде","Funds left after upgrade")}</small>
+                {cost>0&&!closed&&<b>{cash(shortfall||state.budget-cost)}</b>}
+                {shortfall>0&&games>0&&!closed&&<small>{tr("Домашних игр по прогнозу","Est. home games")} · {games}</small>}
+              </div>
               {confirm === k ? (
                 <div className="op-confirm">
                   <button
@@ -328,7 +353,7 @@ export default function ClubOperations({
                     <Check size={14} />
                     {cash(cost)}
                   </button>
-                  <button onClick={() => review(undefined)}>{"Cancel"}</button>
+                  <button onClick={() => review(undefined)}>{tr("Отмена","Cancel")}</button>
                 </div>
               ) : (
                 <button
@@ -338,12 +363,12 @@ export default function ClubOperations({
                   {l === 3 ? (
                     <>
                       <Check size={15} />
-                      {"Completed"}
+                      {tr("Завершено","Completed")}
                     </>
                   ) : (
                     <>
                       <Plus size={14} />
-                      {"Upgrade"} · {cash(cost)}
+                      {tr("Улучшить","Upgrade")} · {cash(cost)}
                     </>
                   )}
                 </button>

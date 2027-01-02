@@ -1,11 +1,16 @@
+import { syncPlayingStyle } from "./playingStyle";
+import { compressedCareer } from "./careerFile";
 import {repairOpeningDraft} from "./draft";
 import {refreshNhlHolds} from "./nhlReserve";
 import {validateBenches} from "./benchWorld";
 import {validateCalls} from "./tradeCalls";
 import { syncPlayerAges } from "./playerAge";
+import {validateDeals} from "./validateDeals";
 import {validateTradeProtection} from "./tradeProtection";
 import {validateReleaseClauses} from "./releaseClauses";
 import {migrateWorldPay} from "./worldPayMigration";
+import {validateAccounts} from "./licenceFinance";
+import {validateKhl} from "./khlFinance";
 import {validClubYear} from "./honours";
 import {validDiscussion} from "./interviews/branching";
 import {scoutTiers, reportPrice} from "./scouting";
@@ -358,6 +363,7 @@ function validLeagueCalendar(g:Game){
     });
 }
 import {validateMarket} from "./leagueMarket";
+import { restoreSplits } from "./tableOrder";
 export function validateSave(value: unknown): Game {
   const g = value as Game;
   const language = storedLocale(g?.language);
@@ -459,6 +465,22 @@ export function validateSave(value: unknown): Game {
     )
       delete t.tactics.iceTime.doubleShift;
     for(const p of [...t.players,...t.farm??[],...t.prospects??[]]){
+      for(const entry of p.developmentLog??[]){
+        const detail=entry.review;
+        if(detail!==undefined && (!detail || typeof detail.club!=="string" ||
+          !Number.isSafeInteger(detail.games) || detail.games<0 ||
+          !Number.isFinite(detail.minutes) || detail.minutes<0 ||
+          !Array.isArray(detail.changes) || detail.changes.length>3 ||
+          detail.changes.some(change=> !Array.isArray(change) || change.length!==2 ||
+            typeof change[0]!=="string" || !Object.hasOwn(p.attributes,change[0]) || !Number.isFinite(change[1]))))
+          throw Error("Invalid annual player review");
+      }
+      const view=p.outlook;
+      if(view!==undefined && (!view||typeof view.club!=="string"||!Number.isInteger(view.year)||
+          !isDate(view.date)||!Array.isArray(view.usage)||view.usage.length>8||
+          view.usage.some(n=>!Number.isSafeInteger(n)||n<0)||
+          ![view.target,view.strain,view.restored,view.heard??0].every(n=>Number.isFinite(n)&&n>=0)))
+        throw Error("Invalid player deployment history");
       const promise=p.roleCommitment;
       if(promise && (typeof promise.club!=="string"||!["depth","middle-six","top-six","star"].includes(promise.role)
         || !Number.isInteger(promise.games) || promise.games<0 || promise.games>=10
@@ -977,22 +999,39 @@ export function validateSave(value: unknown): Game {
   }
   migrateWorldRatings(g);
   migrateWorldPay(g);
+  validateKhl(g);
+  validateAccounts(g);
   reconcileFinishedSeason(g);
   for (const p of allPlayers(g)) {
     refreshRosterIdentity(p,g.year);
+    syncPlayingStyle(p);
     p.seasonOpeningOverall ??= p.trainingStartOverall ?? p.developmentLog?.[0]?.ovrAfter ??
       (g.year === 2026 ? p.startingRatingOverride : undefined) ?? (p.ovr - (p.formAdjustment ?? 0));
   }
   for(const t of g.pyramid?.other??[])
-    for(const p of [...t.players,...(t.farm??[]),...(t.prospects??[])])refreshRosterIdentity(p,g.year);
+    for(const p of [...t.players,...(t.farm??[]),...(t.prospects??[])]) {
+      refreshRosterIdentity(p,g.year);
+      syncPlayingStyle(p);
+    }
+  for(const entry of g.retired??[]) syncPlayingStyle(entry.player);
   validateSchools(g);rebuildLoans(g);
   for(const t of g.teams)if(t.movement&&(!Number.isInteger(t.movement.year)||!Number.isInteger(t.movement.net)))throw Error("Invalid movement log");
+  for(const t of g.teams){
+    const unique=(ids:string[])=>Array.isArray(ids)&&ids.every(id=>typeof id==="string"&&id.length>0)&&ids.length===new Set(ids).size;
+    const book=t.registrations,d=t.delYouth;
+    if(book!==undefined&&(!book||!Number.isInteger(book.year)||book.year>g.year||!unique(book.ids)||book.ids.length>26||
+      !book.guests||Array.isArray(book.guests)||typeof book.guests!=="object"||
+      Object.values(book.guests).some(n=>!Number.isSafeInteger(n)||n<0)))throw Error("Invalid season roster");
+    if(d!==undefined&&(!d||!Number.isInteger(d.year)||d.year>g.year||!unique(d.opening)||!unique(d.retained)))
+      throw Error("Invalid development eligibility");
+  }
   for(const t of g.teams)if(t.importLog&&(!Number.isInteger(t.importLog.year)||!Array.isArray(t.importLog.ids)||
     !t.importLog.ids.every(x=>typeof x==="string")||new Set(t.importLog.ids).size!==t.importLog.ids.length))throw Error("Invalid licence log");
   validateMarket(g);
   refreshNhlHolds(g);
   validateReleaseClauses(g);
   validateTradeProtection(g);
+  validateDeals(g);
   validateCalls(g);
   validateBenches(g);
   for(const t of g.teams)if(salaryTotal(t)>g.rules.cap){registerRoster(t,g.rules.cap);autoLines(t)}
@@ -1005,6 +1044,7 @@ export function validateSave(value: unknown): Game {
     if(g.phase==="offseason"&&!g.pyramid?.current)preparePromotion(g);
   }
   syncPlayerAges(g);
+  restoreSplits(g);
   return g;
 }
 // Hockey Manager 27 uses a new database name, but legacy 26 careers are
@@ -1069,14 +1109,19 @@ export async function listGames(): Promise<Game[]> {
   }
   return [...current, ...missing];
 }
-export function exportGame(g: Game) {
-  const blob = new Blob([JSON.stringify(g)], { type: "application/json" });
+function downloadCareer(g:Game,blob:Blob,ext:string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `NHL-${g.user}-${g.year}.json`;
+  a.download = `Hockey-Manager-27-${g.user}-${g.year}.${ext}`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+export function exportGame(g:Game){
+  downloadCareer(g,new Blob([JSON.stringify(g)],{type:"application/json"}),"json");
+}
+export async function exportArchive(g:Game){
+  downloadCareer(g,await compressedCareer(g),"json.gz");
 }
 
 let saveQueue: Promise<void> = Promise.resolve();

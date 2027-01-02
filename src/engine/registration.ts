@@ -45,8 +45,8 @@ const rules: Record<LeagueId, Limits> = {
   ROU:noCap,
   BELR:noCap,
   BLR2:noCap,
-  FRA:template(10,{basis:"trained",goalies:1,local:10}),
-  FRA2:template(10,{basis:"trained",goalies:1,local:10}),
+  FRA:cap(10,{basis:"trained",goalies:1,local:10}),
+  FRA2:cap(7,{basis:"trained",goalies:1,local:13}),
   KAZ:template(5),
   KAZ2:noCap,
   POL:cap(10,{local:10,goalies:1}),
@@ -63,11 +63,11 @@ const rules: Record<LeagueId, Limits> = {
   LIIGA: noCap,
   MESTIS: noCap,
   ELH: { basis: "national", evidence: "league" },
-  MAXA: cap(6, { basis: "trained" }),
+  MAXA: cap(3, { basis: "trained" }),
   NL: cap(6, { season: 10, basis: "trained" }),
-  SL: template(2, { basis: "trained" }),
-  DEL: template(9, { season: 11 }),
-  DEL2: template(4, { season: 6 }),
+  SL: cap(2, { basis: "trained" }),
+  DEL: template(9, { season: 11, youth:2 }),
+  DEL2: template(4, { season: 6, youth:1 }),
   ICE: cap(10, { youth: 2 }),
   ALPS: cap(16, { basis: "points", youth: 4 }),
   SVK: template(6, { goalies: 1 }),
@@ -114,6 +114,7 @@ export function homeNation(t: Club) {
 }
 export function limits(t: Club, year: number): Limits {
   if (!t.competition) return noCap;
+  if(t.competition==="OBER")return template(3,{youth:year>=2027?8:7});
   if (t.competition === "POL2") {
     // PZHL §7 counts skaters and goalkeepers separately. Rounding is
     // to the nearest player, including the 10.45 -> 10 case for 19 skaters.
@@ -173,6 +174,73 @@ export function slotCost(t: Club, p: Licensed, year: number) {
   if (t.competition !== "ALPS") return 1;
   return age(p, year) < 20 ? 1 : age(p, year) < 22 ? 2 : 4;
 }
+// The overall roster counts registrations, including players who have since
+// left. The match sheet has its own import limit. Affiliated players come
+// from the farm/school in this simulation, not from ordinary transfer deals.
+export function seasonPlaces(t:Team){
+  return t.competition==="ICE"?26:t.competition==="EIHL"?25:undefined;
+}
+const ageInAugust=(p:Player,y:number)=>age(p,y)-Number(!!p.birthDate&&p.birthDate.slice(5)>"08-01");
+const onRecord=(t:Team,y:number)=>t.registrations?.year===y?t.registrations:undefined;
+function countsAsSenior(t:Team,y:number,p:Player,affiliate:boolean){
+  if(isImport(t,p))return true;
+  const games=onRecord(t,y)?.guests[p.id]??0;
+  if(t.competition==="ICE")return age(p,y)>=24&&(!affiliate||games>=5);
+  const a=ageInAugust(p,y);
+  return !affiliate||a>=25||(a>=20&&games>=20);
+}
+export function annualRoster(t:Team,y:number){
+  const max=seasonPlaces(t);
+  const ids=new Set(onRecord(t,y)?.ids);
+  if(max!==undefined){
+    const first=new Set([...t.lines.flat(),...t.defense.flat(),t.goalie]);
+    const priority=(p:Player)=>Number(first.has(p.id))*200+Number(p.pos==="G")*100+p.ovr;
+    for(const p of [...t.players].sort((a,b)=>priority(b)-priority(a))){
+      if(ids.size>=max)break;
+      if(countsAsSenior(t,y,p,false))ids.add(p.id);
+    }
+  }
+  return ids;
+}
+function seasonBlock(g:Game,t:Team,players:Player[]){
+  const max=seasonPlaces(t);
+  if(!max||g.phase==="offseason"||!players.length)return "";
+  const ids=annualRoster(t,g.year);
+  for(const p of players)if(countsAsSenior(t,g.year,p,false))ids.add(p.id);
+  if(ids.size>max)return tx(g,"Исчерпаны места в сезонной заявке","Season roster is full")+" · "+max;
+  if(t.competition==="EIHL"){
+    const imports=new Set(t.importLog?.year===g.year?t.importLog.ids:[]);
+    for(const p of [...t.players,...players])if(isImport(t,p))imports.add(p.id);
+    if(imports.size>20)return tx(g,"Лимит легионеров за сезон","Season import limit")+" · 20";
+  }
+  return "";
+}
+export function importOnReserve(t:Team,p:Player){
+  return t.competition==="EIHL"&&p.injury>0&&p.injuryStatus==="LTIR";
+}
+// French AS §8.3, rows for 11–21 (Magnus) and 11–20 (D1).
+export function frenchMinimum(t:Club,size:number){
+  const rows=t.competition==="FRA2"?[8,8,9,10,10,11,12,12,13,13]:
+    t.competition==="FRA"?[6,6,7,7,8,8,9,9,10,10,11]:undefined;
+  return rows?rows[Math.max(0,Math.min(rows.length-1,size-11))]:0;
+}
+function youthCriteria(t:Team,y:number,rule:Limits){
+  const u=(n:number)=>(p:Player)=>!isImport(t,p)&&age(p,y)<n;
+  const field=(n:number)=>(p:Player)=>p.pos!=="G"&&u(n)(p);
+  const count=rule.youth??0;
+  if(!count)return [];
+  // 16 unrestricted skaters in DEL. One of the development places may
+  // be held by a returning U24 who was eligible here all last season.
+  const returning=t.delYouth?.year===y?t.delYouth.retained:[];
+  const del=(p:Player)=>field(23)(p)||(field(24)(p)&&returning.includes(p.id));
+  const tests:[number,(p:Player)=>boolean][] =
+    t.competition==="DEL"?[[1,field(23)],[2,del]]:
+    t.competition==="DEL2"?[[1,field(21)]]:
+    t.competition==="OBER"?[[count,u(23)]]:
+    t.competition==="ERSTE"?[[1,field(21)],[count,field(24)]]:
+    t.competition==="ALPS"?[[1,u(20)],[count,u(22)]]:[[count,u(24)]];
+  return tests;
+}
 export function licenceBlock(
   g: Game,
   t: Team,
@@ -180,6 +248,8 @@ export function licenceBlock(
   leaving: Player[] = [],
 ) {
   if (!t.competition) return "";
+  const reason=seasonBlock(g,t,[p]);
+  if(reason)return reason;
   const r = limits(t, g.year);
   const keep = t.players.filter((x) => !leaving.includes(x) && x.id !== p.id);
   if (!isImport(t, p)) return "";
@@ -190,7 +260,7 @@ export function licenceBlock(
     keep.filter(
       (x) =>
         isImport(t, x) &&
-        !(t.competition === "EIHL" && x.injuryStatus && x.injury > 0),
+        !importOnReserve(t,x),
     ).length >= r.registered
   )
     return tx(
@@ -213,9 +283,10 @@ export function licenceBlock(
   return "";
 }
 const unit = (p: Player) => (p.pos === "G" ? "G" : p.pos === "D" ? "D" : "F");
-export function sheetFor(t: Team, y: number) {
-  const rule = limits(t, y),
-    last = t.importLog?.year === y ? t.importLog.ids : [];
+export function sheetFor(t: Team, y: number, swissDuel=false) {
+  const ordinary=limits(t,y);
+  let rule = swissDuel&&(t.competition==="NL"||t.competition==="SL")?{...ordinary,match:4}:ordinary;
+  const last = t.importLog?.year === y ? t.importLog.ids : [];
   const starters = new Set([...t.lines.flat(), ...t.defense.flat(), t.goalie]);
   const score = (p: Player) =>
     (p.injury > 0 ? -500 : 0) +
@@ -231,13 +302,17 @@ export function sheetFor(t: Team, y: number) {
   const selected = original.slice(),
     excluded = new Set<string>();
   const pool = [...sorted, ...(t.farm ?? []).slice().sort(byRank)];
-  const swap = (out: Player, candidates: Player[], junior = false) => {
+  const max=seasonPlaces(t),licensed=annualRoster(t,y);
+  const senior=new Set(t.players.map(p=>p.id));
+  const fits=(p:Player)=>!max||licensed.has(p.id)||!countsAsSenior(t,y,p,!senior.has(p.id))||
+    new Set([...licensed,...selected.filter(q=>q!==p&&!senior.has(q.id)&&countsAsSenior(t,y,q,true)).map(q=>q.id),p.id]).size<=max;
+  const swap = (out: Player, candidates: Player[], junior = false,accept:(p:Player)=>boolean=()=>true) => {
     let cover = candidates.find(
       (p) =>
         !p.injury &&
         unit(p) === unit(out) &&
         !selected.includes(p) &&
-        !excluded.has(p.id),
+        !excluded.has(p.id)&&fits(p)&&accept(p),
     );
     if (!cover && junior && t.school) {
       const u = t.school.players
@@ -248,9 +323,13 @@ export function sheetFor(t: Team, y: number) {
             !selected.some((p) => p.id === j.id) &&
             !excluded.has(j.id),
         )
-        .sort((a, b) => b.ovr - a.ovr)[0];
+        .sort((a, b) => b.ovr - a.ovr)
+        .find(j=>{
+          const candidate=promote(t,j,y);
+          return !isImport(t,candidate)&&fits(candidate)&&accept(candidate);
+        });
       if (u) {
-        cover = promote(t, u, y);
+        cover = promote(t,u,y);
         cover.number =
           Array.from({ length: 99 }, (_, i) => i + 1).find(
             (n) => !selected.some((p) => p.number === n),
@@ -262,7 +341,10 @@ export function sheetFor(t: Team, y: number) {
     excluded.add(out.id);
     return true;
   };
-  for (const p of original) if (p.injury) swap(p, pool, true);
+  for (const p of original) if (p.injury||!fits(p)) swap(p, pool, true);
+  const minTrained=frenchMinimum(t,selected.length);
+  if(minTrained)rule={...rule,match:Math.max(0,selected.length-minTrained)};
+
   const locals = pool.filter((p) => !isImport(t, p));
   const imports = () =>
     selected.filter((p) => isImport(t, p)).sort((a, b) => score(a) - score(b));
@@ -313,21 +395,20 @@ export function sheetFor(t: Team, y: number) {
         );
     }
   }
-  // The game dresses 18 skaters and two goalies. In ICE two extra places
-  // in the real 22-man squad are reserved for U24s. Prioritize eligible youth.
-  if (rule.youth) {
-    const upper = t.competition === "ALPS" ? 22 : 24;
-    for (const [limit, count] of upper === 22
-      ? [
-          [20, 1],
-          [22, rule.youth],
-        ]
-      : t.competition==="ERSTE"?[[21,1],[24,rule.youth]]:[[24, rule.youth]]) {
-      const localYoung = (p: Player) => (t.competition!=="ERSTE"||p.pos!=="G")&&!cost(p) && age(p, y) < limit;
-      for (const p of selected.slice().sort((a, b) => score(a) - score(b))) {
-        if (selected.filter(localYoung).length >= count) break;
-        if (!localYoung(p)&&(t.competition!=="ERSTE"||p.pos!=="G")) swap(p, locals.filter(localYoung), true);
-      }
+  const skaterLimit=t.competition==="EIHL"&&!t.players.some(p=>p.pos==="G"&&!isImport(t,p)&&licensed.has(p.id))?13:Infinity;
+  if(Number.isFinite(skaterLimit)){
+    const foreign=imports().filter(p=>p.pos!=="G");
+    for(const p of foreign.slice(0,Math.max(0,foreign.length-skaterLimit)))swap(p,locals,true);
+  }
+  // In the Oberliga the limit applies to senior/import players. An
+  // already shortened team does not have to replace an extra skater.
+  if(t.competition==="OBER")rule={...rule,youth:Math.max(0,selected.length-(y>=2027?12:13))};
+  const criteria=youthCriteria(t,y,rule);
+  for (const [count,localYoung] of criteria) {
+    for (const p of selected.slice().sort((a, b) => score(a) - score(b))) {
+      if (selected.filter(localYoung).length >= count) break;
+      if (!localYoung(p)&&(!["DEL","DEL2","ERSTE"].includes(t.competition??"")||p.pos!=="G"))
+        swap(p,locals.filter(localYoung),true,localYoung);
     }
   }
   const newIDs = selected.filter((p) => isImport(t, p) && !last.includes(p.id));
@@ -335,6 +416,9 @@ export function sheetFor(t: Team, y: number) {
     (p) => p.pos === "G" && isImport(t, p),
   ).length;
   const excess =
+    (Number.isFinite(skaterLimit)&&imports().filter(p=>p.pos!=="G").length>skaterLimit)||
+    selected.some(p=>p.injury||!fits(p))||
+    criteria.some(([n,test])=>selected.filter(test).length<n)||
     fieldExcess()>0 ||
     used() > (rule.match ?? Infinity) ||
     goalieCount > (rule.goalies ?? Infinity) ||
@@ -343,6 +427,8 @@ export function sheetFor(t: Team, y: number) {
     rule,
     original,
     selected,
+    skaterLimit,
+    unavailable:selected.filter(p=>p.injury||!fits(p)),
     used: used(),
     last,
     newIDs,
@@ -350,13 +436,17 @@ export function sheetFor(t: Team, y: number) {
     excess,
   };
 }
-export function eligibleLineup(t: Team, year: number) {
+export function eligibleLineup(t: Team, year: number, swissDuel=false) {
   if (!t.competition || limits(t, year).basis === "open") return t;
-  const s = sheetFor(t, year);
+  const s = sheetFor(t, year,swissDuel);
   // A depleted team plays short. Empty positions reuse a legal substitute
   // from another unit; the engines select unique skaters on every shift.
-  const allowed = s.selected.slice();
+  const allowed = s.selected.filter(p=>!s.unavailable.includes(p));
   if (s.excess) {
+    if(Number.isFinite(s.skaterLimit)){
+      const field=allowed.filter(p=>p.pos!=="G"&&isImport(t,p)).sort((a,b)=>b.ovr-a.ovr);
+      for (const p of field.slice(s.skaterLimit))allowed.splice(allowed.indexOf(p),1);
+    }
     if(s.rule.domesticSkaters){
       const domestic=allowed.filter(p=>p.pos!=="G"&&!isImport(t,p)).length;
       const toBench=allowed.filter(p=>p.pos!=="G"&&isImport(t,p)).reverse();
@@ -381,6 +471,30 @@ export function eligibleLineup(t: Team, year: number) {
       used += n;
       if (p.pos === "G") goalies++;
       if (!s.last.includes(p.id)) licences++;
+    }
+  }
+  // Do not fill a reserved development slot with a veteran when no
+  // eligible junior exists. A club may play with fewer skaters.
+  if(t.competition==="OBER"){
+    const veterans=allowed.filter(p=>isImport(t,p)||age(p,year)>=23)
+      .sort((a,b)=>Number(b.id===t.goalie)-Number(a.id===t.goalie)||b.ovr-a.ovr);
+    for(const p of veterans.slice(year>=2027?12:13))allowed.splice(allowed.indexOf(p),1);
+  }
+  if(t.competition==="DEL"||t.competition==="DEL2"){
+    for(const [n,test] of youthCriteria(t,year,s.rule)){
+      const skaters=allowed.filter(p=>p.pos!=="G");
+      let short=skaters.length-(18-n)-skaters.filter(test).length;
+      for(const p of skaters.filter(p=>!test(p)).sort((a,b)=>a.ovr-b.ovr)){
+        if(short--<=0)break;
+        allowed.splice(allowed.indexOf(p),1);
+      }
+    }
+  }
+  const trained=allowed.filter(p=>!isImport(t,p)).length;
+  if(trained<frenchMinimum(t,allowed.length)){
+    for(const p of allowed.filter(p=>isImport(t,p)).reverse()){
+      if(trained>=frenchMinimum(t,allowed.length))break;
+      allowed.splice(allowed.indexOf(p),1);
     }
   }
   const ids = new Set(allowed.map((p) => p.id));
@@ -416,16 +530,40 @@ export function eligibleLineup(t: Team, year: number) {
   return lineup;
 }
 export function recordLicences(t: Team, year: number, players: Player[]) {
+  if(t.competition==="OBER"){
+    const current=t.oberDevelopment;
+    if(current?.year!==year)t.oberDevelopment={...current,year,matches:0,maxForeign:0};
+    const book=t.oberDevelopment!;
+    book.matches++;
+    book.maxForeign=Math.max(book.maxForeign,players.filter(p=>isImport(t,p)).length);
+  }
   if (t.school)
     for (const p of players) {
       if (!p.id.startsWith("school-")) continue;
       const junior = t.school.players.find((x) => x.id === p.id);
       if (junior) junior.seniorGames = (junior.seniorGames ?? 0) + 1;
     }
+  if (t.competition==="DEL"){
+    const opening=t.players.filter(p=>p.pos!=="G"&&!isImport(t,p)&&age(p,year)<23).map(p=>p.id);
+    if(t.delYouth?.year!==year)t.delYouth={year,opening,retained:t.delYouth?.year===year-1?t.delYouth.opening:[]};
+    else t.delYouth.opening=t.delYouth.opening.filter(id=>opening.includes(id));
+  }
+  const max=seasonPlaces(t);
+  if(max){
+    const registered=annualRoster(t,year);
+    const guests=onRecord(t,year)?.guests??{};
+    for(const p of players){
+      if(t.players.some(q=>q.id===p.id))continue;
+      if(countsAsSenior(t,year,p,true)){
+        if(registered.size<max)registered.add(p.id);
+      }else guests[p.id]=(guests[p.id]??0)+1;
+    }
+    t.registrations={year,ids:[...registered],guests};
+  }
   if (!t.competition || !limits(t, year).season) return;
   if (t.importLog?.year !== year) t.importLog = { year, ids: [] };
-  for (const p of players)
-    if (isImport(t, p) && !t.importLog.ids.includes(p.id))
+  for (const p of t.competition==="EIHL"?[...players,...t.players]:players)
+    if (isImport(t, p) && !t.importLog.ids.includes(p.id)&&t.importLog.ids.length<(limits(t,year).season??Infinity))
       t.importLog.ids.push(p.id);
 }
 
@@ -518,6 +656,21 @@ export function noteMove(
   incoming: Player[],
   date = g.calendar?.date,
 ) {
+  if(t.delYouth&&out.length){
+    const keep=(id:string)=>!out.some(p=>p.id===id);
+    t.delYouth.opening=t.delYouth.opening.filter(keep);
+    t.delYouth.retained=t.delYouth.retained.filter(keep);
+  }
+  if(g.phase==="regular"&&seasonPlaces(t)&&incoming.length){
+    const book=onRecord(t,g.year);
+    const ids=annualRoster(t,g.year);
+    for (const p of incoming) if(countsAsSenior(t,g.year,p,false)&&ids.size<seasonPlaces(t)!)ids.add(p.id);
+    t.registrations={year:g.year,ids:[...ids],guests:book?.guests??{}};
+    if(t.competition==="EIHL"){
+      const registered=t.importLog?.year===g.year?t.importLog.ids:[];
+      t.importLog={year:g.year,ids:[...new Set([...registered,...incoming.filter(p=>isImport(t,p)).map(p=>p.id)])].slice(0,20)};
+    }
+  }
   const delta = netChange(g, t, out, incoming, date);
   if (!delta) return;
   if (t.movement?.year !== g.year) t.movement = { year: g.year, net: 0 };
@@ -532,7 +685,7 @@ export function movementBlock(
 ) {
   if (!t.competition || g.phase !== "regular") return "";
   if (
-    t.competition === "NL" &&
+    (t.competition === "NL"||t.competition==="SL") &&
     date &&
     date > g.year + 1 + "-02-01" &&
     !isImport(t, p)
@@ -554,6 +707,9 @@ export function movementBlock(
       "Уже был переход в этом сезоне",
       "One domestic transfer per season",
     );
+  if(t.competition==="ICE"&&date&&date>g.year+"-12-30"&&isImport(t,p)&&
+      g.teams.some(s=>s.id!==t.id&&(s.players.some(q=>q.id===p.id)||s.farm?.some(q=>q.id===p.id))))
+    return tx(g,"Переходы легионеров внутри ICE закрыты с 31 декабря","ICE import transfers between member clubs closed on 30 December");
   return netBlock(g, t, leaving, [p], date);
 }
 export function groupBlock(
@@ -562,6 +718,12 @@ export function groupBlock(
   out: Player[],
   incoming: Player[],
 ) {
+  const reason=seasonBlock(g,t,incoming);
+  if(reason)return reason;
+  for(const p of incoming){
+    const issue=movementBlock(g,t,p,out);
+    if(issue)return issue;
+  }
   const cap = limits(t, g.year).registered;
   const total = [...t.players.filter((p) => !out.includes(p)), ...incoming];
   if (
@@ -569,7 +731,7 @@ export function groupBlock(
     total.filter(
       (p) =>
         isImport(t, p) &&
-        !(t.competition === "EIHL" && p.injuryStatus && p.injury > 0),
+        !importOnReserve(t,p),
     ).length > cap
   )
     return tx(g, "Превышен лимит заявки", "Registration limit exceeded");

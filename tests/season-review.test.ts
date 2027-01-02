@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newGame } from "../src/engine/database";
+import { clearMatchForm } from "../src/engine/performance";
 import { ageWorld } from "../src/engine/lifecycle";
 import { RNG } from "../src/engine/random";
 import { setPlayerOverall } from "../src/engine/ratings";
@@ -41,7 +42,17 @@ test("full season awards and the Cup starter outweigh temporary form and ageing"
     p.performanceForm = -40;
     return p.ovr;
   });
+  const base = structuredClone(mvp);
+  clearMatchForm(base);
+  const skills = base.attributes;
   ageWorld(g, new RNG(4));
+  const report = mvp.developmentLog![0].review!;
+  assert.equal(report.club, "CAR");
+  assert.equal(report.games, 75);
+  assert.ok(report.changes.length <= 3);
+  for (const [k,d] of report.changes)
+    assert.equal(d, mvp.attributes[k]-skills[k]);
+  assert.equal(ross.developmentLog![0].review, undefined);
   for (const [i, p] of [goalie, ross, mvp].entries()) {
     assert(p.ovr >= before[i] + 1, p.name);
     assert.match(

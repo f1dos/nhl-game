@@ -11,7 +11,7 @@ python desktop/zip-game.py $output "$library\Hockey-Manager-27-Win64.zip"
 
 The build checks TypeScript, creates a production bundle, verifies the downloaded WebView2 SDK archive by SHA-256, then compiles the window with the Windows .NET Framework x64 compiler. Pass `-OutputDirectory` to keep the executable outside `dist` between builds. Use `-UseExistingBuild` only if the production bundle is current.
 
-Extract the entire ZIP and run `Hockey-Manager-27.exe` on Windows with Microsoft Edge WebView2 Runtime and .NET Framework 4.6.2 or newer. Keep the executable, `Content` and `Licenses` together. F11 toggles fullscreen during play. Use **Settings → Content packs → Verify files** to check local files against the hashes embedded in the executable. Leave settings to stop an active scan.
+Extract the entire ZIP and run `Hockey-Manager-27.exe` on Windows with Microsoft Edge WebView2 Runtime and .NET Framework 4.6.2 or newer. Keep the executable, `Content` and `Licenses` together. The game starts in borderless fullscreen on the display under the pointer. Press F11 to switch to a window or back. Use **Settings → Content packs → Verify files** to check local files against the hashes embedded in the executable. Leave settings to stop an active scan.
 
 With no explicit arguments the build writes to `dist\downloads`. It selects the library from `HM27_CONTENT_ROOT` or a sibling `ClubPacks` directory with a successful `library.ready` validation. With neither present, it builds the compact game and prints a warning. Use a fresh output directory when changing editions.
 

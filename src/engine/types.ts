@@ -26,6 +26,12 @@ export interface ConversationLine {
   mood?: "positive" | "neutral" | "negative";
 }
 export interface Player {
+  firstProYear?: number;
+  clearance?: import("./waivers").Clearance;
+  affiliateGames?: Record<number,number>;
+  matchedThrough?: string;
+  contractExtras?: import("./contractExtras").Extras;
+  exitRights?: {club:string;through:number;league?:string};
   epId?: number;
   tradeProtection?: import("./tradeProtection").TradeProtection;
   releaseClause?: import("./releaseClauses").ReleaseClause;
@@ -36,7 +42,7 @@ export interface Player {
   secondNation?: string;
   nhlRights?: import("./academy").Rights;
   firstPaidSeason?: number;
-  extension?: { tradeProtection?: import("./tradeProtection").TradeProtection; releaseClause?: import("./releaseClauses").ReleaseClause; start:number; salary:number; years:number };
+  extension?: { contractExtras?: import("./contractExtras").Extras; tradeProtection?: import("./tradeProtection").TradeProtection; releaseClause?: import("./releaseClauses").ReleaseClause; start:number; salary:number; years:number };
   heightCm?: number;
   weightKg?: number;
   estimatedAge?: boolean;
@@ -55,6 +61,8 @@ export interface Player {
   injuryReturnDate?: string;
   injuryReport?: string;
   archetype?: import("./ratings").Archetype;
+  /** Missing in careers predating identity-based playing styles. */
+  styleSource?: "profile" | "stats" | "sample" | "projection" | "career" | "generated";
   /** Last position rated for a natural goalie. Missing on pre-conversion saves. */
   goalieRatedAt?: Position;
   goaliePotential?: number;
@@ -83,6 +91,8 @@ export interface Player {
   annualContractKey?: string;
   contractSalaryYear?: number;
   contractExpiryYear?: number;
+  /** Full consecutive seasons on the open market without an appearance. */
+  unsignedSeasons?: number;
   contractStatus?: "UFA" | "RFA";
   euroOpening?: boolean;
   contractRemainingValue?: number;
@@ -96,8 +106,9 @@ export interface Player {
   injuryBurden?: number;
   motivation?: number;
   relationship?: number;
+  outlook?: import("./playerOutlook").PlayerOutlook;
   /** Set when the player has asked to be traded. */
-  tradeRequest?: { year: number; reason: "captaincy" | "meeting" | "salary" };
+  tradeRequest?: { year: number; reason: "captaincy" | "meeting" | "salary" | "usage" };
   lastConversationRound?: number;
   lastMeetingGame?:string;
   conversationHistory?: {
@@ -126,6 +137,8 @@ export interface Player {
     reason: string;
     ovrBefore: number;
     ovrAfter: number;
+    /** Club staff report. Skill deltas compare the two sides of the annual review. */
+    review?: { club: string; games: number; minutes: number; changes: [string,number][] };
     /** Change of the hidden potential that season (late bloomer / bust). */
     potentialDelta?: number;
   }[];
@@ -234,6 +247,9 @@ export interface Team {
   returningCharge?:number;
   movement?:{year:number;net:number};
   importLog?:{year:number;ids:string[]};
+  registrations?:{year:number;ids:string[];guests:Record<string,number>};
+  delYouth?:{year:number;opening:string[];retained:string[]};
+  oberDevelopment?:{year:number;matches:number;maxForeign:number;fee?:number;award?:number;paidYear?:number};
   matchSelection?:boolean;
   domesticGames?: number;
   split?: { seed:number; points:number };
@@ -250,18 +266,25 @@ export interface Team {
   ahlLogoUrl?: string;
   training?: import("./training").TrainingPlan;
   trainingTicks?: number;
+  personalTraining?: Record<string,import("./training").IndividualFocus>;
   trainingSchedule?: TrainingSchedule;
   prospects?: Player[];
   farm?: Player[];
   logoUrl?: string;
   retainedSalary?: number;
   buyoutCharge?: number;
+  accounts?: import("./licenceFinance").Accounts;
+  khlYear?: number;
+  khlSeason?: import("./khlFinance").KhlSeason;
+  khlFund?: import("./khlFinance").KhlFund;
   terminations?: import("./leagueMarket").Settlement[];
   /** Shared European season baseline, fixed until the next roster rollover. */
   leagueRatingOffset?: number;
   strengthRating?: number;
   strengthRank?: number;
   realWorldForm?: {
+    date?: string;
+    lastTen?: [number,number,number];
     gamesPlayed: number;
     pointPct: number;
     goalDifferential: number;
@@ -307,6 +330,7 @@ export interface InternationalCandidate {
   contactedBy?: string;
 }
 export interface InternationalOffer {
+  playerExit?:number;
   tradeProtection?: import("./tradeProtection").TradeProtection;
   releaseClause?: import("./releaseClauses").ReleaseClause;
   id: string;
@@ -353,7 +377,7 @@ export interface DraftProspect {
   heightCm?: number;
   weightKg?: number;
   shoots?: "L" | "R";
-  stats?: { gp: number; g: number; a: number };
+  stats?: { gp: number; g: number; a: number; modeled?:boolean; shotsAgainst?:number; goalsAgainst?:number; minutes?:number };
   /** Personal convictions that shape interest in clubs. */
   traits?: ProspectTrait[];
 }
@@ -611,6 +635,8 @@ export interface PenaltyCall {
   infraction: Infraction;
 }
 export interface Event {
+  /** Special teams at impact, before a goal releases a minor. Pulling a goalie alone is even strength. */
+  specialTeam?: "PP" | "SH";
   infraction?:Infraction;
   emptyNet?:boolean;
   assists?:string[];
@@ -680,6 +706,7 @@ export interface Result {
   stars?: string[];
 }
 export interface Series {
+  picked?: boolean;
   tiebreak?: string;
   a: string;
   b: string;
@@ -747,8 +774,15 @@ export interface DeadlineOffer {
   status: "pending" | "accepted" | "declined" | "expired";
 }
 export interface Game {
+  waivers?: import("./waivers").WireEntry[];
+  wireChecked?: string;
+  buyoutDate?: string;
+  waiverWatch?: "all"|"fit"|"off";
+  offerBase?: number;
+  summerMarket?: import("./offerSheets").SummerMarket;
   benchNews?:import("./benchWorld").BenchNews[];
   coverLog?: import("./reserveCover").CoverSpell[];
+  injuryCoverClub?:string;
   europeanDraft?: import("./academy").Selection[];
   transferBook?: import("./leagueMarket").TransferEntry[];
   clubBids?: import("./leagueMarket").ClubBid[];
@@ -804,6 +838,7 @@ export interface Game {
   retired?: { year: number; player: Player }[];
   freeAgents?: Player[];
   contractHistory?: {
+    contractExtras?: import("./contractExtras").Extras;
     tradeProtection?: import("./tradeProtection").TradeProtection;
     releaseClause?: import("./releaseClauses").ReleaseClause;
     playerId?: string; date?: string; action?: "sign" | "extend";

@@ -2,6 +2,9 @@ import { revisionFiveRatings, revisionSixRatings, revisionSevenRatings, revision
 import type { Game, Player, Position } from "./types";
 import { clamp } from "./random";
 import { europeanPlayerMean, leagues, playingLeague, ratingShift, type LeagueId } from "./worldRules";
+import { europeanSample, seniorProduction } from "./europeEvidence";
+import { openingNhlRecord } from "./nhlReserve";
+import { northCareer } from "./expandedRules";
 
 /**
  * Potential model. `player.potential` is the hidden true ceiling the engine
@@ -89,6 +92,8 @@ function pedigreeBonus(pick?: number) {
 }
 
 export interface PotentialInputs {
+  /** Best senior sample, shared by a player with two registrations. */
+  registration?: {id:string;name:string};
   /** Overrides `player.league` for the age/production comparison. */
   league?: string;
   /** Statistical rank inside the player's group, when known. */
@@ -106,6 +111,25 @@ export const baseOverall = (player: Player) =>
 export function computePotential(player: Player, inputs: PotentialInputs = {}) {
   const ovr = baseOverall(player);
   const age = player.age;
+  const record=inputs.registration??player;
+  const origin=record.id.split("-")[1] as LeagueId;
+  if(player.identitySource!=="generated"&&player.id.startsWith("world-")&&Object.hasOwn(leagues,origin)&&!northCareer(origin)){
+    // Do not rank real prospects by a random bonus tied to their roster slot.
+    const sample=europeanSample(record.id,record.name,player.pos==="G");
+    const senior=seniorProduction(record.id,record.name);
+    const seniorGP=(senior?.current?.[0]??0)+(senior?.prior?.[0]??0)*.58;
+    const played=seniorGP || (sample?.gp??0);
+    const experience=played/(played+(player.pos==="G"?14:20));
+    const draft=player.draftOverall??(inputs.registration?openingNhlRecord({...player,...inputs.registration}):openingNhlRecord(player))?.pick;
+    const level=leagues[origin].level;
+    const a=developmentAge(player.estimatedAge?Math.max(22,age):age,player.pos);
+    const youth=clamp((26-a)/7,0,1);
+    const observed=clamp(ovr-(level-3),-5,8)*(.12+.18*experience);
+    const pedigree=draft?draft<=5?7:draft<=16?5:draft<=32?4:draft<=64?3:draft<=128?2:1:0;
+    const upside=expectedHeadroom(a,"C")*(.68+.21*experience+.11*clamp((level-42)/22,0,1));
+    const room=upside+(observed+pedigree)*youth;
+    return clamp(Math.round(ovr+clamp(room,a<=21?2:0,maxHeadroom(a,"C"))),player.ovr,99);
+  }
   const youth = clamp((25 - developmentAge(age, player.pos)) / 7, 0, 1);
   let headroom = expectedHeadroom(age, player.pos);
   const league = inputs.league ?? player.league;

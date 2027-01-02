@@ -1,3 +1,4 @@
+import { syncPlayingStyle } from "./playingStyle";
 import { emptyRecord, type Game, type Result, type Team } from "./types";
 import { visitingClub, worldClub, openingClubOverall } from "./worldDatabase";
 import { createPlayer, autoLines } from "./database";
@@ -211,6 +212,7 @@ function collegiate(g: Game) {
           weightKg,
           identitySource: "league-roster",
         });
+      syncPlayingStyle(p);
       return p;
     },
   );

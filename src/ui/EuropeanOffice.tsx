@@ -21,12 +21,14 @@ import {
 import {
   homeNation,
   isImport,
-  sheetFor,
+  sheetFor,annualRoster,seasonPlaces,importOnReserve,
   slotCost,
 } from "../engine/registration";
 import { closedForSeason } from "../engine/leagueMarket";
 import { tx } from "../engine/text";
 import type { Game, Player, Team } from "../engine/types";
+import {clubPlacement,placements} from "../data/club-deals";
+import {openingNhlRecord} from "../engine/nhlReserve";
 import { PlayerPortrait } from "./PlayerCard";
 import { Crest } from "./components";
 type Props = { game: Game; edit: (fn: (g: Game) => void) => void };
@@ -102,7 +104,7 @@ export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
           ? " · " +
             imports.filter(
               (p) =>
-                !(t.competition === "EIHL" && p.injuryStatus && p.injury > 0),
+                !importOnReserve(t,p),
             ).length +
             " / " +
             r.registered +
@@ -126,12 +128,21 @@ export function LicenceList({ game: g, team: t }: { game: Game; team: Team }) {
             r.goalies
           : ""}
       </dd>
+      {seasonPlaces(t)&&<>
+        <dt>{l("Сезонная заявка","Season roster")}</dt>
+        <dd>{annualRoster(t,g.year).size} / {seasonPlaces(t)} · {t.competition==="ICE"
+          ?l("местные U24 не занимают место","domestic U24s exempt")
+          :l("включая выбывших","includes departures")}</dd>
+      </>}
+      {t.competition==="ICE"&&<><dt>{l("Легионеры внутри ICE","Imports within ICE")}</dt><dd>30.12.{g.year}</dd></>}
       {r.youth && (
         <>
           <dt>{l("Местная молодёжь", "Domestic youth")}</dt>
-          <dd>{t.competition === "ALPS" ? "1 × U20 + 3 × U22" : t.competition==="ERSTE"?"1 × U21 + 2 × U24":"2 × U24"}</dd>
+          <dd>{t.competition==="OBER"?r.youth+" × U23":t.competition==="DEL"?"2 × U23 (1 × U24*)":t.competition==="DEL2"?"1 × U21":t.competition === "ALPS" ? "1 × U20 + 3 × U22" : t.competition==="ERSTE"?"1 × U21 + 2 × U24":"2 × U24"}</dd>
         </>
       )}
+      {t.competition==="DEL"&&<dd>{l("* В клубе с начала прошлого сезона как U23","* Eligible as U23 here since last season’s opening day")}</dd>}
+      {t.competition==="OBER"&&<><dt>DEB · Oberliga-Pool</dt><dd>{l("Три легионера в одном матче","Three imports in the same game")} · €5,000</dd></>}
       <dt>{l("Статус игрока", "Player status")}</dt>
       <dd>
         {r.basis === "points"
@@ -207,6 +218,16 @@ export function LoanOffice({ game: g, edit }: Props) {
       Number([b.deal.parent, b.t.id].includes(g.user)) -
       Number([a.deal.parent, a.t.id].includes(g.user)),
   );
+  const hosts=g.teams.flatMap(team=>[...team.players,...team.farm??[]].flatMap(skater=>{
+    if(skater.loan||skater.firstPaidSeason!==undefined)return [];
+    const record=openingNhlRecord(skater);
+    const deal=clubPlacement(skater,g.year);
+    const parent=deal?.parent??(record?.loanThrough&&record.loanThrough>g.year?record.team:undefined);
+    return parent||deal?[{skater:{id:skater.id,name:skater.name},parent:parent??"",reported:!!deal?.reported,host:deal?.host??team.id,end:deal?2027:record!.loanThrough!}]:[];
+  }));
+  if(g.year===2026&&g.competition==="SHL")for(const [id,hostId,name] of placements){
+    if(!hosts.some(x=>x.skater.id===id))hosts.push({skater:{id,name},parent:id.split("-")[2],host:hostId.split("-")[2],end:2027,reported:false});
+  }
   return (
     <section className="eu-office eu-loans">
       <div className="eu-bar">
@@ -309,17 +330,24 @@ export function LoanOffice({ game: g, edit }: Props) {
         </button>
       </div>
       <details
-        open={active.some((x) => x.deal.parent === g.user || x.t.id === g.user)}
+        open={active.some((x) => x.deal.parent === g.user || x.t.id === g.user)||hosts.some(x=>x.parent===g.user||x.host===g.user)}
       >
         <summary>
-          {l("Действующие аренды", "Active loans")} · {active.length}
+          {l("Действующие аренды", "Active loans")} · {active.length+hosts.length}
         </summary>
         <p>
           {l(
-            "До дедлайна игрока можно отозвать после трёх туров, если он сыграл меньше половины матчей.",
-            "Before the deadline, the parent club can recall a player after three league rounds if he played fewer than half the games.",
+            "По арендам, оформленным в карьере, игрока можно отозвать до дедлайна после трёх туров, если он сыграл меньше половины матчей.",
+            "For loans agreed during your career, recall is possible before the deadline after three rounds if the player appeared in fewer than half the games.",
           )}
         </p>
+        {hosts.some(h=>h.reported)&&<p>{l("Если в заявке указана аренда без срока, переговоры закрыты до конца сезона. Владельца контракта можно уточнить только по заявлению клуба.","When a loan has no published end date, talks are locked for the season. A second registration alone does not confirm who owns the contract.")}</p>}
+        {hosts.map(({skater,parent,host,end,reported})=><div key={skater.id} className="eu-item">
+          <strong>{skater.name}</strong>
+          <span>{reported?l("Арендатор","Loan club")+" · "+host:parent+" → "+host}</span>
+          <span>{reported?l("Сезон","Season"):l("До конца сезона","Through")} {end-1}/{String(end).slice(-2)}</span>
+          <span>{l("Новый контракт недоступен","Signing locked")}</span>
+        </div>)}
         {active.map(({ p: x, t: b, deal: d }) => (
           <div key={x.id} className="eu-item">
             <strong>{x.name}</strong>
@@ -343,6 +371,11 @@ export function LoanOffice({ game: g, edit }: Props) {
       </details>
     </section>
   );
+}
+function seniorTime(seconds:number,games:number){
+  if(!games)return "—";
+  const avg=Math.round(seconds/games);
+  return Math.floor(avg/60)+":"+String(avg%60).padStart(2,"0");
 }
 export function YouthHub({ game: g, edit }: Props) {
   const [level, setLevel] = useState<Level | 0>(20),
@@ -417,6 +450,7 @@ export function YouthHub({ game: g, edit }: Props) {
                       "POT",
                       "GP",
                       "G / A · SV%",
+                      l("Основа","Senior")+" · GP / TOI",
                     ].map((x) => (
                       <th key={x}>{x}</th>
                     ))}
@@ -452,6 +486,7 @@ export function YouthHub({ game: g, edit }: Props) {
                             : "—"
                           : x.g + " / " + x.a}
                       </td>
+                      <td>{x.seniorAppearances?x.seniorAppearances+" · "+seniorTime(x.seniorSeconds??0,x.seniorAppearances):"—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -486,6 +521,7 @@ export function YouthHub({ game: g, edit }: Props) {
             {!!p.seniorGames && (
               <small>
                 {l("Вызовы в основу", "Senior call-ups")} · {p.seniorGames}
+                {p.seniorAppearances!==undefined&&<> · {p.seniorAppearances} GP · {seniorTime(p.seniorSeconds??0,p.seniorAppearances)} TOI/GP</>}
               </small>
             )}
             <label>

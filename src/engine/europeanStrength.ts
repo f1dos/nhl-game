@@ -2,6 +2,7 @@ import { czechSpread } from "./czechReference";
 import observations from "../data/europe-form-2026-27.json";
 import usage from "../data/slovak-lines-2026-27.json";
 import { clamp } from "./random";
+import { europeanSample, seniorProduction } from "./europeEvidence";
 import type { Position } from "./types";
 
 // One season, not a permanent franchise bonus. Coarse starting estimates
@@ -34,25 +35,39 @@ const prior: Record<string,number> = {
 const assignments=usage as Record<string,Record<string,number>>;
 const observed=observations as Record<string,Record<string,number[]>>;
 type Snapshot = {id:string;sample:number[];players:unknown[][]};
+export function seniorGames(club:string,row:unknown[]){
+  return observed[club]?.[String(row[0])]?.[0]??Number(row[10]??0);
+}
 type Skater = {index:number;pos:Position;years:number};
 const mean=(a:number[])=>a.reduce((n,x)=>n+x,0)/Math.max(1,a.length);
-export function evaluateField(clubs:Snapshot[]) {
+export function evaluateField(clubs:Snapshot[],registration?:(club:string,index:number)=>string|undefined) {
   // Estimate the scoring environment within the league, not across divisions.
   const rates=[{gp:0,pts:0},{gp:0,pts:0}];
   let games=0,scoring=0;
   const samples=clubs.flatMap(c=>c.players.map((p,i)=>{
     const g=p[1]==="G";
     const record=observed[c.id]?.[String(p[0])];
-    const [gp,value]=record??[Number(p[10]??0),Number(p[11]??0)];
+    const id=registration?.(c.id,i);
+    const extra=id?europeanSample(id,String(p[0]),g):undefined;
+    const sheet=record??[Number(p[10]??0),Number(p[11]??0)];
+    const senior=!g&&id?seniorProduction(id,String(p[0])):undefined;
+    const complete=!!record||typeof p[11]==="number";
+    const update=senior?.current;
+    const current=update&&(!complete||update[0]>sheet[0])?update:sheet;
+    // Two feeds can cover the same games. Never add overlapping GP.
+    // The style feed may mix youth/affiliate scoring with senior numbers.
+    // Only the goalie log identifies the actual league played.
+    const useSeries=g && extra && extra.league===id?.split("-")[1] && (!record && p[11]==null);
+    const [gp,value]=useSeries?[extra.gp,extra.value]:current;
     // Some team sheets contain only appearances. A missing points column
     // must not be interpreted as a full season without a point.
-    const logged=!!record || typeof p[11]==="number";
+    const logged=!!useSeries || complete || !!update;
     if(!g && gp && logged){
       games+=gp;scoring+=value;
       const group=rates[Number(p[1]==="D")];
       group.gp+=gp;group.pts+=value;
     }
-    return {club:c.id,i,g,gp,value,logged,sv:g&&value>=500&&value<=1000?value:0};
+    return {club:c.id,i,g,gp,value,logged,extra,prior:senior?.prior,sv:g&&value>=500&&value<=1000?value:0};
   }));
   const pace=games ? clamp(scoring/games,.24,1.05) : .39;
   const byPlayer=new Map(samples.map(s=>[s.club+"-"+s.i,s]));
@@ -64,7 +79,7 @@ export function evaluateField(clubs:Snapshot[]) {
   const difference=(c:Snapshot)=>(c.sample[1]-c.sample[2])/Math.max(1,c.sample[0])*6/Math.max(3,goalRate);
   const sigma=Math.max(.65,Math.sqrt(mean(clubs.map(c=>difference(c)**2))));
   function player(c:Snapshot,p:Skater,variation:number) {
-    const {gp,value,sv,logged}=byPlayer.get(c.id+"-"+p.index)!;
+    const {gp,value,sv,logged,extra,prior}=byPlayer.get(c.id+"-"+p.index)!;
     // In the Slovak second division a team sheet gives deployment but not
     // individual points. It is intentionally weaker than full scoring data.
     const line=assignments[c.id]?.[String(c.players[p.index][0])];
@@ -84,9 +99,20 @@ export function evaluateField(clubs:Snapshot[]) {
     // scoreless season or equate a defenceman with a first-line forward.
     // Separate a productive blue line from the forward scoring environment.
     // The sample prior protects short call-ups and six-game schedules.
-    const impact=logged ? clamp((value-expected*gp)/(gp+12)*6.8/Math.max(.22,expected*.52+pace*.48),-6,12) : 0;
+    // Discount last season but keep its full rate. Weight the two league
+    // seasons separately so a player returning from injury keeps a baseline.
+    // No penalty for a missing series, and no junior points in this signal.
+    const priorWeight=prior?Math.min(.58,32/prior[0]):0;
+    const weightedGames=(logged?gp:0)+(prior?.[0]??0)*priorWeight;
+    const points=(logged?value:0)+(prior?.[1]??0)*priorWeight;
+    const scale=p.pos==="D"?5.9:7.25;
+    const impact=clamp((points-expected*weightedGames)/(weightedGames+12)*scale/Math.max(.22,expected*.52+pace*.48),-6,12);
     const availability=gp?2.45*(played-.65):0;
-    return impact+availability+age*(1-.68*trust)+variation*(.34-.28*trust);
+    const evidence=!extra||weightedGames>=15?0:
+      clamp((extra.value-expected*extra.gp)/(extra.gp+22)*4/Math.max(.25,expected),-2.6,3.8)*
+      (p.years<22?.32:p.years===22?.6:1)*(logged?1-trust:1);
+    const observedTrust=Math.max(trust,weightedGames/(weightedGames+12));
+    return impact+availability+age*(1-.68*observedTrust)+evidence+variation*(.34-.28*trust);
   }
   function team(c:Snapshot,core:{ovr:number;pos?:Position}[]){
     // Compare clubs at equal ice time. A large reserve list or a single

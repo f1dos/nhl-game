@@ -1,5 +1,5 @@
 import { textFor } from "./text";
-import { overall, shiftAttributes } from "./ratings";
+import { overall, shiftAttributes,adjustRosterOverall } from "./ratings";
 import { clamp } from "./random";
 import type { Player, Stats, Team } from "./types";
 
@@ -15,8 +15,12 @@ export function snapshotStats(teams: Team[]): StatSnapshot {
 
 function shiftOverall(player: Player, delta: number) {
   if (!delta) return;
+  const target=clamp(player.ovr+delta,30,99);
   shiftAttributes(player, delta);
   player.ovr = overall(player.pos, player.attributes, player.archetype);
+  // A skill at its minimum cannot move down with the rest of the line.
+  // Make the rounded change agree with the recorded temporary adjustment.
+  if(player.ovr!==target)adjustRosterOverall(player,target);
 }
 
 export function recordPlayerPerformance(player: Player, score: number) {
@@ -28,13 +32,14 @@ export function recordPlayerPerformance(player: Player, score: number) {
   const injuryPenalty = player.injury >= 10 ? 1 : 0;
   const desired = player.openingAgeingTarget !== undefined ? 0 : clamp(Math.round(form / 18) - injuryPenalty, -3, 3);
   const previous = player.formAdjustment ?? 0;
+  const base=player.ovr-previous;
   const ceiling = player.potentialBeforeForm ?? player.potential;
   shiftOverall(player, desired - previous);
   player.potential = Math.max(ceiling, player.ovr);
   player.potentialBeforeForm = player.ovr > ceiling ? ceiling : undefined;
   player.performanceForm = Math.round(form * 10) / 10;
-  player.formAdjustment = desired;
-  return desired - previous;
+  player.formAdjustment = player.ovr-base;
+  return player.formAdjustment - previous;
 }
 
 export function updateMatchPerformance(

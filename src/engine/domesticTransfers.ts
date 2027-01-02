@@ -1,7 +1,10 @@
+import {leaveRoom} from "./playerOutlook";
 import {aiReleaseClause,applicableClause,clauseWage,setClause,isReleaseClause,type ReleaseClause} from "./releaseClauses";
 import {funds} from "./europePay";
-import {wageFloor} from "./dealRules";
+import {contractMinimum,signingCharge} from "./dealRules";
 import {payrollLimit, transferScale} from "./europePay";
+import {preservesKhlPlan} from "./khlFinance";
+import {canBudgetDeal} from "./payrollPlan";
 import { leagueOutlook, buyerWeight } from "./leagueOutlook";
 import {waiverWindow} from "./leagueMarket";
 import {localBlock,noteMove} from "./registration";
@@ -9,6 +12,7 @@ import type { Game, Player, Team } from "./types";
 import { autoLines, rankTeams } from "./database";
 import { capCharge } from "./cap";
 import { askingSalary, rosterFit, salaryTotal, signingPayroll } from "./contracts";
+import {checkedExtras} from "./contractExtras";
 import { recordContract } from "./contractLedger";
 import { detachPlayer, coverFor } from "./buyouts";
 import { domesticLevel } from "./domesticBalance";
@@ -79,7 +83,7 @@ export function domesticQuote(
   // A transfer can still fit if a cash bonus replaces part of the annual demand.
   // Keep the default quote strict for AI clubs that never adjust the offer.
   const cashRoom = bonusNegotiable && !waiver ? Math.max(0,transferAccount(g,to).available-fee) : 0;
-  const lowest = cents(salary-Math.min(cashRoom/Math.max(1,years),salary*.15,Math.max(0,salary-wageFloor(g))));
+  const lowest = cents(salary-Math.min(cashRoom/Math.max(1,years),salary*.15,Math.max(0,salary-contractMinimum(g,p))));
   let issue = "";
   if (
     !g.competition ||
@@ -97,7 +101,7 @@ export function domesticQuote(
   else if (
     p.loan || p.extension ||
     (core(from, p)&&!triggered) ||
-    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year)
+    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year&&x.from!=="@bonus")
   )
     issue = tx(g, "Клуб не рассматривает продажу", "Club will not sell");
   else if (
@@ -112,16 +116,20 @@ export function domesticQuote(
     );
   else if (required && !replacement)
     issue = tx(g, "В клубе нет замены", "No replacement available");
+  else if (!release&&!waiver&&!preservesKhlPlan(g,from,(replacement?capCharge(replacement):0)-capCharge(p)))
+    issue = tx(g,"Продавец не готов снижать расходы ниже пола зарплат КХЛ","Selling club needs to protect its KHL payroll floor");
   else if (to.players.length >= 30)
     issue = tx(g, "Основной состав заполнен", "Active roster is full");
   else if (
     lowest > g.rules.cap * 0.2 + 1e-8 ||
-    signingPayroll(g,to) + lowest > payrollLimit(g,to) + 1e-8 ||
+    signingPayroll(g,to) + signingCharge(g,p,lowest) > payrollLimit(g,to) + 1e-8 ||
     (replacement &&
-      salaryTotal(from) - capCharge(p) + capCharge(replacement) >
-        g.rules.cap + 1e-8)
+      salaryTotal(from) - capCharge(p,p.salary,from.khlYear) + capCharge(replacement,replacement.salary,from.khlYear) >
+        payrollLimit(g,from) + 1e-8)
   )
     issue = tx(g, "Превышен бюджет зарплат", "Payroll limit exceeded");
+  else if(!canBudgetDeal(g,to,p,lowest,years))
+    issue=tx(g,"Покупатель оставляет деньги на комплектование состава","Buyer needs room to fill remaining roster spots");
   else if (transferAccount(g, to).available < fee)
     issue = tx(
       g,
@@ -155,6 +163,7 @@ export function transferTerms(
   date = g.calendar?.date,
   bonus=0,
   clause?:ReleaseClause,
+  playerExit?:number,
 ) {
   const q = domesticQuote(g, from, to, p, date, true);
   const premium =
@@ -163,10 +172,14 @@ export function transferTerms(
       : (p.age >= 31 && years < q.years) || (p.age < 25 && years > q.years)
         ? 0.12
         : 0.05;
-  const guaranteed=clauseWage(g,p,years,cents(q.salary*(1+premium)),wageFloor(g),clause);
-  const maxBonus=q.waiver?0:cents(Math.min(guaranteed*.15,Math.max(0,guaranteed-wageFloor(g)))*years);
-  const ask=Math.max(wageFloor(g),cents(guaranteed-bonus/Math.max(1,years)));
+  const guaranteed=clauseWage(g,p,years,cents(q.salary*(1+premium)),contractMinimum(g,p),clause);
+  const maxBonus=q.waiver?0:cents(Math.min(guaranteed*.15,Math.max(0,guaranteed-contractMinimum(g,p)))*years);
+  const ask=Math.max(contractMinimum(g,p),cents(guaranteed-bonus/Math.max(1,years)));
   let issue=q.issue;
+  if(playerExit!==undefined){
+    if(q.waiver&&playerExit)issue=tx(g,"Сохраните условия контракта","Claim the existing contract");
+    else try{checkedExtras(g,to,p,salary,{playerExit})}catch(e){issue=(e as Error).message}
+  }
   if(clause!==undefined&&(q.waiver||!isReleaseClause(g,clause)||(clause.scope==="club"&&clause.target===to.id)))
     issue=tx(g,"Недопустимые отступные","Invalid release clause");
   if(!issue&&q.waiver&&(salary!==p.salary||years!==p.years||fee!==0))issue=tx(g,"Сохраните условия контракта","Claim the existing contract");
@@ -186,7 +199,7 @@ export function transferTerms(
       !Number.isFinite(salary) ||
       salary < ask ||
       salary > g.rules.cap * 0.2 + 1e-8 ||
-      signingPayroll(g,to) + salary > payrollLimit(g,to) + 1e-8)
+      signingPayroll(g,to) + signingCharge(g,p,salary) > payrollLimit(g,to) + 1e-8)
   )
     issue = tx(g, "Проверьте срок и зарплату", "Check the term and salary");
   return { issue, ask, maxBonus };
@@ -199,13 +212,13 @@ export function completeTransfer(
   p: Player,
   fee: number,
   date = g.calendar?.date,
-  terms?: { salary: number; years: number;bonus?:number;releaseClause?:ReleaseClause },
+  terms?: { salary: number; years: number;bonus?:number;releaseClause?:ReleaseClause;playerExit?:number },
 ) {
   const q = domesticQuote(g, from, to, p, date);
   const { salary, years } = terms ?? q;
   const bonus=terms?.bonus??0;
   const clause=terms?.releaseClause??(q.waiver?undefined:aiReleaseClause(g,to,p,years,salary));
-  const check = transferTerms(g, from, to, p, fee, years, salary, date,bonus,clause);
+  const check = transferTerms(g, from, to, p, fee, years, salary, date,bonus,clause,terms?.playerExit);
   if (check.issue) throw Error(check.issue);
   noteMove(g,from,[p],[],date);noteMove(g,to,[],[p],date);
   detachPlayer(g, from, p, q.replacement);
@@ -213,6 +226,7 @@ export function completeTransfer(
   delete p.roleCommitment;
   if(!q.waiver){
   setClause(p,clause);
+  p.contractExtras=bonus||terms?.playerExit?{bonus:bonus||undefined,playerExit:terms?.playerExit||undefined}:undefined;
   p.firstPaidSeason = g.year + Number(g.phase === "offseason");
   delete p.euroOpening;
   p.salary = cents(salary);
@@ -230,6 +244,7 @@ export function completeTransfer(
     p.number =
       Array.from({ length: 99 }, (_, i) => i + 1).find((n) => !used.has(n)) ??
       p.number;
+  leaveRoom(p);
   to.players.push(p);
   if (to.id !== g.user) autoLines(to);
   rankTeams(g);

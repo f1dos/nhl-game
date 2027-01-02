@@ -1,4 +1,4 @@
-import { regenSurnames } from "./regenSurnames";
+import { commonFamilies,regenSurnames } from "./regenSurnames";
 /**
  * Nationality-aware name and hometown generation for game-generated people
  * (draft prospects, staff). Everything here is a pure function of a string
@@ -105,7 +105,9 @@ export function nationalName(nation: string, seed: string, usedSurnames?: Set<st
   const code = normalizeNation(nation);
   const first = FIRST_NAMES[code] ?? FIRST_NAMES.CAN;
   const last = regenSurnames[code] ?? regenSurnames.CAN;
-  const start = seeded(`${seed}:l`) % last.length;
+  const familiar=commonFamilies[code];
+  const size=familiar?.length && seeded("source:"+seed)%10<8 ? familiar.length : last.length;
+  const start = seeded(`${seed}:l`) % size;
   let family = last[start];
   if (usedSurnames) {
     for (let offset = 1; offset < last.length && usedSurnames.has(family); offset++)

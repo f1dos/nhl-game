@@ -1,4 +1,5 @@
 import type {Game,Player,Team} from "./types";
+import {protectKhlWage} from "./khlWage";
 import type {LeagueId} from "./worldRules";
 import gateBook from "../data/division-attendance.json";
 import source from "../data/eurocap-2026-27.json";
@@ -89,7 +90,7 @@ export function importedPay(p:Player){
   return row&&row.salary===p.salary?row:undefined;
 }
 
-type Club=Pick<Team,"id"|"competition"|"arenaCapacity">;
+type Club=Pick<Team,"id"|"competition"|"arenaCapacity"|"accounts">;
 type GateAnchor = {league:string;games:number;total:number;source:string};
 export function homeSample(team:Pick<Team,"id"|"competition">) {
   const entry=(gateBook as Record<string,GateAnchor>)[team.id];
@@ -130,8 +131,18 @@ export function firstTeamTarget(team:Club,id:LeagueId){
 
 export function payrollLimit(g:Game,team:Club){
   const id=g.competition;
-  if(!id||id==="KHL"||g.rules.cap!==leagueBudget(id))return g.rules.cap;
-  return Math.min(g.rules.cap,roundMoney(firstTeamTarget(team,id)*1.14));
+  if(!id || id==="KHL")return g.rules.cap;
+  // A promotion review can address a partner division while the save
+  // still carries the active league's rules. Preserve bespoke cap settings.
+  const active = g.teams?.[0]?.competition;
+  const cap = active && active !== id && g.rules.cap === leagueBudget(active)
+    ? leagueBudget(id) : g.rules.cap;
+  if (cap !== leagueBudget(id)) return cap;
+  // A review changes the following club allocation, not the current
+  // contracts or the rules of the other division after promotion.
+  const decision=team.accounts?.closed;
+  const adjustment=decision?.year===g.year-1&&decision.league===id?decision.adjustment:0;
+  return Math.min(cap,roundMoney(firstTeamTarget(team,id)*(1.14+adjustment)));
 }
 
 export function localPay(id:LeagueId,relative:number,age:number,fit=1){
@@ -157,7 +168,8 @@ function contract(p:Player,amount:number){
   p.contractRemainingValue=roundMoney(amount*p.years);
 }
 
-// No rescaling of matched wages, even when the source roster differs.
+// No proportional rescaling of matched wages. Apply the KHL first-team
+// minimum to low-confidence estimates that are below the legal floor.
 // Distribute only the unassigned portion of a club's gross budget.
 export function priceOpeningClub(team:Team,level:number){
   const id=team.competition!;
@@ -171,7 +183,8 @@ export function priceOpeningClub(team:Team,level:number){
     if(row&&row.league===id){
       p.euroOpening=true;
       contract(p,row.salary);
-      balance-=row.cost;
+      if(id==="KHL")protectKhlWage(p,2026);
+      balance-=Math.max(row.cost,p.salary);
     }else pending.push(p);
   }
   if(!pending.length)return;
@@ -189,13 +202,27 @@ export function priceOpeningClub(team:Team,level:number){
     const limit=developmentSupport(id) && (p.age<19||p.identitySource==="generated") ?
       Math.min(ceiling,wageMarkets[id][1]/1000*1.35) : ceiling;
     contract(p,wageRound(Math.max(floor,Math.min(limit,raw[i]*proportional)),id));
+    if(id==="KHL")protectKhlWage(p,2026);
   });
 }
 // A move down a division activates a relegation clause. Keep term and
 // ranking, but use the new league's wage scale. Promotion never cuts pay.
 export function divisionWages(t:Team,to:LeagueId){
   const from=t.competition;
-  if(!from||from===to||leagueBudget(to)>=leagueBudget(from))return;
+  if(!from||from===to)return;
+  if(leagueBudget(to)>=leagueBudget(from)){
+    // At promotion the old contract remains in force. Lift only salaries
+    // below the receiving division's minimum, including deferred renewals.
+    const floor=wageMin(to);
+    for(const p of [...t.players,...t.farm??[]]){
+      if(p.salary>0&&p.salary<floor){
+        delete p.euroOpening;
+        contract(p,floor);
+      }
+      if(p.extension&&p.extension.salary<floor)p.extension.salary=floor;
+    }
+    return;
+  }
   // Contractual cuts are tied to the destination budget as well as the
   // league median. A relegated professional club can otherwise spend its
   // entire regional allowance on 18 skaters and fail to register a team.
@@ -207,10 +234,16 @@ export function divisionWages(t:Team,to:LeagueId){
     Math.max(wageMin(to),wageRound(amount*factor,to)));
   for(const p of [...t.players,...(t.farm??[])]){
     if(p.salary>0){
+      // The one-time fee was paid at signature. A subsequent relegation
+      // does not change it or the exit amount already agreed with the player.
+      if(p.contractExtras)p.contractExtras.agreedSalary??=p.salary;
       delete p.euroOpening;
       contract(p,rescale(p.salary));
     }
-    if(p.extension)p.extension.salary=rescale(p.extension.salary);
+    if(p.extension){
+      if(p.extension.contractExtras)p.extension.contractExtras.agreedSalary??=p.extension.salary;
+      p.extension.salary=rescale(p.extension.salary);
+    }
   }
 }
 export function localCover(p:Player,id:LeagueId,level:number){

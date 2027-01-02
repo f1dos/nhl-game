@@ -97,8 +97,23 @@ export function routeExchange(play:PointExchange,spots:Map<string,Dot>,d:number,
   const runner=players.find(b=>b.id===play.cutter);
   if(!runner)return false;
   const brake=play.called?clamp(.42-.039*Math.hypot(play.pocket.x-runner.x,play.pocket.z-runner.z),.09,.38):0;
+  // Stay on the same side of the slot but open a shoulder of passing
+  // space if a marker closes the original pocket. No teleport or forced feed.
+  let seam=play.pocket.z;
+  if(play.called && safe && holder===play.wall){
+    const toward=Math.sign(seam);
+    let adjustment=0;
+    for(const marker of players){
+      if(marker.side===play.side || marker.goalie)continue;
+      const dx=marker.x+marker.vx*.28-play.pocket.x;
+      const dz=seam-marker.z-marker.vz*.28;
+      const buffer=clamp(2.6-Math.hypot(dx,dz),0,1.35);
+      adjustment+=buffer*clamp(dz*1.35,-1,1);
+    }
+    seam=toward*clamp((seam+adjustment)*toward,1.05,4.1);
+  }
   spots.set(play.cutter,safe?
-    {x:play.pocket.x-brake*.52*runner.vx,z:play.pocket.z-brake*runner.vz}:
+    {x:play.pocket.x-brake*.52*runner.vx,z:seam-brake*runner.vz}:
     {x:d*Math.min(16.7,play.depth+2.4),z:play.pocket.z*.7});
   if(holder===play.wall && Math.abs(wing.z)>4) {
     // Read the closest pressure at the next stride, not the first opponent

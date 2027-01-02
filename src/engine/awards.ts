@@ -246,9 +246,13 @@ export function decideRegularSeasonAwards(g: Game) {
 
 /** Decide the Conn Smythe from playoff statistics once the Cup is won. */
 export function decideConnSmythe(g: Game, champion: string, finalist?: string) {
-  const contenders = entries(g, (p) => p.stats).filter(
-    (e) => (e.team.id === champion || e.team.id === finalist) && e.stats.gp >= 4,
+  // A single-elimination bracket (e.g. Dutch second division) can end
+  // before anyone reaches the usual four playoff appearances.
+  const finalists = entries(g, (p) => p.stats).filter(
+    (e) => (e.team.id === champion || e.team.id === finalist) && e.stats.gp > 0,
   );
+  const threshold = Math.min(4, Math.max(1, ...finalists.map(e => e.stats.gp)));
+  const contenders = finalists.filter(e => e.stats.gp >= threshold);
   const [best] = contenders.sort(
     (a, b) =>
       score("conn-smythe", b, champion) - score("conn-smythe", a, champion) ||

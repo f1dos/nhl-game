@@ -1,6 +1,9 @@
-import { ageOnDate, careerDate } from "./playerAge";
+import { ageOnDate, assignBirthday, careerDate } from "./playerAge";
 import {aiReleaseClause,setClause} from "./releaseClauses";
-import {divisionWages, localCover, roundMoney} from "./europePay";
+import {clubCost, divisionWages, firstTeamTarget, localCover, localPay, roundMoney, wageMarkets, wageMin, wageRound} from "./europePay";
+import {annualGrowth} from "./lifecycle";
+import {clearMatchForm} from "./performance";
+import {eligibleLineup,isImport,localBlock,recordLicences} from "./registration";
 import {
   emptyStats,
   emptyRecord,
@@ -9,10 +12,12 @@ import {
   type Series,
   type Result,
 } from "./types";
-import { stableHash } from "./potential";
+import { assignPotential, stableHash } from "./potential";
+import { localPlayerName } from "./names";
 import { RNG } from "./random";
-import { calibrateLeague, teamOverall } from "./ratings";
+import { calibrateLeague, setPlayerOverall, teamOverall } from "./ratings";
 import { standings } from "./season";
+import { recordLeagueGame } from "./tableOrder";
 import { autoLines, createPlayer } from "./database";
 import {
   knownPlayers,
@@ -25,6 +30,7 @@ import {
   divisionGames,
   leagueCalendar,
   leagueFirstRound,
+  higherSeedHosts,
   leagueNextRound,
   leagues,
   playingLeague,
@@ -108,7 +114,7 @@ export function eligible(g: Game, id: string) {
         Math.min(75, 30 + (g.year - 2027) * 5))
   );
 }
-function score(home: Team, away: Team, r: RNG): Score {
+function score(home: Team, away: Team, r: RNG, firstLeg=false, lead=0): Score {
   const edge = Math.tanh(
     (teamOverall(home) - teamOverall(away)) * 0.053 + 0.08,
   );
@@ -123,7 +129,7 @@ function score(home: Team, away: Team, r: RNG): Score {
     poisson(2.85 + 1.5 * edge),
     poisson(2.85 - 1.5 * edge),
   ];
-  const ot = goals[0] === goals[1];
+  const ot = !firstLeg && goals[0]+lead === goals[1];
   if (ot) goals[r.next() < 0.5 + edge * 0.28 ? 0 : 1]++;
   return { goals, ot };
 }
@@ -168,22 +174,8 @@ function partnerSeason(teams: Team[], id: LeagueId, year: number, r: RNG) {
   for (const t of teams) t.record = emptyRecord();
   for (const f of leagueCalendar(id, teams, year)) {
     const pair = [byId.get(f.home)!, byId.get(f.away)!];
-    const { goals, ot } = score(pair[0], pair[1], r);
-    pair.forEach(({ record: s }, i) => {
-      const gf = goals[i],
-        ga = goals[1 - i];
-      s.gp++;
-      s.gf += gf;
-      s.ga += ga;
-      if (gf > ga) {
-        s.w++;
-        if (!ot) s.rw++;
-        s.pts += ot ? 2 : 3;
-      } else if (ot) {
-        s.otl++;
-        s.pts++;
-      } else s.l++;
-    });
+    const result={home:f.home,away:f.away,...score(pair[0], pair[1], r)};
+    pair.forEach((t,i)=>recordLeagueGame(t,result,i,leagues[id].points));
   }
   const ranked = standings(teams);
   const bracket: Series[][] = [leagueFirstRound(id, ranked)];
@@ -192,27 +184,15 @@ function partnerSeason(teams: Team[], id: LeagueId, year: number, r: RNG) {
     for (const s of bracket.at(-1)!) {
       const a = byId.get(s.a)!,
         b = byId.get(s.b)!;
+      let lead=0;
       for (let n = 0; !s.winner; n++) {
-        const first =
-          fmt === "points"
-            ? n === 1
-            : fmt === 2
-              ? n !== 1
-              : fmt === 3 || id==="DEL2"
-                ? n % 2 === 0
-                : [0, 1, 4, 6].includes(n);
-        const { goals } = first ? score(a, b, r) : score(b, a, r);
+        const first=higherSeedHosts(id,bracket.length-1,n);
+        const {goals}=score(first?a:b,first?b:a,r,fmt==="aggregate"&&n===0,first?lead:-lead);
         const i = goals[0] > goals[1] === first ? 0 : 1;
-        s.wins[i]++;
-        if (fmt === "points" && n === 1) {
-          s.winner =
-            s.wins[0] === s.wins[1]
-              ? r.next() < 0.53
-                ? s.a
-                : s.b
-              : s.wins[0]
-                ? s.a
-                : s.b;
+        if(goals[0]!==goals[1])s.wins[i]++;
+        if (fmt === "aggregate") {
+          lead+=(first?1:-1)*(goals[0]-goals[1]);
+          if(n===1)s.winner=lead>0?s.a:s.b;
         } else if (s.wins[i] === fmt) s.winner = i ? s.b : s.a;
       }
     }
@@ -228,6 +208,13 @@ export function promotionTeams(g: Game) {
   );
 }
 
+// The Swiss league qualification round has its own four-import sheet
+// on BOTH sides. Render and score that same selection.
+export function promotionSheet(t:Team,opponent:Team,year:number){
+  const swiss=(t.competition==="NL"&&opponent.competition==="SL")||
+    (t.competition==="SL"&&opponent.competition==="NL");
+  return swiss?eligibleLineup(t,year,true):t;
+}
 // An active player signed from the partner league cannot also play against himself.
 function reconcilePartner(g: Game, other: Team[]) {
   const known = knownPlayers(g);
@@ -243,12 +230,11 @@ function reconcilePartner(g: Game, other: Team[]) {
         new RNG(stableHash(id)),
         id,
         p.pos,
-        Math.max(46, p.ovr - 5),
+        Math.min(leagues[t.competition!].level - 2, Math.max(42, p.ovr - 5)),
       );
       q.number = p.number;
-      q.identitySource = "generated";
-      q.league = playingLeague(t.competition!);
-      localCover(q,t.competition!,leagues[t.competition!].level);
+      q.age = 19 + stableHash(id)%5;
+      partnerRecruit(q,t);
       q.contractExpiryYear = g.year + q.years;
       return q;
     });
@@ -263,7 +249,7 @@ export function preparePromotion(g: Game) {
   if(pair.upper==="SHL")tiers.push("HET","HTV");
   if(pair.upper==="DEL")tiers.push("OBER");
   const p:Pyramid = g.pyramid ??= {...pair,other:[],history:[],outside:[]};
-  const added=tiers.filter(id=>id!==g.competition&&!p.other.some(t=>t.competition===id)).flatMap(id=>leagueTeams(id));
+  const added=tiers.filter(id=>id!==g.competition&&!p.other.some(t=>t.competition===id)).flatMap(id=>leagueTeams(id,g.year));
   p.other.push(...added);
   const date = careerDate(g);
   for (const t of added)
@@ -359,12 +345,16 @@ export function advancePromotion(
       d.pending = { stage, home, away };
       return;
     }
+    const a=teams.get(home)!, b=teams.get(away)!;
+    const hosts=promotionSheet(a,b,g.year),visitors=promotionSheet(b,a,g.year);
+    if(hosts!==a)recordLicences(a,g.year,hosts.players);
+    if(visitors!==b)recordLicences(b,g.year,visitors.players);
     const result =
       mine && live
         ? live
         : score(
-            teams.get(home)!,
-            teams.get(away)!,
+            hosts,
+            visitors,
             new RNG(stableHash(d.seed + "/" + index)),
           );
     if (mine) {
@@ -522,8 +512,90 @@ export function nextDivision(p: Pyramid, id: string) {
   return d.upperOrder.includes(id) ? p.upper : p.lower;
 }
 
+// Youth call-ups are local recruits. Recompute ability and headroom AFTER
+// setting age and league; the generic factory uses an adult NHL range.
+function partnerRecruit(p:ReturnType<typeof createPlayer>,team:Team) {
+  const league=team.competition!;
+  const level=leagues[league].level;
+  const talent=stableHash("talent:"+p.id);
+  p.identitySource="generated";
+  p.nation=leagues[league].nation;
+  p.name=localPlayerName(league,p.nation,p.id);
+  p.league=playingLeague(league);
+  setPlayerOverall(p,Math.max(32,level-6+(talent%11)+(talent%100===0?4:0)));
+  p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
+  assignPotential(p);
+  p.potential=Math.max(p.ovr,Math.min(p.potential,level+5+(talent%100===0?7:0)));
+  localCover(p,league,level);
+}
+
+// Only unsigned places are priced here. A promotion does not rewrite a live
+// deal and an extension negotiated before the change of division is binding.
+function partnerWages(g:Game,team:Team,renew:Team["players"]){
+  if(!renew.length)return;
+  const league=team.competition!,level=leagues[league].level-(team.leagueRatingOffset??0);
+  const target=firstTeamTarget(team,league),min=wageMin(league);
+  const max=wageMarkets[league][2]/1000;
+  const first=new Set(team.players);
+  const room=target-team.players.reduce((n,p)=>n+(renew.includes(p)?0:clubCost(p)),0);
+  const quotes=renew.map(p=>{
+    const active=first.has(p);
+    const rate=localPay(league,p.ovr-level,p.age,active?1:.5);
+    const previous=Math.min(max,Math.max(min,clubCost(p)));
+    const ask=rate*.72+previous*.28;
+    return {p,active,ask};
+  });
+  const needed=quotes.reduce((n,q)=>n+(q.active?q.ask-min:0),0);
+  const available=room-min*quotes.filter(q=>q.active).length;
+  const scale=needed>0?Math.max(0,Math.min(1.09,available/needed)):1;
+  for(const {p,active,ask} of quotes){
+    delete p.euroOpening;
+    p.firstPaidSeason=g.year+1;
+    p.salary=Math.min(max,Math.max(min,wageRound(min+(ask-min)*(active?scale:1),league)));
+    p.contractRemainingValue=roundMoney(p.salary*p.years);
+    setClause(p,aiReleaseClause(g,team,p,p.years,p.salary));
+  }
+}
+
+// A partner club can lose an entire line (or both goalies) when the loan
+// window closes. Exhaust its signed depth before graduating local juniors.
+function coverVacancies(g:Game,team:Team,renew:Team["players"]){
+  const league=team.competition!,farm=team.farm??[];
+  const slots={G:2,D:6,C:4,LW:4,RW:4};
+  const occupied=new Set([...team.players,...farm].map(p=>p.number));
+  const ceiling=firstTeamTarget(team,league)*1.14;
+  let cost=team.players.reduce((n,p)=>n+clubCost(p),0);
+  for(const unit of ["G","D","F"]){
+    const positions=unit==="G"?["G"] as const:unit==="D"?["D"] as const:["C","LW","RW"] as const;
+    const count=(pos:keyof typeof slots)=>team.players.filter(p=>p.pos===pos).length;
+    const missing=positions.reduce((n,pos)=>n+slots[pos]-count(pos),0);
+    for(let i=0;i<missing;i++){
+      const needs=(pos:keyof typeof slots)=>slots[pos]-count(pos);
+      const pos=[...positions].sort((a,b)=>needs(b)-needs(a))[0];
+      const signed=farm.filter(p=>positions.some(x=>x===p.pos)&&p.years>0&&!p.loan&&cost+clubCost(p)<=ceiling)
+        .sort((a,b)=>Number(isImport(team,a))-Number(isImport(team,b))||Number(b.pos===pos)-Number(a.pos===pos)||b.ovr-a.ovr)[0];
+      if(signed){
+        farm.splice(farm.indexOf(signed),1);
+        team.players.push(signed);cost+=clubCost(signed);
+        continue;
+      }
+      const id=team.id+"-graduate-"+(g.year+1)+"-"+unit+i;
+      const rng=new RNG(stableHash(id));
+      const q=createPlayer(rng,id,pos,leagues[league].level-4);
+      q.age=rng.int(18,21);q.years=1;
+      assignBirthday(q,(g.year+1)+"-09-15");
+      partnerRecruit(q,team);
+      while(occupied.has(q.number)&&occupied.size<99)q.number=q.number%99+1;
+      occupied.add(q.number);
+      q.contractExpiryYear=g.year+2;
+      team.players.push(q);renew.push(q);cost+=clubCost(q);
+    }
+  }
+}
+
 function refreshPartner(g: Game, team: Team) {
   team.record = emptyRecord();
+  const renew:Team["players"]=[];
   const r = new RNG(stableHash(team.id + "/" + g.year + "/partner"));
   for (const list of [team.players, team.farm ?? [], team.prospects ?? []]) {
     for (const [i, q] of list.entries()) {
@@ -536,6 +608,14 @@ function refreshPartner(g: Game, team: Team) {
             ? { stage: "playoffs" as const }
             : {}),
         });
+      clearMatchForm(q);
+      const progress=new RNG(stableHash(q.id+"/"+g.year+"/partner-growth"));
+      // The background league knows the player's role, not a fictional
+      // individual stat line. Use the same age curve as the active league.
+      const usage=list===team.players?.88:list===team.farm?.62:.5;
+      const change=annualGrowth(q,0,usage,team,progress);
+      setPlayerOverall(q,Math.max(30,Math.min(q.potential,q.ovr+change)));
+      q.trainingStartOverall=q.seasonOpeningOverall=q.ovr;
       q.age = ageOnDate(q, (g.year + 1) + "-09-15", q.age + 1);
       q.stats = emptyStats();
       q.injury = q.fatigue = q.performanceForm = 0;
@@ -543,20 +623,17 @@ function refreshPartner(g: Game, team: Team) {
         delete q.releaseClause;
         (g.retired ??= []).push({ year: g.year + 1, player: q });
         const id =
-          team.id + "-youth-" + g.year + "-" + q.id.slice(-5) + "-" + q.number;
+          team.id + "-youth-" + g.year + "-" + (list===team.players?"a":list===team.farm?"f":"p") + i + "-" + q.number;
         const sub = createPlayer(
           r,
           id,
           q.pos,
-          Math.max(46, q.ovr - r.int(1, 5)),
+          Math.min(leagues[team.competition!].level - 2, Math.max(42, q.ovr - r.int(1, 5))),
         );
-        sub.identitySource = "generated";
         sub.age = r.int(18, 23);
         sub.number = q.number;
-        sub.nation = leagues[team.competition!].nation;
-        sub.league = playingLeague(team.competition!);
-        localCover(sub,team.competition!,leagues[team.competition!].level);
-          sub.contractExpiryYear = g.year + 1 + sub.years;
+        partnerRecruit(sub,team);
+        sub.contractExpiryYear = g.year + 1 + sub.years;
         list[i] = sub;
       } else {
         if(q.extension && q.extension.start===g.year+1){
@@ -565,20 +642,41 @@ function refreshPartner(g: Game, team: Team) {
           q.salary=q.extension.salary;
           q.firstPaidSeason=g.year+1;
           q.contractSource="generated";
+          q.contractExtras=q.extension.contractExtras;
           setClause(q,q.extension.releaseClause);
           delete q.extension;
         }else if(q.firstPaidSeason!==g.year+1){
           if(q.years>1)q.years--;
           else{
-            q.years=r.int(1,3);
+            q.years=q.age>=35?1:r.int(1,q.age>=31?2:3);
             q.contractSource="generated";
-            setClause(q,aiReleaseClause(g,team,q,q.years,q.salary));
+            q.firstPaidSeason=g.year+1;
+            delete q.contractExtras;
+            renew.push(q);
           }
         }
         q.contractExpiryYear = g.year + 1 + q.years;
         q.contractRemainingValue = roundMoney(q.salary * q.years);
       }
     }
+  }
+  coverVacancies(g,team,renew);
+  partnerWages(g,team,renew);
+  // Give a developing reserve a real path past an ageing veteran. Keep
+  // position, local-player requirements and the club budget intact.
+  const ceiling=firstTeamTarget(team,team.competition!)*1.14;
+  let cost=team.players.reduce((n,p)=>n+clubCost(p),0);
+  for(const incoming of [...team.farm??[]].sort((a,b)=>b.ovr-a.ovr)){
+    if(incoming.age>25||incoming.loan||!incoming.years)continue;
+    const out=team.players.filter(p=>p.pos===incoming.pos&&p.ovr+1<=incoming.ovr&&
+      p.id!==team.captainId&&!team.alternateCaptainIds?.includes(p.id)&&!p.loan&&!p.extension)
+      .sort((a,b)=>a.ovr-b.ovr||b.age-a.age)[0];
+    if(!out||cost-clubCost(out)+clubCost(incoming)>ceiling||
+        localBlock(g,team,[out],[incoming]))continue;
+    const i=team.farm!.indexOf(incoming);
+    team.farm![i]=out;
+    team.players[team.players.indexOf(out)]=incoming;
+    cost+=clubCost(incoming)-clubCost(out);
   }
   autoLines(team);
 }

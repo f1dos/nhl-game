@@ -38,8 +38,13 @@ test("opening power rankings use the updated active roster averages", () => {
     assert.equal(team.strengthRank, index + 1);
     assert.equal(teamOverall(team), Math.round(average(team)) + 8);
   });
-  assert.equal(carolina.realWorldForm?.pointPct, 0.8);
-  assert.equal(carolina.realWorldForm?.goalDifferential, 36);
+  assert.deepEqual(carolina.realWorldForm, {
+    date: "2026-12-29", gamesPlayed:39, pointPct:0.807692,
+    goalDifferential:79, lastTen:[8,2,0],
+  });
+  assert.equal(g.teams.reduce((n,t)=>n+t.realWorldForm!.goalDifferential,0),0);
+  for(const t of g.teams)
+    assert.equal(t.realWorldForm!.lastTen!.reduce((n,x)=>n+x,0),10);
 });
 
 test("goalie ratings regress tiny samples and preserve the Boston starter hierarchy", () => {

@@ -2,9 +2,11 @@ import {capCharge} from "./cap";
 import {readyForCall} from "./payrollPlan";
 import { autoLines, rankTeams } from "./database";
 import { reserveMove } from "./roster";
+import { needsWaivers, emergencyRecall, endEmergency, listWaiver } from "./waivers";
 import { eligibleLineup } from "./registration";
 import { baseOverall } from "./potential";
 import { juniorRestriction } from "./dealRules";
+import { tx } from "./text";
 import type { Game, Player, Team } from "./types";
 
 export type CoverSpell = {
@@ -32,11 +34,11 @@ function canDress(g:Game, t:Team, p:Player) {
 // A club at the cap can exchange an unused healthy scratch for a call-up.
 // Protect starters and paid commitments; approve both transactions first.
 function clearSpot(g:Game,t:Team,options:Player[]){
-  if(g.competition || !options.length)return;
+  if(!options.length)return;
   const protectedIds=new Set([t.captainId,...(t.alternateCaptainIds??[]),
     ...(g.coverLog??[]).filter(s=>!s.returned&&s.team===t.id).map(s=>s.player)]);
   const spares=t.players.filter(p=>!protectedIds.has(p.id)&&!p.extension&&!p.roleCommitment&&
-    baseOverall(p)<76&&readyForCall(g,p)&&!reserveMove(g,t,p).issue&&
+    baseOverall(p)<76&&readyForCall(g,p)&&!p.loan&&!needsWaivers(g,p)&&!reserveMove(g,t,p).issue&&
     t.players.filter(x=>x!==p&&group(x)===group(p)&&available(x)&&x.ovr>=p.ovr).length>=places[group(p)])
     .sort((a,b)=>a.ovr-b.ovr||b.salary-a.salary);
   for(const spare of spares){
@@ -55,7 +57,7 @@ function reassignCover(g:Game,t:Team,active:CoverSpell[],choices:Player[],date:s
   for(const old of active){
     if(old.returned)continue;
     const out=t.players.find(p=>p.id===old.player);
-    if(!out||!readyForCall(g,out)||out.roleCommitment||out.extension||out.id===t.captainId||
+    if(!out||!readyForCall(g,out)||needsWaivers(g,out,date)||out.roleCommitment||out.extension||out.id===t.captainId||
       t.alternateCaptainIds?.includes(out.id))continue;
     for(const incoming of t.farm??[]){
       if(group(incoming)!==group(out)||!readyForCall(g,incoming)||capCharge(incoming)>=capCharge(out)||
@@ -69,6 +71,9 @@ function reassignCover(g:Game,t:Team,active:CoverSpell[],choices:Player[],date:s
   }
   if(!best)return;
   const {old,out,incoming,pick}=best;
+  endEmergency(g,out,date);
+  out.league="AHL";
+  emergencyRecall(g,incoming,date);
   t.players=t.players.map(p=>p===out?incoming:p);
   t.farm=t.farm!.map(p=>p===incoming?out:p);
   old.returned=date;
@@ -90,8 +95,9 @@ export function arrangeCover(g:Game,date:string,finish=false) {
   }
   let changed=false;
   for (const t of g.teams) {
-    if (t.id===g.user) continue;
     const active=open.get(t.id)??[];
+    const managed=t.id===g.user, allowCalls=!managed||g.injuryCoverClub===t.id;
+    if(!allowCalls&&!active.length)continue;
     const injured=t.players.filter(p=>p.injury>0);
     if (!active.length && (finish || !injured.length)) continue;
     let moved=false;
@@ -106,13 +112,24 @@ export function arrangeCover(g:Game,date:string,finish=false) {
       if (!finish && needed && !replacement.injury && injured.some(p=>group(p)===unit)) continue;
       if (replacement.id===t.captainId || t.alternateCaptainIds?.includes(replacement.id) ||
           reserveMove(g,t,replacement).issue) {
-        if(finish)entry.returned=date;
+        if(finish){endEmergency(g,replacement,date);entry.returned=date}
         continue;
       }
+      endEmergency(g,replacement,date);
+      if(needsWaivers(g,replacement,date)){
+        if(!managed)listWaiver(g,t,replacement,undefined,date);
+        else g.news.unshift(replacement.name+" · "+tx(g,"Для возврата в АХЛ нужен драфт отказов. Решение за вами.","Waivers required for reassignment. Player stays up pending your decision."));
+        entry.returned=date;
+        continue;
+      }
+      if(managed)g.news.unshift(replacement.name+" · "+tx(g,"Временный вызов завершён","Injury cover ended"));
+      if(!g.competition)replacement.league="AHL";
       t.players=t.players.filter(p=>p!==replacement);
       (t.farm??=[]).push(replacement);
       const spare=entry.sentDown && t.farm.find(p=>p.id===entry.sentDown);
       if(spare && readyForCall(g,spare) && canDress(g,t,spare)){
+        if(!g.competition)spare.league="NHL";
+        if(spare.clearance)spare.clearance.checked=date;
         t.farm=t.farm.filter(p=>p!==spare);
         t.players.push(spare);
       }
@@ -121,7 +138,7 @@ export function arrangeCover(g:Game,date:string,finish=false) {
     }
     const competing=g.phase!=="playoffs" || g.bracket[g.playoffRound]?.some(s=>
       s.winner?s.winner===t.id:s.a===t.id||s.b===t.id);
-    if (!finish && competing && t.farm?.length) {
+    if (allowCalls && !finish && competing && t.farm?.length) {
       for (const unit of ["G","D","F"] as const) {
         let missing=places[unit]-t.players.filter(p=>group(p)===unit&&available(p)).length;
         if (missing<=0) continue;
@@ -133,15 +150,18 @@ export function arrangeCover(g:Game,date:string,finish=false) {
           const choices:Player[]=t.farm.filter(p=>group(p)===unit && p.years>0 && !p.loan && !p.injury && p.contractType!=="AHL")
             .sort((a,b)=>priority(b)-priority(a)||a.id.localeCompare(b.id));
           const direct=choices.find(p=>canDress(g,t,p));
-          const swap=direct?undefined:clearSpot(g,t,choices);
-          const pick=direct??swap?.pick??reassignCover(g,t,active,choices,date);
+          const swap=direct||managed?undefined:clearSpot(g,t,choices);
+          const pick=direct??swap?.pick??(managed?undefined:reassignCover(g,t,active,choices,date));
           if(!pick)continue;
           t.farm=t.farm.filter(p=>p!==pick);
           if(swap){
+            if(!g.competition)swap.spare.league="AHL";
             t.players=t.players.filter(p=>p!==swap.spare);
             t.farm.push(swap.spare);
           }
+          emergencyRecall(g,pick,date);
           t.players.push(pick);
+          if(managed)g.news.unshift(pick.name+" · "+tx(g,"Временная замена","Injury cover")+" · "+absent.name);
           const spell:CoverSpell={year:g.year,date,team:t.id,player:pick.id,name:pick.name,pos:pick.pos,
             forId:absent.id,forName:absent.name,sentDown:swap?.spare.id};
           (g.coverLog??=[]).unshift(spell);

@@ -1,11 +1,12 @@
-import {hostedNhlPlayer} from "./nhlReserve";
+import {hostedNhlPlayer,assignmentBlock} from "./nhlReserve";
 import {clubCost, payrollLimit} from "./europePay";
-import { dateForRound, defaultCalendarDate } from "./seasonCalendar";
+import {preservesKhlPlan} from "./khlFinance";
+import { dateForRound, defaultCalendarDate, preseasonStart } from "./seasonCalendar";
 import { waiverWindow } from "./leagueMarket";
 import { localBlock, noteMove } from "./registration";
 import type { Game, Player, Team } from "./types";
 import { rankTeams, autoLines } from "./database";
-import { capCharge } from "./cap";
+import { capCharge,underKhlCap } from "./cap";
 import { salaryTotal, rosterFit } from "./contracts";
 import {
   blockedRegistration,
@@ -55,7 +56,7 @@ function validLoanTerm(g: Game, d: Loan) {
     return d.end === 0 || (Number.isInteger(d.end) && d.end > d.start && d.end <= g.schedule.at(-1)!.round + 1);
   const { startedOn, returnDate } = d;
   return d.end === 0 && typeof startedOn === "string" && typeof returnDate === "string" &&
-    startedOn >= g.year + "-09-01" && returnDate <= lastRegularDate(g) &&
+    (startedOn >= preseasonStart(g) || startedOn >= g.year + "-09-01") && returnDate <= lastRegularDate(g) &&
     loanMonths.some(n => loanReturnDate(startedOn, n) === returnDate);
 }
 
@@ -104,9 +105,9 @@ export function rebuildLoans(g: Game) {
     )
       throw Error("Invalid loan contract");
     if (!d.reserve && p.years > 1)
-      owner.returningCharge = money((owner.returningCharge ?? 0) + clubCost(p));
+      owner.returningCharge = money((owner.returningCharge ?? 0) + underKhlCap(p,owner.khlYear?g.year+1:undefined,clubCost(p)));
     owner.loanCharge = money(
-      (owner.loanCharge ?? 0) + (clubCost(p) * (100 - d.share)) / 100,
+      (owner.loanCharge ?? 0) + (underKhlCap(p,owner.khlYear,clubCost(p)) * (100 - d.share)) / 100,
     );
   }
 }
@@ -164,12 +165,12 @@ export function loanQuote(
       "Loans closed until next season",
     );
   else if (
-    p.loan || hostedNhlPlayer(g,p) ||
+    assignmentBlock(g,p) || hostedNhlPlayer(g,p) ||
     p.lastLoanYear === g.year ||
     p.extension ||
     p.id === from.captainId ||
     from.alternateCaptainIds?.includes(p.id) ||
-    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year) ||
+    g.transferBook?.some((x) => x.playerId === p.id && x.year === g.year&&x.from!=="@bonus") ||
     (senior && !wantsOut && from.id !== g.user)
   )
     issue = tx(
@@ -197,7 +198,7 @@ export function loanQuote(
   )
     issue = tx(g, "Нет места для аренды", "No loan slot available");
   else if (
-    term !== 0 && (!returnDate || returnDate > lastRegularDate(g) || startedOn < g.year + "-09-01")
+    term !== 0 && (!returnDate || returnDate > lastRegularDate(g) || startedOn < preseasonStart(g))
   )
     issue = tx(
       g,
@@ -226,13 +227,15 @@ export function loanQuote(
       "Нет потребности на этой позиции",
       "No need at this position",
     );
+  else if (active&&!preservesKhlPlan(g,from,(cover.replacement?capCharge(cover.replacement):0)-capCharge(p)))
+    issue=tx(g,"Аренда оставит клуб ниже пола зарплат КХЛ","Parent club needs to protect its KHL payroll floor");
   else if (
-    salaryTotal(to) + borrower > payrollLimit(g,to) + 1e-8 ||
+    salaryTotal(to) + underKhlCap(p,to.khlYear,borrower) > payrollLimit(g,to) + 1e-8 ||
     salaryTotal(from) -
-      (active ? capCharge(p) : 0) +
-      owner +
-      (cover.replacement ? capCharge(cover.replacement) : 0) >
-      g.rules.cap + 1e-8
+      (active ? capCharge(p,p.salary,from.khlYear) : 0) +
+      underKhlCap(p,from.khlYear,owner) +
+      (cover.replacement ? capCharge(cover.replacement,cover.replacement.salary,from.khlYear) : 0) >
+        payrollLimit(g,from) + 1e-8
   )
     issue = tx(
       g,
@@ -366,7 +369,7 @@ function returnOne(g: Game, t: Team, p: Player, final: boolean, date = g.calenda
   if (
     !d.reserve &&
     owner.players.length < 30 &&
-    salaryTotal(owner) + capCharge(p) <= g.rules.cap + 1e-8
+    salaryTotal(owner) + capCharge(p,p.salary,owner.khlYear) <= payrollLimit(g,owner) + 1e-8
   )
     owner.players.push(p);
   else (owner.farm ??= []).push(p);

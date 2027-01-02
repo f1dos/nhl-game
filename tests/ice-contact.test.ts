@@ -96,9 +96,42 @@ test("a third skater steps around the blocking leg and both bodies share the loa
 });
 
 const game=newGame("TOR",260027);
+test("a station on the bench cannot mute another unit's outlet, and a pinned winger still has defensive cover",()=>{
+  const drill=(manual:"none"|"other"|"wing",counter:"support"|"vertical")=>{
+    const m=createClubMatch(game.teams.find(t=>t.id==="TOR")!,game.teams.find(t=>t.id==="MTL")!,260027,false,false);
+    const f=m.frame,t=m.teams[0],board=emptyOrders();
+    const home=f.bodies.filter(b=>b.side===0&&!b.goalie);
+    const away=f.bodies.filter(b=>b.side!==0&&!b.goalie);
+    f.stoppage=undefined;
+    home.forEach((b,i)=>Object.assign(b,{x:[0,1,1,-7,-9][i],z:[6,-6,1,6,-6][i],vx:3,vz:0}));
+    away.forEach((b,i)=>Object.assign(b,{x:7+i,z:-7+3*i,vx:0,vz:0}));
+    m["trackShift"](0);
+    const line=m.deployedLine(0);
+    const carrier=home[0];
+    Object.assign(f.puck,{x:carrier.x+.53,z:carrier.z});
+    m["takePuck"](carrier);
+    t.tactics.transition={counter,join:"fourth"};
+    const pick=boardSlots(t,"5v5",manual==="other"?(line+1)%4:line,0)[1];
+    if(manual!=="none")board.stations[pick.key]={x:82,y:16};
+    m.setPlan(t,board);
+    const clock=m["skatingTime"];
+    m["changeOfPlay"].reset(1);
+    m["changeOfPlay"].touch(carrier,clock,true,undefined);
+    const assigned=m["assignedOnIce"](0);
+    assert.equal(!!assigned,manual==="wing");
+    const locations=m["positions"](carrier,f.puck);
+    return home.map(b=>locations.get(b.id)!);
+  };
+  const normal=drill("none","support");
+  assert.notDeepEqual(normal,drill("none","vertical"));
+  assert.deepEqual(normal,drill("other","support"));
+  const wing=drill("wing","support");
+  assert.notDeepEqual(wing[1],normal[1]);
+  assert.deepEqual(wing.slice(3),normal.slice(3));
+});
 // Order the deployed line during possession. Keep the initial puck decision
 // fixed so differences in actual skating come from the bench command.
-function exercise(style:"1-3-1"|"1-2-2"|"high"|"deep"|"pinch"|"hold"|"slot"|"walls"){
+function exercise(style:"1-3-1"|"1-2-2"|"high"|"deep"|"pinch"|"hold"|"slot"|"walls",press=false){
   const m=createClubMatch(game.teams.find(t=>t.id==="TOR")!,game.teams.find(t=>t.id==="MTL")!,260027,false,false);
   const f=m.frame, t=m.teams[0];
   const home=f.bodies.filter(b=>b.side===0&&!b.goalie), away=f.bodies.filter(b=>b.side===1&&!b.goalie);
@@ -107,6 +140,10 @@ function exercise(style:"1-3-1"|"1-2-2"|"high"|"deep"|"pinch"|"hold"|"slot"|"wal
   const set=(team:SkaterBody[],coords:number[][])=>team.forEach((b,i)=>Object.assign(b,{x:coords[i][0],z:coords[i][1],vx:0,vz:0}));
   set(own?home:away,own?[[19,9],[22,-2],[15,6],[12,-6],[13,7]]:def?[[-19,10],[-17,-5],[-14,-3],[-9,-5],[-11,3]]:[[10,2],[9,-7],[6,9],[18,-4],[20,5]]);
   set(own?away:home,own?[[18,-3],[17,0],[12,2],[23,-2],[23,4]]:def?[[-15,5],[-15,-4],[-14,1],[-21,-1],[-18,4]]:[[1,3],[0,-4],[-1,4],[-7,-4],[-7,4]]);
+  // With the weak-side defender on the near post (23,4), his blade
+  // knocks the puck loose a second into the drill, regardless of the
+  // challenge timer. Test both sustained possession and that recovery.
+  if(!press && (style==="high"||style==="deep"))Object.assign(away[4],{x:16,z:8});
   const carrier=(own?home:away)[0];
   f.stoppage=undefined;
   f.puck.x=carrier.x+(own?.53:-.53);
@@ -125,8 +162,12 @@ function exercise(style:"1-3-1"|"1-2-2"|"high"|"deep"|"pinch"|"hold"|"slot"|"wal
   m.setPlan(t,board);
   const targets=m["positions"](carrier,f.puck);
   const xs=home.map(b=>targets.get(b.id)!.x).sort((a,b)=>a-b);
-  for(let i=0;i<16;i++)m.step();
-  return {xs,home};
+  let retained=true;
+  for(let i=0;i<16;i++){
+    m.step();
+    if(m["owner"]!==carrier.id)retained=false;
+  }
+  return {xs,home,retained};
 }
 
 test("1-3-1 forms three across and a single safety on the current shift",()=>{
@@ -137,8 +178,16 @@ test("1-3-1 forms three across and a single safety on the current shift",()=>{
 
 test("live point, coverage and drag commands change the actual routes",()=>{
   assert.ok(exercise("pinch").home[4].x-exercise("hold").home[4].x>5);
-  assert.ok(exercise("deep").home[1].x-exercise("high").home[1].x>6);
+  const deep=exercise("deep"),high=exercise("high");
+  assert.ok(deep.retained && high.retained);
+  assert.ok(deep.home[1].x-high.home[1].x>6);
   assert.ok(exercise("walls").home[2].z-exercise("slot").home[2].z>5);
+});
+
+test("a loose puck pulls the high skater back into the play despite his dragged station",()=>{
+  const lost=exercise("high",true), possession=exercise("high");
+  assert.equal(lost.retained,false);
+  assert.ok(lost.home[1].x-possession.home[1].x>2);
 });
 
 test("the broadcast shows the effective line call only once playback reaches the decision",()=>{

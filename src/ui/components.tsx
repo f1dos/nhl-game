@@ -1,3 +1,5 @@
+import {needsWaivers} from "../engine/waivers";
+import {reserveMove} from "../engine/roster";
 import {funds} from "../engine/europePay";
 import {embeddedMarks} from '../engine/worldMarks';
 import { clubTitle } from "../engine/worldRules";
@@ -120,6 +122,10 @@ export function PlayerTable({
 }) {
   const links = useEntityLinks();
   const ru = lang === "ru";
+  const [risk,setRisk]=useState("");
+  const activeTeam=onAssign&&links?.game.teams.find(t=>t.id===links.game.user);
+  const moveReason=(p:Player)=>links&&activeTeam?reserveMove(links.game,activeTeam,p).issue:"";
+  const exposed=(p:Player)=>links&&needsWaivers(links.game,p);
   const [sort, setSort] = useState("default");
   const [available, setAvailable] = useState(false);
   const ordered = players
@@ -264,12 +270,17 @@ export function PlayerTable({
                 <td>
                   <button
                     className="roster-assign-button"
+                    disabled={!!moveReason(p)}
+                    title={moveReason(p)||(exposed(p)?(ru?"Другой клуб может забрать игрока в течение суток":"Other clubs have 24 hours to claim this contract"):undefined)}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if(exposed(p)&&risk!==p.id){setRisk(p.id);return}
+                      setRisk("");
                       onAssign(p.id);
                     }}
+                    onBlur={()=>setRisk("")}
                   >
-                    {links?.game.competition?(ru?"В резерв":"To reserves"):ru ? "В AHL" : "To AHL"}
+                    {links?.game.waivers?.some(w=>w.player===p.id)?(ru?"На отказах":"On waivers"):exposed(p)?risk===p.id?(ru?"Подтвердить":"Confirm waivers"):(ru?"На драфт отказов":"Waive"):links?.game.competition?(ru?"В резерв":"To reserves"):ru ? "В AHL" : "To AHL"}
                   </button>
                 </td>
               )}

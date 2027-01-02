@@ -1,5 +1,17 @@
 import type {Player,Team} from "./types";
 import {RNG,clamp} from "./random";
+import type {AggregateLeg} from "./worldRules";
+
+export function shootoutRounds(home:Team,chl=false):3|5{
+  return chl||["ELH","MAXA","NL","SL"].includes(home.competition??"")?5:3;
+}
+export function overtimeRules(playoffs:boolean,context?:AggregateLeg){
+  if(context?.first)return {three:false,until:3600,shootout:false};
+  if(context?.singleOvertime)return {three:false,until:4800,shootout:true};
+  if(context?.chl==="tie")return {three:true,until:4200,shootout:true};
+  if(playoffs)return {three:context?.chl==="final",until:Infinity,shootout:false};
+  return {three:true,until:3900,shootout:true};
+}
 
 export interface Shootout {
   tally:number[];
@@ -29,21 +41,22 @@ export function breakawayChance(p:Player,goalie:Player){
 
 /** One simulated attempt per shooter. No additional minutes, shots on goal
  * or goals credited to the player. A sudden-death round always has two turns. */
-export function resolveShootout(teams:Team[],goalies:Player[],random:RNG,orders:string[][]=[],blocked:string[][]=[]){
+export function resolveShootout(teams:Team[],goalies:Player[],random:RNG,orders:string[][]=[],blocked:string[][]=[],rounds=shootoutRounds(teams[0])){
   const pool=teams.map((team,i)=>contenders(team,orders[i],blocked[i]));
   const attempts:Shootout["attempts"]=[];
   const tally=[0,0];
   const first=random.next()<.5?0:1;
   for(let round=0;;round++){
-    for(const side of [first,1-first]){
+    const opens=rounds===5&&round>=rounds?1-first:first;
+    for(const side of [opens,1-opens]){
       const shooters=pool[side];
-      const p=shooters[round%shooters.length];
+      const p=shooters[rounds===5&&round>=rounds?0:round%shooters.length];
       const goalie=goalies[1-side];
       const scored=random.next()<breakawayChance(p,goalie);
       attempts.push({side,player:p.id,name:p.name,goalie:goalie.id,scored});
       if(scored)tally[side]++;
-      const left=Math.max(0,3-(round+1));
-      const otherLeft=left+Number(side===first);
+      const left=Math.max(0,rounds-(round+1));
+      const otherLeft=left+Number(side===opens);
       if(tally[side]>tally[1-side]+otherLeft || tally[1-side]>tally[side]+left){
         const winner=tally[0]>tally[1]?0:1;
         // The goal that put the winner beyond the loser's final total,

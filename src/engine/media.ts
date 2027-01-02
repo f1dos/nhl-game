@@ -1,5 +1,6 @@
 import {funds} from "./europePay";
-import { AWARDS } from "./awards";
+import {displayedSeries,trophy} from "./worldRules";
+import { honours } from "./awards";
 import type { Game, Result } from "./types";
 
 type Copy = [string, string];
@@ -24,6 +25,7 @@ function hash(s: string) {
   return n >>> 0;
 }
 function edition(g: Game, date: string, games: Result[]): MediaStory[] {
+  const AWARDS=honours(g);
   const history = g.mediaArchive ?? [];
   const recent = new Set(
     history
@@ -121,6 +123,18 @@ function edition(g: Game, date: string, games: Result[]): MediaStory[] {
               `${name} scored ${count} for ${team} in ${r.home}–${r.away}, a ${r.goals.join("–")} finish.`,
             ),
           });
+    }
+    if(r.goals[0]===r.goals[1]){
+      const tie=g.bracket.flat().find(s=>s.games.some(m=>m.home===r.home&&m.away===r.away));
+      const result=r.home+" "+score+" "+r.away;
+      headlines.push({
+        clubs,beat:"league",subject:"draw/"+r.home+"/"+r.away+"/"+date,
+        headline:pair(result+" · ничья",result+" · draw"),
+        body:tie?.winner
+          ?pair("По сумме двух встреч дальше проходит "+tie.winner+".",tie.winner+" advance on aggregate.")
+          :pair("Победителя определит ответный матч.","The return leg will decide who advances."),
+      });
+      continue;
     }
     const stem = win + "/" + lose + "/" + date;
     if (
@@ -379,13 +393,13 @@ function edition(g: Game, date: string, games: Result[]): MediaStory[] {
         clubs: [s.a, s.b],
         subject: "series/" + s.a + "/" + s.b,
         headline: pair(
-          s.winner + (champ ? " завоёвывает Кубок Стэнли" : " закрывает серию"),
+          s.winner + (champ ? " завоёвывает "+trophy(g.competition,true) : " закрывает серию"),
           s.winner +
-            (champ ? " lifts the Stanley Cup" : " closes out the series"),
+            (champ ? " lifts the "+trophy(g.competition,false) : " closes out the series"),
         ),
         body: pair(
-          `Серия ${s.a} — ${s.b} завершилась со счётом ${s.wins.join("–")}. Потребовалось матчей: ${s.games.length}.`,
-          `${s.a} and ${s.b} finished ${s.wins.join("–")} after ${s.games.length} games.`,
+          `${s.a} — ${s.b} · ${displayedSeries(g,s).join("–")} · Матчи в серии — ${s.games.length}.`,
+          `${s.a} vs ${s.b} · ${displayedSeries(g,s).join("–")} · ${s.games.length} ${s.games.length===1?"game":"games"}.`,
         ),
       };
     });

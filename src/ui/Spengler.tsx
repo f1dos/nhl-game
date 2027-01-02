@@ -15,7 +15,7 @@ import { SpatialMatch } from "../engine/spatialMatch";
 import { worldMarks } from "../engine/worldMarks";
 import type { Game } from "../engine/types";
 import KeyMatch from "./KeyMatch";
-import "./spengler.css";
+
 
 export function DavosBadge({ id, size = 28 }: { id: string; size?: number }) {
   return id === "USC" ? (

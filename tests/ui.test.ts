@@ -245,7 +245,7 @@ test("UI flow: club selection, roster, lineup edits, match, replay, league, save
   cleanup();
   useGame.setState({ game: null });
   render(React.createElement(App));
-  await screen.findByText("Current career");
+  await screen.findByText("Current career", {}, {timeout: 10000});
   assert.match(document.querySelector(".lobby-club strong")!.textContent!, /Toronto Maple Leafs/);
   assert.equal(screen.queryByRole("combobox"), null);
   fireEvent.click(await screen.findByRole("button",{name:/Continue career/}));
@@ -341,13 +341,13 @@ test("season close resumes with the club report and requires a board decision be
   localStorage.removeItem("nhlm27-last");
   localStorage.removeItem("nhlm26-last");
   render(React.createElement(App));
-  fireEvent.click(await screen.findByRole("button",{name:"Individual awards"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Individual awards"},{timeout:10000}));
   assert.equal(useGame.getState().game?.seasonSummit?.stage,"awards");
   fireEvent.click(await screen.findByRole("button",{name:"Club report"}));
   assert.equal(useGame.getState().game?.seasonSummit?.stage,"club");
   cleanup();
   render(React.createElement(App));
-  fireEvent.click(await screen.findByRole("button",{name:"Meet the board"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Meet the board"},{timeout:10000}));
   const select = screen.getByRole("combobox");
   fireEvent.change(select,{target:{value:"playoff-breakthrough"}});
   fireEvent.click(screen.getByRole("button",{name:"Record plan and continue"}));

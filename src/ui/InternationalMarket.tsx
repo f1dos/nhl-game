@@ -187,7 +187,8 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
   const tradeProtection=protection&&protectionYear(game,p,firstYear)<firstYear+years?protection:undefined;
   const [clause,setClause]=useState<ReleaseClause|undefined>(offer?.releaseClause);
   const fixed=report.exact&&!!internationalExit(game,c);
-  const terms={salary,years,signingBonus:bonus,transferFee:fixed?report.fee??transferFee:transferFee,role,developmentPlan,tradeProtection,releaseClause:clause};
+  const [playerExit,setExit]=useState(offer?.playerExit??0);
+  const terms={salary,years,signingBonus:bonus,transferFee:fixed?report.fee??transferFee:transferFee,role,developmentPlan,tradeProtection,releaseClause:clause,playerExit:playerExit||undefined};
   const contacted=c.contactedBy===game.user;
   const hold=nhlBlock(game,p);
   const rights=nhlReserve(game,p);
@@ -248,6 +249,7 @@ function Deal({game,edit,c,budget,listed,league,club,cap,pin}:Props & {
         <label>{tr("Выкуп","Release fee")} · {game.competition?"€":"$M"}<input disabled={fixed||c.transferStatus!=="release-required"} {...amountProps(game,terms.transferFee,release)}/></label>
         <label>{tr("Роль","Role")}<Select value={role} onChange={e=>promise(e.target.value as InternationalRole)}>{(Object.keys(roleNames) as InternationalRole[]).map(k=><option key={k} value={k}>{roleNames[k]}</option>)}</Select></label>
         {!game.competition&&p.age>24&&<ProtectionField g={game} p={p} years={years} firstYear={firstYear} value={tradeProtection} onChange={setProtection}/>}
+        {game.competition&&<label>{tr("Выкуп игроком","Player exit fee")} · €<input {...amountProps(game,playerExit,setExit,0,.01,salary*4)}/></label>}
         <ReleaseField g={game} p={p} years={years} wage={report.exact?report.salary:undefined} value={clause} onChange={setClause}/>
         <label className="im-check"><input type="checkbox" checked={developmentPlan} onChange={e=>develop(e.target.checked)}/>{tr("План развития","Development plan")}</label>
         {problem?<p role="alert">{problem}</p>:<div className="im-balance">{report.exact&&<span>{tr("Оценка","Appeal")} <strong>{score}/100</strong></span>}<span>{tr("Вся сделка","Total outlay")} <b>{money(salary*years+bonus+terms.transferFee)}</b></span><span>{tr("Останется","Cap left")} <b>{money(cap-salary)}</b></span></div>}

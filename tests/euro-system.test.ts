@@ -183,7 +183,8 @@ test("loan months stay on the original day, capped by the target month", () => {
   const to = g.teams.find(t => t.id === g.user)!;
   const from = g.teams.find(t => t !== to && [...t.players, ...t.farm!].some(p => !loanQuote(g, t, to, p, 75, 1).issue))!;
   const p = [...from.players, ...from.farm!].find(p => !loanQuote(g, from, to, p, 75, 1).issue)!;
-  for (const [term, due] of [[1,"2026-10-15"], [2,"2026-11-15"], [3,"2026-12-15"], [6,"2027-03-15"]] as const) {
+  assert.equal(g.calendar!.date,"2026-08-24");
+  for (const [term, due] of [[1,"2026-09-24"], [2,"2026-10-24"], [3,"2026-11-24"], [6,"2027-02-24"]] as const) {
     const q = loanQuote(g, from, to, p, 75, term);
     assert(!q.issue, q.issue);
     assert.equal(q.returnDate, due);
@@ -193,20 +194,20 @@ test("loan months stay on the original day, capped by the target month", () => {
 });
 test("daily calendar returns a loanee once on the due date after a save", () => {
   const { g, p, from } = deal(2);
-  assert.match(loanLabel(g, p.loan!), /Nov 15, 2026/);
+  assert.match(loanLabel(g, p.loan!), /Oct 24, 2026/);
   const invalid = structuredClone(g);
-  currentLoans(invalid)[0].deal.returnDate = "2026-11-16";
+  currentLoans(invalid)[0].deal.returnDate = "2026-10-25";
   assert.throws(() => reload(invalid));
   const saved = reload(g);
-  while (saved.calendar!.date < "2026-11-14") advanceDay(saved);
+  while (saved.calendar!.date < "2026-10-23") advanceDay(saved);
   assert(currentLoans(saved).some(x => x.p.id === p.id));
   advanceDay(saved);
-  assert.equal(saved.calendar!.date, "2026-11-15");
+  assert.equal(saved.calendar!.date, "2026-10-24");
   assert(!currentLoans(saved).some(x => x.p.id === p.id));
   const owner = saved.teams.find(t => t.id === from.id)!;
   assert([...owner.players, ...owner.farm!].some(x => x.id === p.id));
   advanceDay(saved);
-  assert.deepEqual(saved.transactions!.filter(x => x.mechanism === "return" && x.playerIds?.includes(p.id)).map(x => x.date), ["2026-11-15"]);
+  assert.deepEqual(saved.transactions!.filter(x => x.mechanism === "return" && x.playerIds?.includes(p.id)).map(x => x.date), ["2026-10-24"]);
 });
 test("round-based agreements from existing saves retain their old expiry", () => {
   for (const end of [5, 10]) {
@@ -223,7 +224,7 @@ test("round-based agreements from existing saves retain their old expiry", () =>
 });
 test("loan holds parent rights, wage split, locks, save migration and automatic return", () => {
   const { g, p, to, from, salary } = deal(1);
-  assert.equal(p.loan!.returnDate, "2026-10-15");
+  assert.equal(p.loan!.returnDate, "2026-09-24");
   assert.equal(capCharge(p) + from.loanCharge!, salary);
   assert(quoteBuyout(g, to, p).reason);
   assert(!canRenew(p, g));
@@ -234,10 +235,10 @@ test("loan holds parent rights, wage split, locks, save migration and automatic 
   currentLoans(invalid)[0].deal.share = -1;
   assert.throws(() => reload(invalid));
   const saved = reload(g);
-  while (dateForRound(saved).toISOString().slice(0, 10) < "2026-10-15") advance(saved);
+  while (dateForRound(saved).toISOString().slice(0, 10) < "2026-09-24") advance(saved);
   assert(currentLoans(saved).some(x => x.p.id === p.id));
   advance(saved);
-  assert.equal(saved.transactions!.find(x=>x.mechanism==="return" && x.playerIds?.includes(p.id))?.date, "2026-10-15");
+  assert.equal(saved.transactions!.find(x=>x.mechanism==="return" && x.playerIds?.includes(p.id))?.date, "2026-09-24");
   assert.equal(
     currentLoans(saved).some((x) => x.p.id === p.id),
     false,
@@ -416,7 +417,7 @@ test("Dutch clubs can still enter the next preseason with a legal roster", () =>
 });
 
 test("Czech Extraliga guidance is not the Maxa hard cap, and training matters in Britain", () => {
-  assert.equal(limits({ competition: "MAXA", id: "ZLN" }, 2026).match, 6);
+  assert.equal(limits({ competition: "MAXA", id: "ZLN" }, 2026).match, 3);
   assert.equal(
     limits({ competition: "ELH", id: "KOM" }, 2026).match,
     undefined,

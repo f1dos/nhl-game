@@ -3,6 +3,12 @@ import { execFileSync } from "node:child_process";
 
 // NHL roster and draft records correct four transposed HockeyTech dates.
 const verifiedBirthDates = {
+  // NHL Records roster dates take precedence over transposed affiliate dates.
+  "ahl-9719": "2004-04-05",
+  "ahl-10195": "2006-01-01",
+  "ahl-11367": "2005-06-10",
+  "ahl-9241": "2002-07-22",
+  "ahl-11123": "2003-07-03",
   "ahl-10016": "2004-02-04",
   "ahl-8617": "2002-04-12",
   "ahl-10459": "2001-07-01",

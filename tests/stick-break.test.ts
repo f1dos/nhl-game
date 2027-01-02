@@ -1,9 +1,23 @@
 import {test} from "node:test";
 import {strict as assert} from "node:assert";
+import {SpatialMatch} from "../src/engine/spatialMatch";
 import {newGame} from "../src/engine/database";
 import {createClubMatch} from "../src/engine/careerMatch";
 import {KeyPlays} from "../src/engine/keyPlays";
 import type {StickWear} from "../src/engine/stickWear";
+
+test("a draw clears broken equipment even with presentation disabled",()=>{
+  const game=newGame();
+  const match=new SpatialMatch(game.teams[0],game.teams[1],17);
+  const skater=match.frame.bodies.find(b=>!b.goalie)!;
+  const draw=match as unknown as {faceoff():void};
+  skater.missingStick=true;
+  match.frame.brokenShaft={id:skater.id,tick:match.frame.tick,mode:"battle",
+    x:skater.x,z:skater.z,vx:0,vz:0,spin:5,split:.55};
+  draw.faceoff();
+  assert.equal(match.frame.brokenShaft,undefined);
+  assert.equal(skater.missingStick,undefined);
+});
 
 // Only force the equipment roll. Both the stroke/duel and puck contact
 // must be earned in the normal simulation.

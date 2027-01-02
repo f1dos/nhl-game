@@ -9,8 +9,11 @@ import {
 } from "../src/engine/management";
 import { nextSeason } from "../src/engine/season";
 import { validateSave } from "../src/engine/saves";
+import {proRecord} from "../src/engine/waivers";
 import {
   battleSpots,
+  campDates,
+  processPreseasonDay,
   cupStandings,
   setCampOverride,
 } from "../src/engine/preseason";
@@ -62,6 +65,16 @@ const legalRoster = (g: Game) => {
   }
 };
 
+test("a keep instruction never silently waives a veteran or mislabels waivers as a cap issue",()=>{
+  const g=career("en"),camp=g.preseason!;
+  const invited=camp.candidates.find(c=>c.source!=="nhl"&&c.group==="F")!;
+  setCampOverride(g,invited.playerId,"keep");
+  processPreseasonDay(g,campDates(g.year,g).finalCuts);
+  assert.equal(invited.status,"farm");
+  assert.match(camp.decisions.find(x=>x.playerId===invited.playerId)!.reason.en,/waivers/i);
+  assert.ok(!g.waivers?.some(w=>w.owner===g.user));
+});
+
 test("preseason camp: battles, cuts, cup winner, no NHL stat impact", () => {
   const g = career("en");
   const before = nhlSnapshot(g);
@@ -74,6 +87,10 @@ test("preseason camp: battles, cuts, cup winner, no NHL stat impact", () => {
   assert.equal(camp.cup.teams[0], "TOR");
   // Manager instruction is honoured at the final cuts.
   const invitee = camp.candidates.find((c) => c.source !== "nhl")!;
+  // Toronto's incumbent forwards now all require waivers. Give one
+  // incumbent a real clearance window for the legal swap scenario.
+  const waived=g.teams.find(t=>t.id===g.user)!.players.find(p=>p.name==="Colton Sissons")!;
+  waived.clearance={games:proRecord(g,waived).games,days:0,checked:g.calendar!.date};
   setCampOverride(g, invitee.playerId, "keep");
   const orgSize = (game: Game) => {
     const t = game.teams.find((x) => x.id === "TOR")!;

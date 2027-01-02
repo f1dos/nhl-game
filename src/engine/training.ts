@@ -1,4 +1,4 @@
-import { syncGoalieRoles } from "./ratings";
+import { adjustRosterOverall, syncGoalieRoles } from "./ratings";
 import { belowScoringRole } from "./seasonReview";
 import type { Team, TrainingSchedule, TrainingSession } from "./types";
 import { overall, resolveOpeningInjury } from "./ratings";
@@ -10,6 +10,22 @@ import {
   physioRecovery,
 } from "./staff";
 export type TrainingPlan = "balanced" | "recovery" | "shooting" | "defense";
+export type IndividualFocus = "skills"|"offense"|"defense"|"conditioning"|"goalie"|"tactical"|"recovery";
+type Athlete = Team["players"][number];
+export function focusOptions(p:Athlete):IndividualFocus[]{
+  return p.pos==="G"?["goalie","conditioning","recovery"]:["skills","offense","defense","tactical","conditioning","recovery"];
+}
+export function assignTraining(t:Team,id:string,focus?:IndividualFocus){
+  const p=t.players.find(x=>x.id===id)??t.farm?.find(x=>x.id===id);
+  if(!p||focus!==undefined&&!focusOptions(p).includes(focus))throw Error("Invalid individual training");
+  if(focus)(t.personalTraining??={})[id]=focus;
+  else if(t.personalTraining)delete t.personalTraining[id];
+}
+export const effectiveFocus=(team:Team,p:Athlete)=>{
+  const selected=team.personalTraining?.[p.id];
+  if(p.injury>0||p.fatigue>=58)return "recovery";
+  return selected&&focusOptions(p).includes(selected)?selected:undefined;
+};
 
 export const balancedWeek: TrainingSchedule = {
   intensity: "normal",
@@ -53,6 +69,17 @@ export const skillFocus: Partial<Record<TrainingSession, string[]>> = {
   conditioning: ["stamina", "strength", "durability"],
 };
 
+const goalieAreas=new Set(["reflexes","goaliePosition","reboundControl"]);
+export function practiceKeys(team:Team,p:Athlete,sessions:TrainingSession[],extra=0){
+  const individual=effectiveFocus(team,p);
+  if(individual==="recovery"||!sessions.some(s=>s!=="rest"&&s!=="recovery"))return [];
+  const keys=[...(individual?skillFocus[individual]??[]:[]),...sessions.flatMap(s=>skillFocus[s]??[])];
+  return [...new Set(keys)].filter(k=>p.pos==="G"
+    ?goalieAreas.has(k)||k==="durability"||k==="stamina":!goalieAreas.has(k)).slice(0,3+extra);
+}
+export function individualLoad(focus?:IndividualFocus){
+  return !focus||focus==="recovery"?0:focus==="conditioning"?3:1;
+}
 export function trainingLoad(team: Team) {
   const schedule = ensureTrainingSchedule(team);
   const sessions = schedule.days.flatMap((day) => [day.morning, day.afternoon]);
@@ -78,11 +105,14 @@ function recoverInjury(player: Team["players"][number], days: number) {
   player.injuryReturnDate = player.injuryReport = player.injurySource = undefined;
 }
 
-// A demotion must not pause rehabilitation or grant extra NHL training.
-export function recoverFarm(team: Team, days = 1) {
+// No injury day is counted twice for a player temporarily covering the first team.
+export function recoverFarm(team: Team, days = 1, trained?:Athlete[]) {
   for (const player of team.farm ?? []) {
-    if (player.injury > 0 && !team.players.some(p => p.id === player.id))
-      recoverInjury(player, days);
+    if(trained?.includes(player))continue;
+    if((player.injury>0||player.fatigue>0)&&!team.players.some(p=>p.id===player.id)){
+      if(player.injury>0)recoverInjury(player,days);
+      player.fatigue=Math.max(0,player.fatigue-4);
+    }
   }
 }
 
@@ -109,7 +139,6 @@ export function trainTeam(team: Team, playoffYear?: number,medical=0) {
     (team.staff ? physioRecovery(team) + relief : 0);
   const extraHeal = (!!team.staff && doctorExtraHeal(team, team.trainingTicks)) ||
     (medical>0 && team.trainingTicks%[0,12,8,6][medical]===0);
-  recoverFarm(team, extraHeal ? 2 : 1);
   const boosts = sessions.map((session) =>
     team.staff ? coachBoost(team, session) : { extraKeys: 0, extraGain: 0 },
   );
@@ -121,12 +150,26 @@ export function trainTeam(team: Team, playoffYear?: number,medical=0) {
     team.goalie,
   ]);
   const developmentTick = Math.floor(team.trainingTicks / 6);
-  for (const player of team.players) {
-    player.fatigue = Math.max(0, Math.min(100, player.fatigue - recovery));
+  if(team.personalTraining&&team.trainingTicks%7===1){
+    for(const id of Object.keys(team.personalTraining))
+      if(!team.players.some(p=>p.id===id)&&!team.farm?.some(p=>p.id===id))delete team.personalTraining[id];
+  }
+  const activeSession=sessions.some(s=>s!=="rest"&&s!=="recovery");
+  // A reserve can follow a personal programme with his affiliate. Use the
+  // scratch cadence, no first-team staff bonuses and the same annual ceiling.
+  const prospects=team.personalTraining?team.farm?.filter(p=>team.personalTraining![p.id]&&!team.players.some(q=>q.id===p.id)):[];
+  const squad=prospects?.length?[...team.players,...prospects]:team.players;
+  for (const [index,player] of squad.entries()) {
+    const affiliate=index>=team.players.length;
+    const focus=effectiveFocus(team,player);
+    // Replace part of the ice session, not a third practice on a day off.
+    const relief=focus==="recovery"?Math.max(9+medical,recovery+3):
+      recovery-(activeSession?individualLoad(focus):0);
+    player.fatigue=Math.max(0,Math.min(100,player.fatigue-relief));
     const unavailable = player.injury > 0;
     if (unavailable) recoverInjury(player, extraHeal ? 2 : 1);
     if (
-      unavailable ||
+      unavailable || focus==="recovery" || !activeSession ||
       team.trainingTicks % 6 !== 0 ||
       player.age >= 31 ||
       player.ovr >= player.potential ||
@@ -145,32 +188,23 @@ export function trainTeam(team: Team, playoffYear?: number,medical=0) {
     const budget = age <= 21 ? 2 : 1;
     if (ability >= Math.min(ceiling, start + budget)) continue;
     player.trainingStartOverall = start;
-    const focuses = sessions.flatMap((session) => skillFocus[session] ?? []);
-    const keys =
-      player.pos === "G"
-        ? focuses.filter((key) =>
-            [
-              "reflexes",
-              "goaliePosition",
-              "reboundControl",
-              "stamina",
-              "durability",
-            ].includes(key),
-          )
-        : focuses.filter(
-            (key) =>
-              !["reflexes", "goaliePosition", "reboundControl"].includes(key),
-          );
+    const keys=practiceKeys(team,player,sessions,affiliate?0:extraKeys);
+    if(!keys.length)continue;
     const gain =
-      (schedule.intensity === "high" && (player.motivation ?? 50) >= 70
+      (schedule.intensity === "high" && (player.motivation ?? 50) >= 70 && player.fatigue<35
         ? 2
-        : 1) + extraGain;
-    for (const key of [...new Set(keys)].slice(0, 3 + extraKeys))
+        : 1) + (affiliate?0:extraGain);
+    for (const key of keys)
       player.attributes[key] = Math.min(99, player.attributes[key] + gain);
     player.ovr = overall(player.pos, player.attributes, player.archetype);
+    // Several skill boosts in one session can cross the final OVR step.
+    // A cold streak must not hide a permanent gain above the player's ceiling.
+    const upper=Math.min(ceiling,start+budget)+(player.formAdjustment??0);
+    if(player.ovr>upper)adjustRosterOverall(player,Math.max(30,upper));
     player.potential = Math.max(ceiling, player.ovr);
     player.potentialBeforeForm = player.ovr > ceiling ? ceiling : undefined;
   }
+  recoverFarm(team,extraHeal?2:1,prospects);
 }
 
 /**

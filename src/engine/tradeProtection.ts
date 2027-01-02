@@ -106,6 +106,9 @@ export function vetoes(v:ProtectionView|undefined,destination:string){
   return !!v&&(v.kind!=="M-NTC"||v.teams.includes(destination)!==v.allowed);
 }
 export function blockedTrade(g:Game,p:Player,to:string,date=g.calendar?.date){
+  if(g.summerMarket?.sheets.some(s=>!s.result&&s.player===p.id))return tx(g,"Ожидание решения по оффер-шиту","Offer sheet pending");
+  if(g.waivers?.some(w=>w.player===p.id||w.recall===p.id))return tx(g,"Драфт отказов","Waivers pending");
+  if(p.matchedThrough&&(date??g.year+"-09-15")<=p.matchedThrough)return tx(g,"Нельзя обменять после повторения оффер-шита до ","Offer sheet matched · no trade through ")+p.matchedThrough;
   const v=protectionFor(g,p,date);
   if(!v||!vetoes(v,to))return "";
   return p.name+" · "+v.kind+" · "+(v.kind==="M-NTC"

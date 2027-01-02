@@ -54,7 +54,12 @@ for team,page in clubs.items():
                     year += 1
                 if team == 'VAN' and key == 'elias pettersson':
                     key += '|D' if player['officialPosition'] == 'D' else '|C'
-                contracts[team+'|'+key] = ['RFA' if status=='RFA' else 'UFA', cap_hits, salaries]
+                # The provider includes qualifiers, e.g. RFA (Arb) and
+                # RFA (10.2). Neither grants unrestricted free agency.
+                status_code = (status or '').strip().upper().split('(', 1)[0].strip()
+                if status_code not in ('UFA', 'RFA'):
+                    raise ValueError(f'Unrecognised expiry status for {team} / {key}: {status!r}')
+                contracts[team+'|'+key] = [status_code, cap_hits, salaries]
                 owners.setdefault(key,set()).add(team)
                 births.setdefault((team,player.get('born')), []).append(key)
     for pick in page['draftPicks']:

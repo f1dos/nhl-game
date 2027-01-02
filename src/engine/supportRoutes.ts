@@ -11,15 +11,26 @@ export function neutralTrap(spots:Map<string,Dot>, rest:SkaterBody[], defence:Sk
   const last=defence.reduce((a,b)=>a.x*d+.32*Math.sign(puck.z)*a.z <
     b.x*d+.32*Math.sign(puck.z)*b.z?a:b);
   const line=rest.filter(b=>b!==last).sort((a,b)=>a.z-b.z);
-  const depth=clamp(d*puck.x-5.3-clamp(rushSpeed*.21,0,1.9),-15,9);
+  // Hold a line at the blue stripe as the rush arrives. Matching the carrier
+  // with a constant seven-metre gap used to concede an uncontested entry.
+  // High speed adds a cushion. A wide chip can still beat the near skater.
+  const advance=d*puck.x;
+  const approach=clamp((5-advance)/10,0,1);
+  const set=approach*approach*(3-2*approach);
+  const cushion=clamp(rushSpeed*.21,0,1.9);
+  const depth=clamp(advance-(5.3+cushion)*(1-set)-(2.15+.45*cushion)*set,-12,9);
   const slide=clamp(puck.z*.26,-2.35,2.35);
   const half=clamp(lane,4.8,8.5);
   line.forEach((b,i)=>{
     const strong=(i-1)*Math.sign(puck.z);
     const x=depth+.52*strong;
-    spots.set(b.id,{x:d*x,z:slide+(i-1)*half});
+    const base=slide+(i-1)*half;
+    const close=set*clamp(1-Math.abs(base-puck.z)/half,0,1);
+    const shoulder=clamp(puck.z*.87,-10.65,10.65);
+    spots.set(b.id,{x:d*(x+.48*close),z:base+(shoulder-base)*close});
   });
-  spots.set(last.id,{x:d*(depth-6.1),z:slide*.44});
+  // Cover behind the three, with the stick shading the crossing pass.
+  spots.set(last.id,{x:d*(depth-6.1-.6*set),z:slide*(.44-.28*set)});
 }
 
 type Move={player:SkaterBody;goal:Dot;intent:Dot;shift:Dot;priority:number};

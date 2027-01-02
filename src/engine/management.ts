@@ -1,3 +1,4 @@
+import {leaveRoom} from "./playerOutlook";
 import {advanceSpengler,pendingSpengler} from "./spengler";
 import {reviewCalls} from "./tradeCalls";
 import {balanceTriples} from "./benchWorld";
@@ -6,8 +7,12 @@ import {blockedTrade} from "./tradeProtection";
 import {reviewForeignExits} from "./releaseMarket";
 import {funds} from "./europePay";
 import {payrollLimit} from "./europePay";
-import {fitsPlan, canBudgetDeal, nhlAI, recallFund, payrollYear} from "./payrollPlan";
+import {preservesKhlPlan,regulatedKhl} from "./khlFinance";
+import {pendingIcePick} from "./icePlayoffPick";
+import {fitsPlan, canBudgetDeal, nhlAI, recallFund, payrollYear, nhlPayrollFloor,fullStrengthPay, keepsPayrollFloor,readyForCall,unitOf} from "./payrollPlan";
+import {callUpFromFarm,reserveMove} from "./roster";
 import { defaultCalendarDate, preseasonStart } from "./seasonCalendar";
+import { processWaivers, waiverAlert } from "./waivers";
 import { settleLoans } from "./loans";
 import {waiverWindow} from "./leagueMarket";
 import {localBlock,noteMove,netBlock} from "./registration";
@@ -357,9 +362,13 @@ function processDeadlines(g: Game, date: string) {
 
 export function prepareFrontOffices(g:Game) {
   if(g.staffYear!==g.year || !g.staffMarket)ensureStaff(g);
+  // Some older saves carry the fallback strategy for every GM, even
+  // with a valid planYear. Repair before opening night, never mid-season.
+  const uniform=g.round===0 && g.teams.length>=4 && g.teams.every(t=>
+    t.id===g.user || (!t.record.gp && t.aiProfile?.strategy==="wild-card-hunt"));
   for(const t of g.teams){
     const p=t.aiProfile??=createProfile(t);
-    if(t.id===g.user||p.planYear===g.year)continue;
+    if(t.id===g.user||(!uniform && p.planYear===g.year))continue;
     p.planYear=g.year;
     if(!t.record.gp){
       // A relative preseason assessment keeps an above-average league from
@@ -425,7 +434,7 @@ export function reviewContracts(g:Game,date:string,opening=false) {
   if(!candidates.length)return;
   const outlook=leagueOutlook(g);
   const reviews=candidates.flatMap(team=>{
-    const future=(g.competition?payrollLimit(g,team):nextCap(g))-committedNextSeason(g,team);
+    const future=(g.competition&&!regulatedKhl(g)?payrollLimit(g,team):nextCap(g))-committedNextSeason(g,team);
     const plan=outlook.get(team.id)!;
     const level=domesticLevel(team);
     const covered=new Set((g.coverLog??[]).filter(s=>!s.returned&&s.team===team.id).map(s=>s.player));
@@ -476,11 +485,16 @@ function legalSwap(
 ) {
   const pa = a.players.find((player) => player.id === aPlayerId)!;
   const pb = b.players.find((player) => player.id === bPlayerId)!;
+  if(g.competition==="KHL"&&(!preservesKhlPlan(g,a,capCharge(pb)-capCharge(pa))||
+    !preservesKhlPlan(g,b,capCharge(pa)-capCharge(pb))))return false;
+  if(!g.competition){
+    if(!keepsPayrollFloor(g,a,[pa],[pb]) || !keepsPayrollFloor(g,b,[pb],[pa]))return false;
+  }
   return (
     !blockedTrade(g,pa,b.id)&&!blockedTrade(g,pb,a.id)&&
-    (payroll(a.players) + fixedCharge(a)) - capCharge(pa) + capCharge(pb) <= cap &&
-    (payroll(b.players) + fixedCharge(b)) - capCharge(pb) + capCharge(pa) <= cap &&
-    (!!g.competition || (fitsPlan(g,a,a.players.map(p=>p===pa?pb:p)) && fitsPlan(g,b,b.players.map(p=>p===pb?pa:p))))
+    (payroll(a.players,a.khlYear) + fixedCharge(a)) - capCharge(pa,pa.salary,a.khlYear) + capCharge(pb,pb.salary,a.khlYear) <= (g.competition?payrollLimit(g,a):cap)+1e-8 &&
+    (payroll(b.players,b.khlYear) + fixedCharge(b)) - capCharge(pb,pb.salary,b.khlYear) + capCharge(pa,pa.salary,b.khlYear) <= (g.competition?payrollLimit(g,b):cap)+1e-8 &&
+    fitsPlan(g,a,a.players.map(p=>p===pa?pb:p)) && fitsPlan(g,b,b.players.map(p=>p===pb?pa:p))
   );
 }
 
@@ -505,7 +519,7 @@ function marketSchedule(g:Game) {
     const pool=Math.max(2,Math.round(g.teams.length*Math.min(1,Math.sqrt(sample/52))));
     for(let i=0;i<pool;i++){
       const target=level+(i===0?10:i%4===0?5:i%2===0?0:-4);
-      add(domesticRole(g.teams[0],target),i%4===3?0:rng.int(2,Math.min(144,Math.floor((Date.parse(deadline)-Date.parse(g.year+"-10-07"))/86400000))));
+      add(domesticRole(g.teams[0],target),i%4===3?0:rng.int(2,Math.min(144,Math.floor((Date.parse(deadline)-dateForRound(g,0).getTime())/86400000))));
     }
     return slots;
   }
@@ -569,7 +583,7 @@ function processVacancies(g:Game,date:string){
       const baseline=last?baseRating(last):domesticLevel(team)-4;
       const reserve=team.farm?.some(p=>p.pos===pos&&p.injury<=0&&p.contractType!=="AHL"&&baseRating(p)>=baseline&&p.salary<=space);
       if(reserve)continue;
-      const player=options.find(p=>p.pos===pos && !blockedRegistration(g,team,p) &&
+      const player=options.find(p=>p.pos===pos && !blockedRegistration(g,team,p,[],date) &&
         baseRating(p)>=baseline+(cover?-4:2) && (!rebuild||p.age<=27||cover) && askingSalary(p,g,team.id)<=space-(cover?0:cushion));
       if(!player)continue;
       const wage=askingSalary(player,g,team.id);
@@ -665,6 +679,7 @@ export function seekCapRelief(g:Game,date:string){
           if(!pick)continue;
           const score=6*Math.min(-plan.room,gain)-drop*.65-burden*.37+pick.round*.2+
             Math.min(20,other.room)*.06+Number(buyer.aiProfile?.strategy==="draft-lottery")+
+            Math.min(gain,Math.max(0,nhlPayrollFloor(other.cap)-other.committed))+
             rng.next()*1.25-(absorbed.get(buyer.id)??0)*1.5;
           if(best&&score<=best.score)continue;
           if(!legalSwap(g,buyer,t,replacement.id,veteran.id,g.rules.cap))continue;
@@ -736,7 +751,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
     return clubs.map(buyer => ({buyer,score:rosterFit(buyer.team,pa)+rng.next()*7
       + buyerWeight(plans.get(buyer.team.id)!,buyer.team,pa)
       - (plans.get(buyer.team.id)!.direction==="hold" && buyer.team.aiProfile?.strategy === "draft-lottery" && pa.age >= 27 ? 12 : 0)}))
-      .filter(({buyer})=>buyer!==club && !blockedTrade(g,pa,buyer.team.id,date) && !paired.has(club.team.id+"/"+buyer.team.id) && !blockedRegistration(g,buyer.team,pa))
+      .filter(({buyer})=>buyer!==club && !blockedTrade(g,pa,buyer.team.id,date) && !paired.has(club.team.id+"/"+buyer.team.id) && !blockedRegistration(g,buyer.team,pa,[],date))
       .sort((a,b)=>b.score-a.score);
   }
   if(g.competition&&!straight){
@@ -761,8 +776,18 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
       const a=club.team,b=buyer.team;
       const returns = buyer.players.filter(p=>!p.loan&&!p.extension&&p.id!==b.captainId&&!b.alternateCaptainIds?.includes(p.id)&&p.pos === pa.pos && baseRating(p)<=85)
         .sort((x,y)=>rosterFit(a,y)-rosterFit(a,x));
+      // Reject impossible packages before projecting thirty contracts over
+      // multiple years. This filter must not consume any random draws.
+      const rating = baseRating(pa);
+      const premium = !g.competition && (star || rating >= premiumTradeRating);
+      if (premium && buyer.picks.filter(p => p.round === 1).length < starFirstRounds(rating)) continue;
       for (const pb of returns) {
-        if (blockedTrade(g,pb,a.id,date)||localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb)||pa.pos !== pb.pos || !legalSwap(g,a,b,pa.id,pb.id,g.rules.cap)) continue;
+        const back = baseRating(pb);
+        if (premium && back < starReturnRating(rating)) continue;
+        if (!g.competition && !premium && (straight
+          ? tierFor(back) !== tier || Math.abs(rating - back) > 3 || Math.abs(marketValue(pa)-marketValue(pb)) > 5
+          : back > Math.min(78,rating-4) || marketValue(pa)-marketValue(pb) < 11)) continue;
+        if (blockedTrade(g,pb,a.id,date)||localBlock(g,a,[pa],[pb])||localBlock(g,b,[pb],[pa])||blockedRegistration(g,a,pb,[pa],date)||pa.pos !== pb.pos || !legalSwap(g,a,b,pa.id,pb.id,g.rules.cap)) continue;
         if(g.competition){
           // No draft pick currency in these leagues. Both rosters must benefit
           // from a positional swap or be receiving a suitable reserve.
@@ -777,11 +802,8 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
           }
           continue;
         }
-        if (star || baseRating(pa) >= premiumTradeRating) {
-          const rating = baseRating(pa);
-          if (baseRating(pb) < starReturnRating(rating)) continue;
+        if (premium) {
           const firsts = buyer.picks.filter(p=>p.round === 1);
-          if (firsts.length < starFirstRounds(rating)) continue;
           const packagePicks = [rng.pick(firsts)];
           if (rating >= 90) packagePicks.push(rng.pick(firsts.filter(p=>p!==packagePicks[0])));
           const price = tradeValue(pa)*1.08;
@@ -798,12 +820,7 @@ function findMarketDeal(g: Game, date: string, rng: RNG, tier: TradeTier) {
           continue;
         }
         const gap = marketValue(pa)-marketValue(pb);
-        if (straight) {
-          if (tierFor(baseRating(pb))===tier && Math.abs(gap)<=5 && Math.abs(baseRating(pa)-baseRating(pb))<=3)
-            return completeSwap(g,date,a,b,pa,pb,[]);
-          continue;
-        }
-        if (gap < 11 || baseRating(pb)>Math.min(78,baseRating(pa)-4)) continue;
+        if (straight) return completeSwap(g,date,a,b,pa,pb,[]);
         const extras = buyer.farm.length && rng.next() < 0.4
           ? [rng.pick(buyer.farm), undefined] : [undefined];
         for (const extra of extras) {
@@ -829,7 +846,7 @@ function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,pick
   if(blockedTrade(g,pa,b.id,date)||incoming.some(p=>blockedTrade(g,p,a.id,date)))return false;
   if(netBlock(g,a,[pa],incoming,date)||netBlock(g,b,incoming,[pa],date))return false;
   noteMove(g,a,[pa],incoming,date);noteMove(g,b,incoming,[pa],date);
-  for (const p of [pa,...incoming]) delete p.tradeRequest;
+  for (const p of [pa,...incoming]) leaveRoom(p);
   for(const p of incoming)p.currentClub=a.id;
   pa.currentClub=b.id;
   a.players[a.players.indexOf(pa)] = pb;
@@ -866,6 +883,84 @@ function completeSwap(g: Game,date:string,a:Team,b:Team,pa:Skater,pb:Skater,pick
   return true;
 }
 
+
+// A club with space can buy a useful veteran from a cap-strapped team.
+// Both sides keep a full lineup. Existing salaries, expiry dates and
+// restrictions travel with the contracts; draft compensation is real.
+export function balanceOpeningPayroll(g:Game) {
+  if(g.competition || g.phase!=="regular" || g.round!==0)return;
+  const floor=nhlPayrollFloor(g.rules.cap);
+  const teams=g.teams.filter(t=>nhlAI(g,t));
+  const buyers=teams.filter(t=>fullStrengthPay(t)<floor-1e-6)
+    .sort((a,b)=>fullStrengthPay(a)-fullStrengthPay(b));
+  if(!buyers.length)return;
+  const date=g.calendar?.date??preseasonStart(g);
+  const moved=new Set((g.transactions??[]).filter(t=>t.year===g.year && t.date===date)
+    .flatMap(t=>t.playerIds??[]));
+  const available=(t:Team,p:Skater)=>!moved.has(p.id) && !p.injury && !p.loan && !p.roleCommitment &&
+    !p.extension && !p.tradeRequest && p.years>=1 && p.years<=3 && p.firstPaidSeason!==g.year &&
+    p.id!==t.captainId && !t.alternateCaptainIds?.includes(p.id) &&
+    p.contractType!=="AHL" && p.contractType!=="ELC" && p.pos!=="G" &&
+    baseRating(p)<80 && p.age>=24 && p.age<=36 && (p.age>=27 || p.potential<79);
+  for(const buyer of buyers){
+    for(let n=0;n<3;n++){
+      const need=floor-fullStrengthPay(buyer);
+      if(need<=1e-6)break;
+      const outgoing=buyer.players.filter(p=>available(buyer,p)&&baseRating(p)<76);
+      const picks=availablePicks(g,buyer,date).filter(p=>p.round>=3 && p.year<=g.year+2);
+      if(!outgoing.length || !picks.length)break;
+      let best:{seller:Team;veteran:Skater;out:Skater;pick:DraftAsset;score:number}|undefined;
+      for(const seller of teams){
+        if(seller===buyer)continue;
+        const committed=fullStrengthPay(seller);
+        const room=g.rules.cap-committed;
+        if(room>g.rules.cap*.12 || committed<=floor)continue;
+        for(const veteran of seller.players){
+          if(!available(seller,veteran)||veteran.age<26||baseRating(veteran)<68)continue;
+          if(seller.players.filter(p=>baseRating(p)>baseRating(veteran)).length<4)continue;
+          for(const out of outgoing){
+            if(out.pos!==veteran.pos)continue;
+            const upgrade=baseRating(veteran)-baseRating(out);
+            const cost=capCharge(veteran)-capCharge(out);
+            if(upgrade<1 || upgrade>7 || cost<.35 || cost>Math.min(6,1.3+upgrade*.85) ||
+              committed-cost<floor || cost<upgrade*.20 || cost>need+2)continue;
+            const round=upgrade>=6?3:upgrade>=4?4:upgrade>=2?5:6;
+            const pick=picks.filter(p=>p.round>=round && p.round<=round+1)
+              .sort((a,b)=>a.round-b.round||a.year-b.year)[0];
+            if(!pick)continue;
+            const score=3*Math.min(need,cost)-Math.abs(need-cost)+upgrade*.45-room*.2-
+              Math.max(0,veteran.age-32)*.45-.25*(veteran.years-1);
+            if(best&&score<=best.score)continue;
+            if(blockedRegistration(g,buyer,veteran)||blockedRegistration(g,seller,out)||
+              !legalSwap(g,seller,buyer,veteran.id,out.id,g.rules.cap))continue;
+            best={seller,veteran,out,pick,score};
+          }
+        }
+      }
+      if(!best)break;
+      const {seller,veteran,out,pick}=best;
+      if(!completeSwap(g,date,seller,buyer,veteran,out,[pick]))break;
+      moved.add(veteran.id);moved.add(out.id);
+    }
+    // When no viable trade closes the gap, carry a competitive seventh or
+    // eighth defender / extra forward on his existing contract. Leave cover
+    // in the minors and never burn a prospect's year just to spend money.
+    const gap=floor-fullStrengthPay(buyer);
+    if(gap<=1e-6 || buyer.players.length>=23 || !buyer.farm?.length)continue;
+    const ready=buyer.farm.filter(p=>readyForCall(g,p));
+    const options=ready.filter(p=>{
+      if(p.pos==="G" || p.age<23 || p.contractType!=="NHL" || p.tradeRequest ||
+        moved.has(p.id) || capCharge(p)<gap-1e-6 || baseRating(p)<65)return false;
+      const u=unitOf(p);
+      const group=buyer.players.filter(q=>unitOf(q)===u);
+      if(group.length>=(u==="D"?8:14) || !ready.some(q=>q!==p && unitOf(q)===u))return false;
+      if(baseRating(p)<Math.min(...group.map(q=>baseRating(q)))-3)return false;
+      const projected={...buyer,farm:buyer.farm!.filter(q=>q!==p)};
+      return !reserveMove(g,buyer,undefined,p).issue && fitsPlan(g,projected,[...buyer.players,p]);
+    }).sort((a,b)=>baseRating(b)-baseRating(a)||capCharge(a)-capCharge(b)||a.id.localeCompare(b.id));
+    if(options.length)callUpFromFarm(g,options[0].id,buyer);
+  }
+}
 
 function solicitDeadlineOffer(g: Game, rng: RNG, hour: number, allowCore: boolean) {
   const state = g.deadlineMarket!;
@@ -1060,7 +1155,7 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
     const { home, away, goals, ot, so } = result;
     const pledge=mediaPledgeFor(g,fixture.date,home===g.user?away:home)?.pledge;
     const review=result.planReview?.[home===g.user?0:1];
-    const plan=review && (review.points || review.counter || review.cuts) ? {...review} : undefined;
+    const plan=review && (review.points || review.counter || review.cuts || review.turnovers) ? structuredClone(review) : undefined;
     const pair=plan?.counter;
     const assigned=pair && result.matchups?.find(l=>l.home===pair.ours && l.away===pair.theirs);
     // Keep only the selected lines and one scoring stretch. The full
@@ -1088,6 +1183,7 @@ export function advanceDay(g: Game, completed?: import("./types").Result) {
   reviewCalls(g);
   // Update the roster as the calendar turns, even on a rest day or before a match.
   settleLoans(g, false, g.calendar!.date);
+  processWaivers(g,g.calendar!.date);
   if (g.phase === "regular" && g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) processDeadlines(g, g.calendar!.date);
 }
 
@@ -1122,6 +1218,8 @@ export function continueGame(g: Game, mode: ContinueMode) {
     if (mode === "next-game" && isUserMatchday(g)) break;
     advanceDay(g);
     days++;
+    if(pendingIcePick(g))break;
+    if(waiverAlert(g))break;
     if (g.calendar!.date === tradeDeadlineDate(g.year,g.competition)) break;
     if (newImportantEvents(g, existing).length) break;
     if (isUserMatchday(g)||pendingCupMatch(g)||pendingSpengler(g)) break;
@@ -1192,7 +1290,7 @@ export interface AdvisorRecommendation {
 export function advisorRecommendations(g: Game): AdvisorRecommendation[] {
   ensureManagementState(g);
   const team = g.teams.find((club) => club.id === g.user)!;
-  const salary = (payroll(team.players) + fixedCharge(team));
+  const salary = (payroll(team.players,team.khlYear) + fixedCharge(team));
   const t = textFor(g);
   const recommendations: AdvisorRecommendation[] = [];
   if (!g.competition && g.franchiseStrategy === "draft-lottery")

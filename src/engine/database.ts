@@ -1,5 +1,9 @@
+import { naturalStyle, syncPlayingStyle } from "./playingStyle";
+import standings from "../data/nhl-standings.json";
+import { affiliateClub as snapshotAffiliate, snapshotClub, newcomers, newcomerLevel, attachNhlDetails, assignSweaters } from "./rosterSnapshot";
 import { linkEntryIdentity } from "./prospectIndex";
 import {refreshNhlHolds} from "./nhlReserve";
+import { unsigned } from "../data/unsigned-2026-27";
 import { ageOnDate, careerDate, syncPlayerAges } from "./playerAge";
 import {minorVeto} from "./tradeProtection";
 import { worldClub, startWorldCareer, foreignWindow } from "./worldDatabase";
@@ -17,7 +21,7 @@ import { tx } from "./text";
 import { RULES } from "./rules";
 export { setPlayerOverall } from './ratings';
 export { teamOverall } from "./ratings";
-import { archetypes, rolesFor, overall, setPlayerOverall, adjustRosterOverall, shiftAttributes, syncGoalieRole, syncGoalieRoles, rosterAverage, teamOverall } from "./ratings";
+import { archetypes, overall, setPlayerOverall, adjustRosterOverall, shiftAttributes, syncGoalieRole, syncGoalieRoles, rosterAverage, teamOverall } from "./ratings";
 import { allPlayers, assignPotential, computePotential, ensurePotentialModel, stableHash } from "./potential";
 import { RNG, clamp } from "./random";
 import {
@@ -36,7 +40,7 @@ import {
   NHL_DATA_META,
   NHL_PLAYER_RATINGS,
   NHL_ROSTERS,
-  NHL_TEAM_RATINGS,
+
   NHL_TEAM_LOGOS,
   type NhlRosterIdentity,
 } from "../data/nhl-2026-27";
@@ -50,6 +54,8 @@ import {
   MINOR_LEAGUE_META,
   type MinorLeagueIdentity,
 } from "../data/minor-leagues-2026-27";
+
+const terminatedAffiliateSpc = new Set(["ahl-10145","ahl-8654"]);
 export const clubs = [
   ["BOS", "Boston", "Bruins", "Atlantic", "#eab743"],
   ["BUF", "Buffalo", "Sabres", "Atlantic", "#3267be"],
@@ -179,12 +185,14 @@ export function createPlayer(
   const attrs = Object.fromEntries(
     attributes.map((a) => [a, clamp(base + r.int(-12, 12), 35, 98)]),
   );
-  const archetype = r.pick(rolesFor(pos));
+  r.next(); // Keep the career seed stream aligned across the style migration.
+  const archetype = naturalStyle(pos, attrs);
   for (const key of archetypes[archetype])
     attrs[key] = clamp(attrs[key] + 8, 35, 98);
   const ovr = overall(pos, attrs, archetype);
   const player: Player = {
     archetype,
+    styleSource: "generated",
     id,
     // The two draws stay so seeded careers keep the same random stream; the
     // visible name is chosen below to match the player's nationality.
@@ -274,7 +282,7 @@ function tradeName(name: string) {
 }
 export function openingRoster(team: string) {
   const roster = Object.entries(NHL_ROSTERS).flatMap(([original, players]) =>
-    players.filter(p => (tradedTo.get(tradeName(p.firstName + " " + p.lastName)) ?? original) === team));
+    players.filter(p => (snapshotClub(p.id) ?? tradedTo.get(tradeName(p.firstName + " " + p.lastName)) ?? original) === team));
   for (const entry of addedTradePlayers)
     if (entry.unit === "players" && entry.team === team) roster.push(entry.identity);
   return team === "NYI" && !roster.some(p => p.id === barzal.id) ? [barzal, ...roster] : roster;
@@ -307,15 +315,37 @@ export function newGame(
     const roster = identities.map((identity, j) =>
       createOfficialPlayer(identity.id === 8478445 ? new RNG(seed ^ identity.id) : r, id, identity, level, j),
     );
+    // Add December signings with a separate RNG, preserving the original career stream.
+    for(const identity of newcomers)if(snapshotClub(identity.id)===id){
+      const p=createOfficialPlayer(new RNG(seed^identity.id),id,identity,70,0);
+      setPlayerOverall(p,newcomerLevel[identity.id]??68);
+      assignPotential(p,{league:"NHL"});
+      roster.push(p);
+    }
     calibrateRosterHierarchy(roster);
     for (const player of roster) applyOpeningRating(player, seed);
     const affiliateClub = AHL_ROSTERS.find(p => p.affiliate === id);
-    const ahlIdentities = AHL_ROSTERS.filter(p => (tradedTo.get(tradeName(p.name)) ?? p.affiliate) === id);
+    const ahlIdentities = AHL_ROSTERS.filter(p => (snapshotAffiliate(p.id) ?? tradedTo.get(tradeName(p.name)) ?? p.affiliate) === id);
     const knownNames = new Set(roster.map((p) => contractName(p.name)));
+    // Both SPCs were terminated in December. Their active registrations
+    // are in Hradec Králové and Kladno, not on loan from Ottawa/Edmonton.
     const ahl = ahlIdentities
       .filter((p) => !knownNames.has(contractName(p.name)))
-      .map((identity, j) => createMinorPlayer(r, identity, "AHL", j));
-    const ranked = [...roster].sort((a, b) => b.ovr - a.ovr);
+      .map((identity, j) => createMinorPlayer(r, identity, "AHL", j))
+      .filter(p=>!terminatedAffiliateSpc.has(p.id));
+    const recalled = ahl.filter(p=>snapshotAffiliate(p.id)===id);
+    for(const p of recalled){
+      attachNhlDetails(p);
+      applyPlayerContract(p,id);
+      p.contractType="NHL";
+      p.league="NHL";
+      p.currentClub=undefined;
+      roster.push(p);
+    }
+    // A confirmed assignment wins a close call. The game still has to
+    // dress a legal squad and fit under its cap, including injured players.
+    const rank = (p: Player)=>p.ovr+(snapshotClub(p.externalId!)===id?4:0);
+    const ranked = [...roster].sort((a, b) => rank(b) - rank(a));
     const essential = [
       ...ranked.filter((p) => p.pos !== "D" && p.pos !== "G").slice(0, 12),
       ...ranked.filter((p) => p.pos === "D").slice(0, 6),
@@ -336,14 +366,10 @@ export function newGame(
       color,
       conference: i < 16 ? "East" : "West",
       logoUrl: NHL_TEAM_LOGOS[id],
-      realWorldForm: {
-        gamesPlayed: NHL_TEAM_RATINGS[id].gamesPlayed,
-        pointPct: NHL_TEAM_RATINGS[id].pointPct,
-        goalDifferential: NHL_TEAM_RATINGS[id].goalDifferential,
-      },
+      realWorldForm: currentForm(id),
       retainedSalary: (retainedByClub[id]?.[2026] ?? 0) / 1e6,
       players: active,
-      farm: [...roster.filter((p) => !active.includes(p)), ...ahl],
+      farm: [...roster.filter((p) => !active.includes(p)), ...ahl.filter(p=>!recalled.includes(p))],
       ahlAffiliate: affiliateClub?.club,
       ahlLogoUrl: affiliateClub?.clubLogo,
       lines: [],
@@ -368,9 +394,29 @@ export function newGame(
       player.league = "AHL";
     }
     registerRoster(t,RULES.defaultSalaryCapMillions);
+    assignSweaters(t.players);
+    for(const p of t.farm??[]){
+      p.league="AHL";
+      p.currentClub=t.ahlAffiliate;
+    }
+    for(const p of t.players){
+      p.league="NHL";
+      p.currentClub=undefined;
+    }
     autoLines(t);
     return t;
   });
+  // These transactions supersede both the NHL opening list and the old
+  // AHL affiliations. Preserve the deterministic roster generation order.
+  for(const [from,to,id] of [["WPG","WSH","nhl-WPG-8483532"],["WSH","DAL","ahl-6869"]]){
+    const source=teams.find(t=>t.id===from)!,target=teams.find(t=>t.id===to)!;
+    const p=source.farm?.find(p=>p.id===id);
+    if(!p)continue;
+    source.farm=source.farm!.filter(x=>x!==p);
+    p.currentClub=target.ahlAffiliate;
+    if(applyAnnualContract(p,to+"|"+contractName(p.name),2026))p.contractType="NHL";
+    (target.farm??=[]).push(p);
+  }
   const juniorPlayers = OHL_ROSTERS.map((identity, i) =>
     createMinorPlayer(r, identity, "OHL", i),
   );
@@ -401,7 +447,7 @@ export function newGame(
       kind: "official-identities-modeled-ratings",
       season: NHL_DATA_META.season,
       source: NHL_DATA_META.source,
-      fetchedAt: NHL_DATA_META.fetchedAt,
+      fetchedAt: "2026-12-30T06:00:00.000Z",
       ratingModel: NHL_DATA_META.ratingModel,
       contractSource: "https://capwages.com/teams",
       contractsFetchedAt: "2026-11-29",
@@ -412,21 +458,27 @@ export function newGame(
     },
     juniorPlayers,
   };
-  // A small fictional walk-on pool complements the club rosters.
-  // Its RNG is separate from the fixtures, draft and opening ratings.
-  const marketRng=new RNG(seed^0x2a719);
-  const usedNames=new Set<string>();
-  const freePositions:Position[]=["C","RW","LW","D","D","G"];
-  game.freeAgents=Array.from({length:24},(_,i)=>{
-    const p=createPlayer(marketRng,"camp-ufa-"+game.year+"-"+i,freePositions[i%6],66,usedNames);
-    p.identitySource="generated";
-    p.age=marketRng.int(23,35);
-    setPlayerOverall(p,marketRng.int(60, i<6?75:70));
+  // A signing or recall in a more recent snapshot takes precedence over
+  // the summer list. AHL records don't necessarily carry an NHL ID.
+  const signed = teams.flatMap(t=>[...t.players,...(t.farm??[])]);
+  const assigned = new Set(signed.map(p=>contractName(p.name)));
+  const registered = new Set(signed.map(p=>p.externalId));
+  game.freeAgents=unsigned.flatMap(([externalId,name,pos,birthDate,nation,number,shoots,heightCm,weightKg,rating])=>{
+    if(snapshotClub(externalId)||registered.has(externalId)||assigned.has(contractName(name)))return [];
+    const p=createPlayer(new RNG(seed^externalId),"nhl-ufa-"+externalId,pos,rating);
+    Object.assign(p,{name,externalId,birthDate,nation,number,shoots,heightCm,weightKg});
+    p.identitySource="nhl-api";
+    p.headshot="https://assets.nhle.com/mugs/nhl/latest/"+externalId+".png";
+    delete p.portraitIndex;
+    p.league="NHL";
+    p.age=ageOnDate(p,careerDate(game));
+    setPlayerOverall(p,rating);
+    p.seasonOpeningOverall=p.trainingStartOverall=p.ovr;
     p.potential=p.ovr;
-    assignPotential(p);
+    assignPotential(p,{league:"NHL"});
     p.years=p.salary=p.contractRemainingValue=0;
     p.contractStatus="UFA";
-    return p;
+    return [p];
   });
   const participants = new Map(allPlayers(game).map(p => [tradeName(p.name), p.id]));
   game.realTradeSnapshot = true;
@@ -440,11 +492,20 @@ export function newGame(
   game.internationalOffers = [];
   ensurePotentialModel(game);
   applyOpeningRatings(game, seed);
-  for (const p of allPlayers(game)) p.seasonOpeningOverall = p.ovr;
+  for (const p of allPlayers(game)) {
+    syncPlayingStyle(p);
+    p.seasonOpeningOverall = p.ovr;
+  }
   ensureUserIceTime(game);
   syncPlayerAges(game);
   return game;
 }
+
+// These six signed prospects have no senior NHL stats-model row.
+// Keep the original depth-chart baseline independent of the career seed.
+const unranked: Record<number, number> = {
+  8482868: 74, 8482952: 72, 8484799: 66, 8486030: 54, 8483479: 54, 8483844: 59,
+};
 
 function createOfficialPlayer(
   r: RNG,
@@ -467,6 +528,8 @@ function createOfficialPlayer(
   player.birthDate = identity.birthDate;
   player.headshot = identity.headshot;
   player.identitySource = "nhl-api";
+  attachNhlDetails(player);
+  if (!NHL_PLAYER_RATINGS[identity.id] && unranked[identity.id]) setPlayerOverall(player, unranked[identity.id]);
   applyPlayerRating(player);
   applyPlayerContract(player, teamId);
   applyPlayerInjury(player, teamId);
@@ -656,6 +719,7 @@ function createMinorPlayer(
       ? 54 + (stableHash(identity.id) % 16)
       : 48 + (stableHash(identity.id) % 18);
   setPlayerOverall(player, target);
+  syncPlayingStyle(player);
   assignPotential(player, { league });
   player.salary = league === "AHL" ? 0.15 : 0;
   player.years = 1;
@@ -768,7 +832,7 @@ export function refreshInternationalMarket(g: Game, r: RNG) {
     }
     entry.contractUntil=Math.max(g.year,entry.contractUntil);
   }
-  const pool = g.competition && g.year<2038?foreignWindow(g):createInternationalMarket(r,g.year).filter(c=>!g.competition||c.league!==g.teams[0].players[0]?.league);
+  const pool = g.competition ? foreignWindow(g) : createInternationalMarket(r,g.year);
   g.internationalMarket = [...pending,...pool.filter(x=>!pending.some(p=>x.player.id===p.player.id||x.player.name===p.player.name))];
   g.internationalOffers = open.filter(o=>pending.some(p=>p.player.id===o.playerId)).map(o=>({
     ...o,submittedRound:0,decisionRound:2,message:g.language==="ru"?"Ответ после второго тура нового сезона.":"Decision after round two of the new season."
@@ -875,6 +939,7 @@ export function applyOfficialIdentitySnapshot(g: Game) {
       player.headshot = identity.headshot;
       player.identitySource = "nhl-api";
       if (g.year === 2026) applyPlayerRating(player);
+      syncPlayingStyle(player);
     }
     team.logoUrl = NHL_TEAM_LOGOS[team.id];
   }
@@ -900,16 +965,15 @@ export function applyOfficialIdentitySnapshot(g: Game) {
   );
 }
 
+function currentForm(id:string): Team["realWorldForm"] {
+  const row=standings.teams[id as keyof typeof standings.teams];
+  if (!row) return;
+  const [gamesPlayed,pointPct,goalDifferential,w,l,ot]=row;
+  return {gamesPlayed,pointPct,goalDifferential,lastTen:[w,l,ot],date:standings.date};
+}
 function applyTeamRatings(g: Game) {
-  for (const team of g.teams) {
-    const rating = NHL_TEAM_RATINGS[team.id];
-    if (!rating) continue;
-    team.realWorldForm = {
-      gamesPlayed: rating.gamesPlayed,
-      pointPct: rating.pointPct,
-      goalDifferential: rating.goalDifferential,
-    };
-  }
+  if(g.competition)return;
+  for (const team of g.teams) team.realWorldForm=currentForm(team.id);
 }
 
 export function applyOfficialRatingsSnapshot(g: Game) {
@@ -1034,7 +1098,7 @@ export function applyMinorLeagueSnapshot(g: Game) {
     const known = new Set(
       [...team.players, ...team.farm].map((p) => contractName(p.name)),
     );
-    const identities = AHL_ROSTERS.filter((p) => p.affiliate === team.id);
+    const identities = AHL_ROSTERS.filter((p) => (p.id==="ahl-6869"?"DAL":p.affiliate) === team.id&&!terminatedAffiliateSpc.has(p.id));
     team.ahlAffiliate = identities[0]?.club;
     team.ahlLogoUrl = identities[0]?.clubLogo;
     for (const identity of identities)

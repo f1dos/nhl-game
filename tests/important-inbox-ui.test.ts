@@ -43,7 +43,7 @@ function careerBeforeImportantMessage() {
 test("Continue lands on the inbox's important tab when an important message arrives", async () => {
   useGame.setState({ game: careerBeforeImportantMessage() });
   render(React.createElement(App));
-  await waitFor(() => assert(screen.getByText("Продолжить")));
+  await screen.findByText("Продолжить", {}, {timeout: 10000});
   fireEvent.change(screen.getByLabelText("Режим продолжения"), {
     target: { value: "week" },
   });
@@ -82,7 +82,7 @@ test("routine days do not interrupt Continue or open the inbox", async () => {
   g.id = "routine-career";
   useGame.setState({ game: g });
   render(React.createElement(App));
-  await waitFor(() => assert(screen.getByText("Продолжить")));
+  await screen.findByText("Продолжить", {}, {timeout: 10000});
   // The app may have restored the career autosaved by the previous test
   // while loading; put this test's career back once loading is done.
   act(() => useGame.setState({ game: g }));

@@ -3,7 +3,8 @@ import {useId} from "react";
 import {transitionOptions,type TransitionPlan} from "../engine/transition";
 import type {Team} from "../engine/types";
 
-type Phase=keyof TransitionPlan;
+import TurnoverBoard from "./TurnoverBoard";
+type Phase=Exclude<keyof TransitionPlan,"counter"|"backcheck"|"join">;
 type Choice=NonNullable<TransitionPlan[Phase]>;
 const choices:Record<Choice,[string,string,string,string]>={
   quickUp:["С ходу","Quick up","Крайний открывается вдоль борта, центр ускоряется под первый пас. Риск потери у синей.","Hit the wing in stride with the centre underneath. Watch for a trap at the blue line."],
@@ -68,8 +69,10 @@ function suggestion(rival:Team,ru:boolean):[TransitionPlan,string]{
 }
 
 type WindowSeconds=NonNullable<Team["tactics"]["emptyNetSeconds"]>;
-export default function TransitionPanel({ru,rival,plan={},onChange,entries,pullWindow=0,onWindow,manualOverride}:{
+export default function TransitionPanel({ru,turnovers,opposing,rival,plan={},onChange,entries,pullWindow=0,onWindow,manualOverride}:{
   ru:boolean;rival?:Team;plan?:TransitionPlan;onChange:(p:TransitionPlan)=>void;
+  turnovers?:import("../engine/counterPlay").ChangeStats;
+  opposing?:import("../engine/counterPlay").ChangeStats;
   entries?:{controlled:number;dumps:number};
   pullWindow?:WindowSeconds;onWindow:(seconds:WindowSeconds)=>void;manualOverride?:boolean;
 }){
@@ -78,10 +81,11 @@ export default function TransitionPanel({ru,rival,plan={},onChange,entries,pullW
   const i=ru?0:1;
   return <section className="transition-panel">
     <div className="tr-heading"><div><small>{ru?"Тактика 5 на 5":"5-on-5 tactics"}</small>
-      <h3>{ru?"От выхода до броска":"Breakout to finish"}</h3></div>
+      <h3>{ru?"Переходы и игра без шайбы":"Transition game"}</h3></div>
       {entries&&<div className="tr-count">{ru?"С контролем":"Carry-ins"} <b>{entries.controlled}</b> {ru?"Вбросы":"Dump-ins"} <b>{entries.dumps}</b></div>}
       <button type="button" onClick={()=>onChange({})} disabled={!Object.values(plan).some(v=>v!=="read")}>{ru?"Сбросить":"Reset"}</button>
     </div>
+    <TurnoverBoard plan={plan} ru={ru} onChange={onChange} stats={turnovers} opposing={opposing}/>
     <div className="tr-cards">{(["breakout","regroup","entry","rush","finish","gap"] as Phase[]).map(phase=>{
       const value=plan[phase]??"read";
       return <div key={phase} role="group" aria-label={labels[phase][i]}>

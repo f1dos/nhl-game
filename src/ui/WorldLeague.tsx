@@ -1,6 +1,8 @@
 import { nationalTable } from "../engine/crossLeague";
 import { gateQuote } from "../engine/clubOperations";
 import { funds, payrollLimit, wageMarkets, wageBreakdown, homeSample, developmentSupport } from "../engine/europePay";
+import { europeanPlan } from "../engine/payrollPlan";
+import { northCareer } from "../engine/expandedRules";
 import { developmentAge } from "../engine/expandedRules";
 import {playoffRounds} from "../engine/worldRules";
 import {LicenceList} from "./EuropeanOffice";
@@ -8,8 +10,8 @@ import {tradeDeadlineDate} from "../engine/leagueMarket";
 import {pathway,eligible} from "../engine/promotion";
 import { useState } from "react";
 import { clubTitle,domesticName } from "../engine/worldRules";
-import type { Game, Team, Series } from "../engine/types";
-import { clubGames, isSecondDivision, leagues, seriesFormat, trophy, qualification, type LeagueId } from "../engine/worldRules";
+import type { Game, Team } from "../engine/types";
+import { clubGames, isSecondDivision, leagues, seriesFormat, trophy, qualification, displayedSeries, type LeagueId } from "../engine/worldRules";
 import { raceSnapshot } from "../engine/domesticRace";
 export { WorldAcademy } from "./WorldAcademy";
 
@@ -26,12 +28,7 @@ export function stageLabel(id:LeagueId, i:number, ru:boolean){
   }
   return (ru?["","Четвертьфинал","Полуфинал","Финал"]:["","Quarterfinals","Semifinals","Final"])[n];
 }
-export function seriesScore(g:Game,s:Series){
-  if(g.competition!=="EIHL"&&g.competition!=="NIHL")return s.wins;
-  const total=[0,0];
-  for(const game of s.games)for(let i=0;i<2;i++)total[i]+=game.goals[game.home===s.a?i:1-i];
-  return total;
-}
+export const seriesScore=displayedSeries;
 
 export function WorldBracket({game:g}:{game:Game}){
   const id=g.competition!,ru=g.language==="ru";
@@ -43,7 +40,7 @@ export function WorldBracket({game:g}:{game:Game}){
       const mode=seriesFormat(id,i);
       return <section key={i}>
         <h4>{stageLabel(id,i,ru)}</h4>
-        <small>{mode==="aggregate"?(ru?"Сумма голов":"Aggregate goals"):mode==="points"?(ru?"Две встречи":"Two games"):mode===1?(ru?"Один матч":"Single game"):(ru?"До побед":"Wins needed")+" · "+mode}</small>
+        <small>{mode==="aggregate"?(ru?"Сумма голов":"Aggregate goals"):mode===1?(ru?"Один матч":"Single game"):(ru?"До побед":"Wins needed")+" · "+mode}</small>
         <div>{round.map(s=>{
           const score=seriesScore(g,s);
           const ref=g.year+"-"+i+"-"+s.a+"-"+s.b;
@@ -83,11 +80,15 @@ function RuleBook({game:g,team}:{game:Game;team:Team}) {
   const path=pathway(id);
   const maxAge=developmentAge(id),shared=nationalTable(g);
   const payroll=wageBreakdown(team),gate=homeSample(team);
-  const match=team.id===g.user&&isSecondDivision(id)?gateQuote(g,undefined):undefined;
+  const future=northCareer(id)?undefined:europeanPlan(g,team,1);
+  const match=team.id===g.user&&(!northCareer(id)||isSecondDivision(id))?gateQuote(g,undefined):undefined;
   const support=developmentSupport(id);
 
   const rounds=playoffRounds(id);
-  const criterion=id==="POL2"?l("Личные встречи, разница шайб, голы, победы в основное время","Head-to-head points and margin, goal difference, goals scored, regulation wins"):
+  const criterion=id==="ELH"||id==="MAXA"?l("По ходу сезона — разница шайб и голы. После последнего тура сначала сравниваются очки, разница шайб и голы в личных встречах.","During the season, goal difference then goals scored. After the last round, head-to-head points, goal difference and goals scored come first."):
+    id==="NL"||id==="SL"?l("Очки в личных встречах с равным числом игр дома и в гостях, затем общая разница шайб и голы","Head-to-head points over equal home and away games, then overall goal difference and goals scored"):
+    id==="LAT2"||id==="OHLV"?l("Личные встречи, все победы, разница шайб, голы","Head-to-head, wins, goal difference, goals scored"):
+    id==="POL2"?l("Личные встречи, разница шайб, голы, победы в основное время","Head-to-head points and margin, goal difference, goals scored, regulation wins"):
     id==="EIHL"?l("Победы в основное время, все победы, личные встречи","Regulation wins, wins, head-to-head"):
     id==="DEL2"?l("Разница шайб, голы, личные встречи","Goal difference, goals scored, head-to-head"):
     ["DEL","SHL","HA"].includes(id)?l("Разница шайб, забитые голы","Goal difference, goals scored"):l("Победы в основное время, все победы","Regulation wins, wins");
@@ -114,22 +115,29 @@ function RuleBook({game:g,team}:{game:Game;team:Team}) {
       {team.split&&<><dt>{l("Второй этап","Second phase")}</dt><dd>{team.split.seed<=(id==="HUN2"?6:4)?l("Верхняя группа","Upper pool"):l("Нижняя группа","Lower pool")} · {team.split.points} PTS</dd></>}
       <dt>{l("Дедлайн переходов","Transfer deadline")}</dt><dd>{tradeDeadlineDate(g.year,id)}</dd>
       <dt>{l("Очки за победу / в ОТ / поражение в ОТ","Points for win / OT win / OT loss")}</dt><dd>{league.points} / 2 / 1</dd>
+      {(id==="NL"||id==="SL")&&<><dt>{l("Переходы игроков со швейцарским статусом","Swiss-status transfers")}</dt><dd>{g.year+1}-02-01</dd></>}
       <dt>{l("При равенстве очков","Tiebreakers")}</dt><dd>{criterion}</dd>
       <dt>{l("Выход в плей-офф","Postseason")}</dt><dd>{id==="KHL"?l("8 из каждой конференции","8 per conference"):id==="NED2"?l("2 из каждой группы","2 per pool"):
         league.seeds===league.direct?league.seeds:league.direct+" + "+(league.seeds-league.direct)+" "+l("в квалификации","in play-in")}</dd>
       {Array.from({length:rounds},(_,i)=>{
         const mode=seriesFormat(id,i);
-        return <div key={i}><dt>{stageLabel(id,i,ru)}</dt><dd>{mode==="aggregate"?l("Сумма голов за два матча","Two-leg aggregate"):mode==="points"?l("Две игры и решающий ОТ при равенстве","Two games, deciding OT if tied"):mode===1?l("Один матч","Single game"):l("Побед для прохода","Wins needed")+" · "+mode}</dd></div>
+        return <div key={i}><dt>{stageLabel(id,i,ru)}</dt><dd>{mode==="aggregate"?l("Сумма голов за два матча","Two-leg aggregate"):mode===1?l("Один матч","Single game"):l("Побед для прохода","Wins needed")+" · "+mode}</dd></div>
       })}
       <dt>{l("Смена дивизиона","Division movement")}</dt><dd>{id==="NOR"&&g.teams.length===9?l("Расширение до 10 клубов без вылета","Expansion to 10 clubs, no relegation"):!path?l("Нет перехода между дивизионами","No automatic movement"):path.upper===id?l("Возможен вылет","Relegation possible"):eligible(g,team.id)?l("Допущен к повышению","Eligible for promotion"):l("Нет допуска к повышению","Not eligible for promotion")}</dd>
     </dl>
   </details>
-  {isSecondDivision(id)&&<details className="wr-rulebook wr-financials">
+  {(!northCareer(id)||isSecondDivision(id))&&<details className="wr-rulebook wr-financials">
     <summary>{l("Финансы клуба","Club finances")}<b>{funds(payroll.first+payroll.reserves,g)}</b></summary>
     <div className="wr-salary-share" aria-hidden="true"><i style={{width:100*payroll.first/Math.max(.000001,payroll.first+payroll.reserves)+"%"}}/></div>
     <dl>
       <dt>{l("Основной состав","Senior squad")}</dt><dd>{funds(payroll.first,g)}</dd>
       <dt>{l("Резерв","Reserves")}</dt><dd>{funds(payroll.reserves,g)}</dd>
+      {future&&<>
+        <dt>{l("Контракты на следующий сезон","Next season commitments")}</dt><dd>{funds(future.committed,g)}</dd>
+        <dt>{l("Вакансии и оценка затрат","Open spots and estimated cost")}</dt><dd>{future.holes} · {funds(future.fill,g)}</dd>
+        <dt>{l("Резерв на замены","Injury cover reserve")}</dt><dd>{funds(future.buffer,g)}</dd>
+        <dt>{l("Остаток бюджета на следующий сезон","Projected room next season")}</dt><dd>{funds(future.room,g)}</dd>
+      </>}
       {payroll.source&&<>
         <dt>{l("Опубликованные суммы","Reported wages")}</dt><dd>{payroll.documented} / {payroll.count}</dd>
         <dt>{l("Оценки EuroCap","EuroCap estimates")}</dt><dd>{payroll.estimates} / {payroll.count}</dd>

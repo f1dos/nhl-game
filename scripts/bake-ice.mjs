@@ -71,7 +71,7 @@ function surface(club){
 let n=0,bytes=0
 for(const club of clubs){
   if(process.argv[3]&&process.argv[3]!==club.id)continue
-  const file=path.join(folder,club.id+'.bin')
+  const file=path.join(folder,(club.id==='CON'?'_CON':club.id)+'.bin')
   const data=surface(club),packed=deflateSync(data,{level:3})
   if(!inflateSync(packed).equals(data))throw Error(file)
   fs.writeFileSync(file,packed)

@@ -1,5 +1,5 @@
 import {recordLicences} from "./registration";
-import {firstHome} from "./worldRules";
+import {firstHome,legContext,type AggregateLeg} from "./worldRules";
 import {withRotation,logGoalieUse} from "./creaseRotation";
 import { campLineup } from "./preseason";
 import { dateForRound } from "./season";
@@ -12,6 +12,7 @@ interface ClubFixture {
   away: string;
   kind: "preseason" | "regular" | "playoffs";
   eliminationRules: boolean;
+  aggregate?: AggregateLeg;
 }
 
 export function nextClubFixture(g: Game): ClubFixture | undefined {
@@ -33,7 +34,8 @@ export function upcomingClubFixtures(g: Game, limit=5):ClubFixture[] {
     const date = new Date(calendar.date + "T00:00:00Z");
     date.setUTCDate(date.getUTCDate() + calendar.day % 2);
     return [{ home: homeFirst ? series.a : series.b, away: homeFirst ? series.b : series.a,
-      date: date.toISOString().slice(0, 10), kind: "playoffs", eliminationRules: true }];
+      date: date.toISOString().slice(0, 10), kind: "playoffs", eliminationRules: true,
+      aggregate:legContext(g,series,homeFirst?series.a:series.b) }];
   }
   const games:ClubFixture[]=[];
   for(const f of g.preseasonFixtures??[]){
@@ -71,9 +73,9 @@ export function clubMatchTeams(g: Game, fixture: ClubFixture): [Team, Team] {
   return pair;
 }
 
-export function createClubMatch(home: Team, away: Team, seed: number, eliminationRules: boolean, recordReplay: boolean) {
+export function createClubMatch(home: Team, away: Team, seed: number, eliminationRules: boolean, recordReplay: boolean, aggregate?:AggregateLeg) {
   return new SpatialMatch(home, away, seed, eliminationRules, {
-    presentation: true, openingDraw: true, clockRate: 2, recordReplay,
+    presentation: true, openingDraw: true, clockRate: 2, recordReplay,aggregate,
   });
 }
 
@@ -116,7 +118,7 @@ export function applyClubMatch(g: Game, match: SpatialMatch, preseason: boolean)
 
 export function quickClubMatch(g: Game, fixture: ClubFixture) {
   const [home, away] = clubMatchTeams(g, fixture);
-  const match = createClubMatch(home, away, g.seed, fixture.eliminationRules, false);
+  const match = createClubMatch(home, away, g.seed, fixture.eliminationRules, false,fixture.aggregate);
   while (!match.done) {
     if (match.intermission) match.resume();
     match.step();

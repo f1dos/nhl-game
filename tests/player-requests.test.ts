@@ -22,6 +22,7 @@ import {
 } from "../src/engine/playerRequests";
 import { evaluateTrade, executeTrade } from "../src/engine/trades";
 import { sendToFarm } from "../src/engine/roster";
+import {processWaivers,wireDate} from "../src/engine/waivers";
 import { validateSave } from "../src/engine/saves";
 import type { Game, Player } from "../src/engine/types";
 
@@ -287,6 +288,7 @@ test("sent-down player asks for a call-up; a stay promise breaks when he is sent
   if (team.players.filter((x) => !["D", "G"].includes(x.pos)).length > 12) {
     sendToFarm(g, p.id);
     nextDay(g);
+    processWaivers(g,wireDate(g));
     processPlayerRequests(g);
     assert.equal(g.playerRequests!.promises[0].status, "broken");
   }

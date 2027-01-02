@@ -16,6 +16,9 @@ import { LeagueArchive } from "./LeagueArchive";
 import { rosterCharge } from "../engine/cap";
 import {DevelopmentDesk} from "./CareerDesk";
 import LeagueStandings from "./LeagueStandings";
+import {pendingIcePick} from "../engine/icePlayoffPick";
+import {IcePlayoffPick} from "./IcePlayoffPick";
+import {financeWords} from "./financeWords";
 import TacticalCenter from "./TacticalCenter";
 import RoleTrials from "./RoleTrials";
 import GoalieRotation from "./GoalieRotation";
@@ -66,7 +69,9 @@ import { nextSeason, standings } from "../engine/season";
 import { upcomingClubFixtures } from "../engine/careerMatch";
 import PlayoffRace from "./PlayoffRace";
 import {divisionNames} from "./LeagueStandings";
-import { listGames, exportGame, validateSave, saveGame } from "../engine/saves";
+import { listGames, exportGame, exportArchive, validateSave, saveGame } from "../engine/saves";
+import { canArchive, readCareerFile } from "../engine/careerFile";
+import { fileTerms } from "./fileTerms";
 import { baseOverall } from "../engine/potential";
 import { PotentialCell } from "./Potential";
 import type { Game, Team, Player } from "../engine/types";
@@ -397,6 +402,8 @@ export default function App() {
   }, [g?.id,g?.year,g?.phase,page]);
   const openingTeams = useRef<Team[] | null>(null);
   const activeLanguage = creating ? language : g?.language ?? language;
+  const [packing,setPacking]=useState(false);
+  const fileText=fileTerms(activeLanguage);
   const ru = activeLanguage === "ru";
   function changeLanguage(locale: Locale) {
     setLanguage(locale);
@@ -567,8 +574,7 @@ export default function App() {
   async function importFile(file?: File) {
     if (!file) return;
     try {
-      if (file.size > 30e6) throw Error("File exceeds 30 MB");
-      const imported = validateSave(JSON.parse(await file.text()));
+      const imported = validateSave(await readCareerFile(file));
       imported.id = `career-${Date.now()}`;
       setGame(imported);
       setAtTitle(false);
@@ -576,7 +582,8 @@ export default function App() {
       setCreating(false);
       go("overview");
     } catch (e) {
-      setNotice((e as Error).message);
+      setNotice(e instanceof RangeError && e.message==="256 MiB" ? fileText.limit :
+        e instanceof SyntaxError || e instanceof TypeError || (e as Error).message==="GZIP" ? fileText.invalid : (e as Error).message);
     }
   }
   const notifySave = async () => {
@@ -671,6 +678,8 @@ export default function App() {
   }) : baseNav;
   const title = nav.find((n) => n.key === page)!;
   const clubBudget = payrollLimit(g,team);
+  const isClubBudget=!!g.competition&&g.competition!=="KHL";
+  const finance=financeWords(g.language);
   const salary = rosterCharge(team.players)+fixedCharge(team);
   const roster = team.players.filter(
     (p) =>
@@ -775,7 +784,7 @@ export default function App() {
   else if (page === "leagues")
     content = g.competition ? <InternationalMarket game={g} edit={edit}/> : <LeagueCenter game={g} onPlayer={setProfile} />;
   else if (page === "injuries")
-    content = <InjuryCenter game={g} onPlayer={setProfile} />;
+    content = <InjuryCenter game={g} edit={edit} onPlayer={setProfile} />;
   else if (page === "player-search") content = <PlayerDirectory game={g}/>;
   else if (page === "contracts")
     content = <ContractCenter game={g} edit={edit} initialAgent={agentContact} onChooseStrategy={()=>go("strategy")} />;
@@ -801,7 +810,8 @@ export default function App() {
   else if (page === "overview")
     content = (
       <>
-        <ClubBriefing game={g} team={team} go={go} openResult={(date,opponent)=>{go("history");setResultDate(date);setResultOpponent(opponent)}}/>
+        {pendingIcePick(g)?<IcePlayoffPick game={g} edit={edit}/>:
+          <ClubBriefing game={g} team={team} go={go} openResult={(date,opponent)=>{go("history");setResultDate(date);setResultOpponent(opponent)}}/>}
         <div className="metrics">
           <Metric
             label={groupTable?tr("ДИВИЗИОН","DIVISION"):singleTable?tr("МЕСТО В ЛИГЕ","LEAGUE POSITION"):tr("МЕСТО В КОНФЕРЕНЦИИ", "CONFERENCE POSITION")}
@@ -825,10 +835,9 @@ export default function App() {
             detail={`${team.record.gf} GF / ${team.record.ga} GA`}
           />
           <Metric
-            label={tr("МЕСТО ПОД ПОТОЛКОМ", "CAP SPACE")}
+            label={isClubBudget?finance.available.toUpperCase():tr("МЕСТО ПОД ПОТОЛКОМ", "CAP SPACE")}
             value={funds(clubBudget-salary,g)}
-            suffix="M"
-            detail={(g.competition?tr("Бюджет","Budget"):tr("Потолок","Cap"))+" · "+funds(clubBudget,g)}
+            detail={(isClubBudget?finance.budget:finance.cap)+" · "+funds(clubBudget,g)}
           />
         </div>
         {g.competition && <EuroNext game={g} open={()=>go("europe")}/>}
@@ -972,6 +981,8 @@ export default function App() {
     );
   } else if (page === "match" && g.phase === "regular" && g.strategySeason !== g.year && isUserMatchday(g))
     content = <StrategyCenter game={g} edit={edit} />;
+  else if(page==="match"&&pendingIcePick(g))
+    content=<IcePlayoffPick game={g} edit={edit}/>;
   else if (page === "match")
     content = (
       <MatchdayHub
@@ -996,7 +1007,7 @@ export default function App() {
     content = <LeadershipCenter key={g.id + ":" + g.year} game={g} edit={edit} onChooseStrategy={()=>go("strategy")} />;
   else if (page === "league")
     content = (
-      <LeagueStandings key={g.id} game={g} rankings={g.teams.some(club => club.strengthRating) && (
+      <LeagueStandings key={g.id} game={g} edit={edit} rankings={g.teams.some(club => club.strengthRating) && (
           <Panel
             title={tr(
               g.year === 2026
@@ -1014,9 +1025,11 @@ export default function App() {
                     <th>#</th>
                     <th>{tr("КОМАНДА", "TEAM")}</th>
                     <th>OVR</th>
-                    {g.year === 2026 && (
+                    {g.year === 2026 && !g.competition && (
                       <>
+                        <th>{tr("И", "GP")}</th>
                         <th>{tr("РЕАЛЬНЫЙ P%", "REAL PCT")}</th>
+                        <th>{tr("ПОСЛ. 10", "L10")}</th>
                         <th>{tr("РАЗНИЦА", "DIFF")}</th>
                       </>
                     )}
@@ -1041,13 +1054,15 @@ export default function App() {
                         <td>
                           <Rating value={teamOverall(club)} />
                         </td>
-                        {g.year === 2026 && (
+                        {g.year === 2026 && !g.competition && (
                           <>
+                            <td>{club.realWorldForm?.gamesPlayed ?? "—"}</td>
                             <td>
                               {club.realWorldForm
                                 ? `${(club.realWorldForm.pointPct * 100).toFixed(1)}%`
                                 : "—"}
                             </td>
+                            <td>{club.realWorldForm?.lastTen?.join("–") ?? "—"}</td>
                             <td>
                               {club.realWorldForm
                                 ? `${club.realWorldForm.goalDifferential >= 0 ? "+" : ""}${club.realWorldForm.goalDifferential}`
@@ -1061,10 +1076,15 @@ export default function App() {
               </table>
             </div>
             <p className="note">
-              {tr(
+              {g.competition ? tr(
+                "Рейтинг учитывает средний OVR состава, поправку на силу лиги и верхний предел рейтинга клуба.",
+                "Club rating reflects average roster OVR, league adjustment and the club rating ceiling.",
+              ) : tr(
                 "Рейтинг клуба — средний OVR основного состава, округлённый до целого, плюс 8.",
                 "Club rating is the active roster’s average OVR, rounded to the nearest integer, plus 8.",
               )}
+              {g.year===2026 && !g.competition && g.teams[0]?.realWorldForm?.date &&
+                <> · {tr("Реальная статистика НХЛ на","NHL results as of")} {g.teams[0].realWorldForm.date} · {tr("Посл. 10 — победы, поражения и поражения в ОТ или по буллитам","L10 — wins, losses and overtime or shootout losses")}</>}
             </p>
           </Panel>
       )}/>
@@ -1316,6 +1336,12 @@ export default function App() {
               <Download size={17} />
               {tr("Экспорт JSON", "Export JSON")}
             </button>
+            {canArchive()&&<button disabled={packing} onClick={async()=>{
+              setPacking(true);
+              try{await exportArchive(g)}
+              catch(e){setNotice(e instanceof RangeError?fileText.limit:fileText.failed)}
+              finally{setPacking(false)}
+            }}><Download size={17}/>{packing?"…":fileText.archive} · .json.gz</button>}
           </div>
         </Panel>
         <Panel title={tr("Параметры игры","Game preferences")}>
@@ -1448,7 +1474,7 @@ export default function App() {
           <img className="office-mark" width="46" height="46" src={badgeFor(team.id)} alt=""/>
           <div>
             <strong>{team.city}</strong>
-            <small>{team.name}</small>
+            <small>{team.name===team.city?team.id:team.name}</small>
           </div>
           <span className="status-dot" />
         </div>
@@ -1630,6 +1656,11 @@ export default function App() {
                         "Resolve pending contract offers or withdraw them before starting the next season.",
                       ),
                     );
+                    return;
+                  }
+                  if(g.summerMarket?.sheets.some(s=>s.owner===g.user&&!s.result)){
+                    go("contracts");
+                    setNotice(tr("Решите, повторить ли условия оффер-шита.","Decide whether to match the offer sheet."));
                     return;
                   }
                   edit(nextSeason);

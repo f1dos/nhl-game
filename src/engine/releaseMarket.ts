@@ -1,4 +1,5 @@
-import {nhlBlock} from "./nhlReserve";
+import {leaveRoom} from "./playerOutlook";
+import {nhlBlock,assignmentBlock} from "./nhlReserve";
 import {openMarket,developmentAge} from "./expandedRules";
 import type {Game,Player,Team} from "./types";
 import {clubLeague,destinationClubs,applicableClause,reportedExit,setClause,aiReleaseClause} from "./releaseClauses";
@@ -18,11 +19,11 @@ import {tx} from "./text";
 export function foreignExit(g:Game,from:Team,p:Player,id:string,date:string){
   const league=clubLeague(g,id);
   if(!g.competition || !league || !openMarket(league,g.competition) || p.age>(developmentAge(league)??Infinity) || !g.teams.includes(from) ||
-    !from.players.includes(p)||p.loan||p.injury>0||p.extension||!p.years||
+    !from.players.includes(p)||assignmentBlock(g,p)||p.injury>0||p.extension||!p.years||
     g.contractHistory?.some(h=>h.playerId===p.id&&h.date===date)||
     g.phase!=="regular"||internationalClosed(g,date)||waiverWindow(g,date)||
     date>tradeDeadlineDate(g.year,league==="NHL"?undefined:league)||
-    g.transferBook?.some(x=>x.year===g.year&&x.playerId===p.id))return;
+    g.transferBook?.some(x=>x.year===g.year&&x.playerId===p.id&&x.from!=="@bonus"))return;
   const nhl=league==="NHL";
   const clause=applicableClause(p,league,nhl?id.slice(4):id);
   if(!clause&&!(nhl&&reportedExit(p,g.year)))return;
@@ -47,7 +48,7 @@ export function foreignExit(g:Game,from:Team,p:Player,id:string,date:string){
   const years=p.age<29?2:1;
   noteMove(g,from,[p],[],date);
   detachPlayer(g,from,p,replacement);
-  delete p.euroOpening;delete p.roleCommitment;
+  delete p.euroOpening;delete p.contractExtras;leaveRoom(p);
   p.currentClub=partner?id:dest.name;
   p.league=nhl?"NHL":playingLeague(league);
   p.firstPaidSeason=g.year;p.contractSource="generated";p.contractType=nhl?"NHL":"international";

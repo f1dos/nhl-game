@@ -1,3 +1,4 @@
+import { syncPlayingStyle } from "./playingStyle";
 import {linkEntryIdentity} from "./prospectIndex";
 import {withNhlStatus, directNegotiationBlock} from "./nhlReserve";
 import {northCareer,developmentAge} from "./expandedRules";
@@ -33,6 +34,7 @@ function juniorRoster(league:"WHL"|"USHL"){
       p.currentClub=line.club;p.leagueSource="hockeytech";p.identitySource="hockeytech";
       p.salary=p.years=p.contractRemainingValue=0;
       setPlayerOverall(p,ovr);
+      syncPlayingStyle(p);
       p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
       linkEntryIdentity(p,2026);
       p.potential=potential;

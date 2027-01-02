@@ -8,6 +8,7 @@ export type Project = (typeof projects)[number];
 export const tariffs = ["family", "normal", "premium"] as const;
 export type Tariff = (typeof tariffs)[number];
 type Gate = {
+  cup?: "chl" | "ihl";
   opponent: string;
   date: string;
   postseason: boolean;
@@ -50,7 +51,7 @@ const tickets:Partial<Record<NonNullable<Team["competition"]>,number>>={
   VHL:4,ALPS:12,NIHL:14,DIV1:4,NED2:3,FRA2:11,HUN2:3,POL2:4,
   KAZ2:2,BLR2:2,LAT2:2
 };
-function standardPrice(team: Team) {
+export function standardPrice(team: Team) {
   if(team.competition && tickets[team.competition])return tickets[team.competition]!;
 
   return !team.competition ? 85 : isSecondDivision(team.competition) ? 14 : 32;
@@ -89,7 +90,8 @@ export function operations(
   };
 }
 export function projectCost(state: Operations, project: Project) {
-  return state.unit * [6, 12, 22, 0][state.levels[project]];
+  const tiers={arena:[6,16,30,0],academy:[6,12,22,0],medical:[5,10,18,0],scouts:[4,8,15,0]};
+  return state.unit * tiers[project][state.levels[project]];
 }
 export function improve(g: Game, project: Project) {
   const state = operations(g);
@@ -114,7 +116,9 @@ export function setTariff(g: Game, price: Tariff) {
   g.operations = state;
 }
 export function academyEligible(p: Player) {
-  return p.age <= 23 && p.ovr < p.potential;
+  // Enrollment is U23. A player already enrolled can turn 23 during
+  // the programme and still receive the earned bonus at rollover.
+  return p.age < 23 && p.ovr < p.potential;
 }
 export function nominate(g: Game, id: string) {
   const t = g.teams.find((t) => t.id === g.user)!;
@@ -167,8 +171,8 @@ export function gateQuote(
   opponent: string | undefined,
   postseason = false,
   price?: Tariff,
+  club=g.teams.find((t) => t.id === g.user)!,
 ) {
-  const club = g.teams.find((t) => t.id === g.user)!;
   const state = operations(g, club),
     fans = g.fans?.[club.id];
   const level = state.levels.arena;
@@ -177,7 +181,7 @@ export function gateQuote(
     !!opponent &&
     g.rivalries?.some(
       (r) =>
-        [r.teamA, r.teamB].includes(g.user) &&
+        [r.teamA, r.teamB].includes(club.id) &&
         [r.teamA, r.teamB].includes(opponent),
     );
   const draw = opponent
@@ -219,6 +223,7 @@ export function recordGate(
   away: string,
   date: string,
   postseason: boolean,
+  cup?: "chl" | "ihl",
 ) {
   if (home !== g.user) return;
   const state = operations(g);
@@ -227,6 +232,7 @@ export function recordGate(
       (gate) =>
         gate.opponent === away &&
         gate.date === date &&
+        gate.cup === cup &&
         gate.postseason === postseason,
     )
   )
@@ -237,6 +243,7 @@ export function recordGate(
     postseason,
   );
   state.last.unshift({
+    ...(cup && { cup }),
     opponent: away,
     date,
     attendance,
@@ -258,7 +265,7 @@ export function recordGate(
     if (state.price === "premium" && attendance < (gateBaseline(g.teams.find(t=>t.id===home)!)??capacity) * 0.8)
       fans.happiness = clamp(fans.happiness - 1, 0, 100);
   }
-  if (!postseason && state.prospects.length) {
+  if (!cup && !postseason && state.prospects.length) {
     const t = g.teams.find((c) => c.id === home)!;
     for (const entry of state.prospects) {
       const player = t.farm?.find((q) => q.id === entry.id);
@@ -331,6 +338,7 @@ export function validOperations(g: Game) {
         typeof m.date === "string" &&
         typeof m.opponent === "string" &&
         typeof m.postseason === "boolean" &&
+        (m.cup === undefined || m.cup === "chl" || m.cup === "ihl") &&
         [m.attendance, m.capacity, m.income, m.credit].every(amount) &&
         m.capacity > 0 &&
         m.attendance <= m.capacity,

@@ -1,3 +1,4 @@
+import { reviewingTrade } from "./playerOutlook";
 import {funds} from "./europePay";
 import { personalRoute, repeatsMessage, roundTable, type Decisions, type DiscussionRecord } from "./interviews/branching";
 import { playerReaction } from "./interviews/shared";
@@ -385,12 +386,54 @@ const seedFor = (
     ...parts,
   ].join(":");
 
+const roleReviewOpenings: Record<ConversationTone, L> = {
+  supportive: {
+    ru: "Ты снова в игре, и я хочу, чтобы ты остался. Что для тебя сейчас важнее всего?",
+    en: "You’re back in the lineup and I want you here. What matters most to you right now?",
+  },
+  calm: {
+    ru: "Ты просил обмена, когда почти не играл. Что изменилось для тебя за последние матчи?",
+    en: "You asked out when you weren’t playing much. How do you feel after these last few games?",
+  },
+  direct: {
+    ru: "Ты всё ещё хочешь уйти или мы можем обсудить твоё будущее здесь?",
+    en: "Do you still want out, or can we talk about your future here?",
+  },
+  demanding: {
+    ru: "Я не могу каждый день менять планы. Мне нужно знать, готов ли ты остаться.",
+    en: "I can’t keep changing our plans. Are you willing to stay?",
+  },
+  challenge: {
+    ru: "Ты получил шанс. Готов взять на себя ещё больше ответственности?",
+    en: "You’ve had your chance to play. Are you ready to take on more responsibility?",
+  },
+  promise: {
+    ru: "Обещаю, ты первым узнаешь, если мы решим изменить твою роль.",
+    en: "If we decide to change your role, I promise you’ll be the first to know.",
+  },
+};
+const roleReviewReplies: Record<ConversationMood, L> = {
+  positive: {
+    ru: "В последних матчах я снова чувствовал, что нужен команде. Если вы и дальше на меня рассчитываете, я готов остаться.",
+    en: "These last few games, I felt like part of the team again. If you’re counting on me going forward, I’m open to staying.",
+  },
+  neutral: {
+    ru: "Играть я стал больше. Но что будет после пары неудачных матчей? Пока не хочу отзывать запрос.",
+    en: "I’m playing more. What happens after a couple of bad games, though? I’m not ready to pull my request yet.",
+  },
+  negative: {
+    ru: "Когда я сидел без дела, мы тоже много говорили. Пусть агент пока продолжает искать варианты.",
+    en: "We talked plenty when I was sitting out, too. I’m going to let my agent keep looking.",
+  },
+};
+
 function openingLine(
   topic: ConversationTopic,
   tone: ConversationTone,
   player?: Player,
   game?: Game,
 ): L {
+  if (topic === "future" && game && player && reviewingTrade(game, player)) return roleReviewOpenings[tone];
   if(topic==="morale"&&game&&player){
     const entry=recentRemark(game,player);
     if(entry)return privateResponse(entry,tone,player).line;
@@ -468,6 +511,7 @@ export function conversationOptions(
 }
 
 const CONCERNS = {
+  trade: { ru: "запрос на обмен", en: "trade request" },
   morale: { ru: "низкая мораль", en: "low morale" },
   form: { ru: "плохая форма", en: "poor form" },
   contract: { ru: "истекающий контракт", en: "expiring contract" },
@@ -483,6 +527,7 @@ const CONCERNS = {
 export function playerConcerns(player: Player, language: string = "ru") {
   const lang = dialogueLang(language);
   const concerns: L[] = [];
+  if (player.tradeRequest) concerns.push(CONCERNS.trade);
   if (player.morale < 55) concerns.push(CONCERNS.morale);
   if ((player.performanceForm ?? 0) < -15) concerns.push(CONCERNS.form);
   if (!player.extension && player.years <= 1) concerns.push(CONCERNS.contract);
@@ -497,6 +542,7 @@ export function playerConcerns(player: Player, language: string = "ru") {
 /** Suggested opening topic for the player's current situation. */
 export function suggestedTopic(player: Player): ConversationTopic {
   if (player.injury > 0) return "injury";
+  if (player.tradeRequest) return "future";
   if (!player.extension && player.years <= 1) return "contract";
   if (player.morale < 45) return "morale";
   if ((player.performanceForm ?? 0) < 0) return "form";
@@ -666,9 +712,12 @@ export function openConversation(
   const mood = moodFor(score);
   const managerText = openingLine(topic, tone, player, game);
   const seed=seedFor(game,player,"dressing-room",topic,tone);
-  const review=!response&&!agreement&&!memory?personalDebrief(game,player,topic,tone,mood):undefined;
-  const scene=!response&&!agreement&&!memory&&!review?lockerScene(game,player,ctx,topic,tone,seed):undefined;
+  const discussingMove = topic === "future" && reviewingTrade(game, player);
+  const review = !discussingMove && !response && !agreement && !memory
+    ? personalDebrief(game,player,topic,tone,mood) : undefined;
+  const scene=!discussingMove&&!response&&!agreement&&!memory&&!review?lockerScene(game,player,ctx,topic,tone,seed):undefined;
   const reply = response?response.reply:agreement ? agreementReply(agreement.target, expected)
+    : discussingMove ? roleReviewReplies[mood]
     : memory ? memory.text
     : scene ? lockerOpening(scene,player,topic,mood,seed)
     : review ?? (topic === "ice-time" && tone === "challenge"
@@ -745,7 +794,9 @@ export function conversationFollowUps(
   if (!kinds.includes("wrap-up") && kinds.length < 3) kinds.push("wrap-up");
   const ctx = conversationContext(found.player, found.team, game);
   const highUsage = state.topic==="ice-time" && ctx.heavyUsage;
-  if(highUsage)kinds=kinds.filter(kind=>kind!=="promise");
+  // A no-trade pledge would contradict the request already on the desk.
+  if(highUsage || (state.topic === "future" && found.player.tradeRequest))
+    kinds=kinds.filter(kind=>kind!=="promise");
   return kinds.slice(0, 4).map((kind) => situationalOption(state,{
     kind,
     label: FOLLOW_UP_LABELS[kind].label,
@@ -996,6 +1047,15 @@ export function concludeConversation(
   syncMoraleBonus(player);
   player.lastConversationRound = game.round;
   player.lastMeetingGame=game.last?.date??"";
+  if (player.tradeRequest?.reason==="usage" && !abrupt &&
+      (state.topic==="future" || state.topic==="role" || state.topic==="ice-time")) {
+    const listing=game.playerRequests?.listed.find(l=>l.playerId===player.id&&!l.public);
+    const v=player.outlook;
+    // Words alone do not repair a benching. The player has to have
+    // experienced the new role at this club before a talk can count.
+    if(listing && v?.club===game.user && v.year===game.year && v.restored>=4 && v.strain<4)
+      listing.roleTalk=effects.outcome;
+  }
   if(state.topic==="morale" && !state.discussion){
     const entry=recentRemark(game,player);
     if(entry){

@@ -1,3 +1,6 @@
+import {SheetDesk,Wire,OptionalTerms} from "./ContractRulesDesk";
+import type {Extras} from "../engine/contractExtras";
+import {assignmentBlock} from "../engine/nhlReserve";
 import {ProtectionNote,ProtectionField} from "./TradeProtection";
 import {agentProtection,meetsProtection,protectionYear,type TradeProtection} from "../engine/tradeProtection";
 import {ReleaseField,ClauseNote} from "./ReleaseClause";
@@ -9,7 +12,7 @@ import { Impact, DraftRights, DepthStrip } from "./DealRoom";
 import { LoanOffice } from "./EuropeanOffice";
 import { roleLabel, counterDeadline } from "../engine/freeAgency";
 import { negotiationAsk, committedNextSeason } from "../engine/contracts";
-import { rookieGames,nextCap,termLimit, wageFloor, base } from "../engine/dealRules";
+import { rookieGames,nextCap,termLimit, contractMinimum, wageFloor, base } from "../engine/dealRules";
 import { textFor } from "../engine/text";
 import {ContractOffice, DomesticMarket} from "./MarketOffice";
 import {blockedRegistration} from "../engine/leagueMarket";
@@ -45,7 +48,8 @@ export default function ContractCenter({
   const negotiation = useRef<HTMLDivElement>(null);
   const opening=team.players.filter(p=>canRenew(p,game)).sort((a,b)=>base(b)-base(a))[0];
   const [selected, setSelected] = useState(opening?.id??"");
-  const [section,go]=useState("talk");
+  const [section,go]=useState(game.summerMarket?.sheets.some(s=>!s.result&&s.owner===game.user)?"sheets":"talk");
+  const [extras,setExtras]=useState<Extras>();
   const l=textFor(game);
   const own=(p:Player)=>team.players.some(x=>x.id===p.id);
   const talks=(p:Player)=>own(p)?negotiationAsk(game,team,p):askingSalary(p,game,game.user);
@@ -59,13 +63,14 @@ export default function ContractCenter({
   ensureManagementState(game);
   const market = [
     ...team.players.filter((p) => canRenew(p,game)),
-    ...(game.freeAgents || []),
+    ...(game.freeAgents || []).filter(p=>!assignmentBlock(game,p)),
   ];
   const player = market.find((p) => p.id === selected);
   const choose = (p: Player) => {
     setSelected(p.id);
     const counter=[...(game.freeAgentOffers??[])].reverse().find(x=>x.playerId===p.id&&x.teamId===game.user&&x.status==="countered");
     setClause(counter?.releaseClause);
+    setExtras(counter?.contractExtras);
     setProtection(counter?.tradeProtection);
     go("talk");
     setSalary(talks(p));
@@ -89,7 +94,7 @@ export default function ContractCenter({
     (protection?.kind==="M-NTC"&&(!protection.teams.length||protection.teams.length>=game.teams.length-1));
   const changeTerms=(term:number,next?:ReleaseClause)=>{
     if(player){
-      const target=(length:number,c?:ReleaseClause)=>clauseWage(game,player,length,talks(player),wageFloor(game),c);
+      const target=(length:number,c?:ReleaseClause)=>clauseWage(game,player,length,talks(player),contractMinimum(game,player,renewing&&player.years===1),c);
       // Keep tracking the agent's price only until the manager types a custom wage.
       if(salary===target(years,clause))setSalary(target(term,next));
     }
@@ -139,6 +144,7 @@ export default function ContractCenter({
   const count=offers.filter(o=>["countered","pending"].includes(o.status)).length;
   const tabs=[
     ["talk",l("Переговоры","Negotiations")],
+    ...(!game.competition?[["wire",l("Драфт отказов","Waivers")+" · "+(game.waivers?.length??0)],["sheets",l("Оффер-шиты","Offer sheets")]]:[]),
     ["free",l("Свободные агенты","Free agents")+" · "+(game.freeAgents?.length??0)],
     ...(game.competition?[["fees",l("Трансферы","Transfers")],["loans",l("Аренда","Loans")]]:[["rights",l("Права на игроков","Draft rights")]]),
     ["world",l("Международный рынок","International")],
@@ -163,6 +169,8 @@ export default function ContractCenter({
       {game.competition&&<PaySource game={game}/>}
       <nav className="dr-nav">{tabs.map(([key,label])=><button key={key} aria-pressed={section===key} onClick={()=>go(key)}>{label}</button>)}</nav>
       {section==="books"&&<ContractOffice game={game} edit={edit}/>}
+      {section==="wire"&&<Wire game={game} edit={edit}/>}
+      {section==="sheets"&&<SheetDesk game={game} edit={edit}/>}
       {section==="free"&&<PlayerDirectory game={game} onNegotiate={p=>{
         choose(p);
         window.requestAnimationFrame(()=>negotiation.current?.scrollIntoView?.({block:"start"}));
@@ -200,7 +208,7 @@ export default function ContractCenter({
         {player && <div className="neg-layout">
           <aside className="neg-player">
             <div className="neg-identity"><PlayerPortrait player={player} size={94}/><div><small>{player.pos} · {base(player)} OVR · {player.age} {l("лет","yrs")}</small><h3>{player.name}</h3></div></div>
-            <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(clauseWage(game,player,pending?.years??years,talks(player),wageFloor(game),pending?.releaseClause??clause))}</dd></div>
+            <dl><div><dt>{ru?"Запрос за сезон":"Asking salary"}</dt><dd>{cash(clauseWage(game,player,pending?.years??years,talks(player),contractMinimum(game,player,renewing&&player.years===1),pending?.releaseClause??clause))}</dd></div>
               <div><dt>{ru?"Желаемый срок":"Desired term"}</dt><dd>{desiredFreeAgentYears(player)} {ru?"г.":"yr"}</dd></div>
               {!renewing && <div><dt>{ru?"Желаемая роль":"Desired role"}</dt><dd>{roleName(desiredFreeAgentRole(player,team))}</dd></div>}
               {renewing&&<div><dt>{l("Сейчас","Current AAV")}</dt><dd>{cash(player.salary)} · {player.contractStatus??"—"}</dd></div>}
@@ -216,7 +224,7 @@ export default function ContractCenter({
           <div className="neg-sheet">
             <div className="neg-sheet-title"><h3>{pending ? (ru?"Отправленное предложение":"Submitted offer") : (ru?"Ваше предложение":"Your offer")}</h3><Crest team={team} size={32}/></div>
             <div className="neg-terms">
-              <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {game.competition?"€":ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" {...amountProps(game,salary,setSalary,wageFloor(game,renewing&&player.years===1),.01,game.rules.cap*.2)}/>}</label>
+              <label><small>{ru?"Зарплата за сезон":"Annual salary"} · {game.competition?"€":ru?"млн $":"$M"}</small>{pending?<strong>{cash(pending.salary)}</strong>:<input aria-label="Contract salary" {...amountProps(game,salary,setSalary,contractMinimum(game,player,renewing&&player.years===1),.01,game.rules.cap*.2)}/>}</label>
               <label><small>{ru?"Срок, лет":"Term, years"}</small>{pending?<strong>{pending.years}</strong>:<input aria-label="Contract years" type="number" min="1" max={yearsMax} value={years} onChange={e=>changeTerms(+e.target.value,clause)}/>}</label>
             </div>
             {!pending&&<div className="dr-switch">{Array.from({length:yearsMax},(_,i)=><button key={i} aria-pressed={years===i+1} onClick={()=>changeTerms(i+1,clause)}>{i+1}</button>)}</div>}
@@ -226,7 +234,8 @@ export default function ContractCenter({
               onChange={v=>{setProtection(v);setMessage("")}}/>
             <ReleaseField g={game} p={player} years={years} wage={talks(player)} value={pending?pending.releaseClause:clause} disabled={!!pending}
               onChange={next=>changeTerms(years,next)}/>
-            <div className="neg-total"><span>{ru?"Сумма контракта":"Total contract value"}</span><strong>{cash((pending?.salary??salary)*(pending?.years??years))}</strong></div>
+            <OptionalTerms g={game} p={player} salary={pending?.salary??salary} renewal={renewing&&player.years===1} extras={pending?pending.contractExtras:extras} disabled={!!pending} onChange={v=>{setExtras(v);setMessage("")}}/>
+            <div className="neg-total"><span>{ru?"Сумма контракта":"Total contract value"}</span><strong>{cash((pending?.salary??salary)*(pending?.years??years)+(game.competition?((pending?pending.contractExtras:extras)?.bonus??0):0))}</strong></div>
         <Impact game={game} team={team} p={player} clause={pending?pending.releaseClause:clause} renewal={renewing} salary={pending?.salary??salary} years={pending?.years??years} role={pending?.role??role}/>
         {latest && <div className="neg-response">
           <strong><Clock3 size={15}/> {ruStatus[latest.status][ru?0:1]}</strong>
@@ -236,6 +245,7 @@ export default function ContractCenter({
             <span>{cash(latest.counterSalary??salary)} · {latest.counterYears} {ru ? "лет" : "years"} · {latest.counterRole && roleName(latest.counterRole)}</span>
             <button onClick={()=>{
               setProtection(latest.tradeProtection);
+              setExtras(latest.contractExtras);
               setClause(latest.releaseClause);
               setSalary(latest.counterSalary ?? salary);
               setYears(latest.counterYears ?? years);
@@ -252,11 +262,11 @@ export default function ContractCenter({
               if(!player) return;
               try{
                 const preview=structuredClone(game);
-                if(renewing) signContract(preview, game.user, player.id, years,salary,false,undefined,clause,protection);
-                else proposeFreeAgentContract(preview, player.id, years,salary,role,clause,protection);
+                if(renewing) signContract(preview, game.user, player.id, years,salary,false,undefined,clause,protection,extras);
+                else proposeFreeAgentContract(preview, player.id, years,salary,role,clause,protection,extras);
                 edit(g=>{
-                  if(renewing) signContract(g,g.user,player.id,years,salary,false,undefined,clause,protection);
-                  else proposeFreeAgentContract(g,player.id,years,salary,role,clause,protection);
+                  if(renewing) signContract(g,g.user,player.id,years,salary,false,undefined,clause,protection,extras);
+                  else proposeFreeAgentContract(g,player.id,years,salary,role,clause,protection,extras);
                 });
                 setMessage(renewing
                   ? (ru?"Контракт подписан":"Contract signed")

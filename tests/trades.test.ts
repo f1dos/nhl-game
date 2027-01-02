@@ -29,14 +29,14 @@ test("84–85 base OVR needs a real centerpiece and a first even during a slump"
 });
 test("accepted trade transfers ownership, refreshes lines and survives save/load", () => {
   const g = newGame("BOS");
-  g.rules.cap = 300;
   const a = g.teams[0].players[0],
     b = g.teams[1].players[0];
   a.contractSource = b.contractSource = "generated";
   a.ovr = 95;
   a.potential = 98;
   a.age = 21;
-  a.salary = 1;
+  // Keep the offer salary-neutral so Buffalo retains its legal payroll.
+  a.salary = b.salary = 1;
   b.ovr = 60;
   b.potential = 60;
   b.age = 34;
@@ -54,7 +54,7 @@ test("accepted trade transfers ownership, refreshes lines and survives save/load
   );
   assert.equal(
     organizationPlayers.filter((p) => p.identitySource === "nhl-api").length,
-    804,
+    812, // 804 in the baseline and eight additional December signings
   );
   assert.equal(
     validateSave(JSON.parse(JSON.stringify(g))).transactions?.filter(t => !t.historical).length,

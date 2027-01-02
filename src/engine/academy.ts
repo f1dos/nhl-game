@@ -10,6 +10,7 @@ import { nationalName, seeded } from "./names";
 import { RNG, clamp } from "./random";
 import { homeNation } from "./registration";
 import { leagues, playingLeague, ratingShift } from "./worldRules";
+import { northCareer, developmentAge } from "./expandedRules";
 import { setPlayerOverall } from "./ratings";
 import { assignPotential } from "./potential";
 import { recordContract } from "./contractLedger";
@@ -40,7 +41,9 @@ export type Junior = {
   a: number;
   ga: number;
   sa: number;
-  seniorGames?: number;
+  seniorGames?: number; // times dressed (including the unused backup)
+  seniorAppearances?: number;
+  seniorSeconds?: number;
   focus?: "skill" | "speed" | "defence";
   improved: number;
   nhlRights?: Rights;
@@ -70,8 +73,11 @@ const roster: Position[] = [
 ];
 const band = (age: number): Level => (age < 16 ? 16 : age < 18 ? 18 : 20);
 const r2 = (n: number) => String(n).padStart(2, "0");
+// In these senior divisions many opening line-ups double as a development
+// squad. A recruitment preference, never an age cap or a registration rule.
+export const academyPath=(id?:string)=>id==="LAT2"||id==="DIV1"||id==="POL2"||id==="HUN2";
 export function intake(
-  t: Pick<Team, "id" | "competition">,
+  t: Pick<Team, "id" | "competition" | "leagueRatingOffset">,
   year: number,
   age: number,
   seed: number,
@@ -80,6 +86,14 @@ export function intake(
   const league = t.competition!;
   const base = leagues[league].level - ratingShift(league);
   const shift = ratingShift(league,t.id);
+  const pathway=academyPath(league);
+  const senior=!northCareer(league)&&!developmentAge(league);
+  // Keep the new class on the scale of its own league as a career evolves.
+  // Bound the offset to avoid a feedback loop between prospects and veterans.
+  // A league-wide rebase is not an increase in the talent pool. Correct
+  // only part of the gap so that an entire stronger class does not retire
+  // the established players together six years later.
+  const adjustment=senior?clamp(Math.round(-(t.leagueRatingOffset??0)*.32),-1,pathway?3:2):0;
   const used = new Set<string>();
   return roster.map((pos, i): Junior => {
     const id = "school-" + t.id + "-" + (year - age) + "-" + i;
@@ -87,11 +101,15 @@ export function intake(
     const r = new RNG(seeded(key));
     const tail = r.int(0, 99);
     const potential = clamp(
-      base + r.int(-7, 6) + (tail > 96 ? 14 : tail > 86 ? 7 : 0),
+      base + adjustment + r.int(-7, 6) + (tail === 99 ? 10 : tail > 92 ? 5 : 0),
       42,
       91,
     );
-    const ovr = clamp(potential - (21 - age) * 2 - r.int(3, 10), 32, 70);
+    // At 14 the usual 17–24 point gap put nearly the whole class at 32.
+    // Scale the unlearned portion with the available range above that floor.
+    const gap=(21-age)*2+r.int(3,10);
+    const distance=senior?Math.min(gap,Math.round(gap*Math.min(1,(potential-32)/26))):gap;
+    const ovr = clamp(potential - distance,32,70);
     return {
       id,
       name: localPlayerName(league,nation, key, used),
@@ -180,6 +198,8 @@ export function validateSchools(g: Game) {
         !/^\d{4}-\d{2}-\d{2}$/.test(p.birthDate) ||
         !p.nation ||
         (p.seniorGames !== undefined && !num(p.seniorGames)) ||
+        (p.seniorAppearances!==undefined&&(!num(p.seniorAppearances)||p.seniorAppearances>(p.seniorGames??0))) ||
+        (p.seniorSeconds!==undefined&&(!num(p.seniorSeconds)||!Number.isSafeInteger(p.seniorSeconds))) ||
         !p.name ||
         !levels.includes(p.level) ||
         !roster.includes(p.pos) ||
@@ -334,25 +354,34 @@ export function promote(t: Team, j: Junior, year: number) {
 }
 export function graduateSchool(g: Game, t: Team) {
   const s = t.school!;
+  const pathway=academyPath(t.competition);
+  const senior=!northCareer(t.competition)&&!developmentAge(t.competition);
   const list: string[] = [];
   while (s.year < g.year) {
     s.year++;
     for (const p of s.players) {
       p.age = ageOnDate(p, s.year + (g.competition === "NED" ? "-09-01" : "-09-15"));
       p.level = band(s.year - Number(p.birthDate.slice(0, 4)));
+      // A call-up with no ice time earns no development credit. Weight
+      // starts and shifts, and cap the benefit at one full-school workload.
+      const seniorEquivalent=Math.min(p.seniorAppearances??0,
+        Math.floor((p.seniorSeconds??0)/(60*(p.pos==="G"?40:10))));
+      const appearances=p.gp+seniorEquivalent;
       const gain = Math.max(
         0,
         Math.min(
           p.potential - p.ovr,
           1 +
-            Number(p.gp + (p.seniorGames ?? 0) >= 10) +
+            Number(appearances >= 10) +
+            Number(senior && appearances>=(pathway?12:16) && p.potential-p.ovr>=6 &&
+              (pathway||p.age===17||seniorEquivalent>=5||p.pos==="G"&&p.age===18)) +
             Number(!!p.focus) +
             Number(p.gp >= 16 && p.g + p.a > p.gp * 0.7),
         ),
       );
       p.ovr += gain;
       p.improved = gain;
-      p.seniorGames = 0;
+      p.seniorGames = p.seniorAppearances = p.seniorSeconds = 0;
       p.g = p.a = p.gp = p.ga = p.sa = 0;
     }
     const grads = s.players
@@ -368,7 +397,9 @@ export function graduateSchool(g: Game, t: Team) {
     if (s.year === g.year)
       for (const j of grads) {
         const p = promote(t, j, s.year);
-        if (list.length < 2 || p.nhlRights) {
+        const keep=pathway && t.id!==g.user && list.length<4 &&
+          j.ovr>=leagues[t.competition!].level-3 && (t.farm?.length??0)<24;
+        if (list.length < 2 || keep || p.nhlRights) {
           (t.farm ??= []).push(p);
           recordContract(g, t.id, p, "sign");
           list.push(p.name);
@@ -397,11 +428,11 @@ export function graduateSchool(g: Game, t: Team) {
         list.join(", "),
     );
 }
-function squad(t: Team, l: Level, r: RNG) {
+function squad(t: Team, l: Level, r: RNG, senior?:ReadonlySet<string>) {
   const team = t.school!,
     stat = team.table[l];
   const pool = team.players
-    .filter((p) => p.level === l)
+    .filter((p) => p.level === l && !senior?.has(p.id))
     .map((p) => ({
       p,
       rank: p.ovr + r.int(0, 8) + (p.focus ? 3 : 0) - p.gp * 0.5,
@@ -462,7 +493,7 @@ function game(
   update(a, x, y);
   update(b, y, x);
 }
-export function youthRound(g: Game) {
+export function youthRound(g: Game, senior?:ReadonlySet<string>) {
   if (!g.competition) return;
   ensureSchools(g);
   const list: (Team | null)[] = g.teams
@@ -471,8 +502,9 @@ export function youthRound(g: Game) {
   if (list.length % 2) list.push(null);
   const last = (g.schedule.at(-1)?.round ?? 0) + 1;
   const days = 2 * (list.length - 1);
+  const firstDay=Math.floor((g.round * days) / last);
   for (
-    let d = Math.floor((g.round * days) / last);
+    let d = firstDay;
     d < Math.floor(((g.round + 1) * days) / last);
     d++
   ) {
@@ -486,7 +518,9 @@ export function youthRound(g: Game) {
       const a = round[i],
         b = round[round.length - 1 - i];
       if (!a || !b) continue;
-      for (const l of levels) game(squad(a, l, r), squad(b, l, r), r);
+      // Some lower leagues squeeze two junior dates into one senior round.
+      const unavailable=d===firstDay?senior:undefined;
+      for (const l of levels) game(squad(a,l,r,unavailable),squad(b,l,r,unavailable),r);
     }
   }
 }

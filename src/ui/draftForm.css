@@ -1,0 +1,10 @@
+.df-card{background:linear-gradient(110deg,#2c2e38,#24242e);border:1px solid #494857;border-radius:12px;padding:14px 16px;margin-block:14px;color:#f5f2fb}
+.df-card header,.df-card footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.df-card header b{font-size:14px}
+.df-card header span,.df-card footer span,.df-table small{font-size:12px;line-height:1.35;color:#c5c2d3}
+.df-table{display:flex;align-items:end;gap:12px 20px;flex-wrap:wrap;margin-top:12px}
+.df-table>div{display:grid;gap:4px;flex:1 0 max-content}
+.df-table .df-last{flex:1 1 98px;color:#9be2cc}
+.df-table strong{font-size:clamp(17px,1.35vw,22px);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.15}
+.df-card footer{border-top:1px solid #ffffff1a;padding-top:10px;margin-top:12px}
+.df-card footer b{font-size:14px;color:#d9c5f6;white-space:nowrap}

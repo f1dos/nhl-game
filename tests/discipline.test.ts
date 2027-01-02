@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {checkCommitment,minorRisk,penaltyLog,penaltyTotals,SpecialTeamsTracker} from "../src/engine/discipline";
+import {checkCommitment,lateHoldRisk,minorRisk,penaltyLog,penaltyTotals,SpecialTeamsTracker} from "../src/engine/discipline";
 import {teamSaveFraction} from "../src/engine/clubForm";
 import {newGame} from "../src/engine/database";
 import {simulateMatch} from "../src/engine/match";
@@ -10,6 +10,15 @@ import {advanceDay,ensureManagementState} from "../src/engine/management";
 import {nextClubFixture} from "../src/engine/careerMatch";
 import {validateSave} from "../src/engine/saves";
 import type {Event} from "../src/engine/types";
+
+test("a missed shoulder creates a separate holding window that is larger along the boards",()=>{
+  const base=lateHoldRisk(.45,.02,1,false);
+  const reach=lateHoldRisk(.45,.02,.1,false);
+  assert.ok(base>0 && reach>base && lateHoldRisk(.45,.02,.1,true)>reach);
+  assert.equal(lateHoldRisk(0,.02,0,true),0);
+  assert.equal(lateHoldRisk(.45,0,0,true),0);
+  assert.equal(lateHoldRisk(.45,.02,-1,true),lateHoldRisk(.45,.02,0,true));
+});
 
 test("same discipline and tactical risk ordering for broadcast, full clock and quick play",()=>{
   const base={physical:50,forecheck:"1-2-2" as const};
@@ -50,6 +59,7 @@ test("quick play reconciles shots and actual saves when the trailing goalie is p
     const teams=[structuredClone(a),structuredClone(b)] as const;
     const r=simulateMatch(...teams,new RNG(321+i*73));
     for(const side of [0,1]){
+      assert.equal(r.events.filter(e=>e.type==="goal"&&e.team===teams[side].id&&e.specialTeam==="PP").length,r.pp[side]);
       const keepers=teams[side].players.filter(p=>p.pos==="G");
       const faced=keepers.reduce((n,p)=>n+p.stats.sa,0);
       const allowed=keepers.reduce((n,p)=>n+p.stats.ga,0);
@@ -101,8 +111,15 @@ test("playing a clip never exposes a later call, goal or another chance",()=>{
 test("club archives retain a compact penalty list across saves, old records can be unknown",()=>{
   const game=newGame("TOR",41);
   ensureManagementState(game);
-  game.calendar!.date=nextClubFixture(game)!.date;
-  advanceDay(game);
+  // A clean game is valid. Check the empty log too, then play until we
+  // have a real infraction for the corruption test below.
+  for(let n=0;n<6;n++){
+    game.calendar!.date=nextClubFixture(game)!.date;
+    advanceDay(game);
+    const log=game.clubMatchHistory!.at(-1)!.penaltyLog;
+    assert.deepEqual(log,penaltyLog(game.last!.events));
+    if(log?.length) break;
+  }
   const last=game.clubMatchHistory!.at(-1)!;
   assert.ok(last.penaltyLog?.length);
   assert.deepEqual(last.penaltyLog,penaltyLog(game.last!.events));

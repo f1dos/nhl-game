@@ -1,7 +1,8 @@
-import {nhlBlock,hostedNhlPlayer} from "./nhlReserve";
+import {nhlBlock,hostedNhlPlayer,assignmentBlock} from "./nhlReserve";
 import {developmentAge} from "./expandedRules";
 import {roundMoney, payrollLimit} from "./europePay";
-import {licenceBlock,movementBlock} from "./registration";
+import {khlFundDue} from "./khlFinance";
+import {isImport,licenceBlock,movementBlock} from "./registration";
 import type { Game, Player, Team } from "./types";
 import type { LeagueId } from "./worldRules";
 import { tx } from "./text";
@@ -36,6 +37,11 @@ export function closedForSeason(g: Game, date = g.calendar?.date) {
   );
 }
 export function blockedRegistration(g: Game, team: Team, p: Player, leaving:Player[]=[],date=g.calendar?.date) {
+  const rights=p.exitRights;
+  if(rights&&g.year<rights.through&&(rights.club===team.id||rights.league===g.competition&&!!rights.league))
+    return tx(g,"Ограничение после выкупа до ","Exit restriction until ")+rights.through+" · "+rights.club;
+  const rental=assignmentBlock(g,p,date);
+  if(rental)return rental;
   if(!g.competition||hostedNhlPlayer(g,p)){
     const hold=nhlBlock(g,p,team.id,date);
     // An NHL club can trade the existing contract after recall. Only a
@@ -44,6 +50,9 @@ export function blockedRegistration(g: Game, team: Team, p: Player, leaving:Play
   }
   const max=developmentAge(g.competition);
   if(max&&p.age+Number(g.phase==="offseason")>max)return tx(g,"Возраст игрока выше лимита лиги","Over the league age limit");
+  if((g.competition==="NL"||g.competition==="SL")&&g.phase==="regular"&&date&&
+      date>g.year+1+"-02-01"&&!isImport(team,p))
+    return tx(g,"Регистрация игроков со швейцарским статусом завершилась 1 февраля","Registration for Swiss-status players closed on 1 February");
   if (g.competition && closedForSeason(g,date))
     return tx(
       g,
@@ -121,14 +130,22 @@ export function transferAccount(g: Game, t: Team, year = g.year) {
   for (const b of t.terminations ?? [])
     if (b.model !== "nhl")
       exits += b.payments.find((p) => p.year === year)?.cash ?? 0;
+  // The owner pays the assessment. Reduce the following transfer grant,
+  // never create negative starting cash or an artificial salary-cap charge.
+  const fund=g.competition==="KHL"?Math.min(opening,khlFundDue(t,year)):0;
+  const development=t.oberDevelopment;
+  const youthFee=development?.paidYear===year?development.fee??0:0;
+  const youthAward=development?.paidYear===year?development.award??0:0;
   return {
     opening,
     income: cents(income),
     fees: cents(fees),
     bonus: cents(bonus),
     exits: cents(exits),
+    fund,
+    youthFee,youthAward,
     scouting: cents(scouting),
-    available: cents(opening + income - fees - bonus - exits - scouting),
+    available: cents(opening + income - fees - bonus - exits - scouting - fund - youthFee + youthAward),
   };
 }
 export function recordTransfer(

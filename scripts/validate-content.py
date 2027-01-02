@@ -45,7 +45,7 @@ if (root/'Gear'/'relief').is_dir():
 if (root/'Ice').is_dir():
  seen=set()
  for club in clubs:
-  file=root/'Ice'/(club['id']+'.bin')
+  file=root/'Ice'/(('_' if club['id']=='CON' else '')+club['id']+'.bin')
   sheet=zlib.decompress(file.read_bytes())
   assert len(sheet)==4096*1772*2,file
   field=np.frombuffer(sheet,dtype=np.uint8).reshape(-1,2)
@@ -60,7 +60,7 @@ for club in clubs:
  photo('Rinks/'+tag+'-led.png',4096/192)
  photo('Rinks/'+tag+'-room.webp',16/9)
  if stalls:photo('Rinks/'+tag+'-stall.webp',5/4)
- photo('Gear/keeper/'+tag+'.png',2)
+ photo('Gear/keeper/'+('_' if tag=='CON' else '')+tag+'.png',2)
  audio('Sound/horn-'+tag+'.wav')
 for key in ['brake','stride','drive','carve','roar','seats','hit','trap','shot','pass','wall','glass','mitt','gasp','net','draw','pad','bench']:audio('Sound/'+key+'.wav')
 for key in ['complexion','interlock','shell']:photo('Gear/'+key+'.png',1)

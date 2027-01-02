@@ -32,11 +32,11 @@ export function assignBirthday(p: Player, date: string, draftYear?: number) {
   const seed = stableHash("birthday:" + p.id);
   if (draftYear) {
     // Respect the player's June age and the September 15 eligibility cutoff.
-    const month = p.age === 17 ? 7 : 1;
-    const days = p.age === 17 ? 77 : 181;
-    p.birthDate = new Date(
-      Date.UTC(draftYear - 18, month - 1, 1 + (seed % days)),
-    )
+    const younger = p.age === 17;
+    const start = younger ? Date.UTC(draftYear - 18,6,1) : Date.UTC(draftYear - 19,8,16);
+    const end = younger ? Date.UTC(draftYear - 18,8,16) : Date.UTC(draftYear - 18,6,1);
+    const days = (end - start) / 86400000;
+    p.birthDate = new Date(start + (seed % days) * 86400000)
       .toISOString()
       .slice(0, 10);
   } else {
@@ -52,8 +52,12 @@ export function assignBirthday(p: Player, date: string, draftYear?: number) {
   }
 }
 
+// Migrate only the five mismatching opening records. Preserve custom edits.
+const verifiedFarmDates:Record<string,[string,string,string]>={"ahl-9719":["Jorian Donovan","2004-05-04","2004-04-05"],"ahl-10195":["Liam Greentree","2006-01-21","2006-01-01"],"ahl-11367":["Axel Hurtig","2006-10-05","2005-06-10"],"ahl-9241":["Aatu Jämsen","2003-07-22","2002-07-22"],"ahl-11123":["Andre Gasseau","2003-06-03","2003-07-03"]};
 export function syncPlayerAges(g: Game, date = careerDate(g)) {
   const update = (p: Player) => {
+    const fix=verifiedFarmDates[p.id];
+    if(fix&&p.name===fix[0]&&p.birthDate===fix[1])p.birthDate=fix[2];
     if (!p.birthDate) assignBirthday(p, date);
     p.age = ageOnDate(p, date);
   };

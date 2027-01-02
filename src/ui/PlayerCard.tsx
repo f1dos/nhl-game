@@ -1,4 +1,8 @@
-import {nhlNotice} from "../engine/nhlReserve";
+import { evidenceLabel, styleLabel } from "../engine/playingStyle";
+import {nhlNotice,nhlReserve} from "../engine/nhlReserve";
+import {publishedDeal,clubPlacement} from "../data/club-deals";
+import {SalaryDetail} from "./SalaryDetail";
+import {worldClub} from "../engine/worldDatabase";
 import {ProtectionNote} from "./TradeProtection";
 import {ClauseNote} from "./ReleaseClause";
 import {funds,importedPay,clubCost} from "../engine/europePay";
@@ -331,6 +335,12 @@ export default function PlayerCard({
   const lastGames = recentForm(game, p);
   const draft=draftEstimate(game,p);
   const target=game.internationalMarket?.find(c=>c.player.id===p.id);
+  const posting=clubPlacement(p,game.year);
+  const filed=p.years>0&&p.firstPaidSeason===undefined?publishedDeal(p):undefined;
+  const employment=filed&&filed.through>game.year?filed:undefined;
+  const registeredExpiry=worldClub(p.id.split("-")[2])?.terms?.[Number(p.id.split("-")[3])];
+  const estimatedEnd=game.competition&&p.years>0&&p.identitySource==="league-roster"&&!p.loan&&!p.firstPaidSeason&&
+    nhlReserve(game,p)?.kind!=="contract"&&!employment&&!posting&&!(registeredExpiry&&registeredExpiry>game.year);
   const report=!draft&&isOutsideLeague(game,p)?scoutReport(game,target?.player??p,target):undefined;
   const pot = report?.exact ? scoutedPotential(p,100) : scoutedPotentialFor(game,p);
   const devAge = developmentAge(p.age, p.pos);
@@ -338,7 +348,7 @@ export default function PlayerCard({
   const growthNote =
     headroom <= 1
       ? devAge >= 30
-        ? tr("Пик пройден: рейтинг будет снижаться.", "Past peak: rating will decline.")
+        ? tr("Рост маловероятен. Хороший сезон может помочь удержать уровень.", "Little room to grow. A strong season can help maintain this level.")
         : tr("У своего потолка.", "At ceiling.")
       : devAge <= 21
         ? tr("Быстрый рост при игровом времени.", "Fast growth with ice time.")
@@ -451,13 +461,19 @@ export default function PlayerCard({
               </span>
               <span className="pc-chip">
                 {p.estimatedAge?"≈":""}{p.age} {tr("лет", "yrs")}
-                {p.birthDate ? ` · ${p.birthDate}` : ""}
+                {p.birthDate ? ` · ${p.birthDate}` : p.birthYear ? ` · ${p.birthYear}` : ""}
               </span>
               <span className="pc-chip nation">
                 {p.estimatedNation?tr("Страна не указана","Nation unlisted"):<><i>{p.nation.trim()}</i> {nationName(p.nation, ru)}</>}
               </span>
               {p.heightCm&&p.weightKg?<span className="pc-chip">{p.heightCm} {tr("см","cm")} · {p.weightKg} {tr("кг","kg")}</span>:null}
-              {p.archetype && <span className="pc-chip">{p.archetype}</span>}
+              {p.archetype && <span className="pc-chip" title={
+                p.pos === "G" && p.styleSource === "projection" ? tr("Техника не подтверждена. Статистика отражает нагрузку вратаря.", "Unverified technique. The stats show goaltending workload.") :
+                p.styleSource === "projection" || p.styleSource === "sample" ? tr("Предварительная оценка. Уточняется по итогам сезона.", "Provisional style. Reviewed after the regular season.") :
+                p.styleSource === "stats" ? tr("Оценка по статистике реальных матчей", "Estimated from real game statistics") :
+                p.styleSource === "career" ? tr("По статистике в этой карьере", "Based on this career's statistics") : undefined
+              }>{styleLabel(p)}</span>}
+              {evidenceLabel(p) && <span className="pc-chip" title={tr("Реальные матчи до начала карьеры", "Real games in the roster database")}>{evidenceLabel(p)}</span>}
               {!goalie && <span className="pc-chip">{shootingSide(p)==="R" ? tr("Правый хват","Shoots right") : tr("Левый хват","Shoots left")}</span>}
             </div>
             <div className="pc-club-line">
@@ -858,6 +874,18 @@ export default function PlayerCard({
                                   )
                               : ""}
                           </small>
+                          {entry.review?.club===game.user && club?.id===game.user && (
+                            <span className="pc-skill-review">
+                              {entry.review.games>0 && <small>
+                                {tr("Матчи","GP")} {entry.review.games} · {tr("Мин/матч","TOI/GP")} {(entry.review.minutes/entry.review.games).toFixed(1)}
+                              </small>}
+                              {entry.review.changes.map(([key,delta])=>(
+                                <span key={key}>{ATTRIBUTE_NAMES[key]?.[ru ? 0 : 1] ?? key}{" "}
+                                  <b className={delta>0?"up":"down"}>{signed(delta)}</b>
+                                </span>
+                              ))}
+                            </span>
+                          )}
                         </span>
                       </p>
                     ))
@@ -960,12 +988,14 @@ export default function PlayerCard({
                   <dd>
                     {p.contractExpiryYear ?? game.year + p.years}{" "}
                     {p.contractStatus ?? ""}
+                    {estimatedEnd&&<small> · {tr("оценка","estimated")}</small>}
                   </dd>
                 </div>
                 <div>
                   <dt>{tr("Источник", "Source")}</dt>
                   <dd>
-                    {game.competition&&p.contractSource!=="generated"&&p.salary>0?<PaySource game={game} player={p}/>:p.contractSource === "capwages" ? "CapWages" : p.contractSource === "puckpedia"
+                    {game.competition&&p.contractSource!=="generated"&&p.salary>0?<PaySource game={game} player={p}/>:p.contractSource === "capwages" ? (p.annualContractKey==="DET|simon edvinsson" ? "Detroit Red Wings" :
+                        p.annualContractKey==="NYR|vladimir tarasenko" ? "PuckPedia" : "CapWages") : p.contractSource === "puckpedia"
                       ? "PuckPedia"
                       : tr("Игровой", "Game")}
                   </dd>
@@ -979,7 +1009,17 @@ export default function PlayerCard({
               </dl>
               <ProtectionNote g={game} p={p}/><ProtectionNote g={game} terms={p.extension?.tradeProtection} next/>
               <ClauseNote g={game} p={p}/>
+              <SalaryDetail game={game} player={p}/>
               <ClauseNote g={game} clause={p.extension?.releaseClause} next/>
+              {posting&&<p>{posting.reported?tr("Аренда по данным заявки","Listed on loan"):tr("Аренда","On loan")+" · "+posting.parent+" →"} {posting.host} · 2026/27</p>}
+              {employment&&<p>
+                {tr("Контракт до","Signed through")} {employment.through}
+                {!!employment.option&&<span> · {tr("Опция продления","Extension option")} +{employment.option} ({tr("не гарантирована","not guaranteed")})</span>}
+                {employment.way===1?" · "+tr("Односторонний","One-way"):employment.way===2?" · "+tr("Двусторонний","Two-way"):""}
+              </p>}
+              {!!p.contractExtras?.bonus&&<p>{game.competition?tr("Подъёмные","Signing fee"):tr("Бонус в AAV","Bonus inside AAV")} · {funds(p.contractExtras.bonus,game)}</p>}
+              {!!p.contractExtras?.playerExit&&<p>{tr("Выкуп игроком","Player exit fee")} · {funds(p.contractExtras.playerExit,game)}</p>}
+              {p.matchedThrough&&p.matchedThrough>=(game.calendar?.date??game.year+"-09-15")&&<p>{tr("Оффер-шит повторён. Запрет обмена до","Offer matched. No trade through")} {p.matchedThrough}</p>}
             </section>}
 
             {/* ---------------- Injury ---------------- */}

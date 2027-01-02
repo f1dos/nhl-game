@@ -1,3 +1,5 @@
+import { reviewPlayingStyle } from "./playingStyle";
+import {rememberUsage} from "./playerOutlook";
 import {finishNhlAssignments} from "./worldDatabase";
 import {developmentAge} from "./expandedRules";
 import {advanceSpengler} from "./spengler";
@@ -10,16 +12,20 @@ export { dateForRound } from "./seasonCalendar";
 import {nextCap,entrySlides} from "./dealRules";
 import {reviewSigning} from "./freeAgency";
 import {settleLoans,loanDay} from "./loans";
+import {processWaivers,proRecord,affiliateRound} from "./waivers";
+import {finishSummer} from "./offerSheets";
 import {europeanDraft,youthRound,ensureSchools} from "./academy";
 import {recordLicences} from "./registration";
-import {addSplits,orderTeams} from "./tableOrder";
+import {recordLeagueGame,orderTeams} from "./tableOrder";
+import {sampleAccounts,closeAccounts} from "./licenceFinance";
 import {recordGate,nextBudget} from "./clubOperations";
 import {moveDivisions,preparePromotion} from "./promotion";
-import {advanceEurope,europeSeason} from "./europe";
-import { firstHome, leagueCalendar, leagueFirstRound, leagueNextRound, leagues, registerSeriesResult, trophy } from "./worldRules";
+import {advanceEurope,europeSeason,settleCupWork} from "./europe";
+import {sampleKhl,settleKhl} from "./khlFinance";
+import { firstHome, legContext, leagueCalendar, leagueFirstRound, leagueNextRound, leagues, registerSeriesResult, trophy } from "./worldRules";
 import { openingPickOwners } from "../data/annual-contracts";
 import {arrangeCover} from "./reserveCover";
-import { adaptAiStrategies, prepareFrontOffices, processRoundTrades, pushEvent, reviewContracts } from "./management";
+import { adaptAiStrategies, prepareFrontOffices, processRoundTrades, pushEvent, reviewContracts, balanceOpeningPayroll } from "./management";
 import { registerRoster, salaryTotal } from "./contracts";
 import { autoLines, advanceOpeningAgeing, rankTeams } from "./database";
 import { tx } from "./text";
@@ -123,6 +129,8 @@ export function archiveMatch(res: Result, own: boolean, date?: string): Result {
     ...res,
     date: res.date ?? date,
     events,
+    startingUnits: own ? res.startingUnits : undefined,
+    iceMinutes: own ? res.iceMinutes : undefined,
     ratings: own ? res.ratings : undefined,
     ratedHomeIds: own ? res.ratedHomeIds : undefined,
   };
@@ -134,19 +142,8 @@ function recordResult(g: Game, res: Result) {
     const club = g.teams.find((t) => t.id === id)!;
     rememberOpponent(club, res);
     const s = club.record;
-    const won = res.goals[i] > res.goals[1 - i];
-    s.gp++;
-    s.gf += res.goals[i];
-    s.ga += res.goals[1 - i];
-    s.w += +won;
-    s.l += +(!won && !res.ot);
-    s.otl += +(!won && res.ot);
     const points=g.competition ? leagues[g.competition].points : 2;
-    const earned=won ? (res.ot ? 2 : points) : res.ot ? 1 : 0;
-    s.pts+=earned;
-    if(club.split)club.split.points+=earned;
-    addSplits(club,res,i,earned,won);
-    s.rw += +(won && !res.ot);
+    const won=recordLeagueGame(club,res,i,points);
     s.pp += res.pp[i];
     s.ppo += res.ppo[i];
     s.pk += res.pp[1 - i];
@@ -194,6 +191,7 @@ export function advance(
   if (date !== g.calendar?.date) syncPlayerAges(g, date);
   // A direct round simulation may jump over the loan's return date.
   settleLoans(g, false, date);
+  processWaivers(g,date);
   prepareFrontOffices(g);
   const previousResult = g.last;
   const r = new RNG(g.seed);
@@ -205,7 +203,9 @@ export function advance(
       autoLines(t);
     }
   });
-  const play = (home: string, away: string, po: boolean) => {
+  affiliateRound(g);
+  const seniorGuests=new Set<string>();
+  const play = (home: string, away: string, po: boolean, series?:Series) => {
     const homeTeam = g.teams.find(t => t.id === home)!;
     const awayTeam = g.teams.find(t => t.id === away)!;
     const fixture={home,away,kind:po?"playoffs":"regular",date};
@@ -217,27 +217,45 @@ export function advance(
           r,
           po,
           date,
+          series && legContext(g,series,home),
         );
+    result.date=date;
     if(result!==completed){
       recordLicences(homeTeam,g.year,homeSheet.players);recordLicences(awayTeam,g.year,awaySheet.players);
     }
+    // The full result is available for both the live and fast paths here.
+    // Previously a backup listed but never used earned a full game of credit.
+    if(g.competition)for(const club of [homeTeam,awayTeam]){
+      for(const j of club.school?.players??[]){
+        const m=result.iceMinutes?.[j.id]??0;
+        if(m<=0)continue;
+        j.seniorAppearances=(j.seniorAppearances??0)+1;
+        j.seniorGames=Math.max(j.seniorGames??0,j.seniorAppearances);
+        j.seniorSeconds=(j.seniorSeconds??0)+Math.round(m*60);
+        seniorGuests.add(j.id);
+      }
+    }
     if(!po){reviewSigning(g,homeTeam,homeSheet); reviewSigning(g,awayTeam,awaySheet);}
+    sampleAccounts(g,homeTeam,homeSheet.players,result.iceMinutes,away,true,po);
+    sampleAccounts(g,awayTeam,awaySheet.players,result.iceMinutes,home,false,po);
     recordGate(g,home,away,date,po);
     if(g.netBookings && (home===g.user || away===g.user))
       g.netBookings=g.netBookings.filter(b=>b.club===g.user && b.date>date);
-    for (const team of [homeSheet, awaySheet])
+    if(!g.competition) for (const team of [homeSheet, awaySheet])
       for (const player of team.players)
         if (result.ratings?.[player.id] !== undefined) player.nhlDebutYear ??= g.year;
     return result;
   };
   if (g.phase === "regular") {
-    if(g.competition){advanceEurope(g,g.round);advanceSpengler(g,date)}
+    if(g.competition){advanceEurope(g,g.round);settleCupWork(g,date);advanceSpengler(g,date)}
     for (const f of g.schedule.filter((f) => f.round === g.round)) {
       const res = play(f.home, f.away, false);
       onMatch?.(res);
       recordResult(g, res);
+      for(const club of [f.home,f.away])rememberUsage(g,g.teams.find(t=>t.id===club)!,res,date);
       for(const id of [f.home,f.away]){
         const team=g.teams.find(t=>t.id===id)!;
+        if(g.competition==="KHL")sampleKhl(g,team,date,res.iceMinutes??res.ratings);
         const change=benchResult(g,team,res,date);
         if(change)pushEvent(g,{date,category:"league",priority:"normal",teamId:id,publicNewsClubs:[id],
           title:tx(g,id+" меняет главного тренера",id+" appoints a new head coach"),
@@ -257,7 +275,7 @@ export function advance(
     reviewContracts(g,date,g.round===0);
     processRoundTrades(g,date);
     reviewCalls(g,date);
-    youthRound(g);loanDay(g,date);
+    youthRound(g,seniorGuests);loanDay(g,date);
     g.round++;settleLoans(g, false, date);
     if(g.competition==="HUN2"&&g.round===14&&!g.teams[0].legacyDraw){
       for(const [side,conference] of ["East","West"].entries()){
@@ -278,7 +296,9 @@ export function advance(
     if(!g.competition)progressScouting(g);
     else if(g.round%5===0)g.internationalScouting=Math.min(20,(g.internationalScouting??12)+4);
     if (g.round === g.schedule.at(-1)!.round + 1) {
+      processWaivers(g,date,true);
       g.phase = "playoffs";
+      if(g.competition==="KHL")for(const team of g.teams)settleKhl(g,team);
       g.bracket = g.competition ? [leagueFirstRound(g.competition,standings(g.teams))] : [
         [
           ...seedConference(g.teams.filter((t) => t.conference === "East")),
@@ -301,6 +321,7 @@ export function advance(
               setPlayerOverall(p, opening + (p.formAdjustment ?? 0));
           }
           p.history.push({ year: g.year, ovr: baseOverall(p), stats: { ...p.stats } });
+          reviewPlayingStyle(p);
           p.stats = emptyStats();
         }),
       );
@@ -310,10 +331,10 @@ export function advance(
     for (const s of series.filter((s) => !s.winner)) {
       const home = firstHome(g,s) ? s.a : s.b,
         away = home === s.a ? s.b : s.a;
-      const res = play(home, away, true);
+      const res = play(home, away, true,s);
       for(const id of [home,away])benchResult(g,g.teams.find(t=>t.id===id)!,res,date,true);
       const winner = res.goals[0] > res.goals[1] ? home : away;
-      s.wins[winner === s.a ? 0 : 1]++;
+      if(res.goals[0]!==res.goals[1])s.wins[winner === s.a ? 0 : 1]++;
       const own = [s.a, s.b].includes(g.user);
       onMatch?.(res);
       s.games.push(archiveMatch(res, own, date));
@@ -394,13 +415,33 @@ function rollover(g: Game) {
   if (g.phase !== "offseason") throw Error("Finish playoffs first");
   finishInternationalSeason(g);
   const r = new RNG(g.seed);
-  if(!g.competition)autoCompleteDraft(g);
+  if(!g.competition){
+    processWaivers(g,(g.year+1)+"-06-30",true);
+    g.buyoutDate=undefined;
+    autoCompleteDraft(g);
+    finishSummer(g);
+    for(const t of g.teams)for(const p of [...t.players,...t.farm??[]]){
+      p.firstProYear??=proRecord(g,p).first;
+      delete p.clearance;
+    }
+  }
   settleLoans(g,true);europeanDraft(g);
+  closeAccounts(g);
+  // Return opening loans before background leagues process renewals and
+  // expiry. Otherwise the host may renew a borrowed player's agreement.
+  if(g.competition){
+    preparePromotion(g);
+    finishNhlAssignments(g,g.year+1);
+  }
   const promotedOrder=moveDivisions(g);
   ensureSchools(g);
   const slides=entrySlides(g);
   g.rules.cap=nextCap(g);
   g.year++;
+  for(const t of g.teams){
+    delete t.khlSeason;
+    if(g.competition==="KHL")t.khlYear=g.year;
+  }
   g.clubBids=undefined;
   g.coverLog=undefined;
   for(const rivalry of g.rivalries??[]){
@@ -460,9 +501,10 @@ function rollover(g: Game) {
   ageWorld(g, r);
   nextBudget(g);
   if(g.competition)g.internationalScouting=12;
-  finishNhlAssignments(g);
+  if(!g.competition)finishNhlAssignments(g);
   refreshInternationalMarket(g, r);
   expireContracts(g, previousPlan,slides);
+  balanceOpeningPayroll(g);
   const maxAge=developmentAge(g.competition);
   if(maxAge)for(const t of g.teams)for(const p of [...t.players,...t.farm??[]]){
     if(p.years>maxAge+1-p.age){

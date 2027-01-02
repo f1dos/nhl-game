@@ -627,6 +627,16 @@ b.poor,
   color: #9e93b3;
   margin-top: 3px;
 }
+.pc-skill-review {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 10px;
+  margin-top:4px;
+}
+.pc-skill-review small { flex-basis:100% }
+.pc-skill-review > span { font-size:11px }
+.pc-dev-log .pc-skill-review b { font-size:12px }
 .pc-dev-log p.muted {
   display: block;
   color: #9e93b3;

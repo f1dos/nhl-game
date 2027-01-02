@@ -136,19 +136,26 @@ export function setPlayerOverall(player: Player, target: number) {
     shiftAttributes(player, delta);
   }
   player.ovr = overall(player.pos, player.attributes, player.archetype);
+  // Very low or high targets can hit the attribute limits before the
+  // uniform shifts converge. Finish with the remaining weighted skills.
+  if (player.ovr !== target && Number.isInteger(target) && target >= 30 && target <= 99)
+    adjustRosterOverall(player, target);
 }
 
 // Small roster corrections should only touch attributes that count toward OVR.
 // Start with the highest weights and stop as soon as the rounded rating changes.
-export function adjustRosterOverall(player: Player, target: number) {
+export function adjustRosterOverall(player: Player, target: number, preserve?: readonly string[]) {
   const { pos, attributes, archetype } = player;
   const { keys, values } = compileWeights(pos, archetype);
   const skills = keys.map((key, i) => ({ key, weight: values[i] }))
     .sort((a, b) => b.weight - a.weight);
   player.ovr = overall(pos, attributes, archetype);
   const step = Math.sign(target - player.ovr);
-  for (let pass = 0; player.ovr !== target && pass < 99 - 30; pass++) {
+  for (let pass = 0; player.ovr !== target && pass < 99 - 30 + (preserve ? 5 : 0); pass++) {
     for (const { key } of skills) {
+      // Give a specialist's defining skills priority when redistributing
+      // the same overall rating. Still converge at either end of the scale.
+      if (step < 0 && pass < 5 && preserve?.includes(key)) continue;
       const next = clamp(attributes[key] + step, 30, 99);
       if (next === attributes[key]) continue;
       attributes[key] = next;

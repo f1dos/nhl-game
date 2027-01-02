@@ -30,7 +30,13 @@ test("EuroPay opening payroll protects player identities, gross and net, across 
         const source=originalPay(p);
         if(!source)continue;
         assert.equal(source.league,league);
-        assert.equal(source.salary,p.salary);
+        if(source.salary!==p.salary){
+          assert.equal(source.league,"KHL");
+          assert.equal(source.basis,"Low");
+          assert.ok(source.salary<p.salary);
+          assert.equal(p.salary,.033334);
+          assert.equal(importedPay(p),undefined);
+        }else assert.equal(source.salary,p.salary);
         assert.ok(source.cost>=source.salary);
         assert.equal(originalPay({...p,name:"Replacement"}),undefined);
         assert.equal(importedPay({...p,salary:p.salary+.001}),undefined);
@@ -41,7 +47,12 @@ test("EuroPay opening payroll protects player identities, gross and net, across 
       if(hasSource)covered++;
     }
   }
-  assert.deepEqual([leagueIds.length,clubs,covered,mapped,active,reported],[50,835,189,4865,4136,295]);
+  // Seven priced parent registrations now sit out while the host dresses
+  // the player. The source ledger retains those seven original salaries.
+  assert.deepEqual([leagueIds.length,clubs,covered,mapped,active,reported],[50,835,189,4858,4143,295]);
+  const parents=leagueTeams("SHL").flatMap(t=>[...t.players,...t.farm??[]]);
+  const dressed=new Set(leagueTeams("SHL",2026).flatMap(t=>[...t.players,...t.farm??[]].map(p=>p.id)));
+  assert.equal(mapped+parents.filter(p=>!dressed.has(p.id)&&originalPay(p)).length,4865);
 });
 
 test("EuroPay real roster and negotiations use separate units for Europe and NHL",()=>{

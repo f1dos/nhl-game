@@ -11,21 +11,29 @@ export function checkCommitment(physical:number) {
 }
 
 // The fast simulation takes one sample per 20 seconds of game time.
-// Spatial matches draw only on successful body challenges. With an
-// uncompressed clock there are about twice as many such contacts.
+// Spatial matches use a successful check or an overrun shoulder challenge.
+// A full-length clock has about twice as many contacts as broadcast.
 export function minorRisk(tactics: Pick<Tactics,"physical"|"forecheck">, discipline=75, clockRate?:1|2) {
   const physical = clamp(tactics.physical,0,100);
   const pressure = tactics.forecheck==="2-1-2" ? .0015 : 0;
   const control = clamp(1+(75-discipline)*.004,.90,1.12);
-  // Broadcast takes a sample only once the check succeeds. A higher
-  // commitment already increases the number of such checks.
+  // A higher commitment already increases the number of body challenges.
+  // Don't multiply the full quick-play slope by that extra exposure.
   const rate=clockRate===undefined ? .00012 : .000075;
   const perStep = RULES.basePenaltyProbability+(physical-50)*rate+pressure;
-  // About 190 eligible body challenges per broadcast game, vs 180
-  // draws in quick play. The uncompressed clock has about twice as
-  // many challenges. Convert chances per contact, never cap the count.
-  const exposure=clockRate===undefined ? 1 : clockRate===1 ? .47 : .95;
+  // Calibrate per contact. Long shifts on the uncompressed clock yield
+  // about 1.9 times as many qualifying challenges per match.
+  const exposure=clockRate===undefined ? 1 : clockRate===1 ? .50 : .95;
   return perStep*control*exposure;
+}
+
+// On a close miss the defender can reach across the carrier instead
+// of disengaging. Reserve the tail of the same collision draw for the
+// hold. The unconditional probability scales with the chance of contact,
+// not the number of frames spent skating next to an opponent.
+export function lateHoldRisk(contactChance:number, cleanRisk:number, square:number, boards:boolean) {
+  const reach = 1 - clamp(square,0,1);
+  return contactChance * cleanRisk * (.23 + .28*reach + (boards ? .13 : 0));
 }
 
 export const penaltyMinutes = (infraction:Infraction) =>

@@ -17,7 +17,12 @@ import { PlayerPortrait } from "./PlayerCard";
 import { Crest } from "./components";
 import type { Game, Team, Player } from "../engine/types";
 import { committedNextSeason, signingPayroll } from "../engine/contracts";
-import { buyOut, quoteBuyout } from "../engine/buyouts";
+import { quoteBuyout,playerExitQuote,acceptPlayerExit } from "../engine/buyouts";
+import { requestBuyout,closeBuyoutDay } from "../engine/waivers";
+import {assignmentBlock,nhlReserve,nhlNotice} from "../engine/nhlReserve";
+import {SalaryDetail} from "./SalaryDetail";
+import {publishedDeal} from "../data/club-deals";
+import {worldClub} from "../engine/worldDatabase";
 import {
   tradeDeadlineDate,
   closedForSeason,
@@ -57,6 +62,7 @@ function Account({ game: g }: { game: Game }) {
       <div>
         <span>{l("Продажи", "Sales")}</span>
         <b className="hm-credit">+{cash(s.income)}</b>
+        {s.youthAward>0&&<small>DEB · Oberliga-Pool +{cash(s.youthAward)}</small>}
       </div>
       <div>
         <span>{l("Переходы и бонусы", "Fees and bonuses")}</span>
@@ -66,6 +72,8 @@ function Account({ game: g }: { game: Game }) {
       <div>
         <span>{l("Расторжения", "Settlements")}</span>
         <b>{cash(s.exits)}</b>
+        {s.fund>0 && <small>{l("Взнос в фонд КХЛ","KHL fund contribution")} · {cash(s.fund)}</small>}
+        {s.youthFee>0&&<small>DEB · Oberliga-Pool −{cash(s.youthFee)}</small>}
       </div>
     </div>
   );
@@ -83,7 +91,15 @@ export function ContractOffice({ game: g, edit }: Props) {
     [notice, say] = useState("");
   const p = roster.find((x) => x.id === id) ?? roster[0];
   const q = quoteBuyout(g, t, p);
+  const [leaving,setLeaving]=useState("");
+  const personal=playerExitQuote(g,t,p);
+  const reserved=g.competition&&nhlReserve(g,p)?.kind==="contract";
+  const lock=assignmentBlock(g,p)||(reserved?nhlNotice(g,p):"");
+  const expiry=publishedDeal(p)?.through??worldClub(p.id.split("-")[2])?.terms?.[Number(p.id.split("-")[3])];
+  const knownExpiry=p.firstPaidSeason!==undefined||p.contractSource==="capwages"||p.contractSource==="puckpedia"||
+    !!expiry&&expiry>g.year;
   const model = q.settlement.model;
+  const pending=g.waivers?.filter(w=>w.buyout&&w.owner===t.id);
   const debt = (t.terminations ?? [])
     .flatMap((b) =>
       b.payments
@@ -141,8 +157,13 @@ export function ContractOffice({ game: g, edit }: Props) {
       <details className="hm-exit">
         <summary>
           <FileMinus2 />
-          {l("Выкуп контракта", "Contract buyout")}
+          {l("Условия и выкуп контракта", "Contract terms & buyout")}
         </summary>
+        {!!pending?.length&&<div className="cr-line">
+          <div><b>{l("Безусловные отказы","Unconditional waivers")}</b>
+            <small>{pending.map(w=>roster.find(x=>x.id===w.player)?.name).join(", ")} · {pending[0].deadline}</small></div>
+          <button onClick={()=>{edit(closeBuyoutDay);say("");ask(false)}}>{l("Подождать сутки","Advance one day")}</button>
+        </div>}
         <div className="hm-person">
           <PlayerPortrait player={p} size={64} />
           <label>
@@ -151,6 +172,7 @@ export function ContractOffice({ game: g, edit }: Props) {
               value={p.id}
               onChange={(e) => {
                 pick(e.target.value);
+                setLeaving("");
                 ask(false);
                 say("");
               }}
@@ -169,9 +191,25 @@ export function ContractOffice({ game: g, edit }: Props) {
             <b>{cash(q.total)}</b>
           </div>
           <div>
-            <small>{l("Экономия сейчас", "Immediate cap relief")}</small>
+            <small>{model==="nhl"&&g.phase==="offseason"?l("Экономия в новом сезоне","Next season cap relief"):l("Экономия сейчас", "Immediate cap relief")}</small>
             <b>{cash(q.room)}</b>
           </div>
+        </div>
+        <div className="cr-extra">
+          <strong>{lock||((knownExpiry?l("Окончание","Expires"):l("Расчётное окончание","Estimated expiry"))+" · "+(p.contractExpiryYear??g.year+p.years))}</strong>
+          {!!p.contractExtras?.bonus&&<p>{l("Бонус","Bonus")} · {cash(p.contractExtras.bonus)}</p>}
+          <SalaryDetail game={g} player={p}/>
+          {!!p.extension?.contractExtras?.bonus&&<p>{l("Бонус по продлению","Renewal bonus")} · {cash(p.extension.contractExtras.bonus)}</p>}
+          {!!p.extension?.contractExtras?.playerExit&&<p>{l("Выкуп игроком по продлению","Renewal exit fee")} · {cash(p.extension.contractExtras.playerExit)}</p>}
+          {g.competition&&!lock&&(personal.khl||p.contractExtras?.playerExit)&&<>
+            <p>{l("Выкуп по просьбе игрока","Player-funded exit")} · <strong>+{cash(personal.fee)}</strong></p>
+            <p>{personal.issue||l("Клуб получает компенсацию. Игрок покидает команду.","The club receives compensation and the player leaves.")}</p>
+            {personal.khl&&<p>{l("При расторжении по соглашению права в КХЛ сохраняются до конца договора.","On agreed termination, domestic rights stay with the club until contract expiry.")}</p>}
+            {!personal.issue&&<button onClick={()=>{
+              if(leaving!==p.id){setLeaving(p.id);ask(false);return}
+              edit(d=>acceptPlayerExit(d,p.id));setLeaving("");pick("");say(p.name+" · +"+cash(personal.fee))
+            }}>{leaving===p.id?l("Подтвердить уход","Confirm departure"):l("Согласовать уход","Agree to release")}</button>}
+          </>}
         </div>
         <p>
           {model === "nhl"
@@ -189,6 +227,11 @@ export function ContractOffice({ game: g, edit }: Props) {
                   "Mutual settlement. The amount reflects age, role and requests to leave.",
                 )}
         </p>
+        {!q.reason&&model==="nhl"&&p.contractType!=="AHL"&&<p>{q.unconditional?
+          l("Сначала — сутки на драфте отказов. Если другой клуб заберёт контракт, компенсацию платить не нужно.",
+            "The player must clear unconditional waivers for 24 hours. If another club takes the contract, you owe no buyout payments."):
+          l("Игрок воспользовался правом NMC пропустить драфт отказов. Выкуп пройдёт сразу.",
+            "The player is using his NMC to skip waivers. The buyout takes effect immediately.")}</p>}
         {q.settlement.payments.length > 0 && (
           <div className="hm-years">
             {q.settlement.payments.map((x) => (
@@ -228,11 +271,11 @@ export function ContractOffice({ game: g, edit }: Props) {
                 <button
                   className="hm-confirm"
                   onClick={() => {
-                    edit((d) => buyOut(d, p.id));
+                    edit((d) => requestBuyout(d, p.id));
                     say(
                       p.name +
                         " · " +
-                        l("Контракт выкуплен", "Contract bought out"),
+                        (q.unconditional?l("Выставлен на отказы","On unconditional waivers"):l("Контракт выкуплен", "Contract bought out")),
                     );
                     ask(false);
                     pick("");
@@ -273,7 +316,8 @@ function FeeTerms({
   const [confirm, ask] = useState(false);
   const [bonus,setBonus]=useState(0);
   const [clause,setClause]=useState<ReleaseClause>();
-  const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus,clause);
+  const [playerExit,setExit]=useState(0);
+  const check = transferTerms(g, from, t, p, q.fee, years, salary,undefined,bonus,clause,playerExit);
   return (
     <>
       <div className="dr-player-line">
@@ -344,6 +388,9 @@ function FeeTerms({
             }}/>
             <small>{l("Бонус снижает запрос по зарплате. Выплачивается из трансферного бюджета.","A signing bonus reduces the wage request and comes from transfer funds.")}</small>
           </label>}
+          {!q.waiver&&<label className="eu-bonus">{l("Выкуп игроком при согласованном уходе","Player exit fee on agreed termination")} · €
+            <input aria-label="Player exit fee" {...amountProps(g,playerExit,n=>{setExit(n);ask(false)},0,.01,salary*4)}/>
+          </label>}
           {!q.waiver&&<ReleaseField g={g} p={p} years={years} wage={q.salary} value={clause}
             onChange={next=>{
               if(salary===check.ask)wage(transferTerms(g,from,t,p,q.fee,years,salary,undefined,bonus,next).ask);
@@ -377,7 +424,7 @@ function FeeTerms({
                         seller.players.find((x) => x.id === p.id)!,
                         q.fee,
                         d.calendar?.date,
-                        { salary, years,bonus,releaseClause:clause },
+                        { salary, years,bonus,releaseClause:clause,playerExit },
                       );
                     })
                   }

@@ -4,6 +4,9 @@ import type {Team} from "./types";
 import {RINK,type Dot} from "./rink";
 
 export const transitionOptions={
+  backcheck:["read","middleLock","hunt","track"],
+  counter:["read","vertical","support","switch"],
+  join:["read","stay","fourth"],
   breakout:["read","close","stretch"],
   entry:["read","carry","chip","soft"],
   regroup:["read","quickUp","hinge"],
@@ -164,6 +167,32 @@ export function transitionMatchup(team:Team, opponent:Team){
     volume+=.023;
     danger-=plan?.entry==="carry"?.008:.004;
   }
+  // Match each first look with the recovering forwards. The weak side
+  // is a release against a middle lock but can be covered man to man.
+  const hunt=against?.backcheck==="hunt", lock=against?.backcheck==="middleLock";
+  const tracking=against?.backcheck==="track";
+  if(plan?.counter==="vertical"){
+    control-=trap||lock?2.45:.95;
+    volume+=.011;
+    danger+=lock?.0005:hunt?.006:.003;
+  }
+  if(plan?.counter==="switch"){
+    control+=tracking?-1.35:lock?2.1:.7;
+    volume-=.006;
+    danger+=tracking?-.001:.002;
+  }
+  if(plan?.counter==="support"){
+    control+=hunt?2.35:1.55;
+    volume-=.012;
+    danger-=.001;
+  }
+  if(hunt){control-=1.55;volume-=.009;danger+=.002}
+  if(lock){volume+=.007;danger-=.0038}
+  if(tracking){control-=.85;danger+=plan?.entry==="carry"?.002:-.0015}
+  if(plan?.join==="fourth"){volume+=.013;danger+=.001}
+  if(against?.join==="fourth"){danger+=plan?.counter==="vertical"?.004:.002;volume+=.004}
+  if(plan?.join==="stay"){volume-=.009;control-=.65}
+  if(against?.join==="stay"){danger-=.0016}
   return {control,volume,danger};
 }
 

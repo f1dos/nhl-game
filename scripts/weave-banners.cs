@@ -143,12 +143,12 @@ public class ClubPennant {
         var dir=Path.Combine(library,"Banners");Directory.CreateDirectory(dir);
         var serializer=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
         var teams=serializer.Deserialize<ClubPennant[]>(File.ReadAllText(Path.Combine(library,"clubs.json")));
-        Parallel.ForEach(teams,new ParallelOptions{MaxDegreeOfParallelism=4}, c=>{
+        Parallel.ForEach(teams,new ParallelOptions{MaxDegreeOfParallelism=args.Contains("--serial")?1:4}, c=>{
             if(!System.Text.RegularExpressions.Regex.IsMatch(c.id,"^[A-Za-z0-9_-]+$"))throw new InvalidDataException(c.id);
             if(args.Contains("--finalists")||(!champions&&!args.Contains("--regular")))Render(c,Path.Combine(dir,"silver-"+c.id+".jpg"),false,true);
             if(args.Contains("--finalists"))return;
             if(champions||!args.Contains("--regular"))Render(c,Path.Combine(dir,"honour-"+c.id+".jpg"),true);
-            if(!champions)Render(c,Path.Combine(dir,c.id+".jpg"),false);
+            if(!champions)Render(c,Path.Combine(dir,(c.id=="CON"?"_CON":c.id)+".jpg"),false);
         });
         Console.WriteLine(teams.Length+" clubs processed.");
     }

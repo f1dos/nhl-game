@@ -16,18 +16,20 @@ function stamp(e:Event){
 
 export default function GameReport({game,result:r}:{game:Game;result:Result}){
   const ru=game.language==="ru";
-  const [filter,show]=useState(0);
+  const [filter,show]=useState<number | "PP" | "SH">(0);
   const [selected,select]=useState<Event>();
   const [penalties,setPenalties]=useState(false);
   const calls=penaltyLog(r.events);
   const flow=gameFlow(r);
   const [from,focus]=useState<number>();
   const stretch=flow?.windows.find(w=>w.from===from);
-  const shots=stretch?.events ?? r.events.filter(e=>(e.type==="shot"||e.type==="goal")&&(!filter||period(e)===filter));
+  const strength=(e:Event)=>e.specialTeam==="PP"?(ru?"БОЛ":"PP"):e.specialTeam==="SH"?(ru?"МЕН":"SH"):"";
+  const shots=stretch?.events ?? r.events.filter(e=>(e.type==="shot"||e.type==="goal")&&
+    (!filter||(typeof filter==="number"?period(e)===filter:e.specialTeam===filter)));
   const goals=r.events.filter(e=>e.type==="goal"||e.type==="shootout");
   const club=(id:string)=>game.teams.find(t=>t.id===id)!;
   const teams=[r.away,r.home].map(club);
-  const describe=(e:Event)=>[stamp(e),e.player,e.type==="goal"?(ru?"Гол":"Goal"):"",e.xg==null?"":e.xg.toFixed(2)+" xG"].filter(Boolean).join(" · ");
+  const describe=(e:Event)=>[stamp(e),e.player,strength(e),e.type==="goal"?(ru?"Гол":"Goal"):"",e.xg==null?"":e.xg.toFixed(2)+" xG"].filter(Boolean).join(" · ");
   const periods=[1,2,3,...(r.ot||r.so?[4]:[])];
   const saveRate=(i:number)=>{
     const value=teamSaveFraction(r,i);
@@ -60,6 +62,10 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
     <div className="report-shots">
       <div className="report-filters">
         <h3>{ru?"Карта бросков":"Shot map"}</h3>
+        {(["PP","SH"] as const).map(s=>r.events.some(e=>e.specialTeam===s)&&
+          <button key={s} aria-pressed={!stretch && filter===s}
+            title={s==="PP"?(ru?"Большинство":"Power play"):(ru?"Меньшинство":"Penalty kill")}
+            onClick={()=>{focus(undefined);show(s);select(undefined)}}>{ru?(s==="PP"?"БОЛ":"МЕН"):s}</button>)}
         {[0,...periods].map(n=><button key={n} aria-pressed={!stretch && filter===n} onClick={()=>{focus(undefined);show(n);select(undefined)}}>{!n?(ru?"Все":"All"):n===4?"OT":n}</button>)}
       </div>
       <svg viewBox="-2 -2 604 264" role="group" aria-label={ru?"Броски в створ":"Shots on goal"}>
@@ -91,7 +97,9 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
         {labels.map((label,j)=>{
           const a=j===2?r.pp[1]/(r.ppo[1]||1):parseFloat(String(stats[0][j]))||0;
           const b=j===2?r.pp[0]/(r.ppo[0]||1):parseFloat(String(stats[1][j]))||0;
-          return <div key={label}><b>{stats[0][j]}</b><span>{label}</span><b>{stats[1][j]}</b>
+          return <div key={label}><b>{stats[0][j]}{j===2&&!!r.ppo[1]&&<small> {(100*a).toFixed(0)}%</small>}</b>
+            <span>{label}</span>
+            <b>{j===2&&!!r.ppo[0]&&<small>{(100*b).toFixed(0)}% </small>}{stats[1][j]}</b>
             <i style={{visibility:a+b?"visible":"hidden",background:"linear-gradient(90deg, #c9acf5 "+100*a/(a+b||1)+"%, #75dad9 0)"}}/></div>;
         })}
       </div>
@@ -102,10 +110,10 @@ export default function GameReport({game,result:r}:{game:Game;result:Result}){
       {penalties?<PenaltyLedger calls={calls} ru={ru}/>:<div className="scoring-list">
         {goals.map((e,i)=><button key={i} data-side={e.team===r.away?"away":"home"} onClick={()=>{
           if(stretch)focus(flow?.windows.find(w=>w.events.includes(e))?.from);
-          if(filter)show(period(e));
+          if(filter && filter!==e.specialTeam)show(period(e));
           select(e);
         }} disabled={e.type==="shootout"} aria-pressed={selected===e}>
-          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player || e.team}</strong><small>{stamp(e)}{e.emptyNet?(ru?" · В пустые":" · EN"):""}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
+          <img src={badgeFor(e.team)} alt={e.team}/><span><strong>{e.player || e.team}</strong><small>{stamp(e)}{strength(e)&&" · "+strength(e)}{e.emptyNet?(ru?" · В пустые":" · EN"):""}{e.assists?.length?" · "+e.assists.join(", "):""}</small></span><b>{e.score[1]}–{e.score[0]}</b>
         </button>)}
       </div>}
     </div>

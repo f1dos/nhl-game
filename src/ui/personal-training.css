@@ -1,0 +1,15 @@
+.personal-training{display:grid;grid-template-columns:1.2fr 1fr .85fr;gap:14px 22px;align-items:end;padding:18px 22px;border:1px solid #c1b4d838;border-radius:12px;background:linear-gradient(100deg,#ada0ce14,transparent 70%),#26252d}
+.personal-training>div{display:grid;gap:8px;min-width:0}
+.personal-training select{width:100%;min-width:0;border:1px solid #ffffff24;background:#1f2026;color:#f1eff4;padding:9px;border-radius:6px;min-height:40px}
+.personal-training small{font-weight:600;letter-spacing:.04em;color:#d9c9ee}
+.personal-training p{grid-column:1/-1;color:#c4bed0;margin:0;font-size:13px}
+.personal-training progress{align-self:center;accent-color:#96ddbf;width:100%;height:8px;margin:16px 0}
+@media(max-width:750px){.personal-training{grid-template-columns:1fr}}
+.personal-training>.practice-preview{grid-column:1/-1;display:grid;grid-template-columns:1.35fr repeat(4,minmax(0,1fr));align-items:center;gap:12px;padding:14px 0 0;border-top:1px solid #ffffff1a}
+.practice-preview>div{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.practice-preview>div:last-child{grid-column:-2}
+.practice-preview b{font-size:17px;font-variant-numeric:tabular-nums}
+.practice-preview meter{width:100%;height:7px;appearance:none;background:#46414f;border:0;border-radius:4px;overflow:hidden}
+.practice-preview meter::-webkit-meter-bar{background:transparent;border:0}
+.practice-preview meter::-webkit-meter-optimum-value{background:#9cdcc8}
+@media(max-width:900px){.personal-training>.practice-preview{grid-template-columns:repeat(2,minmax(0,1fr))}.practice-preview>div:first-child{grid-column:1/-1}}

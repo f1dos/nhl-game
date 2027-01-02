@@ -372,6 +372,18 @@ export function englishDynamic(value: string): string {
       const result = value.replace(pattern, english as string);
       if (!cyrillic.test(result)) return result;
     }
+  // Older news wires stored the translated follow-up after the original,
+  // sometimes unpunctuated contract text. Localize those halves independently.
+  const followup = value.match(/^(.+) (We covered the player's contract outlook on [\d-]+\.)$/);
+  if (followup) return englishDynamic(followup[1])+" "+followup[2];
+  const course = value.match(/^(.+) меняет ориентир — (.+)$/);
+  const review = value.match(/^Результат ([\d–-]+)\. Задача на старте — (.+)\.$/);
+  if (course || review) {
+    const target = course?.[2] ?? review![2];
+    const goal = ({ "Ставка на молодёжь":"Develop young talent", "Выход в плей-офф":"Make the playoffs",
+      "Борьба за чемпионство":"Challenge for the title" } as Record<string,string>)[target] ?? target;
+    return course ? course[1]+" changes course · "+goal : "Record "+review![1]+". Opening goal · "+goal+".";
+  }
   const chained = chainedEnglish(value);
   if (!cyrillic.test(chained)) return chained;
   // Composite messages ("names. Sentence one. Sentence two." or
@@ -389,6 +401,17 @@ export function englishDynamic(value: string): string {
 function chainedEnglish(value: string): string {
   return value
     .replace(/ПЕРИОД (\d+)/g, "PERIOD $1")
+    .replace(/Драфт отказов до /g,"On waivers until ")
+    .replace(/Забран с драфта отказов/g,"Claimed on waivers")
+    .replace(/переведён в резерв\./g,"assigned to organizational reserve.")
+    .replace(/вызван в основу\./g,"recalled to the active roster.")
+    .replace(/Перевод отменён, состав изменился/g,"Assignment cancelled after a roster change")
+    .replace(/Вернулся из аренды/g,"Returned from loan")
+    .replace(/^(.+) предлагает обмен за (.+)$/, "$1 make an offer for $2")
+    .replace(/^Из-за травмы нам нужна замена на позиции /, "Injuries have left us short at ")
+    .replace(/^Нам нужно усиление до конца сезона на позиции /, "We need help down the stretch at ")
+    .replace(/^Хотим усилить позицию /, "We want to upgrade at ")
+    .replace(/Готовы отдать (.+)\. Ждём ответа до (\d{4}-\d{2}-\d{2})\.$/, "We can offer $1. Let us know by $2.")
     .replace(/^Реализация за сезон — (\d+) из (\d+)\.$/, "You've scored on $1 of $2 power plays.")
     .replace(/^Пропущено (\d+) шайб за (\d+) попыток соперника\.$/, "Opponents have scored $1 times in $2 power plays.")
     .replace(/^За пять матчей забили (\d+), пропустили (\d+)\.$/, "Last five games · $1 goals for, $2 against.")

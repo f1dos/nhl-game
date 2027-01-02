@@ -67,6 +67,8 @@ test("The academy counts healthy reserve appearances and pays once across rollov
   const { g, team } = setup();
   const p = team.farm!.find(academyEligible)!;
   assert.ok(p);
+  assert.ok(academyEligible({...p,age:22}));
+  assert.ok(!academyEligible({...p,age:23}));
   const before = freeAgentInterest(g, p, team);
   improve(g, "academy");
   assert.ok(freeAgentInterest(g, p, team) > before);

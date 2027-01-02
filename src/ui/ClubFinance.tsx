@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowRight, Check, ChevronDown, CirclePlus, FilePenLine, HeartPulse, Pin, RotateCcw, Settings2, X } from "lucide-react";
 import { capCharge, fixedCharge } from "../engine/cap";
+import { nhlPayrollFloor, recallFund, fullStrengthPay, europeanPlan } from "../engine/payrollPlan";
+import { regulatedKhl, khlFloor, khlPayroll, eligibleKhlPay, khlFundDue } from "../engine/khlFinance";
+import { northCareer } from "../engine/expandedRules";
 import { projectedPayroll } from "../engine/careerDesk";
 import { canRenew, nextSeasonCost } from "../engine/contracts";
-import { nextCap, termLimit, wageFloor } from "../engine/dealRules";
+import { nextCap, termLimit, wageFloor,contractMinimum } from "../engine/dealRules";
+import { licenceForecast } from "../engine/licenceFinance";
+import { khlAge } from "../engine/cap";
 import { funds, payrollLimit } from "../engine/europePay";
 import { clubTitle } from "../engine/worldRules";
 import type { Game, Player } from "../engine/types";
@@ -56,12 +61,20 @@ export function ClubFinance({game:g,edit,contracts}:{
   const isEnding=(p:Player)=>p.years===1&&!p.extension&&!p.loan&&p.firstPaidSeason!==g.year+1;
   const ending=t.players.filter(isEnding);
   const injured=t.players.filter(p=>p.injury>0&&p.id!==out);
-  const min=wageFloor(g,true);
+  const min=renew?contractMinimum(g,renew,true):wageFloor(g,true);
   const max=g.rules.cap*.2;
   const invalid=!!renew && (!Number.isFinite(aav)||aav<min||aav>max+1e-8);
   const base=projectedPayroll(t,undefined,"","",0,2,undefined,g);
   const next=projectedPayroll(t,acquired,out,invalid?"":ext,aav,years,activate,g);
-  const limits={today:payrollLimit(g,t),summer:nhl?nextCap(g):payrollLimit(g,t)};
+  const floorRoster=t.players.filter(p=>p.id!==out);
+  if(acquired&&!floorRoster.some(p=>p.id===acquired.id))floorRoster.push(acquired);
+  const khl=regulatedKhl(g);
+  const review=licenceForecast(g,t);
+  const europe=g.competition&&!northCareer(g.competition);
+  const floorPay=nhl?fullStrengthPay({...t,players:floorRoster}):khl?khlPayroll(floorRoster):next.today;
+  const limits={today:payrollLimit(g,t),summer:nhl||khl?nextCap(g):payrollLimit(g,t)};
+  const planned=floorRoster.map(p=>p===renew&&!invalid&&isEnding(p)?
+    {...p,extension:{salary:aav,years,start:g.year+1}}:p);
   const active=!!(acquired||outgoing||renew||injury);
   const periods=["today","summer"] as const;
   const tabs=[
@@ -79,8 +92,8 @@ export function ClubFinance({game:g,edit,contracts}:{
   const cost=fixedCharge(t);
   const ahead=new Map(t.players.map(p=>[p.id,nextSeasonCost(g,p)]));
   const otherNext=close(base.summer-t.players.reduce((n,p)=>n+ahead.get(p.id)!,0));
-  const raise=t.players.filter(p=>ahead.get(p.id)!-capCharge(p)>.000001)
-    .sort((a,b)=>(ahead.get(b.id)!-capCharge(b))-(ahead.get(a.id)!-capCharge(a)))[0];
+  const raise=t.players.filter(p=>ahead.get(p.id)!-capCharge(p,p.salary,t.khlYear)>.000001)
+    .sort((a,b)=>(ahead.get(b.id)!-capCharge(b,b.salary,t.khlYear))-(ahead.get(a.id)!-capCharge(a,a.salary,t.khlYear)))[0];
   const cap=Number(custom);
   const canSet=cap>=base.today-1e-8&&cap>0&&cap<=300&&cap!==g.rules.cap;
   return <div className="cf-page">
@@ -102,6 +115,10 @@ export function ClubFinance({game:g,edit,contracts}:{
         const limit=limits[k];
         const room=close(limit-next[k]);
         const ratio=limit>0?next[k]/limit:0;
+        const minimum=khl?khlFloor(g.year+i):nhlPayrollFloor(limit);
+        const qualifying=k==="today"?floorPay:khl?planned.reduce((n,p)=>n+nextSeasonCost(g,p,true),0):next.summer;
+        const cover=europe?europeanPlan(g,t,i,planned):undefined;
+        const reserve=nhl?recallFund(g,t,i):0;
         const change=close(base[k]-next[k]);
         return <article className={"cf-period "+(i?"cf-next ":"")+(room<0?"cf-over":"")} key={k}>
           <div className="cf-line">
@@ -113,18 +130,60 @@ export function ClubFinance({game:g,edit,contracts}:{
             <span>{room<0?w.over:nhl?w.room:w.available}</span>
             {change!==0&&<b className={change<0?"cf-minus":"cf-plus"}>{signed(change)}</b>}
           </div>
-          <div className="cf-track"><i style={{width:Math.max(0,Math.min(100,ratio*100))+"%"}}/></div>
+          {khl&&<div className="cf-line cf-spent">
+            <span>{w.minimumPayroll} <b>{Math.round(minimum*90)} {g.language==="ru"?"млн ₽":"M RUB"}</b></span>
+            <span>{w.cap} <b>{Math.round(limit*90)} {g.language==="ru"?"млн ₽":"M RUB"}</b></span>
+          </div>}
+          <div className="cf-track"><i style={{width:Math.max(0,Math.min(100,ratio*100))+"%"}}/>
+            {(nhl||khl) && limit>0 && <span className="cf-floor-tick" style={{left:(100*minimum/limit)+"%"}}/>}
+          </div>
           <div className="cf-line cf-spent">
             <span>{i?w.committed:w.spent} <b>{money(next[k])}</b> · {Math.round(100*ratio)}%</span>
-            <span>{nhl?w.cap:w.budget} <b>{money(limit)}</b></span>
+            <span>{nhl||khl?w.cap:w.budget} <b>{money(limit)}</b></span>
           </div>
-          {!active&&i===1&&raise&&<p>{w.increase} · <PlayerLink player={raise}/> <b>{money(capCharge(raise))} → {money(ahead.get(raise.id)!)}</b></p>}
-          {!active&&i===0&&<p>{w.ending} · <b>{ending.length}</b> · <b>{money(ending.reduce((n,p)=>n+capCharge(p),0))}</b></p>}
+          {nhl&&<div className="cf-floor-plan">
+            <div className="cf-line"><span>{w.minimumPayroll} <b>{money(minimum)}</b></span>
+              {qualifying<minimum && <span className="cf-floor-gap">{w.toFloor} <b>{money(minimum-qualifying)}</b></span>}</div>
+            <div className="cf-line"><span>{w.recallReserve} <b>≈ {money(reserve)}</b></span>
+              <span>{w.targetRoom} <b>{money(room-reserve)}</b></span></div>
+          </div>}
+          {cover&&<div className="cf-floor-plan">
+            {khl&&<>
+              <div className="cf-line"><span>{w.minimumPayroll} <b>{money(minimum)}</b></span>
+                {qualifying<minimum&&<span className="cf-floor-gap">{w.toFloor} <b>{money(minimum-qualifying)}</b></span>}</div>
+              <div className="cf-line"><span>{w.registrationFloor} <b>{money(minimum*.9)}</b></span>
+                {!i&&t.khlSeason&&t.khlSeason.samples>=3&&<span>{w.eligibleSpend} <b>≈ {money(eligibleKhlPay(t))}</b></span>}</div>
+              <div className="cf-line"><span>U21 · {w.exempt} <b>{money(planned.filter(p=>khlAge(p,g.year+i)<=20)
+                .reduce((n,p)=>n+(i?nextSeasonCost(g,p,true):khlPayroll([p])),0))}</b></span></div>
+              {khlFundDue(t,g.year+i)>0&&<div className="cf-line"><span>{w.khlFund} · {season(g.year+i-1)} <b>{money(khlFundDue(t,g.year+i))}</b></span></div>}
+            </>}
+            {cover.holes>0&&<div className="cf-line"><span>{w.rosterSpots} <b>{cover.holes}</b></span><span>{w.depthCost} <b>≈ {money(cover.fill)}</b></span></div>}
+            <div className="cf-line"><span>{w.recallReserve} <b>≈ {money(cover.buffer)}</b></span>
+              <span className={room<cover.fill+cover.buffer?"cf-floor-gap":""}>{w.afterCover} <b>≈ {money(room-cover.fill-cover.buffer)}</b></span></div>
+          </div>}
+          {!active&&i===1&&raise&&<p>{w.increase} · <PlayerLink player={raise}/> <b>{money(capCharge(raise,raise.salary,t.khlYear))} → {money(ahead.get(raise.id)!)}</b></p>}
+          {!active&&i===0&&<p>{w.ending} · <b>{ending.length}</b> · <b>{money(ending.reduce((n,p)=>n+capCharge(p,p.salary,t.khlYear),0))}</b></p>}
           {change!==0&&<p>{w.before} <b>{money(limit-base[k])}</b></p>}
           {pinned&&<p>{w.versus} <b>{signed(pinned[k]-next[k])}</b></p>}
         </article>;
       })}
     </div>
+    {review&&<section className="cf-review">
+      <header><b>{w.licenceReport}</b><span>{review.league==="FRA"||review.league==="FRA2"?"CNSCG":"SIF"} · {season(review.year)}</span></header>
+      <dl>
+        <div><dt>{w.estRevenue}</dt><dd>≈ {money(review.income)}</dd></div>
+        {review.league==="FRA"||review.league==="FRA2"?<>
+          <div><dt>{w.payLimit}</dt><dd>{money(review.ceiling)}</dd></div>
+          <div><dt>{w.u23Credit}</dt><dd>{signed(review.youth)}</dd></div>
+          <div><dt>{w.clubLimit} · 67%</dt><dd>{money(review.totalLimit)}</dd></div>
+        </>:<>
+          <div><dt>{w.equity}</dt><dd>≈ {money(review.equity)}</dd></div>
+          <div><dt>{w.equityMin}</dt><dd>{review.league==="HET"?"> €0":money(review.minimum)}</dd></div>
+          <div><dt>{w.waiverYear}</dt><dd>{review.waiverYear?season(review.waiverYear):"—"}</dd></div>
+        </>}
+        <div><dt>{w.fundGap}</dt><dd className={review.shortfall?"cf-minus":"cf-plus"}>{money(review.shortfall)}</dd></div>
+      </dl>
+    </section>}
     <section className="cf-plan">
       <div className="cf-line cf-plan-title">
         <div><h2>{w.plan}</h2><p>{w.hint}</p></div>
@@ -178,7 +237,7 @@ export function ClubFinance({game:g,edit,contracts}:{
       {active&&<div className="cf-selected">{tabs.map(([key,label,,p,clear])=>p&&
         <button key={key} onClick={clear}><span>{label}</span> {p.name}{key==="renew"&&!invalid?" · "+money(aav)+" × "+years:""} <X size={14}/></button>)}</div>}
       {injury&&action==="activate"&&<div className="cf-selected">{t.players.filter(p=>!p.injury&&p.pos===injury.pos&&p.id!==ext&&!p.loan).sort((a,b)=>a.ovr-b.ovr).slice(0,4).map(p=>
-        <button key={p.id} onClick={()=>setOut(out===p.id?"":p.id)}>{w.outgoing} · {p.name} +{money(capCharge(p))}</button>)}</div>}
+        <button key={p.id} onClick={()=>setOut(out===p.id?"":p.id)}>{w.outgoing} · {p.name} +{money(capCharge(p,p.salary,t.khlYear))}</button>)}</div>}
     </section>
     <section className="cf-contracts">
       <div className="cf-line">
@@ -195,11 +254,11 @@ export function ClubFinance({game:g,edit,contracts}:{
             <th>{nhl?w.hit:w.clubCost} · {season(g.year)}</th><th>{season(g.year+1)}</th><th>{w.owed}</th>
             <th>{w.years}</th><th>{w.expires}</th>
           </tr></thead>
-          <tbody>{[...(expiring?ending:t.players)].sort((a,b)=>capCharge(b)-capCharge(a)||b.salary-a.salary).map(p=>
+          <tbody>{[...(expiring?ending:t.players)].sort((a,b)=>capCharge(b,b.salary,t.khlYear)-capCharge(a,a.salary,t.khlYear)||b.salary-a.salary).map(p=>
             <tr key={p.id}>
               <td><span className="cf-pos">{p.pos}</span><PlayerLink player={p}/></td>
               <td>{money(p.salary)}</td>
-              <td>{money(capCharge(p))}{p.injury>0&&p.injuryStatus==="LTIR"&&<small> LTIR</small>}</td>
+              <td>{money(capCharge(p,p.salary,t.khlYear))}{p.injury>0&&p.injuryStatus==="LTIR"&&<small> LTIR</small>}</td>
               <td>{ahead.get(p.id)?money(ahead.get(p.id)!):"—"}</td>
               <td>{money(p.contractRemainingValue??p.salary*p.years)}</td>
               <td>{p.years}</td>

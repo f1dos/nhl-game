@@ -119,10 +119,17 @@ sealed class GameWindow : Form {
         Text = Launcher.Title;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Color.FromArgb(31,32,38);
-        StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(940,620);
-        Size = new Size(1360,820);
-        WindowState = FormWindowState.Maximized;
+        var display = Screen.FromPoint(Cursor.Position);
+        var work = display.WorkingArea;
+        int width = Math.Min(1360, work.Width), height = Math.Min(820, work.Height);
+        windowBounds = new Rectangle(work.X + (work.Width - width) / 2,
+            work.Y + (work.Height - height) / 2, width, height);
+        previousState = FormWindowState.Normal;
+        StartPosition = FormStartPosition.Manual;
+        MinimumSize = new Size(Math.Min(940, width), Math.Min(620, height));
+        FormBorderStyle = FormBorderStyle.None;
+        Bounds = display.Bounds;
+        fullscreen = true;
         KeyPreview = true;
         message.Dock=DockStyle.Fill;
         message.ForeColor=Color.FromArgb(193,180,216);
@@ -211,7 +218,6 @@ sealed class GameWindow : Form {
             core.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;};
             core.WebMessageReceived+=(s,e)=>{
                 if(!e.Source.StartsWith(Origin,StringComparison.Ordinal))return;
-                if(e.WebMessageAsJson=="\"fullscreen\"")BeginInvoke(new Action(ToggleFullScreen));
                 if(e.WebMessageAsJson=="\"exit\"")BeginInvoke(new Action(Close));
                 if(e.WebMessageAsJson=="\"check-packs\"")VerifyPacks(core);
                 if(e.WebMessageAsJson=="\"stop-check\""&&activeCheck!=null)activeCheck.Cancel();
@@ -243,6 +249,9 @@ sealed class GameWindow : Form {
     async System.Threading.Tasks.Task Verify(CoreWebView2 core){
         // Isolated profile: don't read or mutate the player's saved careers.
         string menu=await WaitFor(core,"document.querySelector('.menu-options') && window.nhlDesktop && document.querySelector('.desktop-actions')?.innerText",35);
+        if(!fullscreen || FormBorderStyle!=FormBorderStyle.None || Bounds!=Screen.FromControl(this).Bounds)
+            throw new Exception("Expected a borderless fullscreen launch");
+        await WaitFor(core,"document.querySelectorAll('.desktop-actions button').length===1",5);
         var assets=await core.ExecuteScriptAsync("window.hmPackSizes");
         await WaitFor(core,"document.querySelector('.menu-option[aria-controls=lobby-settings]') && (document.querySelector('.menu-option[aria-controls=lobby-settings]').click(),true)",8);
         await WaitFor(core,"document.querySelector('.pack-expander') && (document.querySelector('.pack-expander').click(),true)",8);

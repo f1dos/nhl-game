@@ -38,6 +38,10 @@ if o.library:
         for f in sorted(d.rglob('*')):
             if f.is_file() and f.name!='directory.json' and not f.name.startswith('.'):
                 virtual=folder.lower()+'/'+f.relative_to(d).as_posix()
+                # The Connecticut club ID is reserved by Windows. Only the
+                # physical bake uses an underscore. URLs and game saves use CON.
+                if virtual in {'banners/_CON.jpg','gear/keeper/_CON.png','ice/_CON.bin'}:
+                    virtual=virtual.replace('/_CON.', '/CON.')
                 if allowed is None or virtual in allowed:put(folder,virtual,f)
         if folder=='Media':
             # URL keys stay compatible with existing careers. Images are never serialized into saves.

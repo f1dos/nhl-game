@@ -1,6 +1,7 @@
 import { buildCoreCatalog } from "./coreCatalog";
 import { englishDynamic } from "./englishMatch";
 import { LOCALE_NAMES, type Locale } from "./locales";
+import { transitionTerms } from "./transitionTerms";
 import russian from "./packs/ru.json";
 
 type Pack = Record<string, string>;
@@ -157,7 +158,7 @@ export async function loadLocalizer(locale: Locale) {
         ? {}
         : (await loaders[locale]()).default;
   const core = buildCoreCatalog(locale);
-  const target = indexPack({ ...pack, ...core });
+  const target = indexPack({ ...pack, ...core, ...transitionTerms(locale) });
   const cache = new Map<string, string>();
 
   function resolve(text: string, depth = 0): string {

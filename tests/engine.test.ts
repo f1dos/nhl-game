@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { newcomers } from "../src/engine/rosterSnapshot";
 import { newGame } from "../src/engine/database";
 import { advance, nextSeason, standings } from "../src/engine/season";
 import { simulateMatch } from "../src/engine/match";
@@ -18,7 +19,7 @@ test("32 franchises, unique players, 30 valid attributes and legal lineups", () 
   );
   assert.equal(
     organizationPlayers.filter((p) => p.identitySource === "nhl-api").length,
-    804,
+    804 + newcomers.length, // base snapshot plus later NHL signings and recalls
   );
   for (const t of g.teams) {
     assert.equal(t.lines.flat().length, 12);

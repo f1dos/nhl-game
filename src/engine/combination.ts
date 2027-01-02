@@ -61,6 +61,16 @@ export function lateralRecovery(movement:number, quality:number, square:number, 
   return follow*clamp(quality*3.1,0,1)*(.51+.49*displaced);
 }
 
+// Extra time lost by the short-handed goalie when the puck changes lanes.
+// One screen and one rebound can coincide, but there is only one recovery.
+export function powerFinish(angle:number, control:number, recovery:number,
+  screen:boolean, rebound:boolean, clockRate:1|2) {
+  const seam=.105*angle*control+.15*recovery;
+  const traffic=(screen?.038:0)+(rebound?.034:0);
+  if(clockRate===1)return (seam+traffic)*.45;
+  return seam+traffic+Math.min(.095,.53*seam+(screen?.032:0)+(rebound?.032:0));
+}
+
 // The pivot is a third man rather than a return to the last passer.
 // Read the bench call on every decision. A blank lane is a cue to hold
 // the puck, not permission to force a pass through the nearest defender.

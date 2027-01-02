@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { Game, Team, Result } from "../engine/types";
+import {ChangeReadout} from "./TurnoverBoard";
 import ExchangeReadout from "./ExchangeReadout";
 import { exchangeStats, lastMeetingPlan, scoutUnits, suggestMatchup } from "../engine/gamePlan";
 import type { BenchOrders } from "../engine/benchShape";
@@ -123,7 +124,7 @@ export function PlanDebrief({result:r,club,ru}:{result:Result|import("../engine/
   const t:Language=(a,b)=>ru?a:b;
   const side=r.home===club?0:r.away===club?1:-1;
   const record="duration" in r?r.planReview?.[side]:r.plan;
-  if(!record || !(record.points || record.counter || record.cuts))return null;
+  if(!record || !(record.points || record.counter || record.cuts || record.turnovers))return null;
   const pair=record.counter;
   const stats=exchangeStats(record);
   const row="duration" in r ? pair && r.matchups?.find(l=>l.home===pair.ours && l.away===pair.theirs) :r.assignment;
@@ -131,6 +132,7 @@ export function PlanDebrief({result:r,club,ru}:{result:Result|import("../engine/
   return <section className="plan-debrief">
     <div><small>5 × 5 · {club}</small><h3>{t("Разбор плана","Game plan review")}</h3>
       {record.points && <p>{t("На старте","Opening call")} · {titles(t)[record.points]}</p>}</div>
+    {record.turnovers && <ChangeReadout ru={ru} stats={record.turnovers} opposing={"duration" in r?r.planReview?.[1-side]?.turnovers:undefined}/>}
     {(record.points==="exchange" || record.cuts>0) && (stats?<ExchangeReadout stats={stats} ru={ru}/> : <div>
       <small>{t("Стенка через фланг","Give-and-go off the wall")}</small>
       <strong>{record.cuts} → {record.catches} → {record.releases}</strong>

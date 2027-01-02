@@ -62,6 +62,16 @@
 
 .wr-rulebook{margin:12px 0;padding:10px 12px;border:1px solid #fff2;background:#18161e55;border-radius:9px}
 .wr-rulebook summary{cursor:pointer;color:#e0d1f6;font-weight:600;font-size:13px}
+.ice-pick{background:linear-gradient(112deg,#302b40,#20212a 70%);border:1px solid #9a8ab56b;padding:clamp(16px,2.4vw,30px);margin:0 0 18px;border-radius:14px}
+.ice-pick header small{font-weight:700;letter-spacing:.1em;color:#d4c7f5}
+.ice-pick h2{margin:8px 0 2px;font-size:clamp(20px,2vw,29px);letter-spacing:-.03em}
+.ice-pick p{color:#c6c1d3;margin:6px 0 20px}
+.ice-pick>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:10px}
+.ice-pick button{display:flex;align-items:center;text-align:left;justify-content:flex-start;gap:15px;white-space:normal;line-height:1.35;min-height:100px;height:auto;padding:15px;background:#ffffff09;color:#f8f6fc;border:1px solid #ffffff25;border-radius:9px}
+.ice-pick button:is(:hover,:focus-visible){background:#baaae22b;border-color:#d6c6fb}
+.ice-pick button span{display:grid;gap:5px}
+.ice-pick button strong{font-size:15px}
+.ice-pick button small{color:#ccc7dc;font-size:12px;font-variant-numeric:tabular-nums}
 .wr-rulebook dl{display:grid;grid-template-columns:1fr 1.2fr;gap:8px 18px;font-size:13px;margin:12px 0 2px}
 .wr-rulebook dl div{display:contents}
 .wr-rulebook dt{color:#c6bed5}

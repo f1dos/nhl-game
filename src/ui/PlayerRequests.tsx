@@ -18,6 +18,8 @@ import {
   type PlayerRequest,
   type ReplyKind,
 } from "../engine/playerRequests";
+import { outlookCopy } from "../i18n/outlook";
+import { outlookStage, recentUsage, reviewingTrade } from "../engine/playerOutlook";
 import { findPlayer, PlayerLink } from "./links";
 import type { Game, Player } from "../engine/types";
 
@@ -238,6 +240,40 @@ export function PromisesPanel({ game }: { game: Game }) {
   );
 }
 
+function Opinion({game,player}:{game:Game;player:Player}){
+  const v=player.outlook;
+  const asking = game.playerRequests?.requests.some(r=>r.playerId===player.id &&
+    r.type==="trade" && r.status==="open" && r.season===game.year);
+  const stage=reviewingTrade(game,player) ? "review" : asking ? "move" : outlookStage(player,game.user,game.year);
+  if(!stage||!v||v.club!==game.user||v.year!==game.year)return null;
+  const goalie=player.pos==="G", copy=outlookCopy(game.language);
+  const recent=recentUsage(v,goalie);
+  const format=(minutes:number)=>{
+    const seconds=Math.round(60*minutes);
+    return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+  };
+  const count=v.usage.length;
+  const concerned=stage==="move"||stage==="blocked"||stage==="concern";
+  const scale=goalie?1:Math.max(v.target*10,...v.usage,1);
+  const target=goalie?1:v.target*10;
+  return <section className={"room-opinion"+(concerned?" concern":"")}>
+    <strong><MessageCircle size={14}/>{copy.title}</strong>
+    <p>{q(stage==="concern"&&goalie?copy.goalie:copy[stage],game.language==="ru")}</p>
+    <div><span>{goalie?copy.starts:copy.minutes} <b>{goalie?Math.round(recent*count)+" / "+count:format(recent)}</b></span>
+    {v.target>0&&<span>{copy.expected} <b>{goalie?Math.ceil(v.target*count)+" / "+count:format(v.target)}</b></span>}
+    <time>{v.date}</time></div>
+    <ol className="room-shifts" aria-label={goalie?copy.starts:copy.minutes}>
+      {v.usage.map((value,i)=><li key={i} className={value<target?"short":""}>
+        <span>
+          <i style={{height:100*value/scale+"%"}}/>
+          {!goalie&&target>0&&<em style={{bottom:100*target/scale+"%"}}/>}
+        </span>
+        {goalie ? (value?"✓":"–") : value?format(value/10):"–"}
+      </li>)}
+    </ol>
+  </section>;
+}
+
 /** Player-card box: listing status, promises and latest requests. */
 export function PlayerRequestsBox({ game, player }: { game: Game; player: Player }) {
   const ru = game.language === "ru";
@@ -246,9 +282,12 @@ export function PlayerRequestsBox({ game, player }: { game: Game; player: Player
   const requests = (game.playerRequests?.requests ?? [])
     .filter((item) => item.playerId === player.id)
     .slice(0, 3);
-  if (!promises.length && !listing && !requests.length) return null;
+  const own=game.teams.find(t=>t.id===game.user)?.players.some(p=>p.id===player.id);
+  const opinion=own&&<Opinion player={player} game={game}/>;
+  if (!promises.length && !listing && !requests.length) return opinion||null;
   return (
     <section className="pc-box pc-requests">
+      {opinion}
       <h3>
         <Handshake size={14} /> {ru ? "ЗАПРОСЫ И ОБЕЩАНИЯ" : "REQUESTS & PROMISES"}
       </h3>
@@ -292,12 +331,13 @@ export function RequestBadge({ game, playerId }: { game: Game; playerId: string 
   const ru = game.language === "ru";
   const listing = listingFor(game, playerId);
   const promise = promisesFor(game, playerId).find((item) => item.status === "active");
-  if (!listing && !promise) return null;
+  const request=!listing&&game.teams.some(t=>t.players.some(p=>p.id===playerId && !!p.tradeRequest));
+  if (!listing && !promise && !request) return null;
   return (
     <>
-      {listing && (
+      {(listing||request) && (
         <em
-          className={`request-badge${listing.public ? " public" : ""}`}
+          className={`request-badge${listing?.public ? " public" : ""}`}
           title={ru ? "Игрок попросил обмен" : "Player asked to be traded"}
         >
           {ru ? "ПРОСИТ ОБМЕН" : "TRADE REQUEST"}

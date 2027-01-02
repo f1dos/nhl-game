@@ -30,6 +30,15 @@ test("spatial scoring stays in hockey-scale ranges across thirty seeded games", 
   for(let seed=0;seed<30;seed++) {
     const m=new SpatialMatch(g.teams[seed%32],g.teams[(seed+1)%32],seed);
     while(!m.done){m.resume();m.step();}
+    const scoring=m.result.events.filter(e=>e.type==="goal");
+    for(const [side,t] of m.teams.entries()){
+      assert.equal(scoring.filter(e=>e.team===t.id&&e.specialTeam==="PP").length,m.result.pp[side]);
+      for(const player of t.players){
+        const expected=scoring.filter(e=>e.specialTeam!=="PP" && e.skaters?.[side].includes(player.id))
+          .reduce((n,e)=>n+(e.team===t.id?1:-1),0);
+        assert.equal(player.stats.plus,expected,player.name+" at seed "+seed);
+      }
+    }
     const total=m.result.goals.reduce((a,b)=>a+b,0);
     assert(total<20,`runaway score in seed ${seed}: ${total}`);
     goals+=total;shots+=m.result.shots.reduce((a,b)=>a+b,0);

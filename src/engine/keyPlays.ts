@@ -18,6 +18,7 @@ export interface Sample {
   xg: number[];
   specialTeams?:SpecialTeamsLine;
   exchange?:readonly (ExchangeStats|undefined)[];
+  turnovers?:readonly (import("./counterPlay").ChangeStats|undefined)[];
   period: number;
   overtimeEnd?:number;
   pause: boolean;
@@ -88,6 +89,7 @@ export class KeyPlays {
   private serial=0;
   private lastCue=0;
   private exchange:Sample["exchange"];
+  private turnovers:Sample["turnovers"];
   private lastAction=-Infinity;
   private lastHit=-Infinity;
   private lastBattle=-Infinity;
@@ -122,13 +124,18 @@ export class KeyPlays {
     const home=exchangeStats(result.planReview?.[0],this.exchange?.[0]);
     const away=exchangeStats(result.planReview?.[1],this.exchange?.[1]);
     if(home!==this.exchange?.[0] || away!==this.exchange?.[1])this.exchange=[home,away];
-    return {frame,time,exchange:this.exchange,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
+    // Never let a queued highlight show a recovery from a later play.
+    if(result.planReview?.some(({turnovers:t},i)=>{
+      const p=this.turnovers?.[i];
+      return t && (t.recoveries!==p?.recoveries || t.shots!==p?.shots || t.outlet!==p?.outlet || t.stolen!==p?.stolen);
+    }))this.turnovers=result.planReview.map(r=>r.turnovers && {...r.turnovers});
+    return {frame,time,exchange:this.exchange,turnovers:this.turnovers,score:[...result.goals],shots:[...result.shots],xg:[...result.xg],
       specialTeams:this.specialTeams.read(result),
       forecheck:[this.match.currentForecheck(0),this.match.currentForecheck(1)],
       pulled:[this.match.pullGoalie[0],this.match.pullGoalie[1]],
       final:done,pause:intermission,period:this.period,
       entries:intermission||done?this.match.zoneEntries.map(sheet=>({...sheet})):undefined,
-      overtimeEnd:this.period>3 && this.match.playoffs ? 1200*this.period:undefined,show:false,seq:this.serial++};
+      overtimeEnd:this.period>3 ? Math.min(1200*this.period,this.match.overtime.until):undefined,show:false,seq:this.serial++};
   }
 
   // Only count uninterrupted catches, never attempts through an opponent.

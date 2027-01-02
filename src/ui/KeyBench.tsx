@@ -80,7 +80,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
    pick("");
  }
  function apply(){
-   if(!m.playoffs)m.shootoutOrders[side]=shooters;
+   if(m.overtime.shootout)m.shootoutOrders[side]=shooters;
    m.setPlan(draft,board,pull===m.pullGoalie[side]?undefined:pull);
    m.planTimeout(side,timeout && assignments.forwards[timeout.line]?timeout:undefined);
    if(side===0){
@@ -99,7 +99,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
  }
  const onIce=new Set(s.frame.bodies.map(b=>b.id));
  const scheme=t.forecheck;
- const tabs=[text("План игры"),text("Звенья и пары"),m.playoffs?text("Вратарь"):(ru?"Вратарь и буллиты":"Goalie & SO"),ru?"Игра 5 на 5":"5-on-5",ru?"На льду":"On ice",ru?"Игровое время":"Ice time"];
+ const tabs=[text("План игры"),text("Звенья и пары"),!m.overtime.shootout?text("Вратарь"):(ru?"Вратарь и буллиты":"Goalie & SO"),ru?"Игра 5 на 5":"5-on-5",ru?"На льду":"On ice",ru?"Игровое время":"Ice time"];
  const assignments=resolveIceTime(draft);
  const unavailable=new Set(s.frame.penaltyBox.map(p=>p.id));
  return <dialog className={"bench"+(tab===4?" bench-board":"")} ref={ref} aria-label={text("Тренерский пульт")} onCancel={e=>{e.preventDefault();close(false)}}>
@@ -138,7 +138,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
       {ru?"Черновик помощника. Проверьте изменение перед применением.":"Assistant’s draft. Review the change before applying it."}
     </div>}
     <ClosingPlan tactics={t} clock={m.canUseClosingPlan(side)?m.time:undefined} margin={m.result.goals[side]-m.result.goals[1-side]} change={closing=>change({closing})}/>
-    <TransitionPanel ru={ru} rival={rival} plan={t.transition} entries={m.zoneEntries[side]}
+    <TransitionPanel ru={ru} turnovers={s.turnovers?.[side]} opposing={s.turnovers?.[1-side]} rival={rival} plan={t.transition} entries={m.zoneEntries[side]}
       pullWindow={t.emptyNetSeconds} onWindow={emptyNetSeconds=>change({emptyNetSeconds})}
       manualOverride={pull!==m.pullGoalie[side] || (m.manualOverride(side) && t.emptyNetSeconds===m.teams[side].tactics.emptyNetSeconds)}
       onChange={transition=>change({transition})}/>
@@ -191,7 +191,7 @@ export default function KeyBench({source,s,close,logo,side,ru,proposal}:{proposa
     {draft.players.filter(p=>p.pos==="G"&&!p.injury).map(p=><button className="bc-goalie" key={p.id} aria-pressed={!pull&&draft.goalie===p.id} onClick={()=>{setPull(false);set({...draft,goalie:p.id})}}>#{p.number} {p.name}<b>{p.ovr} OVR</b></button>)}
     <button className="bc-pull" aria-pressed={pull} onClick={()=>setPull(!pull)}>{pull?text("Вернуть вратаря"):text("Снять вратаря")}</button>
     <p>{pull?text("Ворота будут пустыми. На лёд выйдет дополнительный полевой игрок."):text("Смена вратаря пройдёт при следующей остановке. Для игры с лишним полевым нажми «Снять вратаря».")}</p>
-    {!m.playoffs&&<ShootoutOrder team={draft} order={shooters} update={nominate} ru={ru}/>}
+    {m.overtime.shootout&&<ShootoutOrder team={draft} order={shooters} update={nominate} ru={ru} rounds={m.shootoutRounds}/>}
    </>}
    {tab===3&&<div className="bench-read">
      {homeDraw&&!pull&&<label className="bc-select">

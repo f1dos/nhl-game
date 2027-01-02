@@ -1,0 +1,27 @@
+.cr-panel,.cr-offer,.cr-extra{min-width:0;background:var(--panel,#24232b);border:1px solid var(--border,#494653);border-radius:14px;padding:clamp(14px,2vw,26px)}
+.cr-panel>header,.cr-line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cr-panel>header{flex-wrap:nowrap;align-items:flex-start;padding:4px 0 18px}
+.cr-panel>header>svg{color:var(--accent,#cbb6ec);margin-top:5px;flex:none}
+.cr-panel h2{margin:0;font-size:23px}
+.cr-panel p,.cr-extra p{margin:6px 0;max-width:84ch;line-height:1.55;color:var(--muted,#bbb6ca)}
+.cr-panel .cr-empty{padding:22px;border-block-start:1px solid #ffffff20;max-width:none;text-align:center}
+.cr-offer{background:linear-gradient(120deg,#b296db13,transparent 60%);margin:14px 0;padding-block:6px}
+.cr-line{padding:16px 0;border-top:1px solid #ffffff19;justify-content:space-between;font-variant-numeric:tabular-nums}
+.cr-line:first-child{border-top:none}
+.cr-line>div,.cr-line>label{display:grid;min-width:0;gap:5px;flex:1 1 152px}
+.cr-line small,.cr-extra small{font-size:12px;color:var(--muted,#c2b9d1)}
+.cr-line select,.cr-line input{width:100%;min-width:0;max-width:100%;padding:10px;font-size:14px;background:#1f1e26;color:#f1eff4;border:1px solid #ffffff30;border-radius:7px}
+.cr-panel [role=alert],.cr-extra [role=alert]{color:#ffbfa2}
+.cr-extra{padding:12px 14px;border-radius:9px;background:#ffffff03;font-size:13px}
+.cr-extra summary{cursor:pointer;font-weight:600}
+.cr-extra[open]>summary{margin-bottom:14px}
+.cr-extra strong{font-variant-numeric:tabular-nums}
+.cr-extra.accented{background:#83dfbd0a;border-color:#83dfbd4d}
+.cr-extra .neg-terms{margin-bottom:10px}
+.cr-watch{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:15px 0;color:var(--muted)}.cr-watch select{min-width:0;max-width:100%}
+.cr-pay{margin:12px 0;max-width:100%;text-align:left;white-space:normal}
+.cr-pay summary{cursor:pointer;color:var(--accent,#c1b4d8);font-weight:600}
+.cr-pay>div{margin:10px 0;border-top:1px solid var(--border,#494653);padding-top:8px;display:grid;gap:4px}
+.cr-pay span{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cr-pay b{font-variant-numeric:tabular-nums}
+.cr-pay small{line-height:1.55;color:var(--muted)}

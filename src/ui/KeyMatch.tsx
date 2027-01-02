@@ -385,7 +385,7 @@ export default function KeyMatch({createMatch,side=0,ru=true,again,error,finishL
         s.pulled[side]?t("Пустые ворота"):teams[side].id+" · "+s.forecheck[side]}</span>}
       {!theatre&&!s.final&&<label>{t("Скорость схемы")}<select value={speed} onChange={e=>pace(+e.target.value)}>{[12,24,48,96].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>}
       {s.final&&<b>{source.totals.clips} {t("эпизодов · ")}{(100*source.totals.sim/(s.seq+1)).toFixed(1)}{t("% матча на схеме")}</b>}
-      <button aria-label={t("Полный экран")} onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>
+      {!(typeof window !== "undefined" && "nhlDesktop" in window) && <button aria-label={t("Полный экран")} onClick={()=>full?document.exitFullscreen():controls.current?.requestFullscreen()}>{full?<Minimize/>:<Maximize/>}</button>}
     </footer>
   </div>
 }

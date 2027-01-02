@@ -3,7 +3,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, Play } from "lucide-react";
 import {
-  advancePromotion,
+  advancePromotion,promotionSheet,
   eligible,
   nextDivision,
   pathway,
@@ -147,8 +147,8 @@ export default function DivisionRace({
           side={f.home === g.user ? 0 : 1}
           createMatch={() =>
             new SpatialMatch(
-              structuredClone(teams.get(f.home)!),
-              structuredClone(teams.get(f.away)!),
+              structuredClone(promotionSheet(teams.get(f.home)!,teams.get(f.away)!,g.year)),
+              structuredClone(promotionSheet(teams.get(f.away)!,teams.get(f.home)!,g.year)),
               (d.seed + d.games.length) >>> 0,
               f.stage !== "group",
               { presentation: true, openingDraw: true, clockRate: 2 },

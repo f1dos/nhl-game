@@ -1,5 +1,6 @@
 import { annualContracts, contractAliases } from "../data/annual-contracts";
 import type { Player } from "./types";
+import {nhlBreakdown} from "./nhlTerms";
 
 export function applyAnnualContract(player: Player, key: string, year: number) {
   const resolved = annualContracts[key + "|" + player.pos] ? key + "|" + player.pos : contractAliases[key] ?? key;
@@ -14,6 +15,9 @@ export function applyAnnualContract(player: Player, key: string, year: number) {
   player.years = caps.length - index;
   player.contractStatus = status;
   player.contractExpiryYear = 2026 + caps.length;
-  player.contractRemainingValue = caps.slice(index).reduce((sum, cap, i) => sum + (cash[index+i] ?? cap), 0) / 1e6;
+  player.contractRemainingValue = caps.slice(index).reduce((sum, cap, i) => {
+    const term=nhlBreakdown(player,year+i);
+    return sum+(term?.deferred?term.base+term.bonus+(term.deferredSalary??0):cash[index+i]??cap);
+  }, 0) / 1e6;
   return true;
 }

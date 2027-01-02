@@ -5,9 +5,11 @@ import { PlayerLink } from "./links";
 
 export default function InjuryCenter({
   game,
+  edit,
   onPlayer,
 }: {
   game: Game;
+  edit?:(change:(g:Game)=>void)=>void;
   onPlayer: (p: Player) => void;
 }) {
   const ru = game.language === "ru";
@@ -27,7 +29,7 @@ export default function InjuryCenter({
     <>
       <div className="page-intro">
         <div>
-          <span className="eyebrow">MEDICAL CENTER</span>
+          <span className="eyebrow">{ru?"МЕДИЦИНСКИЙ ЦЕНТР":"MEDICAL CENTER"}</span>
           <h1>{ru ? "Лазарет" : "Injury reserve"}</h1>
           <p>
             {ru
@@ -46,10 +48,25 @@ export default function InjuryCenter({
           <b>{leagueTotal}</b>
         </div>
         <div className="metric">
-          <small>{ru ? "РЕАЛЬНЫЙ СНИМОК" : "VERIFIED SNAPSHOT"}</small>
+          <small>{ru ? "ПО ДАННЫМ PUCKPEDIA" : "REPORTED BY PUCKPEDIA"}</small>
           <b>{injured.filter((p) => p.injurySource === "puckpedia").length}</b>
         </div>
       </div>
+      {edit&&<Panel title={ru?"ЗАМЕНА ТРАВМИРОВАННЫХ":"INJURY COVER"}>
+        <div className="cr-line">
+          <div><b>{ru?"Временные вызовы из резерва":"Temporary call-ups"}</b>
+            <small>{ru?"При нехватке здоровых игроков помощник вызовет замену по позиции в рамках бюджета и обновит звенья. Для выхода на драфт отказов потребуется ваше решение.":"Your assistant can recall eligible replacements within budget and rebuild lines when a position is short. Only you can put players on waivers."}</small>
+          </div>
+          <button type="button" className={game.injuryCoverClub===team.id?"primary":""}
+            aria-pressed={game.injuryCoverClub===team.id}
+            onClick={()=>edit(d=>{d.injuryCoverClub=d.injuryCoverClub===d.user?undefined:d.user})}>
+            {game.injuryCoverClub===team.id?(ru?"Автоматически":"Automatic"):(ru?"Вручную":"Manual")}
+          </button>
+        </div>
+        {game.coverLog?.filter(c=>c.team===team.id&&!c.returned).map(c=><div key={c.player} className="cr-line">
+          <small>{c.date} · {c.pos}</small><b>{c.name}</b><span>{ru?"заменяет":"covering for"} {c.forName}</span>
+        </div>)}
+      </Panel>}
       <Panel title={ru ? "МЕДИЦИНСКИЙ ОТЧЁТ" : "MEDICAL REPORT"}>
         {injured.length ? (
           <div className="table-scroll">

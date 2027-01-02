@@ -43,7 +43,7 @@ const secondDivisions = {
   VHL: { parent:"KHL", name:"ВХЛ", en:"VHL", region:"Россия", trophy:"Petrov Cup", ru:"Кубок Петрова", games:58, points:2, seeds:16, direct:16, clubs:30, nation:"RUS", level:czechPlayerLevel-5, cap:leagueBudget("VHL") },
   HA: { parent:"SHL", name:"Хоккейаллсвенскан", en:"HockeyAllsvenskan", region:"Sverige", trophy:"HockeyAllsvenskan", ru:"Хоккейаллсвенскан", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"SWE", level:czechPlayerLevel-4, cap:leagueBudget("HA") },
   MESTIS: { parent:"LIIGA", name:"Местис", en:"Mestis", region:"Suomi", trophy:"Mestis", ru:"Местис", games:48, points:3, seeds:4, direct:4, clubs:9, nation:"FIN", level:czechPlayerLevel-10, cap:leagueBudget("MESTIS") },
-  MAXA: { parent:"ELH", name:"Maxa liga", en:"Maxa liga", region:"Česko", trophy:"Maxa liga", ru:"Maxa liga", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"CZE", level:czechPlayerLevel-7, cap:leagueBudget("MAXA") },
+  MAXA: { parent:"ELH", name:"Maxa liga", en:"Maxa liga", region:"Česko", trophy:"Maxa liga", ru:"Maxa liga", games:52, points:3, seeds:12, direct:4, clubs:14, nation:"CZE", level:czechPlayerLevel-7, cap:leagueBudget("MAXA") },
   SL: { parent:"NL", name:"Swiss League", en:"Swiss League", region:"Schweiz", trophy:"Swiss League", ru:"Swiss League", games:45, points:3, seeds:8, direct:8, clubs:10, nation:"SUI", level:czechPlayerLevel-9, cap:leagueBudget("SL") },
   DEL2: { parent:"DEL", name:"DEL2", en:"DEL2", region:"Deutschland", trophy:"DEL2", ru:"DEL2", games:52, points:3, seeds:10, direct:6, clubs:14, nation:"GER", level:czechPlayerLevel-8, cap:leagueBudget("DEL2") },
   ALPS: { parent:"ICE", name:"Альпийская лига", en:"Alps Hockey League", region:"AT · IT · SI · HR", trophy:"Alps Hockey League", ru:"Альпийская лига", games:36, points:3, seeds:11, direct:5, clubs:13, nation:"AUT", level:czechPlayerLevel-12, cap:leagueBudget("ALPS") },
@@ -287,6 +287,7 @@ export const qualification = (t:Team,rank:number) => {
   const {cutoff,direct}=playoffLine(t);
   return rank>cutoff?"out":rank<=direct?"in":"playin";
 };
+import {iceDraw} from "./icePlayoffPick";
 const series=(a:Team,b:Team):Series=>({a:a.id,b:b.id,wins:[0,0],games:[]});
 function pairs(teams:Team[]){
   return teams.slice(0,teams.length/2).map((a,i)=>series(a,teams[teams.length-1-i]));
@@ -309,6 +310,7 @@ function regionalSeeds(ranked:Team[],region:string){
 const ahlPlaces=(n:number)=>n===10?7:n===8?6:5;
 // All supplied rankings use the same regulation tiebreakers as the table.
 export function leagueFirstRound(id:LeagueId, ranked:Team[]){
+  if(id==="ICE")return iceDraw(ranked.slice(6,8),ranked.slice(8,10));
   if(id==="POL2")return pairs(ranked.filter(t=>!t.postseasonBarred).slice(0,ranked[0].legacyDraw?8:4));
   if(id==="HUN2"&&!ranked[0].split)return pools(ranked,conference).flatMap(pool=>pairs(pool.slice(0,4)));
   if(id==="HTV")return ["Norr","Väst","Östra","Syd"].flatMap(region=>pairs(regionalSeeds(ranked,region).slice(0,4)));
@@ -334,6 +336,7 @@ export function leagueFirstRound(id:LeagueId, ranked:Team[]){
 export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):Series[]|undefined {
   const current=bracket.at(-1)!;
   const winners=ranked.filter(t=>current.some(s=>s.winner===t.id));
+  if(id==="ICE"&&bracket.length===1)return iceDraw(ranked.slice(0,4),[...ranked.slice(4,6),...winners]);
   const l=leagues[id];
   if(current.length>1){
     if(id==="AHL"&&bracket.length===1)
@@ -357,8 +360,10 @@ export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):
     const loser=ranked.find(t=>[current[0].a,current[0].b].includes(t.id)&&t.id!==current[0].winner)!;
     return [series(loser,ranked.find(t=>t.id===current[1].winner)!)];
   }
+  // The Swiss play-in awards the two spots, not the seeds. A seventh
+  // seed that qualifies on its second chance still ranks above eighth.
   if(id==="NL"&&bracket.length===2)
-    return pairs([...ranked.slice(0,6),ranked.find(t=>t.id===bracket[0][0].winner)!,...winners]);
+    return pairs(ranked.filter((t,i)=>i<6 || t.id===bracket[0][0].winner || winners.includes(t)));
   if(current.length===1)return;
   // Dutch semifinals follow the quarterfinal bracket even after an upset.
   if(id==="NED" && bracket.length===1)
@@ -368,6 +373,8 @@ export function leagueNextRound(id:LeagueId, ranked:Team[], bracket:Series[][]):
     return [series(west[0],east[3]),series(east[1],west[2]),series(east[0],west[3]),series(west[1],east[2])];
   }
   if(id==="KHL"&&bracket.length===2)return [0,2].map(n=>pairs(winners.filter(t=>current.slice(n,n+2).some(s=>s.winner===t.id)))[0]);
+  // An existing 10-club Czech bracket still has six clubs on a bye.
+  if(id==="MAXA"&&bracket.length===1&&current.length===2)return pairs([...ranked.slice(0,6),...winners]);
   if(bracket.length===1 && l.direct && l.direct<l.seeds)return pairs([...ranked.slice(0,l.direct),...winners]);
   return pairs(winners);
 }
@@ -388,33 +395,65 @@ export function seriesFormat(id:LeagueId|undefined,round:number) {
   if(id==="NIHL")return round===0 ? "aggregate":1;
   if(id==="DIV1")return 2;
   if(id==="VHL"||id==="SL"||id==="MESTIS")return 4;
-  if(id==="MAXA"&&round>0)return round===3?4:3;
+  if(id==="MAXA"&&round>0)return round===1?3:4;
   if(id==="NED")return round===0 ? 2 : 3;
   if(id==="EIHL")return round===0 ? "aggregate":1;
-  if(id==="NL"&&round<2)return "points";
+  if(id==="NL"&&round<2)return "aggregate";
   if(!id||round>0||id==="KHL"||id==="METAL")return 4;
   return id==="LIIGA"||id==="ELH"||id==="SVK"?3:2;
 }
-export function firstHome(g:Game,s:Series){
-  const n=s.wins[0]+s.wins[1];
-  const fmt=seriesFormat(g.competition,g.playoffRound);
-  if(fmt==="aggregate"||fmt==="points")return n===1;
+export function higherSeedHosts(league:LeagueId|undefined,round:number,n:number){
+  const fmt=seriesFormat(league,round);
+  if(fmt==="aggregate")return n===1;
+  if(league==="SHL"&&round===0)return n>0;
   if(fmt===2)return n!==1;
-  if(g.competition==="DEL2")return n%2===0;
-  if(g.competition==="POL2")return n<2||n===4;
-  if(fmt===3||g.competition==="METAL")return n%2===0;
+  if(league==="DEL2"||league==="NL"||league==="SL")return n%2===0;
+  if(league==="POL2"||(league==="MAXA"&&round===1))return n<2||n===4;
+  if(fmt===3||league==="METAL")return n%2===0;
   return [0,1,4,6].includes(n);
 }
+export function firstHome(g:Game,s:Series){
+  return higherSeedHosts(g.competition,g.playoffRound,Math.max(s.games.length,s.wins[0]+s.wins[1]));
+}
+export type AggregateLeg={first:boolean;lead:number;chl?:"league"|"tie"|"final";singleOvertime?:boolean};
+export function legContext(g:Game,s:Series,home:string):AggregateLeg|undefined{
+  // Czech I. liga 2026/27, games 1373–76, 1393–96, 1405–10, 1415–17
+  // are the exceptions to one OT plus a shootout.
+  if(g.competition==="MAXA" && s.games.length<(g.playoffRound===0?2:4))
+    return {first:false,lead:0,singleOvertime:true};
+  if(seriesFormat(g.competition,g.playoffRound)!=="aggregate")return;
+  const opener=s.games[0];
+  if(!opener)return {first:true,lead:0};
+  const side=opener.home===home?0:1;
+  return {first:false,lead:opener.goals[side]-opener.goals[1-side]};
+}
+export function seriesTotals(s:Series):[number,number]{
+  const score:[number,number]=[0,0];
+  for(const game of s.games){
+    const home=game.home===s.a?0:1;
+    score[home]+=game.goals[0];
+    score[1-home]+=game.goals[1];
+  }
+  return score;
+}
+export function displayedSeries(g:Game,s:Series):number[]{
+  const index=g.bracket.findIndex(r=>r.includes(s));
+  const rule=seriesFormat(g.competition,index<0?g.playoffRound:index);
+  if(rule!=="aggregate"&&rule!==1)return s.wins;
+  // Older Swiss play-ins were settled by games won and a separate decider.
+  if(g.competition==="NL"&&s.tiebreak)return s.wins;
+  return seriesTotals(s);
+}
 export function registerSeriesResult(g:Game,s:Series,winner:string,random:()=>number) {
-  const fmt=seriesFormat(g.competition,g.playoffRound);
+  const legacySemi=g.competition==="MAXA"&&g.bracket[0]?.length===2&&g.playoffRound===2;
+  const fmt=legacySemi?3:seriesFormat(g.competition,g.playoffRound);
   if(typeof fmt==="number"){if(s.wins.includes(fmt))s.winner=winner;return;}
   if(s.games.length<2)return;
-  const diff=s.games.reduce((n,r)=>n+(r.home===s.a?1:-1)*(r.goals[0]-r.goals[1]),0);
-  // A split Swiss tie or a level two-leg aggregate is settled by a deciding
-  // overtime. Keep it separate from the stats of the two scheduled legs.
-  const lead=fmt==="points"?s.wins[0]-s.wins[1]:diff;
+  const [a,b]=seriesTotals(s);
+  const lead=a-b;
   if(lead!==0)s.winner=lead>0?s.a:s.b;
   else {
+    // Compatibility for imported results that have no deciding OT event.
     const power=(id:string)=>g.teams.find(t=>t.id===id)?.strengthRating??70;
     const chance=1/(1+Math.exp((power(s.b)-power(s.a))*.07-.08));
     s.winner=s.tiebreak=random()<chance?s.a:s.b;

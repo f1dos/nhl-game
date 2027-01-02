@@ -10,6 +10,11 @@ folder=root/'Gear'/'keeper'
 folder.mkdir(exist_ok=True,parents=True)
 clubs=json.loads((root/'clubs.json').read_bytes())
 
+# CON (Connecticut) is a Windows device name, even with an extension.
+# The HMP writer restores the canonical club ID inside the archive.
+def keeper(c):
+    return folder/(('_' if c['id']=='CON' else '')+c['id']+'.png')
+
 def bake(c):
     rng=random.Random(c['id']+' / goalie equipment')
     family=rng.randrange(6)
@@ -101,12 +106,12 @@ def bake(c):
     atlas.paste(guards(False,False),(1024,0))
     atlas.paste(guards(True,True),(1536,0))
     atlas.paste(guards(True,False),(1536,512))
-    atlas.save(folder/(c['id']+'.png'),compress_level=4)
+    atlas.save(keeper(c),compress_level=4)
 
 for i,club in enumerate(clubs):
     bake(club)
     if i%25==0:print('Keeper',i+1,club['id'],flush=True)
-files=[folder/(club['id']+'.png') for club in clubs]
+files=[keeper(club) for club in clubs]
 assert len(set(hashlib.sha256(p.read_bytes()).digest() for p in files))==len(clubs)
 print(len(clubs),sum(p.stat().st_size for p in files),'bytes')
 

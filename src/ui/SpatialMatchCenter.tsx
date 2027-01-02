@@ -55,6 +55,7 @@ export default function SpatialMatchCenter({
     if (document.fullscreenElement) void document.exitFullscreen();
     onComplete();
   };
-  return <KeyMatch createMatch={()=>createClubMatch(home,away,game.seed,eliminationRules,false)} side={game.user===away.id?1:0} ru={ru}
+  const aggregate=exhibition?undefined:nextClubFixture(game)?.aggregate;
+  return <KeyMatch createMatch={()=>createClubMatch(home,away,game.seed,eliminationRules,false,aggregate)} side={game.user===away.id?1:0} ru={ru}
     again={finish} error={error} finishLabel={finishLabel ?? tr("К пресс-конференции", "Post-game media")}/>;
 }

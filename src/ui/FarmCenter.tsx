@@ -1,3 +1,4 @@
+import { styleLabel } from "../engine/playingStyle";
 import { portraitUrl } from "./portrait";
 import {DevelopmentDesk} from "./CareerDesk";
 import { useState } from "react";
@@ -50,7 +51,7 @@ export default function FarmCenter({
         <tbody>{visible.map((p) => <tr key={p.id}>
           <td>{p.number}</td><td><button className="identity-cell" onClick={() => onPlayer(p)}>
             {portraitUrl(p) && <img src={portraitUrl(p)} alt="" />}
-            <span><b>{p.name}</b><small>{p.nation} · {p.archetype || p.league || ""}</small></span>
+            <span><b>{p.name}</b><small>{p.nation} · {styleLabel(p) || p.league || ""}</small></span>
           </button></td><td><span className="position-pill">{p.pos}</span></td>
           <td>{p.age}</td><td><AbilityRating player={p} ru={ru}/></td><td><PotentialCell player={p} game={game} compact /></td>
           <td>{p.currentClub || team.ahlAffiliate || "—"}<small>{p.contractType || "NHL"}</small></td>

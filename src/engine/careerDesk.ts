@@ -329,6 +329,20 @@ export function counterOffer(
       }).accepted
     )
       return { pick: p.id, name: `${p.year} · R${p.round}` };
+  // A near miss may need a small sweetener as well as a roster player.
+  // Never relax the receiving GM's price floor. Test the complete package.
+  if(path==="either" && picks.length){
+    for(const player of candidates){
+      const ids=[...give,player.id];
+      const offer=evaluateTrade(g,id,ids,take,assets);
+      if(!offer.ratio && !picks.some(p=>p.round===1))continue;
+      for(const p of picks){
+        if(!offer.ratio&&p.round!==1)continue;
+        if(evaluateTrade(g,id,ids,take,{...assets,givePicks:[...(assets.givePicks??[]),p.id]}).accepted)
+          return {player:player.id,pick:p.id,name:`${player.name} + ${p.year} · R${p.round} (${p.originalTeam})`};
+      }
+    }
+  }
 }
 export function projectedPayroll(
   t: Team,
@@ -353,7 +367,7 @@ export function projectedPayroll(
       ? {...active,extension:{salary:aav,years,start:(season??0)+1}} : active;
   });
   return {
-    today: rosterCharge(players)+(season===undefined?0:fixedCharge(t)),
+    today: rosterCharge(players,t.khlYear)+(season===undefined?0:fixedCharge(t)),
     summer: g?committedNextSeason(g,{...t,players}):players.filter(p=>!p.loan).reduce(
       (n,p)=>n+(p.extension?.salary??(p.years>1||(season!==undefined&&p.firstPaidSeason===season+1)?clubCost(p):0)),
       season===undefined?0:chargeFor(t,season+1)+(t.returningCharge??0),

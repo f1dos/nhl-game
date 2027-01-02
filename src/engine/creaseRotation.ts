@@ -1,7 +1,21 @@
 import {prepareBench} from "./benchWorld";
+import {europeanSenior} from "./europeMinutes";
+import {shortOfTarget} from "./playerOutlook";
 import {eligibleLineup} from "./registration";
 import type {Game,Player,Team} from "./types";
 import {clamp} from "./random";
+import {goalieRecord} from "./playingStyle";
+
+// For two comparable keepers the real workload is an opening-season prior.
+// It fades once this club has evidence. Never overrule a manual assignment.
+export function workloadPrior(p:Player,year:number) {
+  if (year !== 2026 || p.stats.gp >= 15) return 0;
+  const line = goalieRecord(p);
+  if (!line || line[3] < 5) return 0;
+  const minutesPerAppearance = line[6]/line[3];
+  const experience = Math.min(line[6]/1500,1);
+  return clamp((minutesPerAppearance-45)/20,0,.8) * experience * (1-p.stats.gp/15);
+}
 
 export type NetBooking={date:string;club:string;opponent:string;starter:string};
 export type GoalieUse={date:string;minutes:number;shots:number;start:boolean};
@@ -101,7 +115,23 @@ export function rotationPlan(g:Game,team:Team,fixtures:Fixture[]){
     const {loads,idle}=projectedLoads(healthy,fixtures,plan);
     let pick=primary, best=-Infinity;
     for(const p of healthy){
-      const value=startValue(p,primary,healthy[0].ovr,loads.get(p)!,f.kind==="playoffs",idle);
+      const work=loads.get(p)!;
+      const v=p.outlook;
+      // A rested backup can ask for a start, never override a booked game,
+      // ignore recovery or displace a clearly superior playoff starter.
+      const opportunity=team.id!==g.user && f.kind==="regular" && !plan.includes(p) &&
+        v?.year===g.year && v.club===team.id && v.strain>=4 && shortOfTarget(v,true) &&
+        work.load<.25 && work.fortnight<1 && p.ovr>=healthy[0].ovr-7;
+      // One selected start in a light stretch, never a guaranteed youth
+      // start in a playoff series or in place of a manager's booking.
+      const audition=team.id!==g.user && f.kind==="regular" && europeanSenior(team) &&
+        p!==primary && p.age<=22 && p.ovr>=healthy[0].ovr-5 && p.fatigue<26 &&
+        work.starts===0 && work.fortnight<.25 && !plan.includes(p) &&
+        (loads.get(primary)?.fortnight??0)>=2;
+      const value=startValue(p,primary,healthy[0].ovr,work,f.kind==="playoffs",idle)
+        +(audition?4.75:0)
+        +(team.id!==g.user && f.kind==="regular" && !work.load && p.ovr>=healthy[0].ovr-2 ? workloadPrior(p,g.year) : 0)
+        +(opportunity?Math.min(7,2+v.strain*.5):0);
       if(value>best){pick=p;best=value}
     }
     plan.push(pick);

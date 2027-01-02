@@ -1,4 +1,6 @@
 import {minorVeto} from "./tradeProtection";
+import { needsWaivers, listWaiver, wireDate, endEmergency } from "./waivers";
+import { assignmentBlock } from "./nhlReserve";
 import {payrollLimit} from "./europePay";
 import {licenceBlock,localBlock} from "./registration";
 import { juniorRestriction } from "./dealRules";
@@ -20,17 +22,22 @@ const legalActiveRoster = (players: Player[]) =>
   players.filter((p) => unit(p) === "G").length >= 2;
 
 export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player) {
-  const available = payrollLimit(g,team) - salaryTotal(team) + (out ? capCharge(out) : 0) - (incoming ? capCharge(incoming) : 0);
+  const available = payrollLimit(g,team) - salaryTotal(team) + (out ? capCharge(out,out.salary,team.khlYear) : 0) - (incoming ? capCharge(incoming,incoming.salary,team.khlYear) : 0);
   const next=team.players.filter(p=>p!==out);
   if(incoming) next.push(incoming);
   let issue="";
   if(out && !team.players.includes(out) || incoming && !team.farm?.includes(incoming) || !out && !incoming)
     issue=tx(g,"Игрок недоступен","Player unavailable");
+  else if(g.waivers?.some(w=>w.player===out?.id||!!incoming&&(w.recall===incoming.id||w.player===incoming.id)))
+    issue=tx(g,"Ожидается решение по драфту отказов","Awaiting waiver decision");
+  else if(incoming&&assignmentBlock(g,incoming))issue=assignmentBlock(g,incoming);
+  else if(out&&!g.competition&&out.injury>0)
+    issue=tx(g,"Дождитесь восстановления игрока","Wait for medical clearance");
   else if(out && !g.competition && minorVeto(out,g.year,g.calendar?.date))
     issue=tx(g,"NMC · без согласия игрока отправка в АХЛ запрещена","NMC · Cannot assign to AHL without player consent");
   else if(out && !g.competition && juniorRestriction(out,g.year))
     issue=tx(g,"До 20 лет доступна только основа или юниорская команда","NHL or junior team only before age 20");
-  else if(out?.loan) issue=tx(g,"Арендованный игрок должен оставаться в основе","Loanee must stay on the senior roster");
+  else if(out&&assignmentBlock(g,out)) issue=assignmentBlock(g,out);
   else if(incoming&&licenceBlock(g,team,incoming,out?[out]:[]))issue=licenceBlock(g,team,incoming,out?[out]:[]);
   else if(out&&localBlock(g,team,[out],incoming?[incoming]:[]))issue=localBlock(g,team,[out],incoming?[incoming]:[]);
   else if(incoming?.contractType==="AHL")
@@ -47,14 +54,34 @@ export function reserveMove(g: Game, team: Team, out?: Player, incoming?: Player
   return {issue,available,overall:teamOverall({...team,players:next})};
 }
 
-function moveBetweenSquads(g:Game, outId?:string, inId?:string) {
-  const team=g.teams.find(t=>t.id===g.user)!;
+function moveBetweenSquads(g:Game, outId?:string, inId?:string,team=g.teams.find(t=>t.id===g.user)!) {
   const out=team.players.find(p=>p.id===outId);
   const incoming=team.farm?.find(p=>p.id===inId);
   if(outId!==undefined&&!out)throw Error("Player is not on the active roster");
   if(inId!==undefined&&!incoming)throw Error("Player is not in organizational reserve");
   const {issue}=reserveMove(g,team,out,incoming);
   if(issue)throw Error(issue);
+  if(out){
+    const cover=g.coverLog?.find(c=>c.player===out.id&&c.team===team.id&&!c.returned);
+    if(cover){cover.returned=wireDate(g);endEmergency(g,out,cover.returned)}
+  }
+  if(out&&needsWaivers(g,out)){
+    listWaiver(g,team,out,incoming);
+    return;
+  }
+  completeMove(g,team,out,incoming);
+}
+
+export function completeMove(g:Game,team:Team,out?:Player,incoming?:Player){
+  if(incoming?.clearance)incoming.clearance.checked=wireDate(g);
+  if(!g.competition){
+    if(incoming)incoming.league="NHL";
+    if(out)out.league="AHL";
+  }
+  if(out&&!g.competition){
+    if(team.captainId===out.id)delete team.captainId;
+    if(team.alternateCaptainIds)team.alternateCaptainIds=team.alternateCaptainIds.filter(id=>id!==out.id);
+  }
   // Check the final payroll and position counts before mutating either roster.
   team.players=team.players.filter(p=>p!==out);
   team.farm=(team.farm??[]).filter(p=>p!==incoming);
@@ -81,7 +108,7 @@ function moveBetweenSquads(g:Game, outId?:string, inId?:string) {
   g.news.unshift(message);
 }
 export function sendToFarm(g:Game,playerId:string){moveBetweenSquads(g,playerId)}
-export function callUpFromFarm(g:Game,playerId:string){moveBetweenSquads(g,undefined,playerId)}
+export function callUpFromFarm(g:Game,playerId:string,team?:Team){moveBetweenSquads(g,undefined,playerId,team)}
 export function exchangeReserve(g:Game,outId:string,inId:string){moveBetweenSquads(g,outId,inId)}
 
 export function swapLineupPlayer(

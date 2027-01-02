@@ -48,8 +48,8 @@
 | Франция | Ligue Magnus · FRA | 12 | 44 | 4 / 4 / 4 | FRA ↔ FRA2 | 1370 | 10 † (В 1)* | 12 |
 | Центральная Европа | ICE Hockey League · ICE | 14 | 52 | 2 / 4 / 4 / 4 | — | 2755 | 10 | 14 |
 | Чехия | Czech Extraliga · ELH | 14 | 52 | 3 / 4 / 4 / 4 | ELH ↔ MAXA | 3751 | см. правила | 14 |
-| Чехия | Maxa liga · MAXA | 14 | 52 | 2 / 3 / 3 / 4 | ELH ↔ MAXA | 768 | 6 † | 14 |
-| Швейцария | National League · NL | 14 | 52 | очки / очки / 4 / 4 / 4 | NL ↔ SL | 7893 | 6 † | 14 |
+| Чехия | Maxa liga · MAXA | 14 | 52 | 2 / 3 / 4 / 4 | ELH ↔ MAXA | 768 | 3 † | 14 |
+| Швейцария | National League · NL | 14 | 52 | сумма шайб / сумма шайб / 4 / 4 / 4 | NL ↔ SL | 7893 | 6 † | 14 |
 | Швейцария | Swiss League · SL | 10 | 45 | 4 / 4 / 4 | NL ↔ SL | 1720 | 2 †* | 10 |
 | Швеция | SHL · SHL | 14 | 52 | 2 / 4 / 4 / 4 | SHL ↔ HA ↔ HET ↔ HTV | 4066 | н/д | 14 |
 | Швеция | Hockeyettan · HET | 39 | 36/38 | 2 / 3 / 3 / 3 / 4 | SHL ↔ HA ↔ HET ↔ HTV | 234 | н/д | 39 |

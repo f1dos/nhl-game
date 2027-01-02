@@ -290,6 +290,38 @@
 }
 
 /* Player card + tables */
+.room-opinion {
+  box-sizing:border-box;
+  width:100%;
+  border-left:3px solid #97cbb5;
+  background:linear-gradient(100deg,#74c8ac13,transparent);
+  padding:13px 16px;
+  margin:8px 0;
+}
+.room-opinion.concern { border-color:#efb877; background:linear-gradient(100deg,#efb87715,transparent); }
+.room-opinion strong,.room-opinion div {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.room-opinion strong {font-size:12px;color:#99d9bd;}
+.room-opinion.concern strong {color:#ffd39e;}
+.room-opinion.room-opinion p {font-size:15px;line-height:1.5;margin:6px 0 10px;}
+.room-opinion div {gap:5px 16px;color:#bdb7ce;font-size:12px;font-variant-numeric:tabular-nums;}
+.room-opinion b {color:#f4f1fb;margin-left:4px;}
+.room-opinion time {margin-left:auto;}
+.room-shifts {
+  display:flex;
+  gap:2px;
+  list-style:none;
+  margin:12px 0 0;
+  padding:0;
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+}
+.room-shifts li {flex:1;min-width:0;color:#d6d3e2;font-size:clamp(9px,.68vw,11px);}
+.room-shifts li>span {position:relative;display:block;height:28px;background:#a591eb0d;margin-bottom:4px;}
+.room-shifts i {position:absolute;bottom:0;left:20%;width:60%;background:#83c9af;border-radius:2px 2px 0 0;}
+.room-shifts .short i {background:#edb376;}
+.room-shifts em {position:absolute;left:0;right:0;border-bottom:1px dashed #f5eef994;}
+@media(max-width:480px){.room-opinion{padding:10px 7px;}.room-shifts li{letter-spacing:-.3px;}}
+
 .pc-requests {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,9 @@
+import {leaveRoom} from "./playerOutlook";
+import {payrollLimit} from "./europePay";
+import {preservesKhlPlan} from "./khlFinance";
 import {hostedNhlPlayer} from "./nhlReserve";
 import {blockedTrade} from "./tradeProtection";
-import {reservePressure} from "./payrollPlan";
+import {reservePressure,keepsPayrollFloor} from "./payrollPlan";
 import { buyerWeight, leagueOutlook, sellerWeight } from "./leagueOutlook";
 import {waiverWindow} from "./leagueMarket";
 import {groupBlock,noteMove} from "./registration";
@@ -137,8 +140,15 @@ export function evaluateTrade(
     return reject(
       tx(g, "Недостаточно игроков по позициям", "Invalid roster balance"),
     );
-  if (payroll(nextA) + fixedCharge(a) > g.rules.cap || payroll(nextB) + fixedCharge(b) > g.rules.cap)
-    return reject(tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
+  if (payroll(nextA) + fixedCharge(a) > payrollLimit(g,a)+1e-8 || payroll(nextB) + fixedCharge(b) > payrollLimit(g,b)+1e-8) {
+    return reject(g.competition ? tx(g,"Превышен зарплатный бюджет клуба","Club payroll budget exceeded")
+      : tx(g, "Превышен потолок зарплат", "Salary cap exceeded"));
+  }
+  if(g.competition==="KHL"&&!preservesKhlPlan(g,b,payroll(nextB)-payroll(b.players)))
+    return reject(tx(g,"Партнёр не готов опускаться ниже пола зарплат КХЛ","Partner needs to protect its KHL payroll floor"));
+  if(!keepsPayrollFloor(g,b,incomingNhl,outgoingNhl))
+    return reject(tx(g,"После возврата временных замен клуб окажется ниже пола зарплат.",
+      "The club would fall below the salary floor when temporary call-ups return."));
   // Each star requires a distinct NHL centerpiece. Picks moving back cancel out.
   const cutoff = g.competition ? domesticLevel(b)+7 : premiumTradeRating;
   const stars = incoming.map(tradeRating).filter(r => r >= cutoff).sort((x,y)=>y-x);
@@ -265,9 +275,7 @@ export function executeTrade(
     const gain=before.get(p)!-depth(to,p);
     if(wanted||gain!==0)p.morale=Math.max(0,Math.min(100,p.morale+(wanted?6:Math.sign(gain)*3)));
     p.currentClub=to.id;
-    delete p.tradeRequest;
-    if(p.roleCommitment?.club===from.id)delete p.roleCommitment;
-    if(p.relationship!==undefined)p.relationship=50;
+    leaveRoom(p);
   }
   if(g.playerRequests){
     const state=g.playerRequests;

@@ -9,6 +9,7 @@ export interface OneNightOrders {
 }
 
 export interface PlanReview extends OneNightOrders {
+  turnovers?: import("./counterPlay").ChangeStats;
   cuts: number;
   catches: number;
   releases: number;

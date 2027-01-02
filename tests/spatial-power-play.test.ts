@@ -7,14 +7,19 @@ import {RINK, type Dot} from "../src/engine/rink";
 test("overlapping minors count chances only when the relative advantage changes or converts",()=>{
   const game=newGame();
   const match=new SpatialMatch(game.teams[0],game.teams[1],112,false);
-  const state=match as unknown as {penalties:{id:string;side:number;until:number}[]; syncPenaltyBox(converted?:boolean):void};
+  const state=match as unknown as {nextShot:number[]; penalties:{id:string;side:number;until:number}[]; syncPenaltyBox(converted?:boolean):void};
   const add=(side:number,id:string)=>state.penalties.push({id,side,until:120});
+  state.nextShot=[60,60];
   add(0,"a"); add(1,"b");
   state.syncPenaltyBox();
   assert.deepEqual(match.result.ppo,[0,0]); // 4 on 4
+  assert.deepEqual(state.nextShot,[60,60]);
   state.penalties.shift();
   state.syncPenaltyBox();
+  assert.deepEqual(state.nextShot,[10,60]);
+  state.nextShot[0]=45;
   state.syncPenaltyBox();
+  assert.deepEqual(state.nextShot,[45,60]);
   assert.deepEqual(match.result.ppo,[1,0]); // 5 on 4 after expiry
   add(1,"c");
   state.syncPenaltyBox();
@@ -28,6 +33,18 @@ test("overlapping minors count chances only when the relative advantage changes 
   state.penalties.shift();
   state.syncPenaltyBox();
   assert.deepEqual(match.result.ppo,[2,1]);
+});
+
+test("a new broadcast power play discards a long five-on-five recovery without delaying an open shot",()=>{
+  const game=newGame();
+  for(const ready of [1,60]){
+    const match=new SpatialMatch(game.teams[0],game.teams[1],112,false,{clockRate:2});
+    const state=match as unknown as {nextShot:number[];penalties:{id:string;side:number;until:number}[]; syncPenaltyBox():void};
+    state.nextShot=[60,ready];
+    state.penalties.push({id:"a",side:0,until:120});
+    state.syncPenaltyBox();
+    assert.deepEqual(state.nextShot,[60,Math.min(3,ready)]);
+  }
 });
 
 for(const rate of [1,2] as const) test("special teams control territory and shots at clock rate "+rate,()=>{

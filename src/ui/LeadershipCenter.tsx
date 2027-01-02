@@ -565,6 +565,8 @@ export default function LeadershipCenter({
                     <small>
                       {player.tradeRequest!.reason === "captaincy"
                         ? tr("после потери капитанства", "after losing the C")
+                        : player.tradeRequest!.reason==="usage" ? tr("мало игрового времени","limited ice time")
+                        : player.tradeRequest!.reason==="salary" ? tr("после переговоров о зарплате","salary dispute")
                         : tr("после собрания", "after a meeting")}
                     </small>
                   </p>

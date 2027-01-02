@@ -1,3 +1,4 @@
+import {outlookStage,recentUsage} from "./playerOutlook";
 import {tradeWindowOpen} from "./trades";
 import {blockedTrade} from "./tradeProtection";
 import {funds} from "./europePay";
@@ -56,6 +57,7 @@ export const PROMISE_KINDS = [
   "starts",
   "rest",
   "toi-max",
+  "usage",
   "callup",
   "stay",
   "contract",
@@ -76,6 +78,8 @@ export interface RequestContext {
   /** Unit index he plays in now (9 = scratched, 10 = AHL). */
   nowUnit?: number;
   toi?: number;
+  /** Frozen evidence at the time of writing, not today's depth chart. */
+  usage?: { games:number; average:number; starts:number; target:number };
   askingAav?: number;
   rivalId?: string;
   rivalName?: string;
@@ -122,6 +126,8 @@ export interface PlayerPromise {
   deadline: string;
   season: number;
   status: PromiseStatus;
+  pausedOn?:string;
+  countedStarts?:boolean;
   resolved?: string;
   baseline: { gp: number; toi: number; userGames: number; years: number };
   /** Games counted towards "dress" promises. */
@@ -133,6 +139,9 @@ export interface ListedPlayer {
   since: string;
   requestId: string;
   public: boolean;
+  /** A player who got his role back may still need a private discussion. */
+  reviewOffered?: boolean;
+  roleTalk?: "positive" | "neutral" | "negative";
 }
 
 export interface PlayerRequestState {
@@ -150,6 +159,7 @@ export interface PlayerRequestState {
   sentDown?: Record<string, string>;
   /** Player id → consecutive days with morale under 40. */
   lowMorale?: Record<string, number>;
+  trackedDate?:string;
 }
 
 // ---------------------------------------------------------------------------
@@ -629,6 +639,7 @@ export function promiseLabel(
       );
     case "rest":
       return t(`один матч отдыха${within.ru}`, `one night off${within.en}`);
+    case "usage":return t(`по ${clock(target)} в двух матчах${within.ru}`,`two games of ${clock(target)} or more${within.en}`);
     case "toi-max":
       return t(
         `не больше ${clock(target)} за матч${within.ru}`,
@@ -656,6 +667,7 @@ function persuasionScore(g: Game, request: PlayerRequest, player: Player) {
     (voice.persona === "veteran" ? 6 : 0) -
     (voice.blunt ? 6 : 0) -
     (player.morale < 35 ? 8 : 0);
+  if(request.context.usage)score-=Math.max(0,(player.outlook?.strain??0)-5);
   if (request.type === "trade") score -= request.context.reason === "public" ? 30 : 14;
   if (request.type === "contract") score -= player.years <= 1 && player.ovr >= 82 ? 6 : 0;
   score += (hashText(`${g.seed}:${request.id}:persuade`) % 15) - 7;
@@ -690,8 +702,13 @@ export function requestReplies(g: Game, request: PlayerRequest): ReplyOption[] {
   })();
   switch (request.type) {
     case "ice-time": {
-      const spec = { kind: "line" as const, target: c.unit ?? 1, days: 10 };
+      const spec = c.usage
+        ? {kind:"usage" as const,target:c.usage.target,days:16}
+        : { kind: "line" as const, target: c.unit ?? 1, days: 10 };
       return [
+        c.usage ? {kind:"accept",label:t("Гарантировать игровое время","Guarantee ice time"),
+          line:t(`За ближайшие 16 дней у тебя будет два матча минимум по ${clock(spec.target)}.`,
+          `I'll give you at least ${clock(spec.target)} in two games over the next 16 days.`),hint:promise(spec),promise:spec} :
         { kind: "accept", label: t(`Пообещать место ${wantIn.ru}`, `Promise a spot ${wantIn.en}`), line: t(`Справедливо. В ближайшие 10 дней ты сыграешь ${wantIn.ru}.`, `Fair point. Within 10 days you'll be playing ${wantIn.en}.`), hint: promise(spec), promise: spec },
         { kind: "explain", label: t("Объяснить решение", "Explain the decision"), line: t("Твоё время зависит от игры без шайбы. Подтяни её — и смены придут.", "Your minutes depend on your play away from the puck. Tighten that up and the shifts will come."), hint: trustHint },
         { kind: "refuse", label: t("Отказать", "Turn him down"), line: t("Состав решаю я. Пока ничего не меняется.", "I set the lineup. Nothing changes for now."), hint: refuseHint },
@@ -881,6 +898,7 @@ function addPromise(
 
 function list(g: Game, player: Player, request: PlayerRequest, isPublic: boolean) {
   const s = ensureRequestState(g);
+  player.tradeRequest??={year:g.year,reason:request.context.usage?"usage":"meeting"};
   const existing = s.listed.find((item) => item.playerId === player.id);
   if (existing) {
     existing.public ||= isPublic;
@@ -964,6 +982,11 @@ export function replyToRequest(g: Game, requestId: string, kind: ReplyKind) {
     player.tradeRequest = {year:g.year,reason:"salary"};
     reaction = t("Тогда прошу обмена. Мой агент готов обсудить переход.", "Then I want a trade. My agent is ready to discuss a move.");
   }
+  if(player.outlook && request.context.usage){
+    if(request.persuaded)player.outlook.heard=5;
+    if(kind==="refuse" || request.persuaded===false)
+      player.outlook.strain=Math.min(24,player.outlook.strain+2);
+  }
   applyDelta(player, delta);
   request.status = kind === "accept" ? "accepted" : kind === "explain" ? "explained" : "refused";
   request.reply = kind;
@@ -1037,10 +1060,13 @@ export function promiseProgress(g: Game, promise: PlayerPromise): PromiseProgres
       return { text: t(`Сейчас: ${now.name.ru}`, `Now: ${now.name.en}`), daysLeft };
     case "dress":
       return { text: t(`Сыграно: ${promise.progress ?? 0} из ${promise.target}`, `Dressed: ${promise.progress ?? 0} of ${promise.target}`), daysLeft };
-    case "starts":
-      return { text: t(`Стартов: ${Math.max(0, gpDelta)} из ${promise.target}`, `Starts: ${Math.max(0, gpDelta)} of ${promise.target}`), daysLeft };
+    case "starts": {
+      const starts=promise.countedStarts?promise.progress??0:Math.max(0,gpDelta);
+      return {text:t(`Стартов: ${starts} из ${promise.target}`,`Starts: ${starts} of ${promise.target}`),daysLeft};
+    }
     case "rest":
       return { text: t(`Пропущено матчей: ${Math.max(0, gamesDelta - gpDelta)}`, `Games rested: ${Math.max(0, gamesDelta - gpDelta)}`), daysLeft };
+    case "usage": return {text:t(`Матчи с ${clock(promise.target)} и больше · ${promise.progress??0}/2`,`Games of ${clock(promise.target)} or more · ${promise.progress??0}/2`), daysLeft};
     case "toi-max": {
       const avg = gpDelta > 0 ? (player.stats.toi - promise.baseline.toi) / gpDelta : 0;
       return { text: t(`Среднее: ${gpDelta ? clock(avg) : "—"}`, `Average: ${gpDelta ? clock(avg) : "—"}`), daysLeft };
@@ -1117,6 +1143,27 @@ function createRequest(g: Game, team: Team, candidate: Candidate) {
   const letter = context.askingAav ? t(
     `Я стал сильнее и хочу пересмотреть зарплату. Сейчас я получаю ${funds(player.salary,g)}. Агент оценивает мою игру в ${funds(context.askingAav,g)} за сезон.`,
     `My game has improved. I'm earning ${funds(player.salary,g)} and my agent values my play at ${funds(context.askingAav,g)} per season. Can we revisit my deal?`) : composeLetter(g, player, team, type, context, seed);
+  if(context.usage){
+    const u=context.usage, goalie=context.group==="G";
+    const line=goalie
+      ? !u.starts
+        ? t(`Уже ${u.games} матчей подряд я начинаю на скамейке. На одних тренировках игровой ритм не вернёшь.`,
+          `It's been ${u.games} games since I got a start. Practice alone isn't enough to keep me sharp.`)
+        : t(`За последние ${u.games} матчей я выходил с первых минут ${u.starts} раз. На тренировках игровой ритм не вернёшь.`,
+          `I've started ${u.starts} of the last ${u.games}. I can't get my timing back in practice alone.`)
+      : u.average===0
+      ? t(`За последние ${u.games} матчей я ни разу не вышел на лёд. Я здоров и готов играть.`,
+        `I haven't had a single shift in ${u.games} games. I'm healthy and ready to play.`)
+      : t(`За последние ${u.games} матчей я получал в среднем ${u.average.toFixed(1).replace(".",",")} мин. на игру. Я рассчитывал хотя бы на ${u.target}.`,
+        `I've averaged ${u.average.toFixed(1)} minutes over the last ${u.games} games. I was counting on at least ${u.target}.`);
+    const ask=type==="trade"
+      ? t("Мы уже это обсуждали. Если здесь для меня нет места, найдите мне другую команду.",
+        "We've talked about this. If there isn't a spot for me here, I'd like a move.")
+      : goalie?t("Когда у меня будет следующий старт?","When do I get my next start?")
+      : t("Что мне нужно сделать, чтобы вы чаще выпускали меня на лёд?","What do I need to do to earn more shifts?");
+    letter.ru=line.ru+" "+ask.ru;
+    letter.en=line.en+" "+ask.en;
+  }
   const title = context.askingAav ? t(`${player.name} просит повышения зарплаты`,`${player.name} requests a raise`) : TITLES[coreKey(type, context)](player.name, context);
   const due = addDays(date, REPLY_WINDOW);
   const request: PlayerRequest = {
@@ -1184,10 +1231,13 @@ function track(g: Game, team: Team, s: PlayerRequestState) {
   for (const id of Object.keys(s.sentDown))
     if (nhlNow.includes(id) || addDays(s.sentDown[id], 40) < date) delete s.sentDown[id];
   s.nhl = nhlNow;
-  // Long unhappiness.
+  // A repeated UI refresh is not another day of unhappiness.
+  if(s.trackedDate===date && s.userGames===userGameCount(g,team))return false;
+  const newDay=s.trackedDate!==date;
+  s.trackedDate=date;
   s.lowMorale ??= {};
   for (const player of orgPlayers(team)) {
-    if (player.morale < 40) s.lowMorale[player.id] = (s.lowMorale[player.id] ?? 0) + 1;
+    if (player.morale < 40) s.lowMorale[player.id] = (s.lowMorale[player.id] ?? 0) + Number(newDay);
     else delete s.lowMorale[player.id];
   }
   for (const id of Object.keys(s.lowMorale))
@@ -1202,7 +1252,18 @@ function track(g: Game, team: Team, s: PlayerRequestState) {
   }
   if (previous === undefined || games === previous) return false;
   const roles: Record<string, string> = {};
-  for (const player of orgPlayers(team)) roles[player.id] = roleCode(team, player);
+  const last = g.last?.date===date && [g.last.home,g.last.away].includes(team.id) ? g.last : undefined;
+  const starters=last?.startingGoalies??last?.deployment?.starters;
+  for (const player of orgPlayers(team)) {
+    const unit=last?.startingUnits?.[player.id];
+    const role=roleCode(team,player);
+    // A pre-game rotation or an injury replacement may have changed
+    // the actual sheet. Use this game's lineup even if the GM edited it later.
+    roles[player.id] = player.pos==="G" && starters?.length && role!=="A"
+      ? (starters.includes(player.id)?"G1":player.injury?"I":"G2")
+      : unit ? (player.pos==="D"?"D":"F")+unit
+      : last?.startingUnits && role!=="A" ? (player.injury?"I":"X") : role;
+  }
   s.roleLog = [...(s.roleLog ?? []), roles].slice(-5);
   return true;
 }
@@ -1218,6 +1279,31 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
   const at = (id: string, back: number) => log[log.length - back]?.[id];
   const healthy = (player: Player) => player.injury <= 0;
   const regular = g.phase === "regular";
+
+  if(regular && gameDay){
+    for(const player of team.players){
+      const v=player.outlook, stage=outlookStage(player,team.id,g.year);
+      if(!v || !v.target || !healthy(player) || player.loan || player.roleCommitment || v.heard ||
+        v.date!==date || (stage!=="concern"&&stage!=="blocked") ||
+        hasOpenIssue(s,player.id) || isListedByRequest(g,player.id) ||
+        g.iceAgreements?.some(a=>a.player===player.id && a.status==="open"))continue;
+      const group=groupOf(player);
+      const usage={games:v.usage.length,average:recentUsage(v,group==="G"),
+        starts:group==="G"?v.usage.reduce((a,b)=>a+b,0):0,target:v.target};
+      const prior=s.requests.find(q=>q.playerId===player.id&&q.season===g.year&&q.context.usage);
+      const escalates=stage==="blocked"&&prior && prior.type!=="trade" &&
+        addDays(prior.date,60)>date &&
+        addDays(prior.replyDate??prior.due,10)<=date && tradeWindowOpen(g,date);
+      if(escalates && ready(s,"type:trade",10,date)){
+        out.push({player,type:"trade",context:{group,usage,reason:"unhappy"},
+          weight:9,escalation:true});
+      }else if(!prior || (prior.type!=="trade" && addDays(prior.date,60)<=date)){
+        const unit=group==="D"?(v.target>=17?0:1):v.target>=15?0:v.target>=12?1:2;
+        out.push({player,type:group==="G"?"goalie-starts":usage.average<1?"scratched":"ice-time",
+          context:{group,usage,unit,toi:usage.average,nowUnit:unitIndex(at(player.id,1))},weight:6});
+      }
+    }
+  }
 
   if (gameDay && log.length >= 4) {
     for (const player of orgPlayers(team)) {
@@ -1334,7 +1420,7 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
       const grievance = s.requests.find(
         (item) =>
           item.playerId === player.id &&
-          ["role", "teammate", "ice-time", "scratched"].includes(item.type) &&
+          !item.context.usage && ["role", "teammate", "ice-time", "scratched"].includes(item.type) &&
           (item.status === "refused" || item.status === "expired" || (item.status === "explained" && !item.persuaded)) &&
           addDays(item.date, 60) >= date && addDays(item.date, 14) <= date,
       );
@@ -1351,7 +1437,8 @@ function collectCandidates(g: Game, team: Team, s: PlayerRequestState, gameDay: 
       if (!failed || isListedByRequest(g, request.playerId)) continue;
       if (addDays(request.replyDate ?? request.due, 21) > date || addDays(request.date, 90) < date) continue;
       const player = findOrgPlayer(g, request.playerId);
-      if (!player || player.morale >= 45) continue;
+      if (!player || player.loan || player.morale >= 45) continue;
+      if(request.context.usage && outlookStage(player,team.id,g.year)!=="blocked")continue;
       if (s.requests.some((item) => item.playerId === player.id && item.type === "trade" && item.context.reason === "public" && item.season === g.year)) continue;
       out.push({ type: "trade", player, context: { group: groupOf(player), reason: "public" }, weight: 10, escalation: true });
     }
@@ -1445,7 +1532,18 @@ function pickRequest(g: Game, team: Team, s: PlayerRequestState, candidates: Can
   return sent;
 }
 
-function resolvePromise(g: Game, promise: PlayerPromise, status: "kept" | "broken" | "void", t2: Tr) {
+// Guaranteeing a spot and then exposing the player to a claim is a breach
+// even if another club takes him before the next request update.
+export function recordWaiverBreach(g: Game, player: Player) {
+  if (!g.calendar || !g.playerRequests) return;
+  for (const promise of g.playerRequests.promises) {
+    if (promise.playerId === player.id && promise.kind === "stay" && promise.status === "active" &&
+        promise.season === g.year && promise.deadline >= g.calendar.date)
+      resolvePromise(g, promise, "broken", (ru,en) => lang(g) === "ru" ? ru : en, true);
+  }
+}
+
+function resolvePromise(g: Game, promise: PlayerPromise, status: "kept" | "broken" | "void", t2: Tr, onWaivers = false) {
   const s = ensureRequestState(g);
   const date = g.calendar!.date;
   promise.status = status;
@@ -1491,6 +1589,7 @@ function resolvePromise(g: Game, promise: PlayerPromise, status: "kept" | "broke
         item.season === g.year,
     );
   const goPublic =
+    !onWaivers &&
     !alreadyPublic &&
     (promise.kind === "trade" || (promise.kind === "contract" && promise.target > 0) || (player.relationship ?? 50) < 25);
   const words = pickBy(
@@ -1547,9 +1646,22 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
       continue;
     }
     const onFarm = !!team.farm?.some((item) => item.id === player.id);
-    const role = roleCode(team, player);
+    const usage=player.outlook;
+    const last=g.last?.date===date && [g.last.home,g.last.away].includes(team.id)?g.last:undefined;
+    const starters=last?.startingGoalies??last?.deployment?.starters;
+    const evidence=player.pos==="G" && starters?.length ? Number(starters.includes(player.id))
+      : usage?.club===team.id&&usage.date===date?usage.usage.at(-1):undefined;
     const gpDelta = player.stats.gp - promise.baseline.gp;
     const gamesDelta = games - promise.baseline.userGames;
+    const rolePromise=["usage","starts","line","dress"].includes(promise.kind);
+    // Pause day-count promises through injuries, without crediting a missed game.
+    if(rolePromise&&player.injury>0){
+      if(promise.pausedOn!==date && promise.made<date){
+        promise.deadline=addDays(promise.deadline,1);
+        promise.pausedOn=date;
+      }
+      continue;
+    }
     const due = promise.deadline <= date;
     let kept = false;
     let broken = false;
@@ -1557,15 +1669,25 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
       case "line":
         if (gameDay && promise.made < date) {
           const played = s.roleLog?.at(-1)?.[player.id];
-          kept = promise.group === "G" ? played === "G1" : unitIndex(played) <= promise.target;
+          kept = promise.group === "G" ? (evidence!==undefined?evidence===1:played==="G1")
+            : evidence!==0 && unitIndex(played) <= promise.target;
         }
         break;
       case "dress":
-        if (gameDay && promise.made < date && dressed(s.roleLog?.at(-1)?.[player.id])) promise.progress = (promise.progress ?? 0) + 1;
+        if (gameDay && promise.made < date && (evidence!==undefined?evidence>0:dressed(s.roleLog?.at(-1)?.[player.id]))) promise.progress = (promise.progress ?? 0) + 1;
         kept = (promise.progress ?? 0) >= promise.target;
         break;
+      case "usage":
+        if(gameDay && promise.made<date && (last?.iceMinutes?.[player.id]??(evidence??0)/10)>=promise.target-1e-6)
+          promise.progress=(promise.progress??0)+1;
+        kept=(promise.progress??0)>=2;
+        break;
       case "starts":
-        kept = gpDelta >= promise.target;
+        if(gameDay && promise.made<date && evidence!==undefined){
+          promise.countedStarts=true;
+          promise.progress=(promise.progress??0)+evidence;
+        }
+        kept = (promise.countedStarts?promise.progress??0:gpDelta) >= promise.target;
         break;
       case "rest":
         kept = gamesDelta - gpDelta >= promise.target;
@@ -1593,13 +1715,7 @@ function checkPromises(g: Game, team: Team, s: PlayerRequestState, gameDay: bool
     }
     if (kept) resolvePromise(g, promise, "kept", t2);
     else if (broken) resolvePromise(g, promise, "broken", t2);
-    else if (due) {
-      // An injury that kept him out voids game-based promises.
-      const gameBased = ["line", "dress", "starts"].includes(promise.kind);
-      if (gameBased && player.injury > 0) resolvePromise(g, promise, "void", t2);
-      else resolvePromise(g, promise, "broken", t2);
-    }
-    void role;
+    else if (due) resolvePromise(g, promise, "broken", t2);
   }
 }
 
@@ -1620,7 +1736,7 @@ function expireRequests(g: Game, s: PlayerRequestState) {
   }
 }
 
-function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
+function reviewListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
   const date = g.calendar!.date;
   for (const listing of [...s.listed]) {
     const player = orgPlayers(team).find((item) => item.id === listing.playerId);
@@ -1629,7 +1745,26 @@ function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
       continue;
     }
     // A happy player withdraws a private request after three weeks.
-    if (!listing.public && addDays(listing.since, 21) <= date && player.morale >= 70 && (player.relationship ?? 50) >= 50) {
+    const improved=player.outlook?.club===team.id && player.outlook.year===g.year &&
+      player.outlook.restored>=4 && player.outlook.strain<4;
+    if(listing.public || addDays(listing.since, 21)>date)continue;
+    const role=player.tradeRequest?.reason==="usage";
+    const convinced = listing.roleTalk==="positive" && (player.relationship??50)>=35 &&
+      player.morale>=32;
+    const satisfied = role ? improved && (player.morale>=50 || convinced)
+      : player.morale>=70 && (player.relationship??50)>=50;
+    if(role && improved && !satisfied && !listing.reviewOffered && !player.injury){
+      listing.reviewOffered=true;
+      pushL(g,{
+        date,category:"organization",priority:"high",teamId:g.user,
+        playerId:player.id,action:"roster",
+        title:t(`${player.name} готов обсудить своё будущее`,`${player.name} wants to talk about his future`),
+        body:t("«Спасибо за доверие в последних матчах. Хочу понять, как вы видите мою роль дальше. Давайте поговорим наедине, пока агент ищет варианты».",
+          "“I appreciate the chances you've given me lately. Where do I fit long term? Let's sit down while my agent is still looking around.”"),
+      });
+    }
+    if (satisfied) {
+      delete player.tradeRequest;
       s.listed = s.listed.filter((item) => item !== listing);
       for (const promise of s.promises)
         if (promise.playerId === player.id && promise.kind === "trade" && promise.status === "active")
@@ -1639,12 +1774,17 @@ function updateListings(g: Game, team: Team, s: PlayerRequestState, t2: Tr) {
         category: "trade",
         priority: "normal",
         title: t(`${player.name} отзывает запрос на обмен`, `${player.name} withdraws his trade request`),
-        body: t("«Мне здесь снова хорошо. Хочу остаться».", "“Things are good again. I want to stay.”"),
+        body: convinced ? t("«После разговора я понял, что на меня рассчитывают. Сказал агенту, что остаюсь».",
+          "“After our talk, I know where I fit. I've told my agent I want to stay.”")
+          : t("«Мне здесь снова хорошо. Хочу остаться».", "“Things are good again. I want to stay.”"),
         teamId: g.user,
         playerId: player.id,
       });
     }
   }
+}
+function rivalCalls(g: Game, team: Team, s: PlayerRequestState) {
+  const date = g.calendar!.date;
   // Rival GMs call about listed players.
   if (g.phase !== "regular" || g.calendar!.day % 6 !== 4 || !tradeWindowOpen(g,date)) return;
   for (const listing of s.listed) {
@@ -1703,8 +1843,10 @@ export function processPlayerRequests(g: Game) {
   const t2: Tr = (ru, en) => (lang(g) === "ru" ? ru : en);
   const gameDay = track(g, team, s);
   expireRequests(g, s);
+  // Allow a genuine reconciliation on the last day of a trade promise.
+  reviewListings(g, team, s, t2);
   checkPromises(g, team, s, gameDay, t2);
-  updateListings(g, team, s, t2);
+  rivalCalls(g, team, s);
   mentorTick(g, team, s);
   if (!inSeason(g)) return;
   const candidates = collectCandidates(g, team, s, gameDay);

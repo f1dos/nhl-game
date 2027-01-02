@@ -43,7 +43,7 @@ import { ClubLink, PlayerLink } from "./links";
 import { ATTRIBUTE_NAMES } from "./PlayerCard";
 import { PotentialLegend, PotentialView } from "./Potential";
 import { baseOverall, baseHeadroom, scoutedPotentialFor } from "../engine/potential";
-import { developmentEvery } from "../engine/training";
+import { developmentEvery,assignTraining,practiceKeys,individualLoad,focusOptions,type IndividualFocus } from "../engine/training";
 import Select from "./Select";
 
 type Period = "morning" | "afternoon";
@@ -322,6 +322,11 @@ export function TrainingCenter({
   const days = calendarDays(game, team);
   const [dragOver, setDragOver] = useState<string>();
   const [armed, setArmed] = useState<TrainingSession>();
+  const [trainee,selectTrainee]=useState("");
+  const reserves=(team.farm??[]).filter(p=>!team.players.some(q=>q.id===p.id));
+  const athlete=team.players.find(p=>p.id===trainee)??reserves.find(p=>p.id===trainee)??team.players.slice().sort((a,b)=>a.age-b.age)[0];
+  const chosen=team.personalTraining?.[athlete.id];
+  const protecting=athlete.injury>0||athlete.fatigue>=58;
 
   const change = (fn: (schedule: TrainingSchedule) => void) =>
     edit((current) =>
@@ -392,17 +397,10 @@ export function TrainingCenter({
         schedule.days[nextDevelopment.index].afternoon,
       ]
     : [];
-  const devFocus = (p: Player) => {
-    const keys = devSessions.flatMap((s) => skillFocus[s] ?? []);
-    const goalieKeys = ["reflexes", "goaliePosition", "reboundControl", "stamina", "durability"];
-    return [
-      ...new Set(
-        p.pos === "G"
-          ? keys.filter((k) => goalieKeys.includes(k))
-          : keys.filter((k) => !["reflexes", "goaliePosition", "reboundControl"].includes(k)),
-      ),
-    ].slice(0, 3);
-  };
+  const devFocus=(p:Player)=>practiceKeys(team,p,devSessions);
+  const attributes=devFocus(athlete);
+  const activeDays=schedule.days.filter(day=>[day.morning,day.afternoon].some(s=>s!=="rest"&&s!=="recovery")).length;
+  const options=(players:Player[])=>players.map(p=><option key={p.id} value={p.id}>{p.name} · {p.pos} {team.personalTraining?.[p.id]?"· "+SESSIONS[team.personalTraining[p.id]][ru?"ru":"en"]:""}</option>);
 
   // ---- Staff recommendations ------------------------------------------
   const dateLabel = (date: string, opts: Intl.DateTimeFormatOptions) =>
@@ -621,6 +619,40 @@ export function TrainingCenter({
         </div>
       </section>
 
+      <section className="personal-training">
+        <div><small>{tr("Индивидуальный план","Individual programme")}</small>
+          <select aria-label="Training player" value={athlete.id} onChange={e=>selectTrainee(e.target.value)}>
+            <optgroup label={tr("Основной состав","First team")}>{options(team.players)}</optgroup>
+            {!!reserves.length&&<optgroup label={tr("Резерв","Reserves")}>{options(reserves)}</optgroup>}
+          </select>
+        </div>
+        <div><small>{tr("Приоритет занятий","Session priority")}</small>
+          <select aria-label="Training focus" value={chosen??""} onChange={e=>{
+            const v=e.target.value as IndividualFocus|"";
+            edit(d=>assignTraining(d.teams.find(t=>t.id===d.user)!,athlete.id,v||undefined))
+          }}><option value="">{tr("Командный план","Team schedule")}</option>
+            {focusOptions(athlete).map(key=><option value={key} key={key}>{SESSIONS[key][ru?"ru":"en"]}</option>)}
+          </select>
+        </div>
+        <div><small>{tr("Готовность","Condition")} · {Math.round(100-athlete.fatigue)}%</small>
+          <progress value={100-athlete.fatigue} max={100}/>
+        </div>
+        <div className="practice-preview">
+          <div>
+            <small>{athlete.pos} · {athlete.age} {tr("лет","yrs")} · {reserves.includes(athlete)?tr("Резерв","Reserves"):tr("Основной состав","First team")}</small>
+            <b>{athlete.name}</b>
+          </div>
+          {attributes.map(key=><div key={key}><small>{ATTRIBUTE_NAMES[key]?.[ru?0:1]??key}</small>
+            <b>{athlete.attributes[key]}</b><meter min={0} max={99} value={athlete.attributes[key]}/></div>)}
+          <div><small>{tr("Доп. усталость за неделю","Extra weekly fatigue")}</small>
+            <b>{protecting||chosen==="recovery"?tr("Восстановление","Recovery"):"+"+activeDays*individualLoad(chosen)}</b></div>
+        </div>
+        <p>{protecting?tr("Штаб временно перевёл игрока на восстановление из-за травмы или высокой усталости.","Medical staff have switched this player to recovery until he is healthy and rested."):
+          chosen==="recovery"?tr("Больше отдыха. Прогресс навыков приостановлен.","Extra rest. Skill development is paused."):
+          !attributes.length?tr("В ближайший день развития нет подходящих упражнений. Измените недельный план.","No suitable drills on the next development day. Adjust the weekly schedule."):
+          athlete.age>=31||baseHeadroom(athlete)===0?tr("Тренировки поддержат форму. Роста рейтинга на занятиях сейчас не ожидается.","Practice maintains fitness. No training gains are expected right now."):
+          tr("Навыки для ближайшего занятия на развитие. Дни отдыха сохраняются.","Target skills for the next development session. Rest days stay free.")}</p>
+      </section>
       <div className="tc-presets">
         <span className="tc-presets-label">
           <WandSparkles size={14} /> {tr("ШАБЛОНЫ", "PRESETS")}
@@ -931,7 +963,7 @@ export function TrainingCenter({
               const growing = p.age < 31 && baseHeadroom(p)>0;
               const keys = growing ? devFocus(p) : [];
               const doubled =
-                schedule.intensity === "high" && (p.motivation ?? 50) >= 70;
+                schedule.intensity === "high" && (p.motivation ?? 50) >= 70&&p.fatigue<35;
               const pot = scoutedPotentialFor(game, p);
               const every = developmentEvery(p, lineup.has(p.id));
               const lowMorale = (p.morale ?? 50) < 35;

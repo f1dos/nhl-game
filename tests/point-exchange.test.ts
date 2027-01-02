@@ -118,19 +118,24 @@ test("the AI can start the entire exchange from open play without a scripted pas
 test("settled and open-play returns at the point retain the shot sequence",()=>{
   // Keep the free-play matchups. Also give the point man a covered blue
   // line and an open wing, so we always exercise the actual replay path.
-  for(const scenario of [48,14,13,"set play"] as const){
-    const index=scenario==="set play"?13:scenario;
+  for(const scenario of [48,14,13,"guarded","set play"] as const){
+    const index=typeof scenario==="number"?scenario:13;
     const game=newGame("MTL",260027+7919*index);
     const team=(id:string)=>game.teams.find(t=>t.id===id)!;
     const match=new SpatialMatch(team("MTL"),team("SJS"),game.seed,false,{openingDraw:true,clockRate:2,presentation:true});
     for(const order of match.benchOrders)order.points="exchange";
-    if(scenario==="set play")startAttack(match,
+    if(scenario==="guarded")startAttack(match,
       [[23,-3],[20,-7],[17,9],[12,-3],[17,2]],
       [[14,-2],[15,-6],[13,0],[22,-4],[24,3]],4);
+    // Keep the weak-side defender inside on the second rep. This gives
+    // the wall player a lane to return the puck before the closeout.
+    if(scenario==="set play")startAttack(match,
+      [[23,-3],[20,-7],[17,9],[12,-3],[17,2]],
+      [[14,-2],[15,-6],[9,0],[22,-4],[24,-1]],4);
     const plays=new KeyPlays(match);
     plays.setFrequency(2);
     let cutter="",wall="",passes=0,catchTick=-1;
-    const limit=scenario==="set play"?45:16000;
+    const limit=typeof scenario==="number"?16000:45;
     for(let i=0;i<limit;i++){
       const s=plays.next(), f=s.frame;
       if(!s.show || f.stoppage){passes=0;continue}

@@ -4,7 +4,7 @@ import { leagueTeams, worldClub } from "../engine/worldDatabase";
 import { useMemo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Dices, FolderOpen,
-  Play, Plus, Settings, Star, Target, Upload, Maximize, Power,
+  Play, Plus, Settings, Star, Target, Upload, Power,
 } from "lucide-react";
 import { teamOverall } from "../engine/database";
 import { likelyStrategy } from "../engine/franchiseWorld";
@@ -45,7 +45,7 @@ export function LaunchMenu({
   const club = resume && userTeam(resume);
   const settings = panel === "settings";
   const desktop=typeof window!=="undefined" && "nhlDesktop" in window
-    ? (window as Window & {chrome?:{webview?:{postMessage:(command:"fullscreen"|"exit")=>void}}}).chrome?.webview
+    ? (window as Window & {chrome?:{webview?:{postMessage:(command:"exit")=>void}}}).chrome?.webview
     : undefined;
   const tr = (a: string, b: string) => ru ? a : b;
   const settingsTitle = tr("Настройки", "Settings");
@@ -136,14 +136,14 @@ export function LaunchMenu({
           </div>
           <label className="title-import">
             <Upload size={16}/>{tr("Импорт карьеры из JSON", "Import career from JSON")}
-            <input type="file" accept=".json" onChange={e => {onImport(e.target.files?.[0]); e.target.value = "";}}/>
+            <span> / JSON.GZ</span>
+            <input type="file" accept=".json,.gz,.json.gz,application/gzip,application/json" onChange={e => {onImport(e.target.files?.[0]); e.target.value = "";}}/>
           </label>
         </div>}
       </div>}
       {notice && <p className="menu-notice" role="status">{notice}</p>}
     </section>
     {desktop && <div className="desktop-actions">
-      <button onClick={()=>desktop.postMessage("fullscreen")}><Maximize size={16}/> {tr("На весь экран","Fullscreen")} <kbd>F11</kbd></button>
       <button onClick={()=>desktop.postMessage("exit")}><Power size={16}/> {tr("Выйти из игры","Quit game")}</button>
     </div>}
     <div className="lobby-keys" aria-hidden>

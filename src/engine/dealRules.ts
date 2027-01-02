@@ -1,7 +1,9 @@
-import {nhlBlock} from "./nhlReserve";
+import {assignmentBlock,nhlBlock} from "./nhlReserve";
+import {khlMinimum} from "./khlWage";
 import {wageMin, payrollLimit} from "./europePay";
+import {khlCap,regulatedKhl} from "./khlFinance";
 import type { Game, Player, Team } from "./types";
-import { fixedCharge, rosterCharge } from "./cap";
+import { fixedCharge, khlAge, rosterCharge, underKhlCap } from "./cap";
 import { recordContract } from "./contractLedger";
 import { tx } from "./text";
 
@@ -13,13 +15,14 @@ export const wageFloor = (g: Game, next = false) =>
   g.competition
     ? wageMin(g.competition)
     : nhlMinimum(g.year + Number(next || g.phase === "offseason"));
-// Project only the published 2027/28 increase. Preserve custom caps and league budgets.
+// Published increases only. Preserve custom caps and individual club budgets.
 export const nextCap = (g: Game) =>
+  regulatedKhl(g) ? khlCap(g.year+1) :
   !g.competition && g.year === 2026 && g.rules.cap === 104
     ? 113.5
     : g.rules.cap;
 export const signingCap = (g: Game, team?:Team) =>
-  team&&g.competition ? payrollLimit(g,team) :
+  team&&g.competition&&!regulatedKhl(g) ? payrollLimit(g,team) :
   g.phase === "offseason" ? nextCap(g) : g.rules.cap;
 export const termLimit = (g: Game, owned = false) =>
   g.competition ? 4 : owned ? 7 : 6;
@@ -82,7 +85,7 @@ export function entryQuote(
 ) {
   const terms = rookieTerms(p, g.year);
   const rights = unsignedRights(p);
-  let issue = nhlBlock(g,p,team.id);
+  let issue = assignmentBlock(g,p)||nhlBlock(g,p,team.id);
   if (issue) return { ...terms, issue };
   if (
     g.competition ||
@@ -186,6 +189,8 @@ export function registerRookie(
   p: Player,
   target: "NHL" | "AHL",
 ) {
+  const unavailable=assignmentBlock(g,p)||nhlBlock(g,p,team.id);
+  if(unavailable)throw Error(unavailable);
   const { salary, years, total } = rookieTerms(p, g.year);
   const used = new Set(
     [...team.players, ...(team.farm ?? [])].map((x) => x.number),
@@ -198,6 +203,7 @@ export function registerRookie(
     salary,
     years,
     firstPaidSeason: g.year,
+    firstProYear: p.firstProYear??g.year,
     contractSource: "generated",
     contractType: "ELC",
     contractExpiryYear: g.year + years,
@@ -248,4 +254,14 @@ export function signProspect(
         q.salary.toFixed(3) +
         "M",
     );
+}
+// Main roster minimum in RUB, converted at the same rate as the KHL
+// ceiling and rounded up to a whole euro. Do not reprice existing deals.
+export function contractMinimum(g:Game,p:Player,next=false){
+  if(g.competition!=="KHL")return wageFloor(g,next);
+  const year=g.year+Number(next||g.phase==="offseason");
+  return khlMinimum(p,year);
+}
+export function signingCharge(g:Game,p:Player,salary:number,next=false){
+  return underKhlCap(p,g.competition==="KHL"?g.year+Number(next||g.phase==="offseason"):undefined,salary);
 }

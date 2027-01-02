@@ -12,7 +12,7 @@ import {
 } from "../src/engine/tactics";
 import { validateSave } from "../src/engine/saves";
 
-test("2026/27 identity dataset covers 32 clubs and 804 verified roster entries", () => {
+test("2026/27 identity dataset covers 32 clubs and 812 verified roster entries", () => {
   const g = newGame("TOR", 202627);
   const organizationPlayers = g.teams.flatMap((team) => [
     ...team.players,
@@ -21,15 +21,16 @@ test("2026/27 identity dataset covers 32 clubs and 804 verified roster entries",
   const players = organizationPlayers.filter(
     (player) => player.identitySource === "nhl-api",
   );
-  assert.equal(players.length, 804);
-  assert.equal(new Set(players.map((player) => player.externalId)).size, 804);
+  assert.equal(players.length, 812);
+  assert.equal(new Set(players.map((player) => player.externalId)).size, 812);
   assert(players.every((player) => player.identitySource === "nhl-api"));
   assert.equal(
     organizationPlayers.filter(
       (player) => player.identitySource === "hockeytech",
     ).length,
-    809,
+    807, // Hamara and Tralmaks left under unconditional waivers.
   );
+  assert(!organizationPlayers.some(p=>p.id==="ahl-10145"||p.id==="ahl-8654"));
   assert(players.every((player) => player.name.includes(" ")));
   assert(g.teams.every((team) => team.logoUrl?.includes(team.id)));
   assert.equal(g.dataSource?.season, "2026/27");
@@ -55,6 +56,11 @@ test("farm assignment and recall preserve ownership, roster legality and save in
   )!;
   const activeBefore = team.players.length;
   const farmBefore = team.farm!.length;
+  if(spare.injury>0){
+    assert.throws(()=>sendToFarm(g,spare.id));
+    assert.equal(team.players.length,activeBefore);
+    spare.injury=0;
+  }
   sendToFarm(g, spare.id);
   assert.equal(team.players.length, activeBefore - 1);
   assert.equal(team.farm!.length, farmBefore + 1);

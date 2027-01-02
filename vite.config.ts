@@ -20,12 +20,12 @@ function careerAssets(): Plugin {
     apply: "build",
     resolveId(source, importer) {
       if (atlases.has(source) || source === clubMarks) return prefix + source + ".js";
-      // These two engine consumers need NHL results only. Keep the full
-      // data for the player profile in its own on-demand chunk.
+      // Share a slim service record between the simulation and waivers.
+      // Player profiles load the full database only when it is opened.
       if (
         source === "../data/pre-career-stats.json" &&
         importer &&
-        /\/src\/engine\/(awards|playmaking)\.ts$/.test(importer)
+        /\/src\/engine\/(awards|playmaking|waivers)\.ts$/.test(importer)
       )
         return prefix + source + ".js";
     },
@@ -58,7 +58,7 @@ function careerAssets(): Plugin {
           data as Record<string, unknown[][]>,
         )) {
           const sample = rows
-            .filter((r) => r[1] === "NHL")
+            .filter((r) => r[1] === "NHL" || r[1] === "AHL" || r[1] === "ECHL")
             .map(([year, league, , phase, gp, g, a]) => [
               year,
               league,

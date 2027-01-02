@@ -5,6 +5,7 @@ import { GitBranch, ListOrdered, Trophy } from "lucide-react";
 import { Crest } from "./components";
 import { DivisionRules,dangerZone } from "./DivisionRace";
 import { WorldBracket } from "./WorldLeague";
+import { IcePlayoffPick } from "./IcePlayoffPick";
 import { clubTitle, leagues, qualification, domesticName, seasonGames } from "../engine/worldRules";
 import { seedConference, standings } from "../engine/season";
 import type { Game, Series, Team } from "../engine/types";
@@ -59,10 +60,12 @@ function playoffSeeds(g: Game) {
 
 export default function LeagueStandings({
   game: g,
+  edit,
   rankings,
   compact = false,
 }: {
   game: Game;
+  edit?:(change:(g:Game)=>void)=>void;
   rankings?: ReactNode;
   compact?: boolean;
 }) {
@@ -154,6 +157,7 @@ export default function LeagueStandings({
           </div>
         </header>
       )}
+      {edit&&<IcePlayoffPick game={g} edit={edit}/>}
       <div className="league-views">
         {(
           [

@@ -1,4 +1,6 @@
 import {tx} from "./text";
+import {shortOfTarget} from "./playerOutlook";
+import {youthRotation} from "./europeMinutes";
 import type {Game,Player,Team,Tactics,Result,FranchiseStrategy} from "./types";
 import {ICE_TIME_PRESETS} from "./iceTime";
 import {staffPayroll,staffBudget} from "./staff";
@@ -70,7 +72,7 @@ export function opponentPlan(g:Game,t:Team,rival:Team,f:MatchDate){
     (f.kind==="playoffs"||meetings.length===2);
   const [fc,pace,physical,shooting,width,risk]=defaults[style];
   const forecheckHeavy=rival.tactics.forecheck==="2-1-2";
-  const speedThreat=rival.tactics.pace>=64 || rival.tactics.transition?.breakout==="stretch";
+  const speedThreat=rival.tactics.transition?.counter==="vertical" || rival.tactics.pace>=64 || rival.tactics.transition?.breakout==="stretch";
   const leaking=run.length>=4 && (sample.xga>=run.length*3.35||sample.against>=run.length*34) && sample.wins<=2;
   const dry=run.length>=4 && sample.gf<run.length*2.35 && sample.wins<=2;
   const reason:Adjustment=exhausted?"rest":lostRematch?"rematch":leaking?"protect":dry?"attack":"base";
@@ -95,6 +97,10 @@ export function opponentPlan(g:Game,t:Team,rival:Team,f:MatchDate){
     emptyNetSeconds:gamble>16?210:gamble< -10?90:150,
     markPlayer:mark?.id,
     transition:{
+      backcheck:short||tighten||speedThreat?"middleLock":style==="press"||push?"hunt":"track",
+      counter:short||forecheckHeavy?"support":rival.tactics.transition?.backcheck==="middleLock"?"switch":
+        direct?"vertical":style==="cycle"?"switch":"support",
+      join:short||tighten||speedThreat?"stay":push||style==="rush" && gamble>0?"fourth":"read",
       breakout:forecheckHeavy||short||tighten?"close":direct?"stretch":"read",
       entry:rival.tactics.forecheck==="1-3-1"?"soft":style==="press"?"chip":direct?"carry":"read",
       regroup:direct&&!short?"quickUp":"hinge",
@@ -112,8 +118,42 @@ export function prepareBench(g:Game,t:Team,f:MatchDate){
   if(!other)return t;
   const sheet={...t};
   balanceTriples(sheet);
-  sheet.tactics=opponentPlan(g,sheet,other,f).tactics;
+  if(f.kind==="regular")offerTrial(sheet,g.year);
+  const plan=opponentPlan(g,sheet,other,f);
+  sheet.tactics=plan.tactics;
+  if(f.kind==="regular")youthRotation(g,sheet,plan.reason==="rest",plan.style==="cycle");
   return sheet;
+}
+
+// The coach can give ONE underused skater a trial with the next unit.
+// This is a game sheet, not a change to the saved lines or special teams.
+export function offerTrial(sheet:Team,year:number){
+  const pool=sheet.players.filter(p=>{
+    const v=p.outlook;
+    return !p.injury && !p.loan && p.pos!=="G" && !p.roleCommitment &&
+      v?.year===year && v.club===sheet.id && v.target>0 && v.strain>=4 &&
+      shortOfTarget(v,false) && p.fatigue<58;
+  }).sort((a,b)=>b.outlook!.strain-a.outlook!.strain||b.ovr-a.ovr);
+  if(!pool.length)return;
+  const byId=new Map(sheet.players.map(p=>[p.id,p]));
+  for(const p of pool){
+    const key=p.pos==="D"?"defense":"lines";
+    const units=sheet[key], from=units.findIndex(row=>row.includes(p.id));
+    if(from<=0)continue;
+    const slot=units[from-1].findIndex(id=>{
+      const q=byId.get(id);
+      if(!q||q.injury||q.roleCommitment||q.pos!==p.pos||q.id===sheet.captainId||
+          (q.outlook?.strain??0)>=3||q.tradeRequest)return false;
+      const gap=p.ovr-q.ovr+.05*(q.fatigue-p.fatigue);
+      return gap>=(coachStyle(sheet)==="cycle"?-3:-1.5);
+    });
+    if(slot<0)continue;
+    const lines=units.map(row=>[...row]);
+    lines[from][units[from].indexOf(p.id)]=lines[from-1][slot];
+    lines[from-1][slot]=p.id;
+    sheet[key]=lines;
+    return p.id;
+  }
 }
 
 function promote(t:Team,b:BenchSeason){

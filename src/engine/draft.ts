@@ -1,8 +1,10 @@
+import { syncPlayingStyle } from "./playingStyle";
+import { prepareSummer } from "./offerSheets";
 import { entryRegister, entryIdentity, entryYears, registeredProspects, linkEntryIdentity, type EntryIdentity } from "./prospectIndex";
 import {openingNhlRecord} from "./nhlReserve";
 import { ageOnDate, assignBirthday, careerDate } from "./playerAge";
 import { familyName } from "./familyName";
-import { europeanClass } from "./worldDatabase";
+import { europeanClass, worldClubs } from "./worldDatabase";
 import { tx } from "./text";
 import { createPlayer, setPlayerOverall } from "./database";
 import { RNG, clamp } from "./random";
@@ -115,19 +117,33 @@ function profileFor(id: string, pos: Position, league: string | undefined): Pick
   return { heightCm, weightKg, shoots: unit(`${id}:s`) < 0.62 ? "L" : "R", traits };
 }
 
-function generatedStats(id: string, pos: Position, ovr: number) {
-  const gp = 18 + (seeded(`${id}:gp`) % 12);
-  if (pos === "G") return { gp, g: 0, a: seeded(`${id}:ga`) % 2 };
-  const rate = Math.max(0.15, (ovr - 44) / 14) * (pos === "D" ? 0.55 : 1);
-  const pts = Math.round(gp * rate * (0.75 + unit(`${id}:p`) * 0.5));
-  const g = Math.round(pts * (pos === "D" ? 0.25 : 0.42));
-  return { gp, g, a: pts - g };
+// Simulated seasons are flagged on the scouting card. Shots and ice time
+// give goalies an actual sample, instead of an uninformative goals column.
+export function generatedStats(id:string,pos:Position,ovr:number,league:string,role?:string){
+  const major=["OHL","WHL","QMJHL"].includes(league);
+  const college=league==="NCAA";
+  const length=league==="QMJHL"?64:major?68:college?38:league==="USHL"?62:46;
+  const gp=Math.max(1,Math.round(length*(pos==="G"?.24+.49*unit(id+":load"):.56+.43*unit(id+":gp"))));
+  if(pos==="G"){
+    const minutes=Math.round(gp*(51+8*unit(id+":min")));
+    const shotsAgainst=Math.round(minutes/60*(25+11*unit(id+":shots")));
+    const pct=clamp(.895+(ovr-55)*.00135+(unit(id+":sv")-.5)*.032,.855,.94);
+    return {gp,g:0,a:seeded(id+":ga")%2,shotsAgainst,goalsAgainst:Math.round((1-pct)*shotsAgainst),minutes,modeled:true};
+  }
+  const pace=college?.54:major?1:.83;
+  const rate=Math.max(.12,(ovr-43)/16)*pace*(pos==="D"?.55:1);
+  const pts=Math.round(gp*rate*(.68+unit(id+":p")*.57));
+  const share=pos==="D"?.22:role==="Sniper"?.54:role==="Playmaker"?.29:.41;
+  const g=Math.round(pts*(share+(unit(id+":shot-share")-.5)*.16));
+  return {gp,g,a:pts-g,modeled:true};
 }
 
 function hometownFor(id: string, league: string, nation: string): Hometown {
   const options = LEAGUE_REGIONS[league];
   if (options && (nation === "CAN" || nation === "USA" || !NATION_LABEL[nation])) {
-    const choice = options[seeded(`${id}:reg`) % options.length];
+    const local=options.filter(c=>c.nation===nation);
+    const pool=local.length?local:options;
+    const choice = pool[seeded(`${id}:reg`) % pool.length];
     return nationalHometown(choice.nation, id, choice.regions);
   }
   return nationalHometown(nation, id);
@@ -198,13 +214,38 @@ function realCandidates(year: number): RealCandidate[] {
   return list.sort((a, b) => b.potential - a.potential || b.ovr - a.ovr || a.sourceId.localeCompare(b.sourceId));
 }
 
-const GENERATED_NATIONS: [string, ScoutingRegion][] = [
-  ["RUS", "Russia"], ["RUS", "Russia"], ["RUS", "Russia"], ["BLR", "Russia"], ["KAZ", "Russia"],
-  ["CZE", "Central Europe"], ["CZE", "Central Europe"], ["SVK", "Central Europe"], ["SVK", "Central Europe"],
-  ["GER", "Central Europe"], ["SUI", "Central Europe"], ["LAT", "Central Europe"], ["AUT", "Central Europe"],
-  ["SWE", "Nordic"], ["FIN", "Nordic"], ["NOR", "Nordic"], ["DEN", "Nordic"],
-  ["CAN", "North America"], ["USA", "North America"],
-];
+// Weight only the synthetic balance of the pool. Actual draft entrants
+// and academy imports are counted first, never renamed or moved to fit.
+const draftWeights:Record<string,number>={CAN:88,USA:50,SWE:25,RUS:22,FIN:13,CZE:9,SVK:4,
+  GER:3,SUI:3,BLR:2,LAT:2,NOR:1,AUT:1,DEN:1,KAZ:1};
+function intakeOrigins(year:number,count:number,known:{player:Player}[],size:number){
+  const rng=new RNG(seeded("origins:"+year));
+  const pool=Object.entries(draftWeights).map(([code,weight])=>{
+    const present=known.filter(q=>q.player.nation===code).length;
+    return {code,w:Math.max(weight*.025,weight*count/225-present)};
+  });
+  const result:string[]=[];
+  for(let i=0;i<size;i++){
+    let roll=rng.next()*pool.reduce((a,b)=>a+b.w,0);
+    const pick=pool.find(row=>(roll-=row.w)<0)??pool[0];
+    result.push(pick.code);
+    pick.w*=.94+.06*(pick.w/(pick.w+4));
+  }
+  return result;
+}
+const feeders:Record<string,string[]>={CAN:["OHL","OHL","WHL","WHL","QMJHL","QMJHL","USHL","OHL"],
+  USA:["NCAA","USHL","USHL","USHL","USNTDP","OHL","WHL"]};
+function juniorDestination(nation:string,id:string):[string,string]{
+  const path=feeders[nation];
+  if(path){
+    const league=path[seeded(id+":path")%path.length];
+    if(league==="USNTDP")return [league,"U.S. NTDP U18"];
+    const clubs=worldClubs.filter(c=>c.league===league);
+    if(clubs.length)return [league,clubs[seeded(id+":club")%clubs.length].name];
+  }
+  const clubs=GENERATED_CLUBS[nation]??GENERATED_CLUBS.CAN;
+  return clubs[seeded(id+":club")%clubs.length];
+}
 const GENERATED_CLUBS: Record<string, [string, string][]> = {
   RUS: [["MHL", "Krasnaya Armiya"], ["MHL", "Loko Yaroslavl"], ["MHL", "SKA-1946"], ["MHL", "Irbis Kazan"], ["MHL", "Belye Medvedi"]],
   BLR: [["Extraliga", "Dinamo-Molodechno"]],
@@ -246,6 +287,7 @@ function fromRegister(row:EntryIdentity,seed:number): DraftProspect {
     salary:0,years:0,number:0,contractRemainingValue:0});
   if(row.nation==="INT")p.estimatedNation=true;
   setPlayerOverall(p,ovr);
+  syncPlayingStyle(p);
   p.trainingStartOverall=p.seasonOpeningOverall=p.ovr;
   const variance=row.band<4?2:5;
   p.potential=clamp(ceiling+rng.int(-variance,variance)+Math.round(impact*.5)-Math.max(0,age-17),p.ovr,97);
@@ -302,8 +344,41 @@ function addRegistered(d:DraftState,g?:Game) {
 }
 
 
+// A large scouting register samples several junior competitions, each
+// already filtered to its best prospects. Simply merging those lists
+// made even the seventh round look like regular second-round selections.
+// Measure the excess in the middle of the *draftable* pool. Extra names at
+// the bottom, by themselves, must not change any player's evaluation.
+function balanceNewClass(d:DraftState) {
+  if(d.prospects.length<=224)return;
+  const middle=d.prospects.slice(48,144);
+  const mean=middle.reduce((s,x)=>s+x.player.ovr,0)/middle.length;
+  const excess=clamp(mean-55.5,0,5);
+  if(excess<.75)return;
+  for(const entry of d.prospects){
+    const p=entry.player;
+    if(entry.trueRank<=16 || entry.draftedBy)continue;
+    // Keep an unusually good vintage strong, especially the first round.
+    const weight=clamp((entry.trueRank-16)/65,0,1);
+    const adjustment=excess*weight;
+    const ovr=Math.max(44,p.ovr-Math.round(adjustment));
+    if(ovr!==p.ovr){
+      setPlayerOverall(p,ovr);
+      p.seasonOpeningOverall=p.trainingStartOverall=p.ovr;
+    }
+    p.potential=Math.max(p.ovr,p.potential-Math.round(adjustment*1.65));
+    if(entry.source==="generated" && entry.league)
+      entry.stats=generatedStats(p.id,p.pos,p.ovr,entry.league,p.archetype);
+    d.reports[p.id]=reportFor(p,18);
+  }
+  rankDraftClass(d.prospects);
+}
+
 export function createDraftState(year: number, r: RNG, count = 224, g?:Game): DraftState {
-  const positions: Position[] = ["LW", "C", "RW", "D", "D", "G"];
+  // A draft class isn't an on-ice lineup. One goalie in every six picks
+  // flooded the pipeline with 37-38 goalies a year, crowding out skaters.
+  // Leave the actual register untouched and fill only the missing slots.
+  const positions: Position[] = ["LW", "C", "RW", "D", "D", "C", "LW", "D", "RW", "C", "D"];
   const real = realCandidates(year);
   // Leave room for Europe and Russia, which the feeds do not cover.
   const realCount = Math.min(real.length, Math.round(count * 0.72));
@@ -321,6 +396,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     player.identitySource = "hockeytech";
     player.currentClub = c.club;
     setPlayerOverall(player, clamp(c.ovr, 44, 68));
+    syncPlayingStyle(player);
     assignPotential(player, { league: "draft" });
     player.potential = clamp(Math.round((player.potential + c.potential) / 2), player.ovr, 95);
     const hometown = hometownFor(id, c.league, c.nationKnown ? c.nation : "");
@@ -335,7 +411,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
       club: c.club,
       hometown,
       hometownModeled: true,
-      stats: c.stats ?? generatedStats(id, c.pos, player.ovr),
+      stats: c.stats,
       ...profileFor(id, c.pos, c.league),
     });
   });
@@ -351,26 +427,46 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
   const europe = count >= 100 ? europeanClass(year, g) : [];
   const usedSurnames = new Set([...prospects, ...europe].map(x => familyName(x.player.name)));
   for(const row of entryRegister)if(row.year===year)usedSurnames.add(familyName(row.name));
+  const slots = count - prospects.length;
+  const targetGoalies = Math.round(count * (21 + seeded("goalie-pool:"+year)%6) / 224);
+  // European registrations replace the tail of the generated list. Count
+  // those goalies first and only assign slots that survive the replacement.
+  const imports = europe.slice(0,slots);
+  const remaining = slots - imports.length;
+  const keepers = prospects.filter(q=>q.player.pos==="G").length + imports.filter(q=>q.player.pos==="G").length;
+  const missingGoalies = clamp(targetGoalies - keepers,0,remaining);
+  const order = Array.from({length:remaining},(_,i)=>i);
+  const lottery = new RNG(seeded("crease:"+year));
+  for (let i=order.length-1;i>0;i--) {
+    const j=lottery.int(0,i);
+    [order[i],order[j]]=[order[j],order[i]];
+  }
+  const goalieSlots = new Set(order.slice(0,missingGoalies));
+  const origins=intakeOrigins(year,count,[...prospects,...imports],slots);
+  let skater = year % positions.length;
   for (let i = prospects.length; i < count && !openingRegister; i++) {
-    const [nation, region] = GENERATED_NATIONS[i % GENERATED_NATIONS.length];
-    const pos = positions[i % positions.length];
+    const nation=origins[i-realCount], region=regionFor(nation);
+    const pos = goalieSlots.has(i-realCount) ? "G" : positions[skater++ % positions.length];
     // Draft-eligible teenagers: a few near NHL-ready, most years away.
     const percentile = (generatedTiers[i - realCount] + 0.5) / generatedTiers.length;
-    const level = percentile < 0.015 ? 68 : percentile < 0.06 ? 61
-      : percentile < 0.22 ? 55 : percentile < 0.60 ? 50 : 46;
+    // Once the real draft classes run out, the middle of the class also
+    // needs future NHL regulars. Preserve late-round misses and the 70 cap.
+    const level = percentile < 0.015 ? 68 : percentile < 0.06 ? 63
+      : percentile < 0.22 ? 59 : percentile < 0.44 ? 54 : percentile < 0.60 ? 51 : 46;
     const id = `draft-${year}-${i}-${r.int(1000, 9999)}`;
     const player = createPlayer(r, id, pos, level);
     player.nation = nation;
     player.name = nationalName(nation, id, usedSurnames);
-    player.age = r.int(17, 18);
+    // At the end of June a July 1 to September 15 birthday is still 17.
+    // Keep a single RNG draw for the same draft stream as older saves.
+    player.age = r.int(1,365)<=77 ? 17 : 18;
     player.salary = 0;
     player.years = 0;
     player.number = 0;
     player.identitySource = "generated";
     setPlayerOverall(player, clamp(level - 4 + (seeded(`${id}:o`) % 11), 42, 70));
     assignPotential(player, { league: "draft" });
-    const clubs = GENERATED_CLUBS[nation] ?? GENERATED_CLUBS.CAN;
-    const [league, club] = clubs[seeded(`${id}:club`) % clubs.length];
+    const [league,club]=juniorDestination(nation,id);
     player.currentClub = club;
     prospects.push({
       player,
@@ -380,7 +476,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
       league,
       club,
       hometown: hometownFor(id, league, nation),
-      stats: generatedStats(id, pos, player.ovr),
+      stats: generatedStats(id, pos, player.ovr,league,player.archetype),
       ...profileFor(id, pos, league),
     });
   }
@@ -398,7 +494,7 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
       const id=player.id,pos=player.pos,real=player.identitySource==="league-roster";
       const profile=profileFor(id,pos,league);
       prospects[openingRegister?prospects.length:index]={player,region:regionFor(player.nation),trueRank:index,source:real?"real":"generated",
-        league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:generatedStats(id,pos,player.ovr),
+        league,club,hometown:hometownFor(id,league,player.nation),hometownModeled:true,stats:real?undefined:generatedStats(id,pos,player.ovr,league,player.archetype),
         ...profile,shoots:player.shoots??profile.shoots};
       index--;
     }
@@ -424,7 +520,10 @@ export function createDraftState(year: number, r: RNG, count = 224, g?:Game): Dr
     interviews: {},
     interviewsLeft: 10,
   };
-  if(count===224 && !g?.competition)addRegistered(draft,g);
+  if(count===224 && !g?.competition){
+    addRegistered(draft,g);
+    balanceNewClass(draft);
+  }
   return draft;
 }
 
@@ -952,6 +1051,7 @@ function assignPick(g: Game, prospectId: string) {
   draft.currentPick++;
   if (draft.currentPick >= draft.picks.length) {
     draft.status = "complete";
+    prepareSummer(g);
     g.news.unshift(tx(g, `Драфт ${draft.year} завершён.`, `The ${draft.year} draft is complete.`));
   }
 }

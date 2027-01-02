@@ -255,9 +255,9 @@ function AgendaRow({
   onTalk?: TalkHandler;
 }) {
   const outcome=game&&event.bid&&event.bid.status!=="open"?frontWords(game.language)[event.bid.status]:undefined;
-  const expired=!outcome&&!!game?.calendar && expiredNotice(event,game.calendar.date);
-  const unread = !event.read && !event.resolved && !expired;
   const request = game ? requestForEvent(game, event.id) : undefined;
+  const expired=!outcome && !request?.replyDate && !!game?.calendar && expiredNotice(event,game.calendar.date);
+  const unread = !event.read && !event.resolved && !expired;
   const title = event.i18n ? event.i18n.title[ru ? "ru" : "en"] : event.title;
   const body = event.i18n ? event.i18n.body[ru ? "ru" : "en"] : event.body;
   return (
@@ -295,7 +295,8 @@ function AgendaRow({
         )}
         {outcome&&<small className="expired-notice" data-no-translate="true">{outcome}</small>}
         {expired&&<small className="expired-notice">{ru?"Срок ответа истёк":"Response window closed"} · {event.responseDue}</small>}
-        {!expired && game && <InboxWork game={game} edit={edit} event={event}/>}
+        {request?.replyDate ? <small>{ru?"Ответили":"Replied"} · {request.replyDate}</small>
+          : !expired && game && <InboxWork game={game} edit={edit} event={event}/>}
         {!request && <EventLinks
           playerId={event.playerId}
           teamId={event.teamId}

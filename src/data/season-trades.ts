@@ -1,5 +1,5 @@
 import type { NhlRosterIdentity } from "./nhl-2026-27";
-// NHL Trade Tracker, 2026/27 through November 29; includes the Montreal–Anaheim follow-up.
+// NHL Trade Tracker, 2026/27 through December 17. https://www.nhl.com/news/2026-27-nhl-trades.
 export const seasonTrades: [string, string, string[], string, string[]][] = [
   ["2026-07-01", "BOS", ["Joonas Korpisalo"], "NYR", ["Kalle Väisänen", "2028 R4 NYR"]],
   ["2026-07-01", "BUF", ["Devon Levi", "2028 R7"], "EDM", ["2028 R3"]],
@@ -33,6 +33,12 @@ export const seasonTrades: [string, string, string[], string, string[]][] = [
   ["2026-11-22", "MTL", ["2028 R2 DET"], "ANA", ["2027 R2 DET"]],
   ["2026-11-22", "DET", ["Dylan Larkin", "2027 R3 DET", "2028 R2 DET"], "MTL", ["Kirby Dach", "Samuel Montembeault", "Michael Hage", "2027 R1 MTL*", "2029 R1 MTL*", "2027 R2 MTL", "2028 R4 MTL"]],
   ["2026-11-23", "NSH", ["Austin Roest"], "EDM", ["James Stefan"]],
+  ["2026-12-04", "WPG", ["Nino Niederreiter"], "NSH", ["Ilya Lyubushkin"]],
+  ["2026-12-10", "NYR", ["Braden Schneider"], "BUF", ["Ryan McLeod"]],
+  ["2026-12-12", "PHI", ["Riley Thompson", "2027 R4 FLA"], "LAK", ["Erik Portillo", "2027 R5 LAK"]],
+  ["2026-12-13", "ANA", ["Yegor Sidorov"], "NYR", ["Dylan Roobroeck"]],
+  ["2026-12-16", "NYR", ["Vincent Iorio", "2027 R6 NYR*"], "VAN", ["Victor Mancini"]],
+  ["2026-12-16", "PIT", ["Justin Brazeau"], "EDM", ["Brady Stonehouse"]],
 ];
 
 export const addedTradePlayers: { team: string; unit: "players" | "farm" | "prospects"; identity: NhlRosterIdentity }[] = [
